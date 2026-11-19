@@ -16,6 +16,7 @@ import { errnoName, maskPath, pathToGiveBack, realStorePath, shellRemedy, stands
 import { cliSpelling } from '../cli/tty.js';
 
 export * from './paths.js';
+export * from './icloud.js';
 export * from './schema.js';
 
 const isWindows = process.platform === 'win32';
