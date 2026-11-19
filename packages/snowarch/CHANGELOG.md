@@ -57,6 +57,14 @@ request can end in.
 **The ServiceNow SDK is started by Node itself (ARC-09-C311, C330).** No `npx`, no `.cmd`, no shell; the project's own SDK first.
 `snow_fluent_validate` always refuses, since the SDK has no such command.
 
+**A checkout in `~/Documents` or `~/Desktop` is a cloud-sync folder while iCloud's "Desktop & Documents Folders" is on (ARC-09-C305).** `store/icloud.ts` adds `detectIcloudFolders`,
+`finderKeyReader` and `findCloudSync`, exported from `store/index.ts`. `findCloudSync` is `detectCloudSync`, which is not changed, and then this rule, which asks the path first (the
+checkout's real path inside `<home>/Desktop` or `<home>/Documents` by whole segments, case ignored; that folder a real directory and not a link; darwin only; never as root) and the
+setting second, with one `/usr/bin/defaults read com.apple.finder FXICloudDrive<Folder>` for that folder only: on is exactly `1`, and an absent key, an error, a timeout or any other
+text is off. The wizard's `cloudSyncGate` takes the machine's answers as a fifth argument (`AddDeps.icloud`) and asks `findCloudSync`, so a store in either folder gets the existing
+warning, with `iCloud Drive` as the provider and `<home>/Documents` as the folder, and the same default of stop; the server's start-up line asks it too. A run whose checkout is
+anywhere else starts nothing. Measured on macOS 26.5.2 with the setting on; what a Mac prints with it off, or before 26, was not.
+
 **Known gap, raised not closed: a second failed login (ARC-09-C119).** A call that wrote a cut value and
 then failed with `AUTHENTICATION_FAILED` still reads the dictionary to confirm the cut: a second request
 with credentials the instance has just refused.
