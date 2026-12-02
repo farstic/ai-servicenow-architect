@@ -1751,6 +1751,14 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "permissions restricted lock file acl doctor fix sv-02 password instances.json"
   },
   {
+   "id": "b08-timeout",
+   "see": "FAIL B08: timed out after 15 s, with Remedy: none recorded under it",
+   "do": "The instance answered too slowly, most often a developer instance (PDI) that was asleep, or a slow network or VPN. Open the instance in a browser, sign in and wait for its home page. Then run .\\bootstrap.cmd again: it continues at B08, and nothing is installed again. If B08 fails again, run .\\snowarch.cmd instance list to read the instance's label, run .\\snowarch.cmd instance test pdi with your label in place of pdi, and send the newest file in .local\\logs\\ with your message (see Asking for help).",
+   "href": "#step-6e",
+   "link": "Step 6e",
+   "k": "b08 verify timed out timeout 15 s remedy none recorded slow instance pdi asleep hibernating vpn network bootstrap logs"
+  },
+  {
    "id": "mcp-missing",
    "see": "/mcp shows no servicenow line",
    "do": "Claude was started outside your folder. Type /exit, then follow Every day.",
@@ -1810,6 +1818,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "login-check",
    "basic-auth",
    "acl-restrict",
+   "b08-timeout",
    "path0"
   ],
   "step-7": [

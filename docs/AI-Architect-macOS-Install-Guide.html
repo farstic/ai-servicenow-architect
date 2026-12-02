@@ -2198,6 +2198,14 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "cloud sync icloud onedrive dropbox google drive store_in_cloud_sync_folder synced"
   },
   {
+   "id": "b08-timeout",
+   "see": "FAIL B08: timed out after 15 s, with Remedy: none recorded under it",
+   "do": "The instance answered too slowly, most often a developer instance (PDI) that was asleep, or a slow network or VPN. Open the instance in a browser, sign in and wait for its home page. Then run ./bootstrap.sh again: it continues at B08, and nothing is installed again. If B08 fails again, run ./snowarch instance list to read the instance's label, run ./snowarch instance test pdi with your label in place of pdi, and send the newest file in .local/logs/ with your message (see Asking for help).",
+   "href": "#step-6e",
+   "link": "Step 6e",
+   "k": "b08 verify timed out timeout 15 s remedy none recorded slow instance pdi asleep hibernating vpn network bootstrap logs"
+  },
+  {
    "id": "downloads-denied",
    "see": "Operation not permitted, or no matches found although the licence file is in Downloads, when a command reads your Downloads folder",
    "do": "Terminal is not allowed into Downloads. Allow it as described in Step 5b, then quit and reopen Terminal. If the switch is missing or cannot be turned on, ask your IT team.",
@@ -2306,6 +2314,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "login-check",
    "basic-auth",
    "cloud-sync",
+   "b08-timeout",
    "unexpected"
   ],
   "step-7": [
