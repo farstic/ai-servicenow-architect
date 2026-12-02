@@ -433,6 +433,54 @@ test('ARC-09-C310 — the list of problems has the row of the blocked script, of
   assert.equal(data.trouble.find((r) => r.id === 'tools-nr').see, '\'git\', \'node\', \'npm.cmd\' or \'now-sdk.cmd\' is not recognized');
 });
 
+// ARC-09-C315: the macOS page has been held to its guide's table, row by row, since ARC-09-C300 (its own test). The Windows page was not, and 7 of its 18 problems had come to
+// differ from the guide's rows in their words: a change to one word of the page alone failed no test. Each side was checked against what the reader sees or the newer text, not
+// against the other, and the pull request lists the seven rows with the side chosen and the evidence.
+/** The rows of "If something goes wrong" in the Markdown guide: [what you see, what to do], with the marks of Markdown. */
+function guideProblems() {
+  const start = md.indexOf('## If something goes wrong');
+  assert.ok(start >= 0, 'the Markdown guide has no "If something goes wrong"');
+  return md.slice(start, md.indexOf('\n## ', start + 5)).split('\n').filter((l) => /^\| .+ \| .+ \|$/.test(l))
+    .map((l) => /^\| (.+?) \| (.+) \|$/.exec(l).slice(1)).filter(([symptom]) => symptom !== 'What you see');
+}
+/** Every place where the page's problems are not the guide's rows: one entry for each cell that differs, and one for a different count. */
+function wordedOtherwise(rows, problems) {
+  const out = [];
+  if (problems.length !== rows.length) out.push(`the guide lists ${rows.length} problems and the page ${problems.length}`);
+  rows.forEach(([see, doIt], i) => {
+    const p = problems[i] ?? { id: '(none)', see: '', do: '' };
+    if (plain(p.see) !== plain(see)) out.push(`problem ${i + 1} (${p.id}), what you see:\n    guide: ${plain(see)}\n    page:  ${plain(p.see)}`);
+    if (plain(p.do) !== plain(doIt)) out.push(`problem ${i + 1} (${p.id}), what to do:\n    guide: ${plain(doIt)}\n    page:  ${plain(p.do)}`);
+  });
+  return out;
+}
+
+test('ARC-09-C315 — the problems the page lists are the Markdown guide\'s table, row by row in the same order and in the same words', () => {
+  const rows = guideProblems();
+  assert.ok(rows.length >= 15, `only ${rows.length} rows found in the Markdown guide's table: the reading is broken`);
+  assert.deepEqual(wordedOtherwise(rows, data.trouble), [], 'the page words a problem otherwise than the guide');
+});
+
+test('ARC-09-C315 — control: the check sees one word changed in either cell of any problem, a missing problem and two swapped, on a page that is the guide word for word', () => {
+  const rows = guideProblems();
+  // A page made of the guide's own rows (with the page's ids): the control does not depend on the state of the real page.
+  const perfect = rows.map(([see, doIt], i) => ({ id: data.trouble[i]?.id ?? `row ${i + 1}`, see: plain(see), do: plain(doIt) }));
+  assert.deepEqual(wordedOtherwise(rows, perfect), [], 'the check reports a difference on a page that is the guide word for word');
+  const oneWord = (s) => s.replace(/\S+(\s*)$/, 'XX$1');
+  for (const [i, p] of perfect.entries()) {
+    for (const [cell, label] of [['see', 'what you see'], ['do', 'what to do']]) {
+      const damaged = perfect.map((r, j) => (j === i ? { ...r, [cell]: oneWord(r[cell]) } : r));
+      const found = wordedOtherwise(rows, damaged);
+      assert.equal(found.length, 1, `one word of the ${label} of "${p.id}" changed, and the check reports ${found.length} differences`);
+      assert.ok(found[0].startsWith(`problem ${i + 1} (${p.id}), ${label}:`), found[0]);
+    }
+  }
+  assert.ok(wordedOtherwise(rows, perfect.slice(1)).length >= 1, 'a problem missing from the page is not seen');
+  const swapped = perfect.slice();
+  [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
+  assert.ok(wordedOtherwise(rows, swapped).length >= 2, 'two problems swapped in the page are not seen');
+});
+
 // ARC-09-C300: the guide was run end to end twice, on 12 November 2026 and, by a second install on a new laptop, on 19 November 2026. The second run is recorded
 // with what was confirmed and nothing else (no machine, user or version was recorded for it, so none is written), and every place that dates the tests says both days.
 const SECOND_INSTALL = 'A second end-to-end install, on a new laptop on 19 November 2026, followed every step as written, with no errors.';
