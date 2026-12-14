@@ -19,7 +19,7 @@
   },
   "docs": {
     "family": "australia",
-    "pin": "c85139fe9661a0a439ae47f1650afb6d055539d8",
+    "pin": "92a1e74e8a71b17685629cd03000742aef09a1af",
     "areasFile": "vendor/docs-areas.txt",
     "upstream": "https://github.com/ServiceNow/ServiceNowDocs.git"
   },
