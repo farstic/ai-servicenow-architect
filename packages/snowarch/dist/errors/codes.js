@@ -107,7 +107,7 @@ export const ERROR_CODES = [
         // ARC-09-C316: two problems, two remedies, and the second line of every command that refuses the store says the one for the case.
         remedy: "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` writes them; "
             + "`store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says "
-            + "`cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600 .local/instances.json` as the account that owns "
+            + "`cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns "
             + "it; on Windows ask the owner or an administrator), and a backup is not the fix; a failed read that is not a permission error "
             + "(`EISDIR`, `ENOENT`) means something else is at that path. No command that adds an instance saves over a store that cannot be read",
         command: "<cli> store backups",

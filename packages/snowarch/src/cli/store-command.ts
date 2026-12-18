@@ -90,14 +90,6 @@ async function confirm(io: StoreIo, question: string): Promise<boolean> {
 }
 
 /**
- * `chain` is the same seam `migrateStore` exposes, passed through rather than re-invented.
- *
- * The shipped registry is empty at v1, so without it the plan screen, the `n` path and `--yes`
- * would have no migration to be about and AC 5 would be asserted against a program that took the
- * "nothing to do" branch every time. A test supplying its own chain exercises the real code with
- * a real pending migration; production passes nothing and gets `MIGRATIONS`.
- */
-/**
  * What `store migrate` prints when it cannot go on (ARC-09-C316): its own first line, as it was (a file that cannot be read now goes through the
  * loader's error, `CODE — message`, where it printed the system's own sentence with the absolute path), and, when it is the STORE that is wrong, a
  * second line that says what to do for that class, from the same words as every other command. A refusal that is about the migration chain, or about
@@ -111,6 +103,14 @@ function migrateRefusalLines(err: StoreMigrationError, path: string, cli: string
     { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: shellClause('chmod 600', path) })];
 }
 
+/**
+ * `chain` is the same seam `migrateStore` exposes, passed through rather than re-invented.
+ *
+ * The shipped registry is empty at v1, so without it the plan screen, the `n` path and `--yes`
+ * would have no migration to be about and AC 5 would be asserted against a program that took the
+ * "nothing to do" branch every time. A test supplying its own chain exercises the real code with
+ * a real pending migration; production passes nothing and gets `MIGRATIONS`.
+ */
 export async function runStoreMigrate(argv: readonly string[], io: StoreIo = defaultStoreIo(),
   chain: { migrations?: readonly Migration[]; current?: number } = {}): Promise<number> {
   // ARC-07-C31 slice 3 — resolved ONCE for this command and threaded into both `migrateStore` calls,

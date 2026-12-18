@@ -99,12 +99,12 @@ export function storeRefusalWords(code, cli, file, detail = {}) {
         + `if it lists none, move the file aside, which starts an empty store, and ${again}`;
     switch (kindOf(code, detail.reason, detail.errno)) {
         case 'permission':
-            return { code: 'STORE_UNREADABLE', what: 'cannot be read as JSON', remedy: detail.platform === 'win32'
+            return { code: 'STORE_UNREADABLE', what: 'cannot be read', remedy: detail.platform === 'win32'
                     ? `give this account read access to the file, or ask the account that owns it or an administrator to do so, then ${again}; a backup is not the fix`
                     : `give this account read access: run chmod 600 ${file} (from the checkout) as the account that owns the file, or ask that account or an administrator `
                         + `to change the owner or the mode, then ${again}; a backup is not the fix` };
         case 'other-read':
-            return { code: 'STORE_UNREADABLE', what: 'cannot be read as JSON', remedy: `the system could not read it (${detail.errno}), so it is not a permissions problem: `
+            return { code: 'STORE_UNREADABLE', what: 'cannot be read', remedy: `the system could not read it (${detail.errno}), so it is not a permissions problem: `
                     + `look at what is at that path, move it aside, which starts an empty store, and ${again}` };
         case 'invalid':
             return { code: 'STORE_SCHEMA_INVALID', what: 'is not a store this release understands',

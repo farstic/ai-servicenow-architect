@@ -100,8 +100,10 @@ const release = (root) => { const file = join(root, REL); if (!isWindows && exis
 const refuseToSpawn = () => { throw new Error('the wizard was started over a store that cannot be read'); };
 
 const WORDS = {
-  detailWizard: `STORE_UNREADABLE — ${REL} cannot be read as JSON, so the instance wizard was not started and nothing was changed`,
-  detailFile: `STORE_UNREADABLE — ${REL} cannot be read as JSON, so the instance file was not used and nothing was changed`,
+  // ARC-09-C316 — what the file could not be: JSON (`cannot be read as JSON`), or read at all (`cannot be read`: an EACCES, or a folder at the path, was never
+  // a file that is not JSON)
+  detailWizard: (p) => `STORE_UNREADABLE — ${REL} ${p.reason === 'cannot-read' ? 'cannot be read' : 'cannot be read as JSON'}, so the instance wizard was not started and nothing was changed`,
+  detailFile: (p) => `STORE_UNREADABLE — ${REL} ${p.reason === 'cannot-read' ? 'cannot be read' : 'cannot be read as JSON'}, so the instance file was not used and nothing was changed`,
   // ARC-09-C316 (the architect's words of 2026-12-19): a store that is not JSON and a store this account cannot read are two problems, with two remedies.
   // The clauses end in how to run the step again, and have no full stop.
   notJson: `if ${CLI} store backups lists a backup, run ${CLI} store restore with its file name (only ${CLI} store migrate writes backups, so there may be none) and run ${CLI} mode live again; if it lists none, move the file aside, which starts an empty store, and run ${CLI} mode live again`,
@@ -135,7 +137,7 @@ for (const p of PLANTS.filter((x) => !x.json)) {
     try {
       const result = await runB06(ctxFor(root, { isTTY: true, spawn: refuseToSpawn }));
       assert.equal(result.status, 'fail');
-      assert.equal(result.detail, WORDS.detailWizard);
+      assert.equal(result.detail, WORDS.detailWizard(p));
       assert.equal(result.remedy, remedyFor(p));
       unchanged(root, was);
     } finally { release(root); }
@@ -149,7 +151,7 @@ for (const p of PLANTS.filter((x) => !x.json)) {
         const result = await runB06(ctxFor(root, { ...over, spawn: refuseToSpawn }));
         assert.equal(result.status, 'fail', JSON.stringify(over));
         assert.notEqual(result.detail, NO_TERMINAL, JSON.stringify(over));
-        assert.equal(result.detail, WORDS.detailWizard);
+        assert.equal(result.detail, WORDS.detailWizard(p));
         assert.equal(result.remedy, remedyFor(p));
       }
       unchanged(root, was);
@@ -179,7 +181,7 @@ for (const p of PLANTS.filter((x) => !x.json)) {
     try {
       const result = await runB06(ctxFor(root, { instanceFile: file, contract, spawn: refuseToSpawn, probeAuth: async () => { probed += 1; return { ok: true }; } }));
       assert.equal(result.status, 'fail');
-      assert.equal(result.detail, WORDS.detailFile);
+      assert.equal(result.detail, WORDS.detailFile(p));
       assert.equal(result.remedy, remedyFor(p));
       assert.equal(probed, 0, 'the instance was probed before the store was found unreadable');
       unchanged(root, was);
@@ -401,9 +403,11 @@ test('on Windows (the platform stub) a store this account cannot read is told no
     const viaFile = await fromInstanceFile({ root, instanceFile: file, contract, plat: 'win32', line: () => {}, probeAuth: async () => ({ ok: true }) });
     assert.equal(viaFile.status, 'fail');
     assert.equal(viaFile.remedy, WORDS.cannotReadWindows);
+    assert.equal(viaFile.detail, WORDS.detailFile(UNREADABLE));
     const viaWizard = await runB06(ctxFor(root, { isTTY: true, plat: 'win32', spawn: refuseToSpawn }));
     assert.equal(viaWizard.status, 'fail');
     assert.equal(viaWizard.remedy, WORDS.cannotReadWindows);
+    assert.equal(viaWizard.detail, WORDS.detailWizard(UNREADABLE));
     for (const said of [viaFile, viaWizard]) assert.ok(!/chmod|chown|\bsudo\b/.test(JSON.stringify(said)), 'a POSIX command was printed for Windows');
     unchanged(root, was);
   } finally { release(root); }
@@ -422,8 +426,11 @@ test('a folder at the path of the store is not a permissions problem: the read f
   const viaFile = await fromInstanceFile({ root, instanceFile: instanceFile(t), contract, line: () => {}, probeAuth: async () => ({ ok: true }) });
   assert.equal(viaFile.status, 'fail');
   assert.equal(viaFile.remedy, expected);
+  // a folder, or a read that was refused, is a file that could not be READ: the step does not say that it is not JSON
+  assert.equal(viaFile.detail, WORDS.detailFile({ reason: 'cannot-read' }));
   const viaWizard = await runB06(ctxFor(root, { isTTY: true, spawn: refuseToSpawn }));
   assert.equal(viaWizard.remedy, expected);
+  assert.equal(viaWizard.detail, WORDS.detailWizard({ reason: 'cannot-read' }));
   if (!permission) for (const said of [viaFile, viaWizard]) assert.ok(!/chmod|chown|\bsudo\b/.test(JSON.stringify(said)), 'a chmod on a folder would do harm');
   assert.ok(statSync(join(root, REL)).isDirectory(), 'the folder is still there');
 });

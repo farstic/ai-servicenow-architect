@@ -72,7 +72,7 @@ export interface StoreRefusalOptions {
 export interface StoreRefusalWords {
     /** The store's own error, as the step names it. */
     code: string;
-    /** What is wrong with the file, to follow its name: `cannot be read as JSON`. */
+    /** What is wrong with the file, to follow its name: `cannot be read as JSON` (not JSON, or a code this does not know), `cannot be read` (a read that failed: permissions, a folder at the path). */
     what: string;
     /** What to do, in the step's own style (a clause, no full stop). */
     remedy: string;

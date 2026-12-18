@@ -193,6 +193,12 @@ describe('the words B06 uses, which cannot import the store: the package\'s name
     // A store that is not JSON, and a store this account cannot read, are two problems with two remedies (ARC-09-C316); a caller that does not say which gets the first.
     expect(words('STORE_UNREADABLE')).toEqual({ code: 'STORE_UNREADABLE', what: 'cannot be read as JSON', remedy: W.notJson });
     expect(words('STORE_UNREADABLE', { reason: 'not-json' }).remedy).toBe(W.notJson);
+    // what the file could not be: JSON, or read at all (an EACCES, or a folder at the path, was never a file that is not JSON)
+    expect(words('STORE_UNREADABLE', { reason: 'not-json' }).what).toBe('cannot be read as JSON');
+    expect(words('SOMETHING_ELSE').what).toBe('cannot be read as JSON');
+    for (const detail of [{ reason: 'cannot-read', errno: 'EACCES', platform: 'linux' }, { reason: 'cannot-read', errno: 'EPERM', platform: 'win32' }, { reason: 'cannot-read', errno: 'EISDIR', platform: 'linux' }, { reason: 'cannot-read', platform: 'darwin' }] as StoreRefusalDetail[]) {
+      expect(words('STORE_UNREADABLE', detail).what, JSON.stringify(detail)).toBe('cannot be read');
+    }
     expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EACCES', platform: 'linux' }).remedy).toBe(W.cannotRead);
     expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EPERM', platform: 'darwin' }).remedy).toBe(W.cannotRead);
     expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EACCES', platform: 'win32' }).remedy).toBe(W.cannotReadWindows);
