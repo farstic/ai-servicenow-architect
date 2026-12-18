@@ -155,7 +155,7 @@ export declare const ERROR_CODES: readonly [{
 }, {
     readonly code: "STORE_SCHEMA_INVALID";
     readonly meaning: "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.";
-    readonly remedy: "the message names the field path; correct it in the store";
+    readonly remedy: string;
     readonly showInRule: false;
 }, {
     readonly code: "STORE_SCHEMA_OUTDATED";

@@ -29,12 +29,13 @@ import { wrapFields, wrapRow, applyingLine, COLUMNS, dependencyViolation, ENTRY_
 import { combinedListJson, listAllTable, listJson, listTable, otherStoreFooter, precedenceNote, probesJson, storeLabelFor, } from './format.js';
 import { appendAudit } from '../audit/writer.js';
 import { CORE_TOOLS_UNCONFIGURED } from '../tools/status.js';
-import { detectCloudSync, globalStorePath, maskPath, maskUsername, } from '../store/paths.js';
+import { detectCloudSync, globalStorePath, maskPath, maskUsername, shellClause, } from '../store/paths.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
 import { probeAll, PROBE_FIELDS, probeFieldText, toLastProbe } from '../servicenow/probes.js';
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
 import { nameList } from '../store/acl.js';
+import { storeRefusalLine2 } from '../store/refusal.js';
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore } from '../store/index.js';
 import { STORE_VERSION, completeFlags } from '../store/schema.js';
 import { FLAG_NAMES, matchPreset } from '../utils/permissions.js';
@@ -78,30 +79,26 @@ export const labelExists = (label) => {
     return `LABEL_EXISTS — "${label}" already exists. ${remedy.charAt(0).toUpperCase()}${remedy.slice(1)}.`;
 };
 /**
- * What a command that would WRITE the store says when the store is there and did not load (ARC-09-C307): two lines, and the second is
- * what makes the first a refusal. The first is the store's own error, as `instance list` prints it; the second says that nothing was
- * done, and what to do about it. `nothing` is the command's own word for "it did not do what it was for" (`Nothing saved`,
- * `Nothing imported`); `cli` is the launcher as this platform spells it.
+ * What a command says when the store is there and did not load (ARC-09-C307, ARC-09-C316): two lines, and the second is what makes the first
+ * a refusal. The first is the store's own error, as `instance list` prints it; the second says that nothing was done, and what to do for
+ * THAT class: restore a backup only if one is listed, the permission fix for a file this account cannot read, the upgrade for a schema from
+ * a newer release, `store migrate` for an older one. `nothing` is the command's own word for "it did not do what it was for" (`Nothing saved`,
+ * `Nothing imported`, `Nothing changed`); `cli` is the launcher as this platform spells it, and `platform` is what the run says it is (a
+ * Windows run is told no POSIX command).
  *
- * WHAT A STORE THAT CANNOT BE READ MAY HOLD is the reason for the long sentence: saved passwords. So the file is left alone, and the
- * way forward that costs nothing is a backup. The one that starts again (moving the file aside) is named for what it does, an empty
- * store, because a person who does it believing the instances are still there finds out later.
+ * WHAT A STORE THAT CANNOT BE READ MAY HOLD is the reason for the long sentences: saved passwords. So the file is left alone, and the way
+ * forward that costs nothing is a backup, if there is one. The one that starts again (moving the file aside) is named for what it does, an
+ * empty store, because a person who does it believing the instances are still there finds out later.
  *
- * The words are the architect's, 2026-11-22. They are not in the error registry: the registry holds the store's own errors, which this
- * line quotes, and one more code for "a writer refused" would have to be explained in `docs/TROUBLESHOOTING.md` next to the ones it quotes.
+ * The words are the architect's, 2026-11-22 and 2026-12-19, and are in `store/refusal.ts`, which imports nothing, because the installer says
+ * them too. They are not in the error registry: the registry holds the store's own errors, which this line quotes, and one more code for
+ * "a writer refused" would have to be explained in `docs/TROUBLESHOOTING.md` next to the ones it quotes.
  */
-export function storeRefusalLines(error, path, nothing, cli) {
-    const first = `${error.code} — ${error.message}`;
-    switch (error.code) {
-        case 'STORE_UNREADABLE':
-        case 'STORE_SCHEMA_INVALID':
-            return [first, `${nothing}: ${maskPath(path)} may hold saved passwords, so it was left as it is. `
-                    + `Restore a backup (${cli} store backups lists them) and run this again, or ask for help. Moving the file aside starts an empty store.`];
-        case 'STORE_PERMISSIONS_TOO_OPEN':
-            return [first, `${nothing}: the store was left as it is. Run that command, then run this again.`];
-        default:
-            return [first, `${nothing}: the store was left as it is.`];
-    }
+export function storeRefusalLines(error, path, nothing, cli, platform = process.platform) {
+    return [
+        `${error.code} — ${error.message}`,
+        storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: shellClause('chmod 600', path) }),
+    ];
 }
 /**
  * The 401 re-entry question, with its REASON rendered from the registry.
@@ -690,7 +687,7 @@ export async function runAdd(options, terminal, deps = {}) {
     // that, and the save below replaced the file, whatever it was, with a store of one instance.
     const opened = openStoreForWrite(storePath);
     if (opened.state === 'refused') {
-        const message = storeRefusalLines(opened.error, storePath, 'Nothing saved', cliSpelling()).join('\n');
+        const message = storeRefusalLines(opened.error, storePath, 'Nothing saved', cliSpelling(platform, env), platform).join('\n');
         io.write(`${message}\n`);
         return { saved: false, exitCode: EXIT_FAILED, message };
     }
@@ -1365,14 +1362,18 @@ export function targetStore(deps, options = {}) {
         source: storeLabelFor(resolution.path === null ? 'project' : resolution.source),
     };
 }
-function openStore(deps, options = {}) {
+function openStore(deps, options = {}, nothing = 'Nothing saved') {
     const { path, source } = targetStore(deps, options);
     if (!existsSync(path)) {
         return { ok: true, opened: { path, source, store: { version: STORE_VERSION, instances: {} } } };
     }
     const loaded = loadStore(path);
     if ('error' in loaded) {
-        return { ok: false, message: `${loaded.error.code} — ${loaded.error.message}`, exitCode: EXIT_USAGE };
+        // ARC-09-C316 — the first line is the loader's, as it was, and the exit code is the usage code it always was; the second says what to do for
+        // this class (a command that only reads says "Nothing changed": it had nothing to save).
+        const platform = deps.platform ?? process.platform;
+        const lines = storeRefusalLines(loaded.error, path, nothing, cliSpelling(platform, deps.env ?? process.env), platform);
+        return { ok: false, message: lines.join('\n'), exitCode: EXIT_USAGE };
     }
     return { ok: true, opened: { path, source, store: loaded.store } };
 }
@@ -1396,7 +1397,7 @@ function audit(entry) {
 }
 // ── list ──────────────────────────────────────────────────────────────────────────────────
 export function runList(options, io, deps = {}) {
-    const opened = openStore(deps, options);
+    const opened = openStore(deps, options, 'Nothing changed');
     if (!opened.ok) {
         io.write(`${opened.message}\n`);
         return opened.exitCode;
@@ -1459,7 +1460,7 @@ function bothStores(opened) {
  */
 export async function runTest(options, io, deps = {}) {
     const env = deps.env ?? process.env;
-    const opened = openStore(deps, options);
+    const opened = openStore(deps, options, 'Nothing changed');
     if (!opened.ok) {
         io.write(`${opened.message}\n`);
         return opened.exitCode;

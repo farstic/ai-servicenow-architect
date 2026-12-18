@@ -277,7 +277,8 @@ describe('ARC-09-C316 — a folder at the path of the store is not a permissions
         const entries = readdirSync(dirname(store)).sort();
         const mode = statSync(store).mode & 0o777;
         const ran = await f.run(platform);
-        const w = refusalWords(CLI, maskPath(store), CHMOD);
+        // the launcher is spelled for the platform the run says it is: `.\\snowarch.cmd` for a Windows run with no Git Bash, taken from the product's own spelling
+        const w = refusalWords(platform ? cliSpelling(platform, {}) : CLI, maskPath(store), CHMOD);
         const permission = errno === 'EACCES' || errno === 'EPERM';
         const expected = permission ? (platform === 'win32' ? w.cannotReadWindows(f.nothing) : w.cannotRead(f.nothing)) : w.cannotReadOther(f.nothing, errno as string);
         expect(ran.out.split('\n')).toContain(expected);

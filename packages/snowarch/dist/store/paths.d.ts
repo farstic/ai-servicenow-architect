@@ -90,6 +90,13 @@ export declare function maskPathForShell(p: string, { sepChar }?: {
 export declare function shellRemedy(command: string, target: string, { sepChar }?: {
     sepChar?: string;
 }): string;
+/**
+ * `shellRemedy` as a clause inside a sentence (ARC-09-C316): `from the checkout run chmod 600 .local/instances.json`, or
+ * `run chmod 600 ~/.snowarch/instances.json`. The path is rendered by `shellRemedy`, so it carries no absolute path under a home folder.
+ */
+export declare function shellClause(command: string, target: string, opts?: {
+    sepChar?: string;
+}): string;
 /** `someone@corp.example.com` → `s***@corp.example.com`; `admin` → `a***`. Never the whole name. */
 export declare function maskUsername(u: string): string;
 /**

@@ -19,7 +19,8 @@ import { statSync } from 'node:fs';
 
 import { cliSpelling, needCli, promptLine } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE } from './instance.js';
-import { maskPath, resolveStorePath } from '../store/paths.js';
+import { maskPath, resolveStorePath, shellClause } from '../store/paths.js';
+import { storeRefusalLine2 } from '../store/refusal.js';
 import { STORE_SUB_COMMANDS, storeSubCommandLines, storeSubCommandList,
   type StoreSubCommand } from './help-tables.js';
 import {
@@ -31,6 +32,10 @@ export interface StoreIo {
   write(text: string): void;
   error(text: string): void;
   ask(prompt: string): Promise<string>;
+  /** ARC-09-C316 — `process.platform` when absent. A test says Windows from a mac, as `deps.platform` does for the instance commands. */
+  platform?: NodeJS.Platform;
+  /** The environment the launcher is spelled for (`cliSpelling` reads a Git Bash shell from it); `process.env` when absent. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export const defaultStoreIo = (): StoreIo => ({
@@ -92,15 +97,35 @@ async function confirm(io: StoreIo, question: string): Promise<boolean> {
  * "nothing to do" branch every time. A test supplying its own chain exercises the real code with
  * a real pending migration; production passes nothing and gets `MIGRATIONS`.
  */
+/**
+ * What `store migrate` prints when it cannot go on (ARC-09-C316): its own first line, as it was (a file that cannot be read now goes through the
+ * loader's error, `CODE — message`, where it printed the system's own sentence with the absolute path), and, when it is the STORE that is wrong, a
+ * second line that says what to do for that class, from the same words as every other command. A refusal that is about the migration chain, or about
+ * a backup that is being restored, has the first line only: moving the store aside would be the wrong advice for it.
+ */
+function migrateRefusalLines(err: StoreMigrationError, path: string, cli: string, platform: string): string[] {
+  const code = err.code ?? 'STORE_UNREADABLE';
+  const first = err.reason === 'cannot-read' ? `${code} — ${err.message}` : `${code}: ${err.message}`;
+  if (!err.ofStore) return [first];
+  return [first, storeRefusalLine2({ code, reason: err.reason, errno: err.errno },
+    { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: shellClause('chmod 600', path) })];
+}
+
 export async function runStoreMigrate(argv: readonly string[], io: StoreIo = defaultStoreIo(),
   chain: { migrations?: readonly Migration[]; current?: number } = {}): Promise<number> {
   // ARC-07-C31 slice 3 — resolved ONCE for this command and threaded into both `migrateStore` calls,
   // so the plan and the applied run cannot render two different shells in one invocation.
-  const cli = cliSpelling();
+  const platform = io.platform ?? process.platform;
+  const cli = cliSpelling(platform, io.env ?? process.env);
   const dryRun = argv.includes('--dry-run');
   const yes = argv.includes('--yes');
-  const path = storePath(io, cliSpelling());
+  const path = storePath(io, cli);
   if (path === null) return EXIT_FAILED;
+
+  const refused = (e: unknown): number => {
+    for (const line of migrateRefusalLines(e as StoreMigrationError, path, cli, platform)) io.error(`${line}\n`);
+    return EXIT_FAILED;
+  };
 
   let plan;
   try {
@@ -109,9 +134,7 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
     // Every refusal this can produce is a NAMED code with a remedy of its own, and printing the
     // code is what lets a user find it in TROUBLESHOOTING. A stack trace here would be the tool
     // telling a person their credential file crashed it.
-    const err = e as StoreMigrationError;
-    io.error(`${err.code ?? 'STORE_UNREADABLE'}: ${err.message}\n`);
-    return EXIT_FAILED;
+    return refused(e);
   }
 
   if (!plan.dryRun && !plan.migrated && plan.from === plan.to) {
@@ -143,9 +166,7 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
       + `${result.backup ? ` (backup ${maskPath(result.backup)})` : ''}\n`);
     return EXIT_OK;
   } catch (e) {
-    const err = e as StoreMigrationError;
-    io.error(`${err.code ?? 'STORE_UNREADABLE'}: ${err.message}\n`);
-    return EXIT_FAILED;
+    return refused(e);
   }
 }
 
