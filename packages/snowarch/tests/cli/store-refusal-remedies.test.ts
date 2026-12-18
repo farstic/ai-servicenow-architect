@@ -175,7 +175,7 @@ const FAMILIES: Family[] = [
       const r = await runImport({ path: legacy, yes: true }, t, { ...m.deps, home } as ManageDeps & { home: string });
       return { exit: r.exitCode, out: t.written(), aclCalls: m.acl.calls };
     } },
-  manage('instance list', 'Nothing changed', runList, {}),
+  manage('instance list', 'Nothing listed', runList, {}),
   manage('instance test', 'Nothing changed', runTest, { label: 'keep' }),
   manage('instance set-credentials', 'Nothing saved', runSetCredentials, { label: 'keep', username: 'new.user' }),
   manage('instance set-preset', 'Nothing saved', runSetPreset, { label: 'keep', preset: 'pdi-developer' }),

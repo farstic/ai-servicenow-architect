@@ -60,8 +60,11 @@ export interface StoreRefusalInput {
   errno?: string | undefined;
 }
 
-/** A command's own word for "it did not do what it was for", which its second line begins with. */
-export type StoreRefusalNothing = 'Nothing saved' | 'Nothing imported' | 'Nothing changed';
+/**
+ * A command's own word for "it did not do what it was for", which its second line begins with: `Nothing saved` (it would have saved), `Nothing imported`,
+ * `Nothing listed` for `list`, which never changes anything, and `Nothing changed` for `test` and `store migrate`.
+ */
+export type StoreRefusalNothing = 'Nothing saved' | 'Nothing imported' | 'Nothing changed' | 'Nothing listed';
 
 export interface StoreRefusalOptions {
   /** The store as a message shows it (masked: never an absolute path under a home folder). */

@@ -1562,7 +1562,7 @@ function openStore(deps: ManageDeps, options: ManageOptions = {}, nothing: Store
   const loaded = loadStore(path);
   if ('error' in loaded) {
     // ARC-09-C316 — the first line is the loader's, as it was, and the exit code is the usage code it always was; the second says what to do for
-    // this class (a command that only reads says "Nothing changed": it had nothing to save).
+    // this class (`list` says "Nothing listed" and `test` "Nothing changed": neither had anything to save, and `list` never changes anything).
     const platform = deps.platform ?? process.platform;
     const lines = storeRefusalLines(loaded.error, path, nothing, cliSpelling(platform, deps.env ?? process.env), platform);
     return { ok: false, message: lines.join('\n'), exitCode: EXIT_USAGE };
@@ -1595,7 +1595,7 @@ function audit(entry: CliAuditEntry): void {
 // ── list ──────────────────────────────────────────────────────────────────────────────────
 
 export function runList(options: ManageOptions, io: AddIo, deps: ManageDeps = {}): number {
-  const opened = openStore(deps, options, 'Nothing changed');
+  const opened = openStore(deps, options, 'Nothing listed');
   if (!opened.ok) { io.write(`${opened.message}\n`); return opened.exitCode; }
   if (options.verbose) io.write(`${verboseStoreLine(opened.opened.path)}\n`);
 

@@ -8,10 +8,11 @@
  * (masked), and `chmod` the clause that says where to run the command (`from the checkout run chmod 600 .local/instances.json`).
  *
  * Two families speak. The commands (`instance add`, `import`, `list`, `test`, `set-*`, `remove`, `store migrate`) print a line that begins with
- * their own word for "it did not do what it was for" (`Nothing saved`); the installer's step (B06) has its words in a clause, with no full stop,
+ * their own word for "it did not do what it was for" (`Nothing saved`, `Nothing imported`, `Nothing listed` for `list`, which never changes anything,
+ * and `Nothing changed` for `test` and `store migrate`); the installer's step (B06) has its words in a clause, with no full stop,
  * after a detail line that already says nothing was changed.
  */
-export type Nothing = 'Nothing saved' | 'Nothing imported' | 'Nothing changed';
+export type Nothing = 'Nothing saved' | 'Nothing imported' | 'Nothing changed' | 'Nothing listed';
 
 const passwords = (shown: string): string => `${shown} may hold saved passwords, so it was left as it is.`;
 

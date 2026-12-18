@@ -28,7 +28,7 @@ const W = refusalWords(CLI, SHOWN, CHMOD);
 const line2 = (error: StoreRefusalInput, nothing: Nothing = 'Nothing saved', platform = 'linux'): string =>
   storeRefusalLine2(error, { shown: SHOWN, nothing, cli: CLI, platform, chmod: CHMOD });
 
-const NOTHINGS: readonly Nothing[] = ['Nothing saved', 'Nothing imported', 'Nothing changed'];
+const NOTHINGS: readonly Nothing[] = ['Nothing saved', 'Nothing imported', 'Nothing changed', 'Nothing listed'];
 
 describe('ARC-09-C316 — the second line of a store refusal, class by class', () => {
   it('STORE_UNREADABLE, not JSON: restore a backup only if one is listed (only store migrate writes them), else move the file aside and add the instances again', () => {
