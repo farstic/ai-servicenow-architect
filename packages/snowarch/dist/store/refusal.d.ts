@@ -1,5 +1,19 @@
 /**
- * What the installer says when the store is there and does not load (ARC-09-C307), from code that cannot import the store.
+ * What is said when the store is there and does not load (ARC-09-C307, ARC-09-C316), from code that cannot import the store.
+ *
+ * A command that will not go on over such a store prints two lines. The FIRST is the loader's own sentence and its code. The SECOND says what to
+ * do for THAT class, and this module is where its words are, for the commands (`storeRefusalLine2`) and for the installer (`storeRefusalWords`):
+ *
+ *   a file that is not JSON         restore a backup if one is listed (only `store migrate` writes them), else move the file aside and add the instances again
+ *   a file this account cannot read  give this account read access; a backup is not the fix, and Windows is told no POSIX command
+ *   a read that failed otherwise     look at what is at the path (a folder, a link that points nowhere): a chmod there would do harm
+ *   a wrong shape                    correct the field the first line names, restore a backup if one is listed, or move the file aside
+ *   a mode that is too open          the chmod, which the first line holds
+ *   a schema from a newer release    upgrade
+ *   a schema from an older release   store migrate, which keeps a backup
+ *
+ * STORE_UNREADABLE is two problems with two remedies, and the loader says which in a field of its error (`reason`, and `errno` for a failed read),
+ * so nothing here matches a sentence. A caller that does not say gets the remedy this code has always had for a file that is not JSON.
  *
  * B06, the bootstrap's instance step, starts the instance wizard or reads an instance file, and both write the store. A store that is there
  * and does not load used to read as "no default instance" to it, and the wizard's save replaced the file. The step asks the server's own
@@ -19,16 +33,59 @@
  * and says it in its own words, but the name of the error is the package's to give.
  */
 export declare const NEWER_STORE_CODE = "STORE_SCHEMA_NEWER";
+/**
+ * Why a store could not be used, where its code alone does not say (ARC-09-C316): STORE_UNREADABLE is a text that is not JSON (`not-json`) or a
+ * file that could not be read (`cannot-read`, with the system's error code); `no-migration` is `store migrate` meeting a store older than the
+ * build with no migration for it (a chain with a gap: no shipped build has one).
+ */
+export type StoreRefusalReason = 'not-json' | 'cannot-read' | 'no-migration';
+/** What a caller of `storeRefusalWords` knows of the error beside its code: all optional, and all of it carried by the loader's error. */
+export interface StoreRefusalDetail {
+    reason?: StoreRefusalReason | undefined;
+    /** The system's error code of a failed read (`EACCES`). */
+    errno?: string | undefined;
+    /** `process.platform`, or what a test says it is: Windows is told no POSIX command. */
+    platform?: string | undefined;
+}
+/** The part of an error that decides the second line. */
+export interface StoreRefusalInput {
+    code: string;
+    reason?: StoreRefusalReason | undefined;
+    errno?: string | undefined;
+}
+/**
+ * A command's own word for "it did not do what it was for", which its second line begins with: `Nothing saved` (it would have saved), `Nothing imported`,
+ * `Nothing listed` for `list`, which never changes anything, and `Nothing changed` for `test` and `store migrate`.
+ */
+export type StoreRefusalNothing = 'Nothing saved' | 'Nothing imported' | 'Nothing changed' | 'Nothing listed';
+export interface StoreRefusalOptions {
+    /** The store as a message shows it (masked: never an absolute path under a home folder). */
+    shown: string;
+    nothing: StoreRefusalNothing;
+    /** The launcher as this platform spells it. */
+    cli: string;
+    /** `process.platform`, or what a test says it is. */
+    platform: string;
+    /** Where to run the chmod, as a clause: `from the checkout run chmod 600 .local/instances.json`. */
+    chmod: string;
+}
 export interface StoreRefusalWords {
     /** The store's own error, as the step names it. */
     code: string;
-    /** What is wrong with the file, to follow its name: `cannot be read as JSON`. */
+    /** What is wrong with the file, to follow its name: `cannot be read as JSON` (not JSON, or a code this does not know), `cannot be read` (a read that failed: permissions, a folder at the path). */
     what: string;
     /** What to do, in the step's own style (a clause, no full stop). */
     remedy: string;
 }
 /**
- * The words for one of the store's errors. `cli` is the launcher as this platform spells it and `file` the store as the step shows it
- * (`.local/instances.json`, relative: an absolute path names the account). A code this does not know is spoken of as a file that cannot be read.
+ * The SECOND line a command prints when it refuses a store that is there and does not load: its own word (`Nothing saved`), what happened to the
+ * file, and what to do for this class. `error` is the loader's, and `o.chmod` is the caller's own rendering of where to run the command (it knows
+ * the path: this module imports nothing).
  */
-export declare function storeRefusalWords(code: string, cli: string, file: string): StoreRefusalWords;
+export declare function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptions): string;
+/**
+ * The words for one of the store's errors, for the installer. `cli` is the launcher as this platform spells it and `file` the store as the step
+ * shows it (`.local/instances.json`, relative: an absolute path names the account). A code this does not know is spoken of as a file that cannot
+ * be read. Each remedy ends in how to run the step again, and has no full stop.
+ */
+export declare function storeRefusalWords(code: string, cli: string, file: string, detail?: StoreRefusalDetail): StoreRefusalWords;

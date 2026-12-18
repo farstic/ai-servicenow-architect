@@ -13,6 +13,7 @@
  */
 import { z } from 'zod';
 import { cliSpelling } from '../cli/tty.js';
+import type { StoreRefusalReason } from './refusal.js';
 
 export const STORE_VERSION = 1;
 
@@ -88,6 +89,13 @@ export interface StoreError {
   code: 'STORE_NOT_FOUND' | 'STORE_UNREADABLE' | 'STORE_SCHEMA_INVALID'
       | 'STORE_SCHEMA_OUTDATED' | 'STORE_SCHEMA_NEWER' | 'STORE_PERMISSIONS_TOO_OPEN';
   message: string;
+  /**
+   * STORE_UNREADABLE is two problems with two remedies (ARC-09-C316): the text is not JSON (`not-json`), or the file could not be read
+   * (`cannot-read`). The loader says which here, so that what is printed after its sentence never has to match the sentence.
+   */
+  reason?: Exclude<StoreRefusalReason, 'no-migration'>;
+  /** For `cannot-read`: the system's error code (`EACCES`), the one the message names. It tells a permissions problem from a folder at the path. */
+  errno?: string;
 }
 
 /**

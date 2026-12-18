@@ -94,14 +94,14 @@ export function loadStore(path) {
         text = readFileSync(path, 'utf8');
     }
     catch (e) {
-        return { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})` } };
+        return { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})`, reason: 'cannot-read', errno: errnoName(e) } };
     }
     let raw;
     try {
         raw = JSON.parse(text);
     }
     catch {
-        return { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} is not valid JSON` } };
+        return { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} is not valid JSON`, reason: 'not-json' } };
     }
     const parsed = parseStore(raw);
     if ('error' in parsed) {
@@ -124,14 +124,14 @@ export function openStoreForWrite(path) {
     catch (e) {
         if (e.code === 'ENOENT')
             return { state: 'new', store: { version: STORE_VERSION, instances: {} } };
-        return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})` } };
+        return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})`, reason: 'cannot-read', errno: errnoName(e) } };
     }
     const loaded = loadStore(path);
     if ('store' in loaded)
         return { state: 'loaded', store: loaded.store, ...(loaded.warning ? { warning: loaded.warning } : {}) };
     // `lstat` found something and the loader, which follows links, did not: a link that points nowhere.
     if (loaded.error.code === 'STORE_NOT_FOUND') {
-        return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (ENOENT)` } };
+        return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (ENOENT)`, reason: 'cannot-read', errno: 'ENOENT' } };
     }
     return { state: 'refused', error: loaded.error };
 }

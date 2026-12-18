@@ -4,6 +4,10 @@ export interface StoreIo {
     write(text: string): void;
     error(text: string): void;
     ask(prompt: string): Promise<string>;
+    /** ARC-09-C316 — `process.platform` when absent. A test says Windows from a mac, as `deps.platform` does for the instance commands. */
+    platform?: NodeJS.Platform;
+    /** The environment the launcher is spelled for (`cliSpelling` reads a Git Bash shell from it); `process.env` when absent. */
+    env?: NodeJS.ProcessEnv;
 }
 export declare const defaultStoreIo: () => StoreIo;
 export declare const NOTHING_CHANGED = "store: nothing changed";

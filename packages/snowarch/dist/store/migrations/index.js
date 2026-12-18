@@ -32,7 +32,7 @@ import { chmodSync, copyFileSync, existsSync, readFileSync, readdirSync, statSyn
 import { dirname, join } from 'node:path';
 import { STORE_VERSION } from '../schema.js';
 import { maskPath } from '../paths.js';
-import { saveStore } from '../index.js';
+import { errnoName, saveStore } from '../index.js';
 const isWindows = process.platform === 'win32';
 /**
  * The version this build reads and writes.
@@ -58,10 +58,24 @@ export const MIGRATIONS = [];
 export const SHIPPED_CHAIN_STARTS_AT = 1;
 export class StoreMigrationError extends Error {
     code;
-    constructor(code, message) {
+    /**
+     * ARC-09-C316 — the error is about the STORE FILE (it could not be read, is not JSON, has a version no build writes, is from a newer or an
+     * older release) and not about the migration chain or about a backup that is being restored. Only then does the command say what to do for
+     * that class on a second line: advice about moving the store aside would be wrong for a chain that is broken.
+     */
+    ofStore;
+    /** Why a STORE_UNREADABLE store could not be used, as the loader says it: not JSON, or a read that failed (with `errno`). */
+    reason;
+    errno;
+    constructor(code, message, about = {}) {
         super(message);
         this.name = 'StoreMigrationError';
         this.code = code;
+        this.ofStore = about.ofStore === true;
+        if (about.reason !== undefined)
+            this.reason = about.reason;
+        if (about.errno !== undefined)
+            this.errno = about.errno;
     }
 }
 /**
@@ -156,25 +170,34 @@ export function migrateStore(path, { backup = true, dryRun = false, migrations =
     if (!existsSync(path)) {
         throw new StoreMigrationError('STORE_NOT_FOUND', `store not found: ${shown}`);
     }
+    // ARC-09-C316 — a store this account cannot read goes through the loader's error: its code, the loader's sentence (`<path> cannot be read (EACCES)`)
+    // and its errno, which the command's second line is chosen by. This read used to be outside the `try`, and a failed one printed the system's own
+    // sentence, `EACCES: EACCES: permission denied, open '<absolute path>'`, with the account's folder in it and no remedy.
+    let text;
+    try {
+        text = readFileSync(path, 'utf8');
+    }
+    catch (e) {
+        throw new StoreMigrationError('STORE_UNREADABLE', `${shown} cannot be read (${errnoName(e)})`, { ofStore: true, reason: 'cannot-read', errno: errnoName(e) });
+    }
     let raw;
-    const text = readFileSync(path, 'utf8');
     try {
         raw = JSON.parse(text);
     }
     catch {
         // The parse error's own message is not repeated: it names an offset, which sends a reader
         // into a credential file with an editor. The remedy is a backup, and `store backups` lists them.
-        throw new StoreMigrationError('STORE_UNREADABLE', `${shown} is not valid JSON — restore a backup (${cli} store backups)`);
+        throw new StoreMigrationError('STORE_UNREADABLE', `${shown} is not valid JSON — restore a backup (${cli} store backups)`, { ofStore: true, reason: 'not-json' });
     }
     const from = raw?.version;
     if (typeof from !== 'number' || !Number.isInteger(from) || from < 1) {
-        throw new StoreMigrationError('STORE_SCHEMA_INVALID', `${shown}: version must be a positive integer, not ${JSON.stringify(from)}`);
+        throw new StoreMigrationError('STORE_SCHEMA_INVALID', `${shown}: version must be a positive integer, not ${JSON.stringify(from)}`, { ofStore: true });
     }
     if (from === current)
         return { migrated: false, from, to: current, steps: [] };
     if (from > current) {
         throw new StoreMigrationError('STORE_SCHEMA_NEWER', `store schema ${from} is newer than this server supports (${current}) — run ${cli} upgrade, `
-            + `or restore a backup (${cli} store backups)`);
+            + `or restore a backup (${cli} store backups)`, { ofStore: true });
     }
     const pending = migrations.filter((m) => m.from >= from);
     const problems = checkRegistry(migrations, current);
@@ -182,7 +205,7 @@ export function migrateStore(path, { backup = true, dryRun = false, migrations =
         throw new StoreMigrationError('STORE_SCHEMA_INVALID', `the migration registry is not usable: ${problems.join('; ')}`);
     }
     if (pending.length === 0 || pending[0].from !== from) {
-        throw new StoreMigrationError('STORE_SCHEMA_OUTDATED', `${shown} is schema ${from}, and this build has no migration from it to ${current}`);
+        throw new StoreMigrationError('STORE_SCHEMA_OUTDATED', `${shown} is schema ${from}, and this build has no migration from it to ${current}`, { ofStore: true, reason: 'no-migration' });
     }
     const steps = pending.map((m) => `${m.from}→${m.to} ${m.describe}`);
     if (dryRun)

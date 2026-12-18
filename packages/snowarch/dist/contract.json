@@ -426,7 +426,7 @@
     {
       "code": "STORE_SCHEMA_INVALID",
       "meaning": "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.",
-      "remedy": "the message names the field path; correct it in the store",
+      "remedy": "the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one (`store restore` with its file name), or move the file aside and add the instances again",
       "showInRule": false
     },
     {
@@ -446,7 +446,7 @@
     {
       "code": "STORE_UNREADABLE",
       "meaning": "The store file is there and cannot be used as a store: either it is not valid JSON, or the file cannot be read at all. The message says which: `<path> is not valid JSON`, or `<path> cannot be read (<error code>)` with the operating system's own error code, for example `EACCES`. It never quotes what the file held.",
-      "remedy": "restore a backup (the `store backups` command lists them), or ask for help; moving the file aside starts an empty store, and no command that adds an instance saves over a store that cannot be read",
+      "remedy": "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` writes them; `store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says `cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns it; on Windows ask the owner or an administrator), and a backup is not the fix; a failed read that is not a permission error (`EISDIR`, `ENOENT`) means something else is at that path. No command that adds an instance saves over a store that cannot be read",
       "command": "<cli> store backups",
       "showInRule": false
     },
