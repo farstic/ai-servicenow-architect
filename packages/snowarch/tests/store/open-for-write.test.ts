@@ -21,24 +21,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { errnoName, loadStore, maskPath, openStoreForWrite, saveStore } from '../../src/store/index.js';
-import { NEWER_STORE_CODE, storeRefusalWords } from '../../src/store/refusal.js';
+import { NEWER_STORE_CODE, storeRefusalWords, type StoreRefusalDetail } from '../../src/store/refusal.js';
 import type { Store } from '../../src/store/schema.js';
 import { cliSpelling } from '../../src/cli/tty.js';
 import { removeTempDir, trackTempDir } from '../helpers/server-child.js';
 import {
   IS_ROOT, IS_WINDOWS, PLANTS, SECRET_LIKE, STORED_PASSWORD, canPlant, look, plant, release, validStore,
 } from '../helpers/broken-stores.js';
+import { installerWords } from '../helpers/refusal-words.js';
 
 /** The launcher as this platform spells it (read once, at module level, as every test that quotes one does). */
 const CLI = cliSpelling();
 /** What the installer's step tells a person to do, by the store's error: the words are the architect's (2026-11-22); the launcher is this platform's. */
 const FILE = join('.local', 'instances.json');
-const REMEDY = {
-  backup: `restore a backup (${CLI} store backups lists them) and run ${CLI} mode live again, or ask for help; moving the file aside starts an empty store`,
-  open: `run chmod 600 ${FILE} (from the checkout), then run ${CLI} mode live again`,
-  newer: `run ${CLI} upgrade, then run ${CLI} mode live again`,
-  older: `run ${CLI} store migrate, then run ${CLI} mode live again`,
-};
+const W = installerWords(CLI, FILE);
 
 let dir: string;
 let path: string;
@@ -74,7 +70,7 @@ describe('a path with nothing at it is a new store, and only that is', () => {
     symlinkSync(join(dir, 'gone.json'), path);
     const opened = openStoreForWrite(path);
     expect(opened.state).toBe('refused');
-    expect(opened).toMatchObject({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (ENOENT)` } });
+    expect(opened).toMatchObject({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (ENOENT)`, reason: 'cannot-read', errno: 'ENOENT' } });
   });
 
   it.skipIf(IS_WINDOWS || IS_ROOT)('a folder that cannot be searched hides whatever is in it: refused, not "no store" (skipped on Windows: modes are ACL-inherited; skipped as root: root searches it)', () => {
@@ -86,7 +82,7 @@ describe('a path with nothing at it is a new store, and only that is', () => {
     try {
       const opened = openStoreForWrite(inside);
       expect(opened.state).toBe('refused');
-      expect(opened).toMatchObject({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(inside)} cannot be read (EACCES)` } });
+      expect(opened).toMatchObject({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(inside)} cannot be read (EACCES)`, reason: 'cannot-read', errno: 'EACCES' } });
     } finally { chmodSync(sealed, 0o700); }
   });
 
@@ -94,7 +90,7 @@ describe('a path with nothing at it is a new store, and only that is', () => {
     writeFileSync(join(dir, 'file'), 'x');
     const opened = openStoreForWrite(join(dir, 'file', 'instances.json'));
     expect(opened.state).toBe('refused');
-    expect(opened).toMatchObject({ error: { code: 'STORE_UNREADABLE' } });
+    expect(opened).toMatchObject({ error: { code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'ENOTDIR' } });
   });
 });
 
@@ -117,7 +113,7 @@ describe('the loader\'s STORE_UNREADABLE carries no content of the file and no r
   it('a file that is not JSON: `<path> is not valid JSON`, and nothing the file said', () => {
     plant(path, PLANTS[0]!);
     const loaded = loadStore(path);
-    expect(loaded).toEqual({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} is not valid JSON` } });
+    expect(loaded).toEqual({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} is not valid JSON`, reason: 'not-json' } });
     // The old message was `<path>: Unexpected token 's', "sk-live-q7Zr…" is not valid JSON`, or `… in JSON at position 83`.
     expect(JSON.stringify(loaded)).not.toContain(SECRET_LIKE.slice(0, 6));
     expect(JSON.stringify(loaded)).not.toMatch(/position|Unexpected|Expected|line \d+ column/);
@@ -126,7 +122,7 @@ describe('the loader\'s STORE_UNREADABLE carries no content of the file and no r
   it.skipIf(IS_WINDOWS || IS_ROOT)('a file that cannot be read: `<path> cannot be read (EACCES)`, the code and nothing else (skipped on Windows: modes are ACL-inherited; skipped as root)', () => {
     plant(path, PLANTS[1]!);
     const loaded = loadStore(path);
-    expect(loaded).toEqual({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (EACCES)` } });
+    expect(loaded).toEqual({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (EACCES)`, reason: 'cannot-read', errno: 'EACCES' } });
     // The old message ended in `open '<absolute path>'`: the path, unmasked, a second time.
     const message = (loaded as { error: { message: string } }).error.message;
     expect(message.split(path).length - 1).toBeLessThanOrEqual(1);
@@ -137,13 +133,14 @@ describe('the loader\'s STORE_UNREADABLE carries no content of the file and no r
     mkdirSync(path);
     if (!IS_WINDOWS) chmodSync(path, 0o700);
     const loaded = loadStore(path);
-    expect(loaded).toMatchObject({ error: { code: 'STORE_UNREADABLE' } });
+    expect(loaded).toMatchObject({ error: { code: 'STORE_UNREADABLE', reason: 'cannot-read' } });
     expect((loaded as { error: { message: string } }).error.message).toMatch(/^.* cannot be read \((EISDIR|EPERM|EACCES)\)$/);
+    expect((loaded as { error: { errno: string } }).error.errno).toMatch(/^(EISDIR|EPERM|EACCES)$/);
   });
 
   it('a file that is empty is not JSON either, and says the same', () => {
     writeFileSync(path, '', { mode: 0o600 });
-    expect(loadStore(path)).toEqual({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} is not valid JSON` } });
+    expect(loadStore(path)).toEqual({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} is not valid JSON`, reason: 'not-json' } });
   });
 
   it('the errno code is all that is said of a failed read: a code, never the system\'s sentence, never anything that is not a code', () => {
@@ -192,18 +189,40 @@ describe('opening for a write is a read, and only a read', () => {
 
 describe('the words B06 uses, which cannot import the store: the package\'s names and sentences, from a module that imports nothing', () => {
   it('its words: one for each of the store\'s errors, relative to the checkout, with the launcher it was given, and no full stop', () => {
-    const words = (code: string) => storeRefusalWords(code, CLI, FILE);
-    expect(words('STORE_UNREADABLE')).toEqual({ code: 'STORE_UNREADABLE', what: 'cannot be read as JSON', remedy: REMEDY.backup });
-    expect(words('STORE_SCHEMA_INVALID')).toEqual({ code: 'STORE_SCHEMA_INVALID', what: 'is not a store this release understands', remedy: REMEDY.backup });
-    expect(words('STORE_PERMISSIONS_TOO_OPEN').remedy).toBe(REMEDY.open);
-    expect(words('STORE_SCHEMA_NEWER').remedy).toBe(REMEDY.newer);
-    expect(words('STORE_SCHEMA_OUTDATED').remedy).toBe(REMEDY.older);
+    const words = (code: string, detail?: StoreRefusalDetail) => storeRefusalWords(code, CLI, FILE, detail);
+    // A store that is not JSON, and a store this account cannot read, are two problems with two remedies (ARC-09-C316); a caller that does not say which gets the first.
+    expect(words('STORE_UNREADABLE')).toEqual({ code: 'STORE_UNREADABLE', what: 'cannot be read as JSON', remedy: W.notJson });
+    expect(words('STORE_UNREADABLE', { reason: 'not-json' }).remedy).toBe(W.notJson);
+    expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EACCES', platform: 'linux' }).remedy).toBe(W.cannotRead);
+    expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EPERM', platform: 'darwin' }).remedy).toBe(W.cannotRead);
+    expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EACCES', platform: 'win32' }).remedy).toBe(W.cannotReadWindows);
+    expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EISDIR', platform: 'linux' }).remedy).toBe(W.cannotReadOther('EISDIR'));
+    expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'ENOENT', platform: 'win32' }).remedy).toBe(W.cannotReadOther('ENOENT'));
+    expect(words('STORE_SCHEMA_INVALID')).toEqual({ code: 'STORE_SCHEMA_INVALID', what: 'is not a store this release understands', remedy: W.invalid });
+    expect(words('STORE_PERMISSIONS_TOO_OPEN').remedy).toBe(W.tooOpen);
+    expect(words('STORE_SCHEMA_NEWER').remedy).toBe(W.newer);
+    expect(words('STORE_SCHEMA_OUTDATED').remedy).toBe(W.outdated);
     expect(words('SOMETHING_ELSE').code).toBe('STORE_UNREADABLE');
     expect(NEWER_STORE_CODE).toBe('STORE_SCHEMA_NEWER');          // B06 reads the version out of the file itself, and takes the name of the error from here
-    for (const code of ['STORE_UNREADABLE', 'STORE_SCHEMA_INVALID', 'STORE_PERMISSIONS_TOO_OPEN', 'STORE_SCHEMA_NEWER', 'STORE_SCHEMA_OUTDATED']) {
-      expect(words(code).remedy.endsWith('.'), code).toBe(false);
-      expect(JSON.stringify(words(code)), code).not.toMatch(/\/Users\/|[A-Z]:\\\\/);
+    const every: [string, StoreRefusalDetail | undefined][] = [
+      ['STORE_UNREADABLE', undefined], ['STORE_UNREADABLE', { reason: 'not-json' }],
+      ['STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EACCES', platform: 'linux' }], ['STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EACCES', platform: 'win32' }],
+      ['STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EISDIR', platform: 'linux' }],
+      ['STORE_SCHEMA_INVALID', undefined], ['STORE_PERMISSIONS_TOO_OPEN', undefined], ['STORE_SCHEMA_NEWER', undefined], ['STORE_SCHEMA_OUTDATED', undefined],
+    ];
+    for (const [code, detail] of every) {
+      const label = `${code} ${JSON.stringify(detail ?? {})}`;
+      expect(words(code, detail).remedy.endsWith('.'), label).toBe(false);
+      expect(JSON.stringify(words(code, detail)), label).not.toMatch(/\/Users\/|[A-Z]:\\\\/);
     }
+  });
+
+  it('on Windows an unreadable store is told no POSIX command, whatever the read failed with', () => {
+    for (const errno of ['EACCES', 'EPERM', 'EISDIR', 'ENOENT']) {
+      const remedy = storeRefusalWords('STORE_UNREADABLE', CLI, FILE, { reason: 'cannot-read', errno, platform: 'win32' }).remedy;
+      expect(remedy, errno).not.toMatch(/chmod|chown|\bsudo\b/);
+    }
+    expect(storeRefusalWords('STORE_UNREADABLE', CLI, FILE, { reason: 'not-json', platform: 'win32' }).remedy).not.toMatch(/chmod|chown|\bsudo\b/);
   });
 
   it('the module imports nothing at all: B06 answers where there is no node_modules (a design-only checkout that has a store)', () => {
