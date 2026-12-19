@@ -98,8 +98,8 @@ test('E-12 fails a corpus that is present but missing a root file, and names it'
 });
 
 test('E-12 names every missing root file, not just the first', async (t) => {
-  const r = await run(t, 'E-12', { status: { rootMissing: ['LICENSE', 'llms.txt', 'legal'] } });
-  for (const f of ['LICENSE', 'llms.txt', 'legal']) assert.match(r.detail, new RegExp(f));
+  const r = await run(t, 'E-12', { status: { rootMissing: ['LICENSE', 'llms.txt', '.gitignore'] } });
+  for (const f of ['LICENSE', 'llms.txt', '.gitignore']) assert.match(r.detail, new RegExp(f.replace('.', '\\.')));
 });
 
 test('E-12 on a complete corpus says how many root entries it checked', async (t) => {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALWAYS_DIRS, ATTRIBUTION } from '../tools/snowarch/lib/docs/sync.mjs';
+import { ALWAYS_DIRS, ATTRIBUTION, ROOT_FILES } from '../tools/snowarch/lib/docs/sync.mjs';
 
 /**
  * Attribution and the figures that go with it.
@@ -67,10 +67,11 @@ test('the install figures are attributed to a measurement, not asserted from now
 test('NOTICE claims only what the checkout enforces', () => {
   const notice = read('NOTICE');
   assert.match(notice, /preserved in every checkout, sparse or full/);
-  // The claim names LICENSE and legal/. `legal/` is a root DIRECTORY, which cone mode does not
-  // materialise — so the claim is only true because the recipe carries it and the completeness
-  // check fails without it. That is what makes this assertion worth having.
-  assert.ok(ALWAYS_DIRS.includes('legal'), 'legal/ is not carried, so the NOTICE claim is false');
+  // What is claimed for every checkout is the corpus's own LICENSE, a root FILE: cone mode materialises it and the completeness
+  // check fails without it, both through ROOT_FILES. A root DIRECTORY would be carried only by name, because cone mode leaves it
+  // out, so every one the checkout carries must be one NOTICE claims. There is none since 92a1e74, when upstream removed `legal/`.
+  assert.ok(ROOT_FILES.includes('LICENSE'), 'LICENSE is not required of a checkout, so the NOTICE claim is false');
+  for (const d of ALWAYS_DIRS) assert.ok(notice.includes(`${d}/`), `${d}/ is carried, and NOTICE does not claim it`);
   assert.match(read('tools/snowarch/lib/docs/sync.mjs'), /const missingRoot = \[\.\.\.ROOT_FILES, \.\.\.ALWAYS_DIRS\]/);
 });
 

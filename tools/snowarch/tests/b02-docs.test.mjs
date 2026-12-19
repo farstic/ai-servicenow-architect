@@ -146,8 +146,9 @@ test('AC 2 — --docs full checks out every area of the pin and records the mode
   for (const area of AREAS) {
     assert.ok(existsSync(join(w.root, CORPUS_DIR, ...area.split('/'))), `${area} is missing`);
   }
-  // Full is not sparse: the cone is gone, so a path outside the listed areas is present too.
-  assert.ok(existsSync(join(w.root, CORPUS_DIR, 'legal')));
+  // Full is not sparse: the cone is gone, so a path outside the listed areas is present too (the area above), and the corpus's
+  // own LICENSE, which NOTICE claims for every checkout, is in this one.
+  assert.ok(existsSync(join(w.root, CORPUS_DIR, 'LICENSE')), 'the corpus LICENSE is missing');
 });
 
 test('AC 3 — skip touches no network, and the corpus is then MISSING to the doctor', async () => {

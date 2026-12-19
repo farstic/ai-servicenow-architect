@@ -163,9 +163,9 @@ Four artefacts, and the design is which of them may disagree with which.
 
 - `docs.pin` **==** the gitlink. They diverge only while a bump is staged; `docs status` prints
   `(staged)` for exactly that window instead of MISMATCH.
-- the cone **==** the areas file **plus `legal/`**. `legal/` is neither an area nor a root file, so
-  cone mode leaves it out — the recipe names it and the completeness check enforces it, because
-  NOTICE claims it is in every checkout and a claim nothing checks is a claim that decays.
+- the cone **==** the areas file **plus `ALWAYS_DIRS`**, which is empty since 92a1e74 (upstream removed
+  `legal/`). A root directory the checkout must carry is named there, because cone mode leaves it out;
+  the root files, `LICENSE` among them, are checked by `checkCompleteness` and by doctor's E-12.
 - **dead citations == 0.** A citation upstream removed is the corpus saying a skill is now wrong about
   the platform. Never fixed by deleting the citation.
 - **an absent corpus is a FAIL, never a skip** — the script this replaced exited 0 with the corpus
@@ -228,7 +228,7 @@ checkout.
 
 ```sh
 { [ -e vendor/ServiceNowDocs/.git ] || git clone --filter=blob:none --no-checkout --depth 1 --sparse --branch australia https://github.com/ServiceNow/ServiceNowDocs.git vendor/ServiceNowDocs ; } && \
-git -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-xanadu-australia markdown/employee-service-management markdown/financial-services-operations markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/servicenow-platform legal && \
+git -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-xanadu-australia markdown/employee-service-management markdown/financial-services-operations markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/servicenow-platform && \
 git -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000742aef09a1af && \
 git -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af && \
 { git submodule absorbgitdirs vendor/ServiceNowDocs || true ; } && \

@@ -146,8 +146,8 @@ check(status.sparse === shape, `sparse mode is ${status.sparse}, expected ${shap
 check(status.areasMissing.length === 0, `areas missing: ${status.areasMissing.join(', ')}`);
 check(status.sizeBytes <= CAP_BYTES,
   `${megabytes(status.sizeBytes)} MB exceeds the ${megabytes(CAP_BYTES)} MB cap`);
-// The NOTICE claim, on a real checkout on every OS — not only in a fixture.
-for (const p of ['LICENSE', 'legal']) check(existsSync(join(corpus, p)), `${p} is missing from the checkout`);
+// The NOTICE claim, on a real checkout on every OS — not only in a fixture: the corpus's own LICENSE is in it.
+for (const p of ['LICENSE']) check(existsSync(join(corpus, p)), `${p} is missing from the checkout`);
 
 let tree = null;
 if (WHOLE) {

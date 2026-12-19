@@ -70,10 +70,8 @@ function buildUpstream(dir) {
     mkdirSync(join(src, ...a.split('/')), { recursive: true });
     writeFileSync(join(src, ...a.split('/'), 'index.md'), `# ${a}\n`);
   }
-  // `legal/` mirrors the real corpus: a root-level DIRECTORY that cone mode would not materialise,
-  // which is why the recipe names it and the completeness check enforces it (ARC-03-S10).
-  mkdirSync(join(src, 'legal'), { recursive: true });
-  writeFileSync(join(src, 'legal', 'README.md'), '# Legal Information\n');
+  // No `legal/`: the real corpus has none since 92a1e74, and nothing requires one (`ALWAYS_DIRS` is empty). The two commits
+  // that carry the move, `withLegal` and `legalGone`, are further down.
   writeFileSync(join(src, 'markdown/alpha', LONG_NAME), '# long\n');
   git(['add', '-A'], src);
   git(['commit', '-qm', 'first'], src);
@@ -116,11 +114,26 @@ function buildUpstream(dir) {
   git(['branch', 'behind', `${pin}~1`], src);
   const behind = git(['rev-parse', 'behind'], src).trim();
 
+  // The move of 92a1e74, as two commits of one branch: upstream once carried a root-level `legal/` folder (`withLegal`), then
+  // removed it and replaced LICENSE (`legalGone`). Every other commit here has the shape of the corpus now, with no `legal/`;
+  // these two let a test sync an install ACROSS the move, which is what an upgrade from an older release does.
+  git(['checkout', '-q', '-b', 'legal-gone', tip], src);
+  mkdirSync(join(src, 'legal'), { recursive: true });
+  writeFileSync(join(src, 'legal', 'README.md'), '# Legal Information\n');
+  git(['add', '-A'], src);
+  git(['commit', '-qm', 'upstream carried a legal/ folder'], src);
+  const withLegal = git(['rev-parse', 'HEAD'], src).trim();
+  git(['rm', '-q', '-r', 'legal'], src);
+  writeFileSync(join(src, 'LICENSE'), '# fixture LICENSE, replaced\n');
+  git(['add', '-A'], src);
+  git(['commit', '-qm', 'upstream removed legal/ and replaced LICENSE'], src);
+  const legalGone = git(['rev-parse', 'HEAD'], src).trim();
+
   git(['checkout', '-q', 'australia'], src);
 
   const bare = join(dir, 'upstream.git');
   git(['clone', '-q', '--bare', src, bare], dir);
-  return { bare, pin, tip, deletesCited, behind, zurichTip };
+  return { bare, pin, tip, deletesCited, behind, zurichTip, withLegal, legalGone };
 }
 
 /** The path the fixture's citing skill points at, and which `deletes-cited` removes. */
