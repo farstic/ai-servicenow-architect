@@ -105,10 +105,12 @@ one figure of the corpus to the corpus. What no test can read, its prose, is rea
 
 **A corpus without a `legal/` folder is complete.** Upstream removed the corpus's `legal/` folder at the 92a1e74 pin, and the completeness check had
 named it: `docs sync` failed on a whole corpus with a missing root entry, `./snowarch doctor` said E-12 "the corpus is on disk but incomplete — missing legal" with
-`docs sync` as the remedy, which cannot restore a folder upstream no longer has, and docs-real failed on every cell. The checkout now requires the corpus's root
+`docs sync` as the remedy, which cannot restore a folder upstream no longer has, and docs-real would have failed on every cell, since its `assert-docs.mjs` asked the checkout for `legal`. The checkout now requires the corpus's root
 files, `LICENSE` among them, and no folder (`ALWAYS_DIRS` in `tools/snowarch/lib/docs/sync.mjs` is empty). An install that has the folder syncs to the new pin: the
 folder goes with the checkout, `docs status` reports the corpus complete, and a second run does nothing. The line that ends `docs sync` is `docs: ServiceNow
 product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`, and `NOTICE`, `LICENSING.md` and the user guide describe the corpus by its own `LICENSE`.
+
+**A known limit of 2.2.6 and earlier: `docs sync --upstream` over a corpus that has no `legal/`.** Those releases ask the corpus for a `legal/` folder, which upstream removed at the 92a1e74 pin, and `docs sync --upstream` (the maintainer refresh, which the distribution's CLI carries) does not check completeness. On a family tip from 92a1e74 on it is not refused and nothing is restored: it moves the checkout and the pin and prints its report, and afterwards `./snowarch doctor` says E-12 (the corpus is on disk but incomplete, missing legal) and `./snowarch docs sync` prints `INCOMPLETE: missing root path(s): legal` and exits 1, and neither can restore a folder upstream no longer has. Upgrade to 2.2.7 first: it asks the corpus for its `LICENSE` and no folder. A release's own pin is not affected, and neither is an upgrade.
 
 ### Added
 
