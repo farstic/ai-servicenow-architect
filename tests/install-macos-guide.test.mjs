@@ -42,6 +42,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { loadavg } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
@@ -1129,9 +1130,33 @@ function deviceOf(image) {
   return (attachedEntry(image)?.['system-entities'] ?? []).map((entity) => entity['dev-entry']).find((dev) => /^\/dev\/disk\d+$/.test(dev ?? '')) ?? null;
 }
 
-/** Lets go of what a case attached: `images` are the files, `mounts` the folders they were mounted on. */
+/**
+ * Lets go of what a case attached: `images` are the files, `mounts` the folders they were mounted on. BY DEVICE first, found from the image's path with `hdiutil info`: the path is
+ * there for as long as the image is attached, and the mount folder is not (a volume unmounted by something else takes it with it, and `hdiutil detach <folder>` then answers "No such
+ * file or directory" and leaves the image). By the folder after that, for what `hdiutil info` could not say.
+ */
 function letGoOfImages(images, mounts) {
+  for (const image of images) {
+    const device = deviceOf(image);
+    if (device) spawnSync('hdiutil', ['detach', '-force', device], { stdio: 'ignore' });
+  }
   for (const mount of mounts) spawnSync('hdiutil', ['detach', '-force', mount], { stdio: 'ignore' });
+}
+
+/**
+ * What a failed detach needs to be diagnosed, as text for the failure's message: whether the mount folder is still there, whether the system still lists it as a mount, and the entry
+ * of the image in `hdiutil info`. With these the next failure says who took the volume: a folder that is gone and no mount line, with the image still listed, is a volume that was
+ * unmounted from outside. It never throws, so that it cannot hide the failure it describes.
+ */
+function detachEvidence(image, mount) {
+  try {
+    const real = join(realOrSame(dirname(mount)), basename(mount));   // `mount` prints real paths (/private/var/...), where a temporary home is spelled /var/...
+    const listed = (spawnSync('mount', { encoding: 'utf8' }).stdout ?? '').split('\n').filter((line) => line.includes(` on ${real} (`));
+    const entry = attachedEntry(image);
+    const shown = entry === null ? 'the image is not listed'
+      : JSON.stringify({ image: entry['image-path'], entities: (entry['system-entities'] ?? []).map((e) => ({ dev: e['dev-entry'], hint: e['content-hint'], mount: e['mount-point'] ?? null })) });
+    return `\n  the mount folder ${existsSync(mount) ? 'is there' : 'is gone'}; mount ${listed.length > 0 ? `lists it: ${listed.join(' | ')}` : 'does not list it'}; hdiutil info: ${shown}; load ${loadavg().map((n) => n.toFixed(1)).join(' ')}`;
+  } catch (error) { return `\n  (the evidence could not be gathered: ${error.message})`; }
 }
 
 test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and the messages of its table are the tools\' own', DARWIN, async (t) => {
@@ -1176,7 +1201,7 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
       if (detached.status === 0) { if (attempt > 1) t.diagnostic(`${detach} needed ${attempt} tries: ${detached.stderr}`); break; }
       await new Promise((resolveWait) => { setTimeout(resolveWait, 500); });
     }
-    assert.equal(detached.status, 0, `${detach}: ${detached.stderr}`);
+    assert.equal(detached.status, 0, detached.status === 0 ? '' : `${detach}: ${detached.stderr}${detachEvidence(join(dl, image), join(dl, mount))}`);
     assert.equal(detached.stdout + detached.stderr, '', 'the page says the detach prints nothing when it works');
     assert.equal(existsSync(join(dl, mount)), false, 'the mount folder is still there after the detach');
   }
@@ -1236,6 +1261,25 @@ test('ARC-09-C300 — the hook that lets go of the images lets go of one whose v
   letGoOfImages([image], [mount]);
 
   assert.equal(deviceOf(image), null, 'the hook left the image attached: its volume was unmounted, and nothing was left to detach it by but its device');
+});
+
+test('ARC-09-C300 — a detach that fails says what the system shows: the mount folder, the mount lines and the entry of the image, and it names the state of a volume unmounted from outside', DARWIN, (t) => {
+  const { image, mount } = attachedStandIn(t);
+  const whileMounted = detachEvidence(image, mount);
+  assert.match(whileMounted, /the mount folder is there; mount lists it: .* on .*mnt-stand-in \(/, `a volume that is mounted is not described as mounted: ${whileMounted}`);
+  assert.ok(whileMounted.includes(deviceOf(image)), `the entry of the image is not in the evidence: ${whileMounted}`);
+
+  const unmounted = spawnSync('diskutil', ['unmount', mount], { encoding: 'utf8' });
+  assert.equal(unmounted.status, 0, `${unmounted.stdout}${unmounted.stderr}`);
+  const afterwards = detachEvidence(image, mount);
+  // The state a failed run met: `mount` does not list it (and its folder was gone), and `hdiutil info` still lists the image, with its device and no mount point.
+  assert.match(afterwards, /the mount folder (is gone|is there); mount does not list it; hdiutil info: \{"image":/, `the state of an unmounted volume is not described: ${afterwards}`);
+  assert.ok(afterwards.includes(deviceOf(image)) && afterwards.includes('"mount":null'), `the image's entry has no device, or shows a mount point: ${afterwards}`);
+
+  letGoOfImages([image], [mount]);
+  assert.match(detachEvidence(image, mount), /hdiutil info: the image is not listed/, 'the evidence of an image that was let go of still lists it');
+  // and it cannot throw, whatever it is asked about
+  assert.equal(typeof detachEvidence(join(mount, 'no', 'such', 'image.dmg'), join(mount, 'no', 'such', 'folder')), 'string');
 });
 
 // ───────────────────────────── the first run on a Mac (19 November 2026): Step 1 and Step 2 ─────────────────────────────
