@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALWAYS_DIRS, ATTRIBUTION, ROOT_FILES } from '../tools/snowarch/lib/docs/sync.mjs';
@@ -22,6 +22,20 @@ test('the attribution string is one constant, and the README repeats it exactly'
   assert.equal(ATTRIBUTION,
     'docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE');
   assert.ok(read('README.md').includes(ATTRIBUTION), 'the README does not carry the exact line');
+});
+
+test('every page that shows the printed docs line shows the current one', () => {
+  // The line is shown on example screens as well as in the sentences about it, and a screen is the place that goes stale: the macOS guide
+  // and its page kept the old line through the commit that moved it everywhere else. Found by reading every occurrence, so this does.
+  // docs/CHANGELOG.md is history and shows the lines the releases printed; the plans and spikes are not pages.
+  const files = ['README.md', ...readdirSync(join(root, 'docs')).filter((f) => /\.(md|html)$/.test(f) && f !== 'CHANGELOG.md').map((f) => `docs/${f}`)];
+  const shown = [];
+  for (const rel of files) {
+    for (const m of read(rel).matchAll(/docs: ServiceNow product documentation[^\n`"\\]*/g)) shown.push([rel, m[0]]);
+  }
+  // the control: the README and its tail, the architecture page, the two macOS guides and the user guide show it, so a scan that finds fewer is not scanning
+  assert.ok(shown.length >= 6, `only ${shown.length} places show the line: ${shown.map(([rel]) => rel).join(', ')}`);
+  for (const [rel, text] of shown) assert.equal(text, ATTRIBUTION, `${rel} shows a docs line that is not the current one`);
 });
 
 test('sync prints it on success, --quiet suppresses it, --json never carries it', () => {

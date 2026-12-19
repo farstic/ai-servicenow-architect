@@ -704,7 +704,7 @@ release manifest: v2.2.5 fetched (473 files)
 [docs] sparse disable (full mode) … 0.0 s
 [docs] checkout --detach 92a1e74 … 42.0 s
 [docs] 45.3 s · pin 92a1e74 · full · complete
-docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE
+docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE
 [docs] names index … 28.8 s · 76,558 names · 52,041 pages · coverage full
 [docs] 52,048 files · 297 MB working tree
 citations: checked: 609 | dead: 0
