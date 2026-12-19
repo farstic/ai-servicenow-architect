@@ -70,8 +70,9 @@ function buildUpstream(dir) {
     mkdirSync(join(src, ...a.split('/')), { recursive: true });
     writeFileSync(join(src, ...a.split('/'), 'index.md'), `# ${a}\n`);
   }
-  // `legal/` mirrors the real corpus: a root-level DIRECTORY that cone mode would not materialise,
-  // which is why the recipe names it and the completeness check enforces it (ARC-03-S10).
+  // `legal/` is the corpus as it was until 92a1e74: a root-level DIRECTORY that cone mode would not materialise. The releases before this one name it in
+  // their cone and require it of every checkout (ARC-03-S10), and the upgrade harness installs those releases against this fixture, so the default
+  // pin has it. The corpus now has none, and nothing requires one (`ALWAYS_DIRS` is empty): `legalGone`, further down, is that shape.
   mkdirSync(join(src, 'legal'), { recursive: true });
   writeFileSync(join(src, 'legal', 'README.md'), '# Legal Information\n');
   writeFileSync(join(src, 'markdown/alpha', LONG_NAME), '# long\n');
@@ -116,11 +117,22 @@ function buildUpstream(dir) {
   git(['branch', 'behind', `${pin}~1`], src);
   const behind = git(['rev-parse', 'behind'], src).trim();
 
+  // The move of 92a1e74: the commit after the tip removes the `legal/` folder and replaces LICENSE, as upstream did. `withLegal` is the
+  // tip, which still has the folder, and `legalGone` is the child that has none, so a test can sync an install ACROSS the move, which is
+  // what an upgrade from an older release does, and can ask for a corpus without `legal/`.
+  const withLegal = tip;
+  git(['checkout', '-q', '-b', 'legal-gone', tip], src);
+  git(['rm', '-q', '-r', 'legal'], src);
+  writeFileSync(join(src, 'LICENSE'), '# fixture LICENSE, replaced\n');
+  git(['add', '-A'], src);
+  git(['commit', '-qm', 'upstream removed legal/ and replaced LICENSE'], src);
+  const legalGone = git(['rev-parse', 'HEAD'], src).trim();
+
   git(['checkout', '-q', 'australia'], src);
 
   const bare = join(dir, 'upstream.git');
   git(['clone', '-q', '--bare', src, bare], dir);
-  return { bare, pin, tip, deletesCited, behind, zurichTip };
+  return { bare, pin, tip, deletesCited, behind, zurichTip, withLegal, legalGone };
 }
 
 /** The path the fixture's citing skill points at, and which `deletes-cited` removes. */

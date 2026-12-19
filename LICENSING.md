@@ -52,9 +52,9 @@ session already running, which reads a restored `CLAUDE.md` from its next start.
 
 ## The ServiceNow documentation corpus
 
-`vendor/ServiceNowDocs/` is ServiceNow product documentation, © ServiceNow, Inc., licensed by
-ServiceNow under the Apache License 2.0 and vendored at a pinned commit. Its own `LICENSE` and
-`legal/` folder are present in every checkout. ServiceNow®, Now Platform® and related marks are
+`vendor/ServiceNowDocs/` is ServiceNow product documentation, © ServiceNow, Inc. — see
+`vendor/ServiceNowDocs/LICENSE` — vendored at a pinned commit. Its own `LICENSE` is present in
+every checkout. ServiceNow®, Now Platform® and related marks are
 trademarks of ServiceNow, Inc. **This project is not affiliated with, sponsored by or endorsed by
 ServiceNow, Inc.**
 

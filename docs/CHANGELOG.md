@@ -103,6 +103,15 @@ one figure of the corpus to the corpus. What no test can read, its prose, is rea
 
 **The install guides name ServiceNow's Basic authentication restriction.** Two users of 2.2.6 on Windows could not connect, although their passwords were right: their accounts lacked the role `snc_basic_auth_api_access`. Where the restriction is enforcing, a Basic authentication call to the API is blocked unless the account has that role, is a web services access only account, or presents a valid one-time password, and the product then reports a refused login: the login check of the wizard says `AUTHENTICATION_FAILED`, and `instance test` says `auth: auth failed`. Neither guide said that a right password can be refused, so a reader retyped it. Question 6 of `docs/INSTALL-WINDOWS.md` and `docs/INSTALL-MACOS.md`, and of their pages, now sends a reader whose password is right to a new row of "If something goes wrong". The row quotes the two messages, says not to retype the password, names what the instance's administrator can do (the decision **Maintain current login** for the account, in the **Identified Users** table of **All › Basic Auth Restriction › Properties**; it needs the role `security_admin`), what not to ask for (**Convert to web service access only account**, which blocks the reader's own login in the browser) and the other way, an OAuth client at question 4. The three places of the user guide's page that told a reader to change the password after `AUTHENTICATION_FAILED` (its table of errors and two entries of its list of problems) say the same in one sentence. The product's own text for `AUTHENTICATION_FAILED` is not changed here.
 
+**A corpus without a `legal/` folder is complete.** Upstream removed the corpus's `legal/` folder at the 92a1e74 pin, and the completeness check had
+named it: `docs sync` failed on a whole corpus with a missing root entry, `./snowarch doctor` said E-12 "the corpus is on disk but incomplete — missing legal" with
+`docs sync` as the remedy, which cannot restore a folder upstream no longer has, and docs-real would have failed on every cell, since its `assert-docs.mjs` asked the checkout for `legal`. The checkout now requires the corpus's root
+files, `LICENSE` among them, and no folder (`ALWAYS_DIRS` in `tools/snowarch/lib/docs/sync.mjs` is empty). An install that has the folder syncs to the new pin: the
+folder goes with the checkout, `docs status` reports the corpus complete, and a second run does nothing. The line that ends `docs sync` is `docs: ServiceNow
+product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`, and `NOTICE`, `LICENSING.md` and the user guide describe the corpus by its own `LICENSE`.
+
+**A known limit of 2.2.6 and earlier: `docs sync --upstream` over a corpus that has no `legal/`.** Those releases ask the corpus for a `legal/` folder, which upstream removed at the 92a1e74 pin, and `docs sync --upstream` (the maintainer refresh, which the distribution's CLI carries) does not check completeness. On a family tip from 92a1e74 on it is not refused and nothing is restored: it moves the checkout and the pin and prints its report, and afterwards `./snowarch doctor` says E-12 (the corpus is on disk but incomplete, missing legal) and `./snowarch docs sync` prints `INCOMPLETE: missing root path(s): legal` and exits 1, and neither can restore a folder upstream no longer has. Upgrade to 2.2.7 first: it asks the corpus for its `LICENSE` and no folder. A release's own pin is not affected, and neither is an upgrade.
+
 ### Added
 
 - `docs/AI-Architect-Windows-Install-Guide.html`: the interactive form of the Windows install guide. One file of plain HTML, CSS and JavaScript,
@@ -213,6 +222,9 @@ one figure of the corpus to the corpus. What no test can read, its prose, is rea
   and, for the PowerShell tool on Windows, `PowerShell(.\snowarch.cmd docs lookup *)`; no other command of the launcher is
   allowed. The two entries are generated from the launcher spelling, like the rest of `permissions` (ARC-09-C268).
 - The ELSEWHERE clause of the name check asks for a Correction that cites "a page you have opened that prints it", where it said "a page that prints it". Measured on the architect's sitting: the never-opened citations on those lines 11 of 69 against 8 of 67, every guard held (ARC-09-C293).
+- The line that ends `docs sync` and the launcher recipe is `docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`. `NOTICE`,
+  `LICENSING.md`, the README, the architecture page and the user guide describe the corpus by its own `LICENSE`.
+- The install guides, the README and the user guide state 52,048 files for the corpus at the 92a1e74 pin (52,049 at c85139f), and their example screens show that pin.
 
 ### Fixed
 
@@ -227,6 +239,8 @@ one figure of the corpus to the corpus. What no test can read, its prose, is rea
 - The name check does not ask about a prefix that ends with an underscore (`sn_ins_`), nor about a token that starts indexed names at a name boundary. On the architect's replay over the sitting's 75 turns, 74 were unchanged and the one that changed lost an ask that named a prefix (ARC-09-C293).
 - The Windows install guide and its page type `npm.cmd --version` at step 2e, and `npm.cmd install -g @servicenow/sdk` and `now-sdk.cmd --version` in the optional SDK step, where they typed `npm` and `now-sdk`: Windows PowerShell takes `npm.ps1` for the bare name, and its default policy blocks the script (`npm.ps1 cannot be loaded because running scripts is disabled on this system`). The guide and its page say why in one sentence and have a row of problems with the error and the fix, the page's paste check reads the error and names `npm.cmd --version`, `docs/TROUBLESHOOTING.md` has the message, and the user guide shows a Windows reader `npm.cmd i -g @servicenow/sdk` (ARC-09-C310).
 - The install guides for Windows and macOS, and their pages, say what to do when the login check or `instance test` answers `AUTHENTICATION_FAILED` although the user name and password are right: ServiceNow's Basic authentication restriction blocks an account that has not been allowed (the role `snc_basic_auth_api_access`), and the guides had sent the reader to retype the password. The user guide's page says so in the three places that told the reader to change it (ARC-09-C313).
+- `docs sync`, `docs status` and doctor's E-12 accept a corpus that has no `legal/` folder, as the 92a1e74 pin has none. An install that has the folder syncs to that pin
+  and loses it, and docs-real asks a real checkout for the corpus `LICENSE` only.
 
 ## 2.2.6 — 2026-11-15
 

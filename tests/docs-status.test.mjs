@@ -187,6 +187,19 @@ test('ARC-03-C2 — a corpus missing a root file reports it, and a complete one 
   assert.deepEqual(s.areasMissing, []);
 });
 
+// Docs bump 92a1e74 — upstream removed the corpus's `legal/` folder. A corpus without it is complete (E-12 reads this list), and a
+// corpus without its LICENSE is not.
+test('92a1e74 — a corpus without legal/ reports nothing missing, and one without its LICENSE reports it', () => {
+  // `legalGone` is the corpus after upstream removed the folder: the commit that deletes it and replaces LICENSE.
+  const w = workspace({ pin: upstream.legalGone });
+  syncCorpus({ ...w, config: { docs: { ...w.config.docs, pin: upstream.legalGone } }, mode: MODE.full, log: () => {} });
+  const corpus = join(w.root, CORPUS_DIR);
+  assert.ok(!existsSync(join(corpus, 'legal')), 'the fixture corpus has a legal/ folder, so the control proves nothing');
+  assert.deepEqual(docsStatus({ root: w.root }).rootMissing, [], 'a corpus without legal/ is reported incomplete');
+  rmSync(join(corpus, 'LICENSE'), { force: true });
+  assert.deepEqual(docsStatus({ root: w.root }).rootMissing, ['LICENSE']);
+});
+
 test('criterion 5 — one area missing: n−1 of n, MISMATCH, and the area is named', () => {
   const w = workspace();
   syncCorpus({ ...w, log: () => {} });

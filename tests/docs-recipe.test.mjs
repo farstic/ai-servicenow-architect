@@ -65,7 +65,7 @@ test('the block ends with the attribution line, the same string sync prints', ()
   assert.equal(block[block.length - 1], RERUN_NOTE);
   assert.equal(block[block.length - 2], `echo "${ATTRIBUTION}"`);
   assert.ok(!RERUN_NOTE.includes('\\'), 'the note must not itself carry a continuation');
-  assert.match(ATTRIBUTION, /^docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2\.0 — vendor\/ServiceNowDocs\/LICENSE$/);
+  assert.match(ATTRIBUTION, /^docs: ServiceNow product documentation © ServiceNow, Inc\. — see vendor\/ServiceNowDocs\/LICENSE$/);
 });
 
 test('the block carries the pin, the family and every area', () => {
