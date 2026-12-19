@@ -20,7 +20,7 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
 test('the attribution string is one constant, and the README repeats it exactly', () => {
   assert.equal(ATTRIBUTION,
-    'docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE');
+    'docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE');
   assert.ok(read('README.md').includes(ATTRIBUTION), 'the README does not carry the exact line');
 });
 

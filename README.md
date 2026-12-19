@@ -357,5 +357,5 @@ ServiceNow platform documentation is vendored from **ServiceNowDocs**
 (<https://github.com/ServiceNow/ServiceNowDocs>) at a pinned commit and is the property of ServiceNow,
 Inc., used under its own licence. This project is not affiliated with or endorsed by ServiceNow.
 Every `docs sync` ends with the line
-`docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE`,
+`docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`,
 and the corpus's own `LICENSE` and `legal/` are present in every checkout, sparse or full.

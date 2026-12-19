@@ -25,7 +25,7 @@ function Invoke-DocsRecipeSparse {
   git -c core.longpaths=true submodule init -- vendor/ServiceNowDocs
   git -c core.longpaths=true -C vendor/ServiceNowDocs config core.longpaths true
   if ($LASTEXITCODE -ne 0) { throw "corpus: config failed" }
-  echo "docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE"
+  echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
   # if a step fails with a network error, re-run: a failed run leaves nothing behind, and a re-run of a checkout fetches only what is missing
 # recipe-end
 }
@@ -46,7 +46,7 @@ function Invoke-DocsRecipeFull {
   git -c core.longpaths=true submodule init -- vendor/ServiceNowDocs
   git -c core.longpaths=true -C vendor/ServiceNowDocs config core.longpaths true
   if ($LASTEXITCODE -ne 0) { throw "corpus: config failed" }
-  echo "docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE"
+  echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
   # if a step fails with a network error, re-run: a failed run leaves nothing behind, and a re-run of a checkout fetches only what is missing
 # recipe-end
 }

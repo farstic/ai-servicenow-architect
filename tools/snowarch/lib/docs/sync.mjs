@@ -36,9 +36,12 @@ export const CORPUS_DIR = 'vendor/ServiceNowDocs';
  * It appears in three: the end of a successful `docs sync`, the last line of `--print-recipe`, and
  * `README.md`. Three copies of a licence attribution is three chances for one of them to be wrong,
  * so the other two are compared against this constant by test.
+ *
+ * It says whose the documentation is and where its licence is, and states no licence itself: the corpus's own `LICENSE` is the
+ * statement, and it can change with the pin, which a copy of its name in this string would not follow.
  */
 export const ATTRIBUTION =
-  'docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE';
+  'docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE';
 
 /**
  * The two checkout modes, defined once.

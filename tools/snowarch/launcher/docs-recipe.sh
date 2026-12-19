@@ -17,7 +17,7 @@ docs_recipe_sparse() {
   git -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af && \
   { git submodule absorbgitdirs vendor/ServiceNowDocs || true ; } && \
   { git submodule init -- vendor/ServiceNowDocs || true ; } && \
-  echo "docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE"
+  echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
   # if a step fails with a network error, re-run: a failed run leaves nothing behind, and a re-run of a checkout fetches only what is missing
 # recipe-end
 }
@@ -30,7 +30,7 @@ docs_recipe_full() {
   git -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af && \
   { git submodule absorbgitdirs vendor/ServiceNowDocs || true ; } && \
   { git submodule init -- vendor/ServiceNowDocs || true ; } && \
-  echo "docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE"
+  echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
   # if a step fails with a network error, re-run: a failed run leaves nothing behind, and a re-run of a checkout fetches only what is missing
 # recipe-end
 }

@@ -11,7 +11,7 @@
 snowarch/                                     farstic/snowarch · one git tag per release
 ├── CLAUDE.md                                 ≤200 lines: identity, routing protocol (Phase 1/2), §1.1 summary, the `Status` trigger (→ `/snowarch status`); imports nothing large
 ├── README.md                                 the ONE install page (2 commands, 2 dialogs, what you will see)
-├── LICENSE · NOTICE                          single licence (BUSL-1.1 from 2.1.0, ADR-0011; Apache-2.0 before, D-02); Apache-2.0 attribution for ServiceNow/ServiceNowDocs
+├── LICENSE · NOTICE                          single licence (BUSL-1.1 from 2.1.0, ADR-0011; Apache-2.0 before, D-02); attribution for ServiceNow/ServiceNowDocs (its own LICENSE)
 ├── engine.config.json                        product name, server key, floors (claude/node/git), docs family+pin, roster expectations
 ├── package.json · package-lock.json          ROOT = version of record; workspaces ["packages/*", "tools/snowarch"]; scripts {bootstrap, doctor, test, lint, release}
 ├── bootstrap.sh · bootstrap.ps1 · bootstrap.cmd   launchers (bash 3.2 / PowerShell 5.1 / cmd → PowerShell with -ExecutionPolicy Bypass)
@@ -233,7 +233,7 @@ git -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000
 git -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af && \
 { git submodule absorbgitdirs vendor/ServiceNowDocs || true ; } && \
 { git submodule init -- vendor/ServiceNowDocs || true ; } && \
-echo "docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE"
+echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
 # if a step fails with a network error, re-run: a failed run leaves nothing behind, and a re-run of a checkout fetches only what is missing
 ```
 
