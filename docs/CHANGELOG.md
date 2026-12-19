@@ -9,6 +9,8 @@ All notable changes to this project are documented in this file. Everything hand
 
 ### Notes
 
+**A docs bump says what moved in the corpus.** Its pull request now has, between the checklist and the report, `content changed: N pages` with the first 20 of them (git's letter and the path, then `… and K more`), and `markdown tree unchanged (<tree id>)` when the two `markdown/` trees are the same object, which is what settles that no sitting can change anything. Below that, `outside markdown/: M paths` lists what changed beside the pages, and `REQUIRED PATH CHANGED: <path>` flags every changed path that is one the product requires of every checkout, so that a bump which takes such a path away shows it in the pull request and not in CI.
+
 **The corpus map no longer shows a release family at the start of a title.** The corpus is the Australia family's, and 45 of its
 area index titles open with "Brazil" (four delta areas with "australia", one with "Australia"), which made the map read as if the
 documentation were the Brazil family's. `vendor/docs-map.md` now leaves a family out of each part of a title, so "Brazil release
@@ -105,6 +107,7 @@ one figure of the corpus to the corpus. What no test can read, its prose, is rea
 
 ### Added
 
+- `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
 - `docs/AI-Architect-Windows-Install-Guide.html`: the interactive form of the Windows install guide. One file of plain HTML, CSS and JavaScript,
   with nothing fetched but its fonts. It has Copy and "ran it" on each of the 49 commands, a contents list that follows the reader, live and
   design-only, a checklist, a practice for the seven wizard questions, a permissions builder, a problem search, a help message that holds no
