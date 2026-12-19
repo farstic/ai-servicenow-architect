@@ -23,7 +23,7 @@ const git = (args, cwd) => execFileSync('git', process.platform === 'win32' ? ['
 /** An empty corpus repository, with the fixture settings every repository a test makes carries. */
 function corpus(t) {
   const dir = tempDir('snowarch-content-changes-', t);
-  initFixtureRepo((args) => git(args, dir), dir, ['-q']);
+  initFixtureRepo((args) => git(args, dir), dir, ['-q', '-b', 'main']);
   git(['config', 'user.email', 'fixture@example.invalid'], dir);
   git(['config', 'user.name', 'fixture'], dir);
   return dir;
