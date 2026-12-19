@@ -15,17 +15,17 @@ function Invoke-DocsRecipeSparse {
     git -c core.longpaths=true clone --filter=blob:none --no-checkout --depth 1 --sparse --branch australia https://github.com/ServiceNow/ServiceNowDocs.git vendor/ServiceNowDocs
     if ($LASTEXITCODE -ne 0) { throw "corpus: clone failed" }
   }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-xanadu-australia markdown/employee-service-management markdown/financial-services-operations markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/servicenow-platform legal
+  git -c core.longpaths=true -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-xanadu-australia markdown/employee-service-management markdown/financial-services-operations markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/servicenow-platform
   if ($LASTEXITCODE -ne 0) { throw "corpus: sparse-checkout set failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin c85139fe9661a0a439ae47f1650afb6d055539d8
+  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000742aef09a1af
   if ($LASTEXITCODE -ne 0) { throw "corpus: fetch failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach c85139fe9661a0a439ae47f1650afb6d055539d8
+  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af
   if ($LASTEXITCODE -ne 0) { throw "corpus: checkout failed" }
   git -c core.longpaths=true submodule absorbgitdirs vendor/ServiceNowDocs
   git -c core.longpaths=true submodule init -- vendor/ServiceNowDocs
   git -c core.longpaths=true -C vendor/ServiceNowDocs config core.longpaths true
   if ($LASTEXITCODE -ne 0) { throw "corpus: config failed" }
-  echo "docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE"
+  echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
   # if a step fails with a network error, re-run: a failed run leaves nothing behind, and a re-run of a checkout fetches only what is missing
 # recipe-end
 }
@@ -38,15 +38,15 @@ function Invoke-DocsRecipeFull {
   }
   git -c core.longpaths=true -C vendor/ServiceNowDocs sparse-checkout disable
   if ($LASTEXITCODE -ne 0) { throw "corpus: sparse-checkout disable failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin c85139fe9661a0a439ae47f1650afb6d055539d8
+  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000742aef09a1af
   if ($LASTEXITCODE -ne 0) { throw "corpus: fetch failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach c85139fe9661a0a439ae47f1650afb6d055539d8
+  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af
   if ($LASTEXITCODE -ne 0) { throw "corpus: checkout failed" }
   git -c core.longpaths=true submodule absorbgitdirs vendor/ServiceNowDocs
   git -c core.longpaths=true submodule init -- vendor/ServiceNowDocs
   git -c core.longpaths=true -C vendor/ServiceNowDocs config core.longpaths true
   if ($LASTEXITCODE -ne 0) { throw "corpus: config failed" }
-  echo "docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE"
+  echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
   # if a step fails with a network error, re-run: a failed run leaves nothing behind, and a re-run of a checkout fetches only what is missing
 # recipe-end
 }

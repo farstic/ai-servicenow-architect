@@ -15,15 +15,15 @@ import { statePath as statePathOf } from '../local-paths.mjs';
 export const ROOT_FILES = ['.gitignore', 'LICENSE', 'README.md', 'llms.txt', 'llms_template.txt'];
 
 /**
- * Directories the checkout carries whatever the cone says.
+ * Directories the checkout carries whatever the cone says: none at 92a1e74.
  *
- * `legal/` is one file at the pin and it is the corpus's own legal notice. Cone mode materialises
- * root-level FILES automatically but not root-level DIRECTORIES, so a sparse checkout had `LICENSE`
- * and not `legal/` — which would have made the NOTICE paragraph's "preserved in every checkout,
- * sparse or full" untrue at the moment it was written. Measured, then fixed, rather than softened
- * into a claim about `LICENSE` alone.
+ * Cone mode materialises root-level FILES automatically but not root-level DIRECTORIES, so a directory the checkout must
+ * always carry has to be named here, in the cone and in the completeness check. This held `legal/`, the corpus's own legal
+ * notice, until upstream removed the folder at 92a1e74 (its only file went): a check that requires what the pin does not
+ * have fails `docs sync`, doctor's E-12 and docs-real on every install. The pin is single, so the list is empty and not
+ * conditional. What is claimed for every checkout is the corpus's own `LICENSE`, a root FILE, and `ROOT_FILES` holds it.
  */
-export const ALWAYS_DIRS = ['legal'];
+export const ALWAYS_DIRS = [];
 
 /** What `sparse-checkout set --cone` is given: the generated areas, plus what must always be here. */
 export const coneArgs = (areas) => [...areas, ...ALWAYS_DIRS];
@@ -36,9 +36,12 @@ export const CORPUS_DIR = 'vendor/ServiceNowDocs';
  * It appears in three: the end of a successful `docs sync`, the last line of `--print-recipe`, and
  * `README.md`. Three copies of a licence attribution is three chances for one of them to be wrong,
  * so the other two are compared against this constant by test.
+ *
+ * It says whose the documentation is and where its licence is, and states no licence itself: the corpus's own `LICENSE` is the
+ * statement, and it can change with the pin, which a copy of its name in this string would not follow.
  */
 export const ATTRIBUTION =
-  'docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE';
+  'docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE';
 
 /**
  * The two checkout modes, defined once.

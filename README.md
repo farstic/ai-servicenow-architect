@@ -84,8 +84,8 @@ Plan — Enter runs it as shown · type a number to choose that line's value · 
   Steps  B01 workspace · B02 docs · B05 tool list · B07 Claude settings · B09 summary
 release manifest: v2.1.0-rc.1 fetched (372 files)
 [B01/09] workspace … ok (2 s)
-[docs] 29.8 s · pin c85139f · full · complete
-[docs] 52,049 files · 297 MB working tree
+[docs] 29.8 s · pin 92a1e74 · full · complete
+[docs] 52,048 files · 297 MB working tree
 citations: checked: 609 | dead: 0
 [B02/09] docs … ok (40 s)
 [B03/09] mode … ok (0.0 s)
@@ -282,9 +282,9 @@ was built, the doctor reports what was configured — never a password, never an
 ### What the corpus costs
 
 **The documentation costs about 490 MB on disk and about 30–45 seconds to fetch** — the whole corpus, all 56
-areas and 52,049 files, in a blobless checkout. Two measurements, because they count different things: the
+areas and 52,048 files, in a blobless checkout. Two measurements, because they count different things: the
 **working tree** is 297 MB on Linux and macOS and 303 MB on Windows, and **tree plus `.git`** is 490 MB Ubuntu
-/ 496 MB macOS / 497 MB Windows (run 46123223879 of 2026-11-28; times in that order, 29.8 / 44.3 / 44.5 s, the
+/ 497 MB macOS / 497 MB Windows (run 50513720974 of 2026-12-19; times in that order, 29.8 / 44.3 / 44.5 s, the
 median of five runs measured 2026-11-15 by `docs-real.yml`). The first is what you read, the second is what
 the disk loses. An install made before 2.2.5, which fetched only the areas the specialists cite, moves to the
 whole corpus once, on its upgrade to 2.2.5: about 150 MB more on disk, measured from a default 2.2.4 install
@@ -357,5 +357,5 @@ ServiceNow platform documentation is vendored from **ServiceNowDocs**
 (<https://github.com/ServiceNow/ServiceNowDocs>) at a pinned commit and is the property of ServiceNow,
 Inc., used under its own licence. This project is not affiliated with or endorsed by ServiceNow.
 Every `docs sync` ends with the line
-`docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE`,
-and the corpus's own `LICENSE` and `legal/` are present in every checkout, sparse or full.
+`docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`,
+and the corpus's own `LICENSE` is present in every checkout, sparse or full.

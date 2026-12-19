@@ -2,10 +2,10 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALWAYS_DIRS, ATTRIBUTION } from '../tools/snowarch/lib/docs/sync.mjs';
+import { ALWAYS_DIRS, ATTRIBUTION, ROOT_FILES } from '../tools/snowarch/lib/docs/sync.mjs';
 
 /**
  * Attribution and the figures that go with it.
@@ -20,8 +20,22 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
 test('the attribution string is one constant, and the README repeats it exactly', () => {
   assert.equal(ATTRIBUTION,
-    'docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE');
+    'docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE');
   assert.ok(read('README.md').includes(ATTRIBUTION), 'the README does not carry the exact line');
+});
+
+test('every page that shows the printed docs line shows the current one', () => {
+  // The line is shown on example screens as well as in the sentences about it, and a screen is the place that goes stale: the macOS guide
+  // and its page kept the old line through the commit that moved it everywhere else. Found by reading every occurrence, so this does.
+  // docs/CHANGELOG.md is history and shows the lines the releases printed; the plans and spikes are not pages.
+  const files = ['README.md', ...readdirSync(join(root, 'docs')).filter((f) => /\.(md|html)$/.test(f) && f !== 'CHANGELOG.md').map((f) => `docs/${f}`)];
+  const shown = [];
+  for (const rel of files) {
+    for (const m of read(rel).matchAll(/docs: ServiceNow product documentation[^\n`"\\]*/g)) shown.push([rel, m[0]]);
+  }
+  // the control: the README and its tail, the architecture page, the two macOS guides and the user guide show it, so a scan that finds fewer is not scanning
+  assert.ok(shown.length >= 6, `only ${shown.length} places show the line: ${shown.map(([rel]) => rel).join(', ')}`);
+  for (const [rel, text] of shown) assert.equal(text, ATTRIBUTION, `${rel} shows a docs line that is not the current one`);
 });
 
 test('sync prints it on success, --quiet suppresses it, --json never carries it', () => {
@@ -52,24 +66,63 @@ test('the install figures are attributed to a measurement, not asserted from now
   // Every number in the install sentences carries where it came from. ARC-09-C244 made the whole corpus the
   // default and measured it on all three platforms in one `docs-real.yml` run: the tree you read against the tree
   // plus `.git` the disk loses, both attributed to that measurement. The sizes follow the corpus at each pin: the
-  // bump to c85139f (PR 622) took them from one docs-real run, 46123223879 of 2026-11-28, and the page names it;
-  // the fetch times stay the median of five runs of 2026-11-15, and the same sentence says that, so each figure
-  // reads against the measurement it came from.
+  // bump to c85139f (PR 622) took them from one docs-real run, 46123223879 of 2026-11-28; the bump to 92a1e74 (PR 629)
+  // took them from the docs-real run on that pull request, 50513720974 of 2026-12-19, and the page names it. The file count
+  // moved with the pin, 52,049 to 52,048 (LICENSE changed, legal/README.md went, markdown/ is the same tree), and one size,
+  // macOS with `.git`, 496 to 497; the fetch times stay the median of five runs of 2026-11-15, and the same sentence says
+  // that, so each figure reads against the measurement it came from.
   assert.match(readme, /about 490 MB on disk/);
   assert.match(readme, /297 MB on Linux and macOS/);
-  assert.match(readme, /52,049 files/);
-  assert.match(readme, /run\s+46123223879\s+of\s+2026-11-28/);
+  assert.match(readme, /52,048 files/);
+  assert.match(readme, /497\s+MB\s+macOS\s+\/\s+497\s+MB\s+Windows\s+\(run\s+50513720974\s+of\s+2026-12-19/);
   assert.match(readme, /measured\s+2026-11-15\s+by\s+`docs-real\.yml`/);
 });
 
 test('NOTICE claims only what the checkout enforces', () => {
-  const notice = read('NOTICE');
-  assert.match(notice, /preserved in every checkout, sparse or full/);
-  // The claim names LICENSE and legal/. `legal/` is a root DIRECTORY, which cone mode does not
-  // materialise — so the claim is only true because the recipe carries it and the completeness
-  // check fails without it. That is what makes this assertion worth having.
-  assert.ok(ALWAYS_DIRS.includes('legal'), 'legal/ is not carried, so the NOTICE claim is false');
+  const notice = read('NOTICE').replace(/\s+/g, ' ');   // read flat: the sentence wraps in the file
+  assert.match(notice, /Its own LICENSE is preserved in every checkout, sparse or full/);
+  // What is claimed for every checkout is the corpus's own LICENSE, a root FILE: cone mode materialises it and the completeness
+  // check fails without it, both through ROOT_FILES. A root DIRECTORY would be carried only by name, because cone mode leaves it
+  // out, so every one the checkout carries must be one NOTICE claims. There is none since 92a1e74, when upstream removed `legal/`.
+  assert.ok(ROOT_FILES.includes('LICENSE'), 'LICENSE is not required of a checkout, so the NOTICE claim is false');
+  for (const d of ALWAYS_DIRS) assert.ok(notice.includes(`${d}/`), `${d}/ is carried, and NOTICE does not claim it`);
   assert.match(read('tools/snowarch/lib/docs/sync.mjs'), /const missingRoot = \[\.\.\.ROOT_FILES, \.\.\.ALWAYS_DIRS\]/);
+});
+
+test('NOTICE, LICENSING.md and the README say the same of what every checkout holds, and name no folder it need not have', () => {
+  for (const rel of ['NOTICE', 'packages/snowarch/NOTICE', 'LICENSING.md', 'README.md']) {
+    const text = read(rel).replace(/\s+/g, ' ');
+    assert.match(text, /own `?LICENSE`? is (?:preserved|present) in every checkout/,
+      `${rel} does not say that the corpus's own LICENSE is in every checkout`);
+    // `legal/` is a root DIRECTORY that cone mode leaves out: it may be claimed for every checkout only if the checkout carries it by name.
+    if (!ALWAYS_DIRS.includes('legal')) {
+      assert.ok(!text.includes('legal/'), `${rel} says legal/ is in every checkout, and no checkout is required to have it`);
+    }
+  }
+});
+
+test('NOTICE and LICENSING.md describe the corpus by its own LICENSE and call it by no licence of their own', () => {
+  const flat = (rel) => read(rel).replace(/\s+/g, ' ');
+  const between = (text, from, to) => {
+    const a = text.indexOf(from);
+    const b = text.indexOf(to, a);
+    assert.ok(a !== -1 && b > a, `"${from}": the paragraph is not where this test looks for it`);
+    return text.slice(a, b);
+  };
+  for (const rel of ['NOTICE', 'packages/snowarch/NOTICE']) {
+    const notice = flat(rel);
+    const paragraph = between(notice, 'This product includes documentation from the ServiceNowDocs corpus', 'Portions derive from');
+    assert.ok(paragraph.length > 400, `${rel}: the paragraph this test reads is empty`);   // the control: the slice found something to read
+    assert.doesNotMatch(paragraph, /Apache/, `${rel} calls the corpus by a licence`);
+    assert.match(paragraph, /ServiceNow product documentation \(c\) ServiceNow, Inc\. - see vendor\/ServiceNowDocs\/LICENSE/);
+    // the line `docs sync` prints, as NOTICE shows it: in ASCII
+    assert.ok(notice.includes(ATTRIBUTION.replace('©', '(c)').replace('—', '-')), `${rel} does not show the printed line`);
+  }
+  const licensing = flat('LICENSING.md');
+  const section = between(licensing, '## The ServiceNow documentation corpus', '## Claude and Anthropic');
+  assert.ok(section.length > 200, 'LICENSING.md: the section this test reads is empty');
+  assert.doesNotMatch(section, /Apache/, 'LICENSING.md calls the corpus by a licence');
+  assert.match(section, /© ServiceNow, Inc\. — see `vendor\/ServiceNowDocs\/LICENSE`/);
 });
 
 test('the consolidated corpus section is one heading and stays under the cap', () => {
