@@ -126,6 +126,23 @@ test('a dry run restores the tree exactly — porcelain empty AND the pin unmove
   assert.equal(git(['rev-parse', 'HEAD'], join(w.root, CORPUS_DIR)).trim(), headBefore, 'the corpus moved');
 });
 
+// ARC-09-C317 — the body says what moved in the corpus. Between the fixture's pin and its upstream tip one page is added and nothing outside
+// `markdown/` changes. The lines sit between the checklist and the fenced report, and the report is fenced as before.
+test('ARC-09-C317 — a bump says how many pages changed and what changed outside markdown/, between the checklist and the report', () => {
+  const w = ready();
+  const r = execFileSync(process.execPath, [join(repoRoot, 'scripts/docs-bump.mjs'), '--dry-run'],
+    { cwd: w.root, encoding: 'utf8' });
+  const lead = r.split('```')[0].split('\n');
+
+  const at = lead.indexOf('content changed: 1 pages');
+  assert.ok(at > lead.findIndex((l) => l.startsWith('- [ ] release notes skimmed')), 'the line is not after the checklist');
+  assert.equal(lead[at + 1], '  A markdown/gamma/added-upstream.md', 'the page that was added, with git\'s letter');
+  assert.equal(lead[at + 2], 'outside markdown/: 0 paths');
+  assert.ok(!lead.some((l) => l.startsWith('REQUIRED PATH CHANGED')), 'nothing outside markdown/ changed, so nothing is flagged');
+  assert.ok(!lead.some((l) => l.startsWith('markdown tree unchanged')), 'a page differs, so the tree is not called unchanged');
+  assert.match(r.split('```')[1].trim().split('\n')[0], /^docs pin: /, 'the report is still the first fenced block');
+});
+
 test('a dry run whose only finding is dead citations still exits 0, with a warning annotation', () => {
   const w = ready();
   writeFileSync(join(w.root, 'engine.config.json'), `${JSON.stringify({
