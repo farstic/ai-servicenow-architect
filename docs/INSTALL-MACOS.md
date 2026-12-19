@@ -702,11 +702,11 @@ release manifest: v2.2.5 fetched (473 files)
 [B01/09] workspace … ok (4 s)
 [docs] clone (depth 1, blobless, full) … 1.1 s
 [docs] sparse disable (full mode) … 0.0 s
-[docs] checkout --detach c85139f … 42.0 s
-[docs] 45.3 s · pin c85139f · full · complete
+[docs] checkout --detach 92a1e74 … 42.0 s
+[docs] 45.3 s · pin 92a1e74 · full · complete
 docs: ServiceNow product documentation © 2026 ServiceNow, Apache-2.0 — vendor/ServiceNowDocs/LICENSE
 [docs] names index … 28.8 s · 76,558 names · 52,041 pages · coverage full
-[docs] 52,049 files · 297 MB working tree
+[docs] 52,048 files · 297 MB working tree
 citations: checked: 609 | dead: 0
 [B02/09] docs … ok (75 s)
 [B03/09] mode … ok (0.0 s)
@@ -980,7 +980,7 @@ On screen after step 3:
 Mode: live — pdi (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 399 tools (contract)
 Licence: ok · LIC-2026-0000 · until 2026-12-31
 Integrity: verified · v2.2.5 · 473 files
-Docs: vendor/ServiceNowDocs @ c85139fe9661 (australia) · full
+Docs: vendor/ServiceNowDocs @ 92a1e74e8a71 (australia) · full
 ```
 
 > **You are done.** The AI Architect is installed, licensed and connected. The User Guide in your folder, `docs/USER-GUIDE.md`, shows how to work with it, with examples for analysts, architects and developers. Every command and setting is in `docs/AI-Architect-User-Guide.html`, which you open in your browser.
