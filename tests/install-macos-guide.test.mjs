@@ -40,8 +40,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, truncateSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
@@ -1103,6 +1103,37 @@ test('ARC-09-C300 — the small commands make `drawio` and `soffice` that pass t
 
 const DARWIN = { skip: process.platform === 'darwin' ? false : 'disk images are opened on a Mac' };
 
+// ── the disk images of the cases below ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A case that attaches an image lets go of it whatever happens to it. The hook that did so went by the mount point, which is the one thing that can be gone: a volume
+// that something else unmounts leaves the image attached with no path to detach it by, and a failed run left the image attached.
+
+/** `hdiutil info -plist` as an object (the system's `plutil` makes the plist JSON), or `null` when either tool fails. */
+function hdiutilInfo() {
+  const info = spawnSync('hdiutil', ['info', '-plist'], { encoding: 'utf8' });
+  if (info.status !== 0) return null;
+  const json = spawnSync('plutil', ['-convert', 'json', '-o', '-', '-'], { input: info.stdout, encoding: 'utf8' });
+  if (json.status !== 0) return null;
+  try { return JSON.parse(json.stdout); } catch { return null; }
+}
+
+const realOrSame = (path) => { try { return realpathSync(path); } catch { return path; } };
+
+/** The entry of `hdiutil info` for the attached image whose file is `image`, or `null` when it is not attached (or the system cannot say). */
+function attachedEntry(image) {
+  const want = realOrSame(image);
+  return (hdiutilInfo()?.images ?? []).find((entry) => typeof entry['image-path'] === 'string' && realOrSame(entry['image-path']) === want) ?? null;
+}
+
+/** The whole-disk device of the image at `image` (`/dev/disk4`) while it is attached, whether or not its volume is mounted, and `null` when it is not. */
+function deviceOf(image) {
+  return (attachedEntry(image)?.['system-entities'] ?? []).map((entity) => entity['dev-entry']).find((dev) => /^\/dev\/disk\d+$/.test(dev ?? '')) ?? null;
+}
+
+/** Lets go of what a case attached: `images` are the files, `mounts` the folders they were mounted on. */
+function letGoOfImages(images, mounts) {
+  for (const mount of mounts) spawnSync('hdiutil', ['detach', '-force', mount], { stdio: 'ignore' });
+}
+
 test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and the messages of its table are the tools\' own', DARWIN, async (t) => {
   // The commands are the page's, run as the reader runs them, against a synthetic image that holds a stand-in for each app: attach with no folder made for
   // it, copy the app into ~/Applications, detach. The real draw.io and LibreOffice are not touched and nothing is downloaded. The mount point is a folder
@@ -1110,7 +1141,8 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
   // seconds for each) and saved under both names the page downloads.
   // The hook that lets go of the mounts is registered BEFORE the temporary home, so that it runs before the home is removed, never after.
   const mounts = [];
-  t.after(() => { for (const mount of mounts) spawnSync('hdiutil', ['detach', '-force', mount], { stdio: 'ignore' }); });
+  const images = [];
+  t.after(() => letGoOfImages(images, mounts));
   const home = tempDir('install-macos-guide-', t);
   const dl = join(home, 'snowarch-dl');
   mkdirSync(dl, { recursive: true });
@@ -1126,8 +1158,9 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
   const created = spawnSync('hdiutil', ['create', '-quiet', '-volname', 'Stand-in', '-fs', 'APFS', '-srcfolder', src, '-format', 'UDZO', join(dl, steps[0].image)], { encoding: 'utf8' });
   assert.equal(created.status, 0, created.stderr);
   copyFileSync(join(dl, steps[0].image), join(dl, steps[1].image));
-  for (const { attach, copy, detach, mount, app } of steps) {
+  for (const { attach, copy, detach, mount, image, app } of steps) {
     mounts.push(join(dl, mount));
+    images.push(join(dl, image));
     const attached = bash(attach, { home });
     assert.equal(attached.status, 0, `${attach}: ${attached.stderr}`);
     assert.equal(attached.stdout + attached.stderr, '', 'the page says the attach prints nothing when it works');
@@ -1167,6 +1200,42 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
     assert.ok(ran.status !== 0 && ran.stderr.includes(words), `${command.split(' ')[0]} does not answer a download that is not there with "${words}": ${ran.stderr}`);
   }
   assert.ok(prose.includes('| shasum, tar or hdiutil attach answers No such file or directory |'), 'the table has no row for a download that did not finish');
+});
+
+/**
+ * A synthetic image with one stand-in app, attached on a folder of a temporary home as the page attaches the real ones: `{ image, mount }`. The case lets go of it by
+ * device whatever else happens, apart from the hook it tests, so that a case that fails leaves nothing attached. That hook is registered BEFORE the temporary home, so it
+ * runs before the home is removed.
+ */
+function attachedStandIn(t) {
+  let image = null;
+  t.after(() => { const device = image === null ? null : deviceOf(image); if (device) spawnSync('hdiutil', ['detach', '-force', device], { stdio: 'ignore' }); });
+  const home = tempDir('install-macos-guide-', t);
+  mkdirSync(join(home, 'stand-in', 'App.app'), { recursive: true });
+  writeFileSync(join(home, 'stand-in', 'App.app', 'stand-in'), 'a stand-in for an app\n');
+  image = join(home, 'stand-in.dmg');
+  const mount = join(home, 'mnt-stand-in');
+  const created = spawnSync('hdiutil', ['create', '-quiet', '-volname', 'Stand-in', '-fs', 'APFS', '-srcfolder', join(home, 'stand-in'), '-format', 'UDZO', image], { encoding: 'utf8' });
+  assert.equal(created.status, 0, created.stderr);
+  const attached = spawnSync('hdiutil', ['attach', '-nobrowse', '-mountpoint', mount, image], { encoding: 'utf8' });
+  assert.equal(attached.status, 0, attached.stderr);
+  return { image, mount };
+}
+
+test('ARC-09-C300 — the hook that lets go of the images lets go of one whose volume was unmounted by something else, which is what a failed run left attached', DARWIN, (t) => {
+  // The state found after a failed run: `hdiutil info` lists the image, its volume is not mounted, and the folder it was mounted on is gone, so `hdiutil detach <folder>`
+  // answers "No such file or directory" and the image stays. `diskutil unmount` makes the same state, and the hook is run on it.
+  const { image, mount } = attachedStandIn(t);
+  const unmounted = spawnSync('diskutil', ['unmount', mount], { encoding: 'utf8' });
+  assert.equal(unmounted.status, 0, `${unmounted.stdout}${unmounted.stderr}`);
+  // The control: the state of the failed run, an image that is attached and a volume that is not mounted. A stand-in that does not make it proves nothing below.
+  const entry = attachedEntry(image);
+  assert.ok(entry, 'the image is not attached after diskutil unmount: the stand-in does not make the state of a failed run');
+  assert.deepEqual((entry['system-entities'] ?? []).filter((entity) => entity['mount-point']), [], 'a volume of the image is still mounted: the stand-in does not make the state of a failed run');
+
+  letGoOfImages([image], [mount]);
+
+  assert.equal(deviceOf(image), null, 'the hook left the image attached: its volume was unmounted, and nothing was left to detach it by but its device');
 });
 
 // ───────────────────────────── the first run on a Mac (19 November 2026): Step 1 and Step 2 ─────────────────────────────
