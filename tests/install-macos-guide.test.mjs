@@ -39,8 +39,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { loadavg } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1143,6 +1143,45 @@ function letGoOfImages(images, mounts) {
   for (const mount of mounts) spawnSync('hdiutil', ['detach', '-force', mount], { stdio: 'ignore' });
 }
 
+const sleep = (ms) => new Promise((resolveWait) => { setTimeout(resolveWait, ms); });
+
+/**
+ * THE HELPERS OF THE DISK IMAGES. Each attached image has one `diskimages-helper` process, which lives for as long as the image is attached. `hdiutil create -srcfolder` makes
+ * and attaches images of its own through one, and RETURNS BEFORE THAT HELPER'S CLEANUP ENDS: it queues a late `disk unmount` and `disk eject` to diskarbitrationd, which go by
+ * the BSD name of the disk (`/dev/disk6`). The next images attached after the create take the same names, so a late cleanup unmounts the volume of the case that came after it. It
+ * is later under load, which is why it showed only in the whole suite. So the case waits for the helper of a create to be gone before it attaches, and for the helper of each image
+ * it detaches before it attaches the next.
+ */
+function helperPids() {
+  const found = spawnSync('pgrep', ['-x', 'diskimages-helper'], { encoding: 'utf8' });   // no output, and status 1, when there is none
+  return new Set((found.stdout ?? '').split('\n').filter((line) => /^\d+$/.test(line)).map(Number));
+}
+
+/** The pid of the helper of every attached image (`hdid-pid` of `hdiutil info`): those are meant to be alive. */
+function attachedHelperPids() {
+  return new Set((hdiutilInfo()?.images ?? []).map((entry) => entry['hdid-pid']).filter(Number.isInteger));
+}
+
+/** The helpers that something left running since `before` was taken, other than the helpers of attached images: what the cleanup of a create looks like. */
+function lingering(before, { list = helperPids, attached = attachedHelperPids } = {}) {
+  const meant = attached();
+  return [...list()].filter((pid) => !before.has(pid) && !meant.has(pid));
+}
+
+/** Which of `pids` is still a running helper. */
+const stillRunning = (pids, { list = helperPids } = {}) => [...pids].filter((pid) => Number.isInteger(pid) && list().has(pid));
+
+/**
+ * Polls `read` (which returns the pids that are still in the way) until it returns none, for at most `limit` milliseconds, and answers what was left: `[]` when all went. It does
+ * not throw when the limit comes: the case goes on, and the evidence of a failure it then meets lists the helpers that are alive.
+ */
+async function settle(read, { limit = 30000, step = 100 } = {}) {
+  const end = Date.now() + limit;
+  let left = read();
+  while (left.length > 0 && Date.now() < end) { await sleep(step); left = read(); }
+  return left;
+}
+
 /**
  * What a failed detach needs to be diagnosed, as text for the failure's message: whether the mount folder is still there, whether the system still lists it as a mount, and the entry
  * of the image in `hdiutil info`. With these the next failure says who took the volume: a folder that is gone and no mount line, with the image still listed, is a volume that was
@@ -1155,7 +1194,7 @@ function detachEvidence(image, mount) {
     const entry = attachedEntry(image);
     const shown = entry === null ? 'the image is not listed'
       : JSON.stringify({ image: entry['image-path'], entities: (entry['system-entities'] ?? []).map((e) => ({ dev: e['dev-entry'], hint: e['content-hint'], mount: e['mount-point'] ?? null })) });
-    return `\n  the mount folder ${existsSync(mount) ? 'is there' : 'is gone'}; mount ${listed.length > 0 ? `lists it: ${listed.join(' | ')}` : 'does not list it'}; hdiutil info: ${shown}; load ${loadavg().map((n) => n.toFixed(1)).join(' ')}`;
+    return `\n  the mount folder ${existsSync(mount) ? 'is there' : 'is gone'}; mount ${listed.length > 0 ? `lists it: ${listed.join(' | ')}` : 'does not list it'}; hdiutil info: ${shown}; diskimages-helper pids: ${[...helperPids()].join(' ') || 'none'}; load ${loadavg().map((n) => n.toFixed(1)).join(' ')}`;
   } catch (error) { return `\n  (the evidence could not be gathered: ${error.message})`; }
 }
 
@@ -1180,8 +1219,10 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
     mkdirSync(join(src, app, 'Contents', 'MacOS'), { recursive: true });
     writeFileSync(join(src, app, 'Contents', 'MacOS', 'stand-in'), '#!/bin/sh\necho stand-in\n', { mode: 0o755 });
   }
+  const helpersBefore = helperPids();
   const created = spawnSync('hdiutil', ['create', '-quiet', '-volname', 'Stand-in', '-fs', 'APFS', '-srcfolder', src, '-format', 'UDZO', join(dl, steps[0].image)], { encoding: 'utf8' });
   assert.equal(created.status, 0, created.stderr);
+  await settle(() => lingering(helpersBefore));   // the create returns before its helper's cleanup ends, and the cleanup would unmount what is attached next
   copyFileSync(join(dl, steps[0].image), join(dl, steps[1].image));
   for (const { attach, copy, detach, mount, image, app } of steps) {
     mounts.push(join(dl, mount));
@@ -1194,6 +1235,7 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
     assert.equal(copied.status, 0, `${copy}: ${copied.stderr}`);
     assert.equal(copied.stdout + copied.stderr, '', 'the page says the copy prints nothing when it works');
     assert.ok((statSync(join(home, 'Applications', app, 'Contents', 'MacOS', 'stand-in')).mode & 0o111) !== 0, 'the app was copied without its executable');
+    const helper = attachedEntry(join(dl, image))?.['hdid-pid'];   // the helper of this image: the next image is attached when it has gone
     // The detach can be told "resource busy" while the system is still looking at the image: it is tried again, and said so if it needed to be.
     let detached;
     for (let attempt = 1; attempt <= 5; attempt += 1) {
@@ -1202,6 +1244,7 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
       await new Promise((resolveWait) => { setTimeout(resolveWait, 500); });
     }
     assert.equal(detached.status, 0, detached.status === 0 ? '' : `${detach}: ${detached.stderr}${detachEvidence(join(dl, image), join(dl, mount))}`);
+    await settle(() => stillRunning([helper]));
     assert.equal(detached.stdout + detached.stderr, '', 'the page says the detach prints nothing when it works');
     assert.equal(existsSync(join(dl, mount)), false, 'the mount folder is still there after the detach');
   }
@@ -1228,11 +1271,11 @@ test('ARC-09-C300 — on a Mac the disk-image steps do what the page says, and t
 });
 
 /**
- * A synthetic image with one stand-in app, attached on a folder of a temporary home as the page attaches the real ones: `{ image, mount }`. The case lets go of it by
- * device whatever else happens, apart from the hook it tests, so that a case that fails leaves nothing attached. That hook is registered BEFORE the temporary home, so it
- * runs before the home is removed.
+ * A synthetic image with one stand-in app, made in a temporary home and waited for (the helper of the create is gone when it returns): `{ image, mount, home }`, `mount` being
+ * the folder the page would attach it on. The case lets go of it by device whatever else happens, apart from the hook it tests, so that a case that fails leaves nothing
+ * attached. That hook is registered BEFORE the temporary home, so it runs before the home is removed.
  */
-function attachedStandIn(t) {
+async function standInImage(t) {
   let image = null;
   t.after(() => { const device = image === null ? null : deviceOf(image); if (device) spawnSync('hdiutil', ['detach', '-force', device], { stdio: 'ignore' }); });
   const home = tempDir('install-macos-guide-', t);
@@ -1240,17 +1283,25 @@ function attachedStandIn(t) {
   writeFileSync(join(home, 'stand-in', 'App.app', 'stand-in'), 'a stand-in for an app\n');
   image = join(home, 'stand-in.dmg');
   const mount = join(home, 'mnt-stand-in');
+  const helpersBefore = helperPids();
   const created = spawnSync('hdiutil', ['create', '-quiet', '-volname', 'Stand-in', '-fs', 'APFS', '-srcfolder', join(home, 'stand-in'), '-format', 'UDZO', image], { encoding: 'utf8' });
   assert.equal(created.status, 0, created.stderr);
-  const attached = spawnSync('hdiutil', ['attach', '-nobrowse', '-mountpoint', mount, image], { encoding: 'utf8' });
-  assert.equal(attached.status, 0, attached.stderr);
-  return { image, mount };
+  await settle(() => lingering(helpersBefore));
+  return { image, mount, home };
 }
 
-test('ARC-09-C300 — the hook that lets go of the images lets go of one whose volume was unmounted by something else, which is what a failed run left attached', DARWIN, (t) => {
+/** The stand-in, attached on its folder as the page attaches the real ones. */
+async function attachedStandIn(t) {
+  const standIn = await standInImage(t);
+  const attached = spawnSync('hdiutil', ['attach', '-nobrowse', '-mountpoint', standIn.mount, standIn.image], { encoding: 'utf8' });
+  assert.equal(attached.status, 0, attached.stderr);
+  return standIn;
+}
+
+test('ARC-09-C300 — the hook that lets go of the images lets go of one whose volume was unmounted by something else, which is what a failed run left attached', DARWIN, async (t) => {
   // The state found after a failed run: `hdiutil info` lists the image, its volume is not mounted, and the folder it was mounted on is gone, so `hdiutil detach <folder>`
   // answers "No such file or directory" and the image stays. `diskutil unmount` makes the same state, and the hook is run on it.
-  const { image, mount } = attachedStandIn(t);
+  const { image, mount } = await attachedStandIn(t);
   const unmounted = spawnSync('diskutil', ['unmount', mount], { encoding: 'utf8' });
   assert.equal(unmounted.status, 0, `${unmounted.stdout}${unmounted.stderr}`);
   // The control: the state of the failed run, an image that is attached and a volume that is not mounted. A stand-in that does not make it proves nothing below.
@@ -1263,8 +1314,8 @@ test('ARC-09-C300 — the hook that lets go of the images lets go of one whose v
   assert.equal(deviceOf(image), null, 'the hook left the image attached: its volume was unmounted, and nothing was left to detach it by but its device');
 });
 
-test('ARC-09-C300 — a detach that fails says what the system shows: the mount folder, the mount lines and the entry of the image, and it names the state of a volume unmounted from outside', DARWIN, (t) => {
-  const { image, mount } = attachedStandIn(t);
+test('ARC-09-C300 — a detach that fails says what the system shows: the mount folder, the mount lines and the entry of the image, and it names the state of a volume unmounted from outside', DARWIN, async (t) => {
+  const { image, mount } = await attachedStandIn(t);
   const whileMounted = detachEvidence(image, mount);
   assert.match(whileMounted, /the mount folder is there; mount lists it: .* on .*mnt-stand-in \(/, `a volume that is mounted is not described as mounted: ${whileMounted}`);
   assert.ok(whileMounted.includes(deviceOf(image)), `the entry of the image is not in the evidence: ${whileMounted}`);
@@ -1280,6 +1331,67 @@ test('ARC-09-C300 — a detach that fails says what the system shows: the mount 
   assert.match(detachEvidence(image, mount), /hdiutil info: the image is not listed/, 'the evidence of an image that was let go of still lists it');
   // and it cannot throw, whatever it is asked about
   assert.equal(typeof detachEvidence(join(mount, 'no', 'such', 'image.dmg'), join(mount, 'no', 'such', 'folder')), 'string');
+});
+
+test('ARC-09-C300 — the wait for a helper: it returns when the helper is gone, gives up at its limit with the pids still there and without throwing, and leaves the helpers that are meant to live', async () => {
+  let polls = 0;
+  const gone = await settle(() => (++polls < 3 ? [101] : []), { step: 1 });
+  assert.deepEqual(gone, [], 'the wait did not end when the helper was gone');
+  assert.equal(polls, 3, 'the wait did not poll until the helper was gone');
+  // the control: a helper that never goes, so that a wait which returned at once would be seen
+  const started = Date.now();
+  const stuck = await settle(() => [202], { limit: 80, step: 10 });
+  assert.deepEqual(stuck, [202], 'the wait gave up without saying which helper was left');
+  assert.ok(Date.now() - started >= 70, 'the wait gave up before its limit');
+  // what is waited for is a helper that something left running since `before`: not one that was alive before, and not the helper of an attached image
+  const before = new Set([1, 2]);
+  assert.deepEqual(lingering(before, { list: () => new Set([1, 2, 3, 4]), attached: () => new Set([4]) }), [3]);
+  assert.deepEqual(lingering(before, { list: () => new Set([1]), attached: () => new Set() }), []);
+  assert.deepEqual(stillRunning([3, undefined, 5], { list: () => new Set([3, 4]) }), [3]);
+});
+
+test('ARC-09-C300 — a late cleanup of the helper of a create takes the volume that was attached after it, and the wait protects the attach: the cause of the failures of the gate', DARWIN, async (t) => {
+  // The mechanism, made on purpose: a process named diskimages-helper (a link to node, which the system lists by the name of the link) that, within a window of eight seconds (an
+  // attach takes a few, under load), unmounts whatever is mounted at the stand-in's folder, as the late cleanup of a create does by the name of the disk. First the attach is made straight away, as the case did: the volume is taken.
+  // Then the case waits for the helper to be gone, as it does now: the attach that follows is not touched.
+  const { image, mount, home } = await standInImage(t);
+  const link = join(home, 'diskimages-helper');
+  symlinkSync(process.execPath, link);
+  const logs = [];
+  const lateCleanup = () => {
+    const script = `const { spawnSync } = require('node:child_process'); const { existsSync } = require('node:fs'); const end = Date.now() + 8000;
+      (function poll() { if (existsSync(${JSON.stringify(join(mount, 'App.app'))})) { const r = spawnSync('diskutil', ['unmount', ${JSON.stringify(mount)}], { encoding: 'utf8' }); console.log('unmount status', r.status, r.stdout, r.stderr); return; } if (Date.now() < end) setTimeout(poll, 20); else console.log('the volume never appeared'); })();`;
+    const log = openSync(join(home, `late-cleanup-${logs.length}.log`), 'w');
+    logs.push(join(home, `late-cleanup-${logs.length}.log`));
+    // unlicensed start: a link to node that runs the few lines of -e code above, which unmount a folder; it reads no licence and starts no product
+    const child = spawn(link, ['-e', script], { stdio: ['ignore', log, log] });
+    t.after(() => { child.kill(); });
+    return child;
+  };
+  const attach = () => spawnSync('hdiutil', ['attach', '-nobrowse', '-mountpoint', mount, image], { encoding: 'utf8' });
+  const volumeMounted = () => (attachedEntry(image)?.['system-entities'] ?? []).some((entity) => entity['mount-point']);
+
+  // WITHOUT the wait: the helper is alive when the case attaches, and it takes the volume
+  const unwaited = helperPids();
+  const first = lateCleanup();
+  await sleep(300);
+  assert.ok(lingering(unwaited).includes(first.pid), 'the stand-in helper is not listed as a diskimages-helper: the wait would have nothing to wait for');
+  assert.equal(attach().status, 0);
+  await settle(() => stillRunning([first.pid]), { limit: 10000, step: 50 });   // the late cleanup has run
+  assert.equal(volumeMounted(), false, `the control failed: the late cleanup did not take the volume that was attached while it was alive, so this stand-in does not make the failure: ${readFileSync(logs[0], 'utf8').trim()}${detachEvidence(image, mount)}`);
+  letGoOfImages([image], [mount]);
+  assert.equal(deviceOf(image), null, 'the first attach was not let go of');
+
+  // WITH the wait: the case waits for the helper to be gone, then attaches, and the volume stays
+  const waited = helperPids();
+  const second = lateCleanup();
+  await sleep(300);
+  const left = await settle(() => lingering(waited), { limit: 10000, step: 50 });
+  assert.deepEqual(left, [], 'the wait did not end');
+  assert.equal(attach().status, 0);
+  await sleep(1500);
+  assert.equal(volumeMounted(), true, 'the volume was taken although the case waited for the helper to be gone');
+  assert.equal(stillRunning([second.pid]).length, 0, 'the helper was alive when the case attached');
 });
 
 // ───────────────────────────── the first run on a Mac (19 November 2026): Step 1 and Step 2 ─────────────────────────────
