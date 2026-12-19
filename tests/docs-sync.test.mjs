@@ -72,9 +72,10 @@ test('AC 1 — a fresh sync lands at the pin, sparse, complete, initialised', ()
   for (const f of ROOT_FILES) assert.ok(existsSync(join(corpusOf(w), f)), `missing root file ${f}`);
   // The NOTICE claim, enforced: cone mode would leave a root-level DIRECTORY out, so a directory the checkout must always
   // carry is named in the cone and this is what stops the claim decaying into prose nobody checks. None is named since 92a1e74,
-  // when upstream removed `legal/`, and this corpus has none: complete without it.
+  // when upstream removed `legal/`. This pin still has the folder (the releases before this one require it, and the upgrade harness
+  // installs them against this corpus), and the cone no longer asks for it: a sparse checkout does not carry it, and is complete.
   for (const d of ALWAYS_DIRS) assert.ok(existsSync(join(corpusOf(w), d)), `missing always-dir ${d}`);
-  assert.ok(!existsSync(join(corpusOf(w), 'legal')), 'the fixture corpus has no legal/ and the sparse checkout made one');
+  assert.ok(!existsSync(join(corpusOf(w), 'legal')), 'the cone asked for a folder nothing requires');
   assert.deepEqual(r.completeness.missingRoot, []);
   // The pin's own content, not just its hash — proof the checkout followed the fetch.
   assert.ok(existsSync(join(corpusOf(w), 'markdown/beta/extra.md')), 'the pinned commit is not checked out');
@@ -86,12 +87,14 @@ test('AC 1 — a fresh sync lands at the pin, sparse, complete, initialised', ()
 // and nothing a person could do about it, since the folder is not there to be restored.
 for (const mode of ['sparse', 'full']) {
   test(`92a1e74 — a corpus without legal/ is complete, and one without its LICENSE is not (${mode})`, () => {
-    const w = workspace();
+    // `legalGone` is the corpus after upstream removed the folder: the commit that deletes it and replaces LICENSE.
+    const w = makeWorkspace({ scratch, pin: upstream.legalGone, upstreamUrl });
     const r = syncCorpus({ ...w, mode, log: silent });
     const corpus = corpusOf(w);
-    const complete = () => checkCompleteness(w.root, CORPUS_DIR, r.areas, upstream.pin, { mode });
-    // The control: this corpus has no legal/, so what is asserted next is about a corpus without one.
+    const complete = () => checkCompleteness(w.root, CORPUS_DIR, r.areas, upstream.legalGone, { mode });
+    // The control: this corpus has no legal/, in a full checkout as in a cone, so what is asserted next is about a corpus without one.
     assert.ok(!existsSync(join(corpus, 'legal')), `${mode}: the fixture corpus has a legal/ folder`);
+    assert.equal(git(['rev-parse', 'HEAD'], corpus).trim(), upstream.legalGone, `${mode}: the sync did not reach the pin that removed it`);
     assert.equal(complete().ok, true, `${mode}: a corpus without legal/ is not complete`);
     assert.deepEqual(complete().missingRoot, [], mode);
     // The root entry NOTICE claims for every checkout. Without it the corpus is incomplete, and the check names it.
