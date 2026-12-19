@@ -276,7 +276,7 @@ was built, the doctor reports what was configured — never a password, never an
 **The documentation costs about 490 MB on disk and about 30–45 seconds to fetch** — the whole corpus, all 56
 areas and 52,048 files, in a blobless checkout. Two measurements, because they count different things: the
 **working tree** is 297 MB on Linux and macOS and 303 MB on Windows, and **tree plus `.git`** is 490 MB Ubuntu
-/ 496 MB macOS / 497 MB Windows (run 46123223879 of 2026-11-28; times in that order, 29.8 / 44.3 / 44.5 s, the
+/ 497 MB macOS / 497 MB Windows (run 50513720974 of 2026-12-19; times in that order, 29.8 / 44.3 / 44.5 s, the
 median of five runs measured 2026-11-15 by `docs-real.yml`). The first is what you read, the second is what
 the disk loses. An install made before 2.2.5, which fetched only the areas the specialists cite, moves to the
 whole corpus once, on its upgrade to 2.2.5: about 150 MB more on disk, measured from a default 2.2.4 install

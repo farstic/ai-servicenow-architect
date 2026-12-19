@@ -66,15 +66,15 @@ test('the install figures are attributed to a measurement, not asserted from now
   // Every number in the install sentences carries where it came from. ARC-09-C244 made the whole corpus the
   // default and measured it on all three platforms in one `docs-real.yml` run: the tree you read against the tree
   // plus `.git` the disk loses, both attributed to that measurement. The sizes follow the corpus at each pin: the
-  // bump to c85139f (PR 622) took them from one docs-real run, 46123223879 of 2026-11-28, and the page names it;
-  // the bump to 92a1e74 (PR 629) moved only the file count, 52,049 to 52,048 (LICENSE changed, legal/README.md went,
-  // markdown/ is the same tree), and the sizes stay those of that run until docs-real measures again; the fetch times
-  // stay the median of five runs of 2026-11-15, and the same sentence says that, so each figure reads against the
-  // measurement it came from.
+  // bump to c85139f (PR 622) took them from one docs-real run, 46123223879 of 2026-11-28; the bump to 92a1e74 (PR 629)
+  // took them from the docs-real run on that pull request, 50513720974 of 2026-12-19, and the page names it. The file count
+  // moved with the pin, 52,049 to 52,048 (LICENSE changed, legal/README.md went, markdown/ is the same tree), and one size,
+  // macOS with `.git`, 496 to 497; the fetch times stay the median of five runs of 2026-11-15, and the same sentence says
+  // that, so each figure reads against the measurement it came from.
   assert.match(readme, /about 490 MB on disk/);
   assert.match(readme, /297 MB on Linux and macOS/);
   assert.match(readme, /52,048 files/);
-  assert.match(readme, /run\s+46123223879\s+of\s+2026-11-28/);
+  assert.match(readme, /497\s+MB\s+macOS\s+\/\s+497\s+MB\s+Windows\s+\(run\s+50513720974\s+of\s+2026-12-19/);
   assert.match(readme, /measured\s+2026-11-15\s+by\s+`docs-real\.yml`/);
 });
 
