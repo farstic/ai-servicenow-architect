@@ -358,4 +358,4 @@ ServiceNow platform documentation is vendored from **ServiceNowDocs**
 Inc., used under its own licence. This project is not affiliated with or endorsed by ServiceNow.
 Every `docs sync` ends with the line
 `docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`,
-and the corpus's own `LICENSE` and `legal/` are present in every checkout, sparse or full.
+and the corpus's own `LICENSE` is present in every checkout, sparse or full.

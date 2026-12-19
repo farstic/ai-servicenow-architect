@@ -10,10 +10,9 @@ checked out as a git submodule at vendor/ServiceNowDocs. ServiceNow and Now Plat
 trademarks of ServiceNow, Inc.; this project is not affiliated with or endorsed by ServiceNow, Inc.
 
 The corpus is vendored at a pinned commit, never modified, and redistributed only by reference:
-this repository records the commit, not the content. Its own LICENSE and legal/ notice are
-preserved in every checkout, sparse or full — the sparse recipe carries them by name, and a
-checkout missing either one fails the completeness check rather than passing quietly. Attribution
-is printed at the end of every `docs sync`:
+this repository records the commit, not the content. Its own LICENSE is preserved in every
+checkout, sparse or full, and a checkout missing it fails the completeness check rather than
+passing quietly. Attribution is printed at the end of every `docs sync`:
 
   docs: ServiceNow product documentation (c) 2026 ServiceNow, Apache-2.0 - vendor/ServiceNowDocs/LICENSE
 

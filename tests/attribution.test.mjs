@@ -65,14 +65,26 @@ test('the install figures are attributed to a measurement, not asserted from now
 });
 
 test('NOTICE claims only what the checkout enforces', () => {
-  const notice = read('NOTICE');
-  assert.match(notice, /preserved in every checkout, sparse or full/);
+  const notice = read('NOTICE').replace(/\s+/g, ' ');   // read flat: the sentence wraps in the file
+  assert.match(notice, /Its own LICENSE is preserved in every checkout, sparse or full/);
   // What is claimed for every checkout is the corpus's own LICENSE, a root FILE: cone mode materialises it and the completeness
   // check fails without it, both through ROOT_FILES. A root DIRECTORY would be carried only by name, because cone mode leaves it
   // out, so every one the checkout carries must be one NOTICE claims. There is none since 92a1e74, when upstream removed `legal/`.
   assert.ok(ROOT_FILES.includes('LICENSE'), 'LICENSE is not required of a checkout, so the NOTICE claim is false');
   for (const d of ALWAYS_DIRS) assert.ok(notice.includes(`${d}/`), `${d}/ is carried, and NOTICE does not claim it`);
   assert.match(read('tools/snowarch/lib/docs/sync.mjs'), /const missingRoot = \[\.\.\.ROOT_FILES, \.\.\.ALWAYS_DIRS\]/);
+});
+
+test('NOTICE, LICENSING.md and the README say the same of what every checkout holds, and name no folder it need not have', () => {
+  for (const rel of ['NOTICE', 'packages/snowarch/NOTICE', 'LICENSING.md', 'README.md']) {
+    const text = read(rel).replace(/\s+/g, ' ');
+    assert.match(text, /own `?LICENSE`? is (?:preserved|present) in every checkout/,
+      `${rel} does not say that the corpus's own LICENSE is in every checkout`);
+    // `legal/` is a root DIRECTORY that cone mode leaves out: it may be claimed for every checkout only if the checkout carries it by name.
+    if (!ALWAYS_DIRS.includes('legal')) {
+      assert.ok(!text.includes('legal/'), `${rel} says legal/ is in every checkout, and no checkout is required to have it`);
+    }
+  }
 });
 
 test('the consolidated corpus section is one heading and stays under the cap', () => {
