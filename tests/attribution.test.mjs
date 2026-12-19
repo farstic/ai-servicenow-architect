@@ -87,6 +87,30 @@ test('NOTICE, LICENSING.md and the README say the same of what every checkout ho
   }
 });
 
+test('NOTICE and LICENSING.md describe the corpus by its own LICENSE and call it by no licence of their own', () => {
+  const flat = (rel) => read(rel).replace(/\s+/g, ' ');
+  const between = (text, from, to) => {
+    const a = text.indexOf(from);
+    const b = text.indexOf(to, a);
+    assert.ok(a !== -1 && b > a, `"${from}": the paragraph is not where this test looks for it`);
+    return text.slice(a, b);
+  };
+  for (const rel of ['NOTICE', 'packages/snowarch/NOTICE']) {
+    const notice = flat(rel);
+    const paragraph = between(notice, 'This product includes documentation from the ServiceNowDocs corpus', 'Portions derive from');
+    assert.ok(paragraph.length > 400, `${rel}: the paragraph this test reads is empty`);   // the control: the slice found something to read
+    assert.doesNotMatch(paragraph, /Apache/, `${rel} calls the corpus by a licence`);
+    assert.match(paragraph, /ServiceNow product documentation \(c\) ServiceNow, Inc\. - see vendor\/ServiceNowDocs\/LICENSE/);
+    // the line `docs sync` prints, as NOTICE shows it: in ASCII
+    assert.ok(notice.includes(ATTRIBUTION.replace('©', '(c)').replace('—', '-')), `${rel} does not show the printed line`);
+  }
+  const licensing = flat('LICENSING.md');
+  const section = between(licensing, '## The ServiceNow documentation corpus', '## Claude and Anthropic');
+  assert.ok(section.length > 200, 'LICENSING.md: the section this test reads is empty');
+  assert.doesNotMatch(section, /Apache/, 'LICENSING.md calls the corpus by a licence');
+  assert.match(section, /© ServiceNow, Inc\. — see `vendor\/ServiceNowDocs\/LICENSE`/);
+});
+
 test('the consolidated corpus section is one heading and stays under the cap', () => {
   const arch = read('docs/ARCHITECTURE.md').split('\n');
   const start = arch.findIndex((l) => l.startsWith('## Docs corpus: how the pin, the areas file and the gate relate'));
