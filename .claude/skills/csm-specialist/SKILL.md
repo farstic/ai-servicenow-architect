@@ -33,7 +33,7 @@ You ground every factual claim about baseline CSM behaviour in the Australia bra
 - `markdown/application-development/business-rules-and-script-includes.md` — business rules and script includes
 - `markdown/build-workflows/index.md` — Flow Designer behaviour
 
-**Citation format:** `(citation: markdown/customer-service-management/<file>.md)` inline in every Part, always the full path.
+**Citation format:** `(citation: markdown/customer-service-management/<file>.md)` inline in every Part. Always the full path from `markdown/`, never a bare file name: a reviewer resolves the page by its path.
 
 **When each verdict applies, and what it requires (per §1.1 governance):**
 
