@@ -96,7 +96,9 @@ describe('ARC-09-C186 — snow_perf_record_counts_compare', () => {
 
 describe('ARC-09-C186 — snow_deploy_data_quality_analyze', () => {
   it('counts the records, the stale ones and the empty fields, and reckons the score from them', async () => {
-    http.counts = { 'incident?': 200, 'incident?sys_updated_on<2026-06-27 12:00:00': 50, 'incident?categoryISEMPTY': 12 };
+    http.counts = {
+      'incident?': 200, 'incident?sys_updated_on<2026-06-27 12:00:00': 50, 'incident?categoryISEMPTY': 12, 'incident?priorityISEMPTY^ORpriorityISNOTEMPTY': 200,
+    };
     expect(await tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'category, priority' })).toEqual({
       table: 'incident', total_records: 200, stale_records: 50, stale_threshold_days: 180,
       completeness_issues: ['category: 12 empty records'], quality_score: '75%',
@@ -108,6 +110,16 @@ describe('ARC-09-C186 — snow_deploy_data_quality_analyze', () => {
     http.counts = whole;
     await expect(tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'priority,categroy' }))
       .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"categroy"') });
+  });
+
+  it('refuses it as well on an instance that answers a wrong name with no rows: a field without an empty record is asked for once more', async () => {
+    // `glide.invalid_query.returns_no_rows` = true (rest-api-explorer/c_RESTAPI.md): each question with the name gives 0, and the field read as filled in every record.
+    http.counts = { 'incident?': 200, 'incident?priorityISEMPTY^ORpriorityISNOTEMPTY': 200 };
+    await expect(tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'priority,assignment_grp' }))
+      .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"assignment_grp"') });
+    // A table without a record has none to ask about.
+    http.counts = {};
+    expect(await tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'priority' })).toMatchObject({ total_records: 0, completeness_issues: [] });
   });
 
   it('takes a comma too many for no field', async () => {

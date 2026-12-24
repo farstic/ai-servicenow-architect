@@ -165,7 +165,7 @@ describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
   ])('on %s the last six months are six different ones', async (now, months) => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
     known();
-    answer([]);
+    answer([group('1', { count: '4' })]);
     const r = await tool('snow_rpt_query_trend', ask);
     expect(r.periods.map((p: { period: string }) => p.period)).toEqual(months);
   });
@@ -208,6 +208,35 @@ describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
     await expect(tool('snow_rpt_query_trend', { ...ask, date_field: 'opened_on' }))
       .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"opened_on"') });
     expect(sent().map((s) => s.sysparm_query)).toEqual(['opened_onISEMPTY^opened_onISNOTEMPTY']);
+  });
+
+  // `glide.invalid_query.returns_no_rows` = true (rest-api-explorer/c_RESTAPI.md): a wrong name gives no rows, to the first question too. So months that are all
+  // empty are a question once more: in a field that the table has, every record is empty or not empty.
+  describe('every month is empty', () => {
+    const EITHER = 'opened_atISEMPTY^ORopened_atISNOTEMPTY';
+    const trend = async (either: string, whole?: string) => {
+      known();
+      for (let month = 0; month < 6; month += 1) answer([]);
+      answer({ stats: { count: either } });
+      if (whole !== undefined) answer({ stats: { count: whole } });
+      return tool('snow_rpt_query_trend', ask);
+    };
+    const asked = () => sent().slice(7).map((s) => s.sysparm_query);
+
+    it('because the instance refused the name of the date field: that is said, and no empty month is shown', async () => {
+      await expect(trend('0', '51234')).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"opened_at"') });
+      expect(asked()).toEqual([EITHER, undefined]);
+    });
+
+    it('and the table has the field: six empty months are the answer, after one question more', async () => {
+      expect((await trend('51234')).periods).toHaveLength(6);
+      expect(asked()).toEqual([EITHER]);
+    });
+
+    it('and so is the table: that is the answer too', async () => {
+      expect((await trend('0', '0')).periods).toHaveLength(6);
+      expect(asked()).toEqual([EITHER, undefined]);
+    });
   });
 
   it('a query of several parts is refused before any call, because the month would bind only to the last', async () => {
