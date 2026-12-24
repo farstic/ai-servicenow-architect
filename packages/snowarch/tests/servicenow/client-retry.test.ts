@@ -23,6 +23,8 @@ function setEnv() {
   process.env.SERVICENOW_BASIC_USERNAME = 'd';
   process.env.SERVICENOW_BASIC_PASSWORD = 'd';
   process.env.LOG_LEVEL = 'error';
+  // A proxy of the computer that runs this changes the codes: silence and a refused connection are the proxy's then.
+  for (const name of Object.keys(process.env)) if (/^https?_proxy$/i.test(name)) delete process.env[name];
 }
 
 describe('ServiceNowClient.request — 429 rate-limit handling', () => {
