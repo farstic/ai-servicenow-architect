@@ -7,8 +7,8 @@
  * and the quality score was 0% or 100%. A search over the syntax tree of the whole server found these four and no other
  * among its 70 one-row queries. They now ask the Aggregate API (`countRecords`).
  *
- * The instance of this file answers by address, as a real one does: a one-row query with one row, a count with the count
- * of that table and that query. Only a tool that asks for the count can be right.
+ * The instance of this file answers by address, as a real one does: a one-row query with one row (with none where a case says
+ * 0 for it), a count with the count of that table and that query. Only a tool that asks for the count can be right.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useLicensedSession } from '../helpers/licensed-session.js';
@@ -24,7 +24,8 @@ vi.mock('../../src/servicenow/http.js', () => ({
     const no = http.refused[asked];
     if (no instanceof Error) throw no;
     const body = no ? { error: { message: no[1] } }
-      : { result: url.pathname.startsWith('/api/now/table/') ? [{ sys_id: 'a'.repeat(32) }] : { stats: { count: String(http.counts[asked] ?? 0) } } };
+      : { result: !url.pathname.startsWith('/api/now/table/') ? { stats: { count: String(http.counts[asked] ?? 0) } }
+        : http.counts[asked] === 0 ? [] : [{ sys_id: 'a'.repeat(32) }] };
     return {
       ok: !no, status: no?.[0] ?? 200, statusText: '', json: async () => body, text: async () => JSON.stringify(body),
       headers: { get: () => null },
@@ -203,9 +204,33 @@ describe('ARC-09-C186 — the two security lists filter by what an instance stor
     expect(http.calls).toEqual([]);
   });
 
-  it('vulnerabilities with numbers, and with a filter of the caller\'s own', async () => {
-    await list('vulnerabilities', { state: '2', severity: 1, query: 'summaryLIKEopenssl' });
-    expect(http.calls).toEqual(['sn_vul_entry?state=2^severity=1^summaryLIKEopenssl']);
+  // No page names a `state` or a `severity` on this table. It names `source_severity` (application-vulnerability-response/avm-vuln-calc-define-risk-rule-fields.md)
+  // and the normalized one (vulnerability-response/vulnerability-response-severity-mapping.md).
+  describe('vulnerabilities', () => {
+    const CHECK = 'sn_vul_entry?severityISEMPTY^severityISNOTEMPTY';
+    const EITHER = 'sn_vul_entry?severityISEMPTY^ORseverityISNOTEMPTY';
+    const refusal = { code: 'INVALID_REQUEST', message: expect.stringMatching(/"severity".*normalized_severity and source_severity/) };
+
+    it('with numbers, and with a filter of the caller\'s own: the instance is asked for the two fields first', async () => {
+      await list('vulnerabilities', { state: '2', severity: 1, query: 'summaryLIKEopenssl' });
+      expect(http.calls).toEqual(['sn_vul_entry?stateISEMPTY^stateISNOTEMPTY', CHECK, 'sn_vul_entry?state=2^severity=1^summaryLIKEopenssl']);
+      http.calls.length = 0;
+      await list('vulnerabilities', { query: 'source_severity=5' });
+      expect(http.calls, 'nothing to ask about').toEqual(['sn_vul_entry?source_severity=5']);
+    });
+
+    it('are not listed when the instance ignores the field: the list would be the whole table', async () => {
+      http.counts = { [CHECK]: 51234 };
+      await expect(list('vulnerabilities', { severity: '1' })).rejects.toMatchObject(refusal);
+      expect(http.calls).toEqual([CHECK]);
+    });
+
+    it('are not called none when the instance answers the field with no rows', async () => {
+      http.counts = { 'sn_vul_entry?severity=1': 0, 'sn_vul_entry?': 51234 };
+      await expect(list('vulnerabilities', { severity: '1' })).rejects.toMatchObject(refusal);
+      http.counts[EITHER] = 51234;
+      expect(await list('vulnerabilities', { severity: '1' }), 'the field is there, and no record has the value').toMatchObject({ count: 0 });
+    });
   });
 });
 

@@ -8,6 +8,7 @@ const mockClient: any = {
   getRecord: vi.fn(),
   updateRecord: vi.fn(),
   queryRecords: vi.fn(),
+  checkField: vi.fn(),
 };
 
 beforeEach(() => {
