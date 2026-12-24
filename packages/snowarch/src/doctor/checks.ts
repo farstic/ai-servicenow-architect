@@ -20,7 +20,7 @@ import { exposureSentence, isProductFolder, realAclTools, type Exposure } from '
 import { maskPath, resolveStorePath, underPrefix } from '../store/paths.js';
 import { CURRENT_SCHEMA_VERSION } from '../store/migrations/index.js';
 import { FLAG_NAMES, checkProdPosture } from '../utils/permissions.js';
-import { checkFluent } from '../servicenow/probes.js';
+import { checkFluent, npmTooSlow } from '../servicenow/probes.js';
 import { resolveAuditPath } from '../audit/writer.js';
 import { storeEntry } from './store-entry.js';
 import type { Check, CheckContext, CheckResult } from './types.js';
@@ -316,8 +316,10 @@ export const svInstances: Check = {
         const sdk = fluent();
         notes.push(sdk.installed
           ? `${i.name}: ${FLUENT_FLAG} on, SDK present${sdk.version ? ` ${sdk.version}` : ''}${sdk.where ? ` (${maskPath(sdk.where)})` : ''}`
-          : `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on and the ServiceNow SDK is not installed for your user; `
-            + 'a project that has its own can still be built');
+          : sdk.noAnswerIn
+            ? `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on; ${npmTooSlow(sdk.noAnswerIn)}. Run the doctor once more`
+            : `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on and the ServiceNow SDK is not installed for your user; `
+              + 'a project that has its own can still be built');
       }
 
       // ARC-07-C38 — the ctx's shell, threaded like every other remedy in this file.

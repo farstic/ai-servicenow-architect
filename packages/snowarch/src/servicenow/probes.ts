@@ -36,7 +36,7 @@ export const HONESTY_NOTE =
   'Probes confirm the account can reach each table family; write ACLs are still evaluated per call.';
 
 export type ProbeStatus = 'ok' | 'auth failed' | 'role missing' | 'unreachable' | 'error'
-  | 'not licensed' | 'not installed' | 'skipped';
+  | 'not licensed' | 'not installed' | 'not known' | 'skipped';
 
 export interface AuthProbe {
   status: ProbeStatus;
@@ -117,6 +117,7 @@ export const statusWords = (status: string | undefined): string => {
     case 'role missing': return 'role missing';
     case 'not licensed': return 'no licence detected';
     case 'not installed': return 'ServiceNow SDK not installed';
+    case 'not known': return `npm did not answer within ${NPM_LIMIT / 1000} seconds`;
     case undefined: return 'not run';
     default: return String(status);
   }
@@ -278,7 +279,18 @@ export const CAPABILITY_TABLE: Readonly<Record<FlagName, {
   FLUENT_ENABLED: { local: 'fluent' },
 });
 
-export interface FluentCheck { installed: boolean; where?: string; version?: string }
+/** What the wizard and the doctor give npm for its answer, which is a hint there. A tool that needs the SDK waits longer. */
+const NPM_LIMIT = 5_000;
+
+/** What npm said: where its global packages are; nothing, when there is no npm or it failed; or no answer within that many milliseconds. */
+export type NpmAnswer = string | null | { noAnswerIn: number };
+
+/** `noAnswerIn` is the third answer beside installed and not installed (ARC-09-C330): npm was too slow, so nobody knows. */
+export interface FluentCheck { installed: boolean; where?: string; version?: string; noAnswerIn?: number }
+
+/** The third answer in words, for the tool, the doctor and the wizard. */
+export const npmTooSlow = (noAnswerIn: number): string => `npm did not say within ${noAnswerIn / 1000} seconds where its global programs are, `
+  + 'so it is not known whether the ServiceNow SDK is installed';
 
 /**
  * The SDK's version, from the `package.json` the resolver already found.
@@ -320,29 +332,29 @@ export function checkFluent({
   exists = existsSync,
 }: Partial<{
   from: string;
-  runNpm: () => string | null;
+  runNpm: () => NpmAnswer;
   exists: (p: string) => boolean;
 }> = {}): FluentCheck {
   const inside = (root: string): string => join(root, '@servicenow', 'sdk', 'package.json');
   let found = (createRequire(from).resolve.paths('@servicenow/sdk') ?? []).map(inside).find((p) => exists(p));
   if (!found) {
     const root = runNpm();
+    if (root !== null && typeof root === 'object') return { installed: false, ...root };
     if (root && exists(inside(root))) found = inside(root);
   }
   return found ? { installed: true, where: found, version: sdkVersion(found) } : { installed: false };
 }
 
 /**
- * `npm root -g`, or null. Never throws. The 5 seconds are for the wizard and the doctor, where the answer is a hint. A tool that
- * needs the SDK waits longer, because there a slow npm would be called a missing SDK.
+ * `npm root -g`. Never throws. An npm that is stopped at the limit has not said that anything is missing, so that is an answer of its own.
  *
  * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
  * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
  */
-export function npmRoot(timeout = 5_000, {
+export function npmRoot(timeout = NPM_LIMIT, {
   env = process.env,
   platform = process.platform,
-}: Partial<{ env: NodeJS.ProcessEnv; platform: NodeJS.Platform }> = {}): string | null {
+}: Partial<{ env: NodeJS.ProcessEnv; platform: NodeJS.Platform }> = {}): NpmAnswer {
   const npm = locate('npm', env, platform);
   if (!npm) return null;
   const shim = npm.toLowerCase().endsWith('.cmd');
@@ -352,6 +364,7 @@ export function npmRoot(timeout = 5_000, {
   try {
     result = spawnSync(file!, [...first, 'root', '-g'], { encoding: 'utf8', timeout });
   } catch { return null; }
+  if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return { noAnswerIn: timeout };
   const out = String(result.stdout ?? '').trim();
   return result.status === 0 && out !== '' ? out : null;
 }
@@ -382,6 +395,7 @@ export async function probeCapability(client: ProbeClient, flag: FlagName, {
 
   if (row.local === 'fluent') {
     const found = fluent();
+    if (found.noAnswerIn) return { flag, status: 'not known', detail: npmTooSlow(found.noAnswerIn) };
     return found.installed
       ? { flag, status: 'ok', detail: '@servicenow/sdk found' }
       : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform, env)} i -g @servicenow/sdk` };

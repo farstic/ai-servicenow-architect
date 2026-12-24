@@ -18,7 +18,7 @@ import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { maskProxiesIn } from '../servicenow/net-errors.js';
-import { checkFluent, npmRoot, type FluentCheck } from '../servicenow/probes.js';
+import { checkFluent, npmRoot, npmTooSlow, type FluentCheck } from '../servicenow/probes.js';
 import { maskHome, maskPathForShell } from '../store/paths.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
@@ -35,11 +35,11 @@ export interface SdkMachine {
   npm: string;
 }
 
-/** Exported for the test of the start itself, which no stand-in can hold. */
-export const thisMachine = (): SdkMachine => ({
+/** Exported for the tests of what no stand-in can hold: the start itself, and an npm that does not answer within the limit. */
+export const thisMachine = (npmLimit = 20_000): SdkMachine => ({
   find: (project) => {
     const own = project ? checkFluent({ from: join(project, 'package.json'), runNpm: () => null }) : { installed: false };
-    return own.installed ? { ...own, own: true } : checkFluent({ runNpm: () => npmRoot(20_000) });
+    return own.installed ? { ...own, own: true } : checkFluent({ runNpm: () => npmRoot(npmLimit) });
   },
   // Node itself, and no shell: `npx` is a `.cmd` on Windows, which a direct start does not find, and what the model gives as an
   // argument must not be read by a command interpreter. The input is closed: a question that nobody can answer must not wait.
@@ -86,13 +86,15 @@ const written = ({ stdout, stderr }: { stdout?: unknown; stderr?: unknown }, fir
 
 async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine,
   { project, cwd }: { project?: string; cwd?: string } = {}): Promise<{ stdout: string; stderr: string }> {
-  const { where, own } = find(project);
+  const { where, own, noAnswerIn } = find(project);
   if (project && !own && namesSdk(project)) {
     throw new ServiceNowError(`This project names the ServiceNow SDK in its package.json and does not have it yet: run ${npm} install in ${maskPathForShell(project)}`,
       'FLUENT_ERROR');
   }
   if (!where) {
-    throw new ServiceNowError(`The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
+    throw new ServiceNowError(noAnswerIn
+      ? `${npmTooSlow(noAnswerIn)}. Try once more. Only if it really is missing, install it for your user: ${npm} i -g @servicenow/sdk`
+      : `The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
   }
   const file = commandFile(where);
   if (!file) {
