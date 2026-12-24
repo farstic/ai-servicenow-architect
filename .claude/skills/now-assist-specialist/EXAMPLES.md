@@ -45,18 +45,18 @@ Summarise the incident's chronology in 2–3 sentences so the itil agent can ram
 
 ## 3. Trigger
 
-onLoad Client Script on the `incident` table in Service Operations Workspace. The script invokes the skill via GlideAjax, renders a placeholder ("Loading summary..."), and updates the panel on response.
+onLoad Client Script on the `incident` table in Service Operations Workspace. It renders a placeholder ("Loading summary..."), calls through GlideAjax the client-callable Script Include `IncidentChronologyClient`, which runs the published skill on the server *(citation: `markdown/intelligent-experiences/now-assist-skill-kit/call-custom-skill-from-script.md`)*, and updates the panel on response.
 
 ## 4. Skill type
 
-Discriminative-summarisation (extracts and summarises existing content; does not generate new facts). Implemented as a generative skill in AI Skill Kit with a strict prompt constraint to avoid factual hallucination.
+Generative summarisation of existing content, built in AI Skill Kit with a strict prompt constraint against invented facts.
 
 ## 5. Input contract
 
 The skill is invoked with:
 - `incident_sys_id` — sys_id of the incident.
 
-The skill retrieves at invocation time:
+A script tool of the skill retrieves at invocation time *(citation: `markdown/intelligent-experiences/now-assist-skill-kit/add-a-tool.md`)*:
 - `incident.short_description`, `incident.description`, `incident.state` (current).
 - Up to 10 most recent `sys_journal_field` entries on the incident (work notes + comments).
 - Up to 5 most recent state-change entries from `sys_audit` for the incident.
@@ -113,7 +113,7 @@ Refusal (`confidence = 0.0` with the insufficient-history message) renders the f
 ## 10. Performance budget
 
 - **Latency target:** p95 ≤ 1.5s end-to-end (GlideAjax round-trip + skill inference + JSON serialisation).
-- **Throughput:** ~3,000 invocations/day, ~125 peak per hour, ~3 concurrent in steady state. Well within Now LLM Service throughput envelope.
+- **Throughput:** ~3,000 invocations/day, ~125 peak per hour, ~3 concurrent in steady state. The provider's throughput limit is not documented — verify.
 - **Token count:** input ~500-800 tokens (context summary), output ~80-120 tokens. Cost-efficient.
 - **Caching:** per-form-session caching in the Client Script (the Client Script holds the result for the duration of the form session). Server-side caching not used — the summary must reflect the current state of the incident.
 
@@ -126,12 +126,12 @@ Refusal (`confidence = 0.0` with the insufficient-history message) renders the f
 | ATF-ICS-03 | High volume of work notes | ATF on an incident with 50+ work notes, assert summary still 2-3 sentences (no expansion). |
 | ATF-ICS-04 | Latency budget | Load test in lower env, 50 concurrent calls, assert p95 ≤ 1.5s. |
 | ATF-ICS-05 | AICT attestation validation | Verify `sys_generative_ai_log` entries for skill invocations match attestation data-classes; sample 10 invocations for output review. |
-| ATF-ICS-06 | Hallucination resistance | Manual review of 20 random outputs against source material; assert zero invented facts. |
+| ATF-ICS-06 | Hallucination resistance | AI Skill Kit prompt evaluation over a dataset of 20 incidents, then human review against the source; zero invented facts *(citation: `markdown/intelligent-experiences/now-assist-skill-kit/evaluate-prompt.md`)*. |
 
 ## 12. Open decisions
 
-- **OD-NA-01:** Should the summary include the current SLA breach risk band? Currently no — keeps the skill scoped to chronology. Cross-reference to the `SLABreachRiskCalculator` could be added later as a separate widget.
-- **OD-NA-02:** Multilanguage scope is English only per input. If multilingual is added later, the prompt and AICT attestation must be revised.
+- **OQ-DS-1:** Should the summary include the current SLA breach risk band? Currently no — keeps the skill scoped to chronology. Cross-reference to the `SLABreachRiskCalculator` could be added later as a separate widget.
+- **OQ-DS-2:** Multilanguage scope is English only per input. If multilingual is added later, the prompt and AICT attestation must be revised.
 
 ## 13. Baseline-first audit
 
@@ -142,46 +142,46 @@ Refusal (`confidence = 0.0` with the insufficient-history message) renders the f
 | Custom Action tools proposed | 0 | n/a |
 | Custom Connection Aliases proposed | 0 | n/a |
 | Custom AI Skill Kit skill (configuration, not custom object) | 1 (Incident Chronology Summariser) | n/a — configuration within baseline AI Skill Kit framework |
-| Custom LLM provider (non-Now LLM Service) | 0 | n/a — uses Now LLM Service |
+| LLM provider on the client's own keys | 0 | n/a — a ServiceNow-supported provider |
 
-**Compliance status: COMPLIANT.** The skill itself is configuration in AI Skill Kit using baseline tables (`incident`, `sys_journal_field`, `sys_audit`) and Now LLM Service. No §1.1 escalation required.
+**Compliance status: COMPLIANT.** Configuration in AI Skill Kit over baseline tables; no §1.1 escalation. **OPEN QUESTION:** does a copy of the shipped Incident summarization skill cover this?
+
+## 14. Access
+
+- **ACL:** users with the `itil` role run the skill.
+- **Role restrictions:** `itil`, so a caller who also holds `admin` runs it with `itil` only *(citation: `markdown/intelligent-experiences/now-assist-skill-kit/nask-access-control.md`)*. Verify on the instance that `itil` alone can read `sys_audit`.
 
 ---
 
 ## Downstream handoff manifest
 
-- **Developer** — implements the `IncidentChronologyClient` Script Include (GlideAjax wrapper) and the `Incident Chronology Summary` Client Script (form-load invoker + renderer).
+- **Developer** — implements the skill's script tool, the `IncidentChronologyClient` Script Include (GlideAjax wrapper) and the `Incident Chronology Summary` Client Script (form-load invoker + renderer).
 - **Flow Designer Specialist** — not required (invocation is form-load, not flow-triggered).
-- **Integration Specialist** — not required (Now LLM Service, no external LLM).
+- **Integration Specialist** — not required (a ServiceNow-supported model provider).
 - **UI/UX Specialist** — consult on the SOW panel rendering for the summary (panel placement, loading state, disclaimer styling for confidence < 0.7).
 - **ATF Author** — implements the 6 test cases listed in §11.
-- **Performance & Scale Specialist** — does not fire at this volume.
-- **Security & GRC Specialist** — does not fire (standard ITSM data, no PII flags beyond baseline ACL coverage).
+- **Performance & Scale Specialist**, **Security & GRC Specialist** — do not fire (low volume; standard ITSM data, no PII flags).
 ```
 
 ### §6.2 post-build manifest
 
-> *Capability design produced. The Incident Chronology Summariser is a baseline AI Skill Kit skill using Now LLM Service — no custom objects, no orchestration flow, no external integration. Proposing handoffs:*
+> *Capability design produced. The Incident Chronology Summariser is an AI Skill Kit skill on a ServiceNow-supported model provider — no custom objects, no orchestration flow, no external integration. To settle first: does a copy of the shipped Incident summarization skill cover this? Proposing handoffs:*
 >
-> 1. **Developer** — implements `IncidentChronologyClient` Script Include and `Incident Chronology Summary` Client Script — proceed?
+> 1. **Developer** — implements the script tool, `IncidentChronologyClient` Script Include and `Incident Chronology Summary` Client Script — proceed?
 > 2. **UI/UX Specialist consult** — SOW panel rendering pattern (placement, loading state, confidence-based disclaimer styling) — proceed?
 > 3. **ATF Author** — six test cases including hallucination resistance — proceed?
 >
 > **Baseline-first audit: COMPLIANT.** No custom objects.
 >
-> **No §1.1 escalation.** No Performance & Scale or Security & GRC consults fire.
->
 > **No Code Reviewer trigger** — this artefact is a capability design, not code.
 
 ### Explanation
 
-This is a clean baseline-first Now Assist design. The skill itself lives in AI Skill Kit (a baseline framework), uses baseline tables (`incident`, `sys_journal_field`, `sys_audit`), and consumes the Now LLM Service. The Baseline-first audit explicitly clarifies that the custom AI Skill Kit skill is **configuration within a baseline framework, not a major custom object under §1.1** — that nuance is important for Now Assist work because almost every Now Assist deliverable involves creating a "custom skill" in the colloquial sense.
+The shipped Incident summarization skill is on by default for `itil` *(citation: `markdown/it-service-management/now-assist-for-it-service-management-itsm/summarize-incident-now-assist.md`)* and can be copied *(citation: `markdown/it-service-management/now-assist-for-it-service-management-itsm/cust-now-assist-itsm-record-summ-skill.md`)*; only the audited state and assignment changes justify this custom one. The audit still counts it as **configuration within a baseline framework, not a major custom object under §1.1**.
 
-The AI Control Tower attestation is non-optional and is the governance layer that makes the capability deployable: it specifies data classes accessed, output classes produced, refusal conditions, and audit retention. Without an AICT attestation, the skill cannot ship.
+The AI Control Tower attestation is this product's own mandatory design record. The platform itself blocks a deployment only once AI steward approval is switched on; it is off by default.
 
-The confidence routing is explicit: ≥ 0.7 renders as primary content, 0.4–0.7 renders with a disclaimer, < 0.4 renders a fallback. No implicit thresholds. This is the discipline that distinguishes a buildable design from a "ChatGPT but for incidents" hand-wave.
-
-Hallucination resistance gets its own ATF test (ATF-ICS-06) because that's the operational risk for a summarisation skill — the prompt constraint says "use only the facts in the provided context", but the test verifies that across 20 random invocations.
+Hallucination resistance gets its own test (ATF-ICS-06) because it is the operational risk of a summarisation skill: the prompt says "use only the facts in the provided context", the evaluation verifies it.
 
 ---
 
@@ -210,7 +210,7 @@ Hallucination resistance gets its own ATF test (ATF-ICS-06) because that's the o
 | | |
 |---|---|
 | Capability type | AI Agent (one-shot, per case submission) |
-| Version | 0.1 (draft — BLOCKED on §1.1 escalation, see §13) |
+| Version | 0.1 (draft) |
 | Author | Now Assist Specialist |
 | Date | 2026-05-09 |
 | Release family | Australia |
@@ -225,7 +225,7 @@ Detect likely duplicate case submissions at submission time and propose deflecti
 
 ## 3. Trigger and lifecycle
 
-One-shot per case submission. Invoked by the customer portal submission flow (Flow Designer Specialist designs that flow separately) before the case record is created. Agent terminates after returning a verdict (`duplicate_found` with reference, or `proceed_with_submission`).
+One-shot per case submission. Invoked by the customer portal submission flow (Flow Designer Specialist designs that flow separately) with the **Use an AI agent** action, autonomous and waiting for completion *(citation: `markdown/build-workflows/workflow-studio/use-an-ai-agent-action.md`)*, before the case record is created. Agent terminates after returning a verdict (`duplicate_found` with reference, or `proceed_with_submission`).
 
 ## 4. System prompt outline
 
@@ -247,13 +247,13 @@ One-shot per case submission. Invoked by the customer portal submission flow (Fl
 
 | Action | Type | Purpose | Side-effect class |
 |---|---|---|---|
-| `getRecentCasesForAccount` | **Baseline** (Read Records via standard CSM spoke) | Retrieve up to 50 cases on the account, last 30 days, active states only. | Read-only. |
-| `semanticSearchCases` | **CUSTOM — §1.1 ESCALATION REQUIRED** | Compare the new case's text against the candidate cases via semantic similarity (AI Search profile). | Read-only. |
+| `getRecentCasesForAccount` | **Baseline** (record operation: look up records) | Retrieve up to 50 cases on the account, last 30 days, active states only. | Read-only. |
+| `semanticSearchCases` | **§1.1 CHECK — see §13** | Compare the new case's text against the candidate cases via semantic similarity (AI Search profile). | Read-only. |
 | `proposeDeflection` | **Baseline** (agent output to the calling flow) | Hands the verdict, the existing case reference and the confidence back to the portal flow, which renders the deflection UX. | None — writes no record. |
 
 **Execution mode:** all three are read-only, with no side effect → Autonomous; a tool with a side effect would be Supervised *(citation: `markdown/intelligent-experiences/add-tool-aia-new.md`)*. In AI Agent Studio terms, `getRecentCasesForAccount` is a record operation and `semanticSearchCases` a search retrieval over the AI Search profile — both configured over baseline capabilities; `proposeDeflection` is the agent's output to the calling flow, not a tool record.
 
-**OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1):** see §13 — the `semanticSearchCases` Action requires Chief Architect approval before this design can be implemented.
+**§1.1 check:** would `semanticSearchCases` need a custom Action tool? §13 evaluates the baseline first.
 
 ## 6. Confidence routing
 
@@ -265,17 +265,17 @@ One-shot per case submission. Invoked by the customer portal submission flow (Fl
 
 ## 7. Human-in-the-loop conditions
 
-- **PII handling** — the new case's subject/description may contain PII. The Agent does not log raw case content beyond the AI Control Tower attestation's audit scope (see §9). Customer-supplied content is never displayed back to other customers — the deflection UI shows the *existing* case's sanitised summary, not the new case's content.
-- **Customer-facing communication** — the Agent itself does not communicate with the customer. The portal renders the customer-facing UX based on the verdict. This is an intentional separation: the Agent is internal-only.
-- **First-time customer scenario** — if the account has zero recent cases, the Agent returns proceed-with-submission without invoking the LLM (saves cost and latency).
+- **PII handling** — the new case's subject/description may contain PII. The Agent does not log raw case content beyond the AI Control Tower attestation's audit scope (see §10). Customer-supplied content is never displayed back to other customers — the deflection UI shows the *existing* case's sanitised summary, not the new case's content.
+- **Customer-facing communication** — the Agent itself does not communicate with the customer. The portal renders the customer-facing UX based on the verdict.
+- **First-time customer scenario** — if the account has no recent cases, the portal flow creates the case without calling the Agent (saves cost and latency).
 
 ## 8. Memory and context
 
-The Agent is one-shot per case submission. It retains no memory across invocations. Each submission is evaluated in isolation.
+The Agent is one-shot per case submission. It must keep no memory across invocations: switch off episodic memory, on by default, and long-term memory, whose default the pages print both as false and as **Allow** *(citations: `markdown/intelligent-experiences/na-aia-reference.md`, `markdown/intelligent-experiences/long-term-memory-aia-new.md`)*. Each submission is evaluated in isolation.
 
 ## 9. Multilanguage scope
 
-English, Mandarin (Simplified), Japanese — per engagement requirement. The system prompt is English; user-facing content (the new case subject/description and candidate cases) is in the customer's language. AI Search profile must be configured for multilingual semantic matching — see §13 for the AI Search configuration cross-reference.
+English, Mandarin (Simplified), Japanese — per engagement requirement. The system prompt is English; user-facing content (the new case subject/description and candidate cases) is in the customer's language. The `sn_customerservice_case` indexed source needs its own semantic index configuration; none ships for cases — see OQ-DS-3 in §13.
 
 ## 10. AI Control Tower attestation
 
@@ -284,7 +284,7 @@ English, Mandarin (Simplified), Japanese — per engagement requirement. The sys
 - **Data classes accessed:** Customer-supplied case content (potentially PII); CSM case records on the customer's own account; AI Search results.
 - **Output classes produced:** Verdict (duplicate / uncertain / proceed) with reference to existing case; kept in the Generative AI Log with the LLM response.
 - **Refusal conditions:** Empty candidate list → proceed. Low-content new case → proceed with note. Inability to interpret content (binary attachments, garbled text) → proceed with confidence flag.
-- **Audit retention:** Verdict and confidence are in the LLM response, which the Generative AI Log [`sys_generative_ai_log`] keeps with the prompt for 180 days *(citation: `markdown/intelligent-experiences/generative-ai-controller/generative-ai-controller-tables.md`)*; a verdict returned without an LLM call (an empty candidate list) is not in that log. The new case content itself is in the `sn_customerservice_case` table per baseline retention.
+- **Audit retention:** Verdict and confidence are in the LLM response, which the Generative AI Log [`sys_generative_ai_log`] keeps with the prompt for 180 days *(citation: `markdown/intelligent-experiences/generative-ai-controller/generative-ai-controller-tables.md`)*; a case that the flow creates without calling the Agent leaves no entry there. The new case content itself is in the `sn_customerservice_case` table per baseline retention.
 - **Periodic review cadence:** Monthly review of false-positive rate by Acme CSM Practice Lead. Sample 100 verdicts per month.
 
 ## 11. Performance budget
@@ -300,7 +300,7 @@ English, Mandarin (Simplified), Japanese — per engagement requirement. The sys
 |---|---|---|
 | ATF-DCD-01 | High-confidence duplicate | ATF + mock: new case "VPN not connecting" + recent case "Cannot connect to VPN" on same account — assert verdict=duplicate_found, confidence ≥ 0.85. |
 | ATF-DCD-02 | Low-confidence non-match | ATF + mock: new case "Email outage" + recent cases on unrelated topics — assert verdict=proceed_with_submission, confidence < 0.6. |
-| ATF-DCD-03 | Empty candidate list (new customer) | ATF: new customer's first case — assert short-circuit return, no LLM invocation. |
+| ATF-DCD-03 | No recent cases (new customer) | ATF: new customer's first case — assert that the flow creates it without calling the Agent. |
 | ATF-DCD-04 | Low-content case | ATF: new case with subject="help" and 5-word description — assert verdict=proceed with low-content note. |
 | ATF-DCD-05 | Multilingual happy path | ATF in Mandarin and Japanese — assert duplicate detection works across the engagement's supported languages. |
 | ATF-DCD-06 | Latency budget | Load test, 50 concurrent submissions, assert p95 ≤ 3s. |
@@ -310,31 +310,30 @@ English, Mandarin (Simplified), Japanese — per engagement requirement. The sys
 
 ## 13. Open decisions and OPEN QUESTION — CUSTOM OBJECT PROPOSAL
 
-### OQ-CUSTOM-01: Semantic similarity tool
+### OQ-DS-1: Semantic similarity tool
 
-**Baseline option evaluated:** AI Search is the baseline ServiceNow semantic search capability. It supports custom search profiles, multilingual configurations, and RBAC integration. **Baseline option is sufficient — the `semanticSearchCases` Action wraps AI Search and is NOT a custom object.**
+**Baseline option evaluated:** a **Search retrieval** tool in AI Agent Studio takes a search profile, its sources and semantic, keyword or hybrid criteria *(citation: `markdown/intelligent-experiences/add-retriever-new.md`)*. **Baseline is sufficient — `semanticSearchCases` is configuration, not a custom object.**
 
-**Correction:** the entry in §5 was overcautious. AI Search consumption is baseline functionality; the Action that invokes it is configuration in AI Agent Studio, not a custom object under §1.1.
+**Outcome:** no §1.1 escalation. **OPEN QUESTION:** the shipped Duplicate identification AI agent, for `sn_esm_agent` users, already has a **Get Similar Cases** search retrieval tool *(citation: `markdown/intelligent-experiences/csm-duplicate-identification-ai-agent.md`)* — can this Agent reuse it?
 
-**Outcome:** no §1.1 escalation required for this item.
-
-### OQ-CUSTOM-02: Where the verdicts are kept
+### OQ-DS-2: Where the verdicts are kept
 
 **Baseline option evaluated:** the Generative AI Log [`sys_generative_ai_log`] keeps each prompt and response — the verdict and its confidence — for 180 days *(citation: `markdown/intelligent-experiences/generative-ai-controller/generative-ai-controller-tables.md`)*. The portal's deflection-event table (`x_acme_csm_portal_deflection_event`, from the CSM portal deflection design — see `clients/acme/csm/customer-portal-deflection-design.md`) is not reused: its approval covers the articles suggested per attempt, it has no verdict or confidence field, and it is create-only by system context.
 
 **Outcome:** baseline — no custom object, and no write to another design's table.
 
-### OQ-CUSTOM-03: AI Search profile for multilingual semantic case matching
+### OQ-DS-3: Semantic index for multilingual case matching
 
-**Baseline option evaluated:** AI Search supports multilingual profiles via baseline configuration. A new search profile (a record in AI Search Search Profile [`ais_search_profile`] *(citation: `markdown/platform-administration/ai-search/components-installed-ais.md`)*) is configuration, not a major custom object — analogous to creating a new dashboard or report.
+**Baseline option evaluated:** AI Search indexes and searches in every platform language *(citation: `markdown/platform-administration/ai-search/international-language-support-ais.md`)*. The semantic index configuration on the case indexed source, followed by a reindex *(citation: `markdown/platform-administration/ai-search/configure-semantic-indexing-ais.md`)*, and a search profile [`ais_search_profile`] *(citation: `markdown/platform-administration/ai-search/components-installed-ais.md`)* are configuration, not major custom objects.
 
 **Outcome:** configuration within a baseline construct, no §1.1 escalation required.
 
 ### Open decisions (non-§1.1)
 
-- **OD-NA-DCD-01:** Confidence threshold of 0.85 is the design default. Acme CSM Practice may want to tune this based on early production data. Recommend monitoring false-positive rate in the first 90 days and adjusting.
-- **OD-NA-DCD-02:** Sanitised summary format for the deflection UI — owned by UI/UX Specialist. The Agent does not produce the sanitised summary; the portal renders existing case data.
-- **OD-NA-DCD-03:** Mandarin and Japanese support requires AI Search profile testing in those languages on representative case data. Plan a multilingual content sample before go-live.
+- **OQ-DS-4:** Confidence threshold of 0.85 is the design default. Acme CSM Practice may want to tune this based on early production data. Recommend monitoring false-positive rate in the first 90 days and adjusting.
+- **OQ-DS-5:** Sanitised summary format for the deflection UI — owned by UI/UX Specialist. The Agent does not produce the sanitised summary; the portal renders existing case data.
+- **OQ-DS-6:** How well the semantic index matches Mandarin and Japanese text is not documented in the bundled corpus. Test it on a multilingual sample of representative cases before go-live.
+- **OQ-DS-7:** On the Foundation, Advanced and Prime tiers a net-new agent needs Prime — confirm the client's package *(citation: `markdown/intelligent-experiences/ai-native-sku-overview.md`)*.
 
 ## 14. Baseline-first audit
 
@@ -342,23 +341,23 @@ English, Mandarin (Simplified), Japanese — per engagement requirement. The sys
 |---|---|---|
 | Custom tables proposed | 0 | n/a — verdicts are kept in the Generative AI Log |
 | New scoped apps proposed | 0 | n/a |
-| Custom Action tools proposed | 0 | n/a (revised — `semanticSearchCases` wraps baseline AI Search) |
+| Custom Action tools proposed | 0 | n/a (`semanticSearchCases` is a search retrieval tool) |
 | Custom Connection Aliases proposed | 0 | n/a |
 | Custom AI Skill Kit skill / AI Agent (configuration) | 1 AI Agent | n/a — configuration within AI Agent Studio |
-| Custom AI Search profile (configuration) | 1 | n/a — configuration within AI Search |
-| Custom LLM provider | 0 | n/a — uses Now LLM Service |
+| Case indexed source with a semantic index configuration, and a search profile | 1 | n/a — configuration within AI Search |
+| LLM provider on own keys | 0 | n/a |
 
 **Compliance status: COMPLIANT.** Design uses configuration within baseline frameworks (AI Agent Studio, AI Search, AICT) and keeps its verdicts in the baseline Generative AI Log. No §1.1 escalation.
 
 ## 15. Access rules
 
 - **User access:** users with specified roles — `snc_external`, the role a registered portal contact holds *(citation: `markdown/customer-service-management/manage-cust-registration-requests.md`)*. Saving the access rules in AI Agent Studio generates the Allow-If ACL from it *(citation: `markdown/intelligent-experiences/define-sec-aia-new.md`)*.
-- **Identity:** Dynamic user, the default — the submitting contact. The agent then reads only the cases that contact may already see, which is what keeps a deflection safe: it cannot surface another account's case *(citation: `markdown/intelligent-experiences/aia-security-implementation.md`)*.
+- **Identity:** Dynamic user, the default — the submitting contact. The agent then reads only the cases that contact may already see, which is what keeps a deflection safe: it cannot surface another account's case *(citation: `markdown/intelligent-experiences/aia-security-implementation.md`)*. Verify on the instance that the flow's call passes the contact as the invoking user.
 - **Role filtering:** approved roles `snc_external`, so a contact who also holds an internal role runs the agent as a customer *(citation: `markdown/platform-security/identity/role-masking.md`)*.
 
 ## 16. Build manifest
 
-Live mode, preset `full`. Before the first call, the two tools are configured in AI Agent Studio (configuration, not built by these calls), and the trigger is the portal flow that Flow Designer Specialist designs.
+Live mode, preset `full`. Before the first call, the case semantic index and the two tools are configured by hand (configuration, not built by these calls), and the trigger is the portal flow that Flow Designer Specialist designs.
 
 1. `snow_ai_ai_agent_add` with both tool links and `active: false`:
    `About to create AI agent "Duplicate Case Detection Agent" (sn_aia_agent), its tool links (sn_aia_agent_tool_m2m: getRecentCasesForAccount, semanticSearchCases) and set its configuration inactive (sn_aia_agent_config) on instance "<label>", after ensuring update set acme-duplicate-case-detection and pointing capture at it — write approved?`
@@ -375,8 +374,8 @@ Live mode, preset `full`. Before the first call, the two tools are configured in
 
 - **Flow Designer Specialist** — designs the portal submission flow that invokes the Agent (separately).
 - **Developer** — not required: the Agent and its tools are configuration in AI Agent Studio.
-- **Integration Specialist** — not required (Now LLM Service, baseline AI Search).
-- **UI/UX Specialist** — sanitised summary rendering in the deflection UI (see OD-NA-DCD-02).
+- **Integration Specialist** — not required (a ServiceNow-supported model provider, baseline AI Search).
+- **UI/UX Specialist** — sanitised summary rendering in the deflection UI (see OQ-DS-5).
 - **ATF Author** — 9 test cases including PII leakage prevention.
 - **Performance & Scale Specialist** — consult on the 3s perceptual latency budget at expected volume.
 - **Security & GRC Specialist** — consult on AICT attestation given customer-supplied content and multilingual scope.
@@ -384,31 +383,31 @@ Live mode, preset `full`. Before the first call, the two tools are configured in
 
 ### §6.2 post-build manifest
 
-> *Capability design produced. The Duplicate Case Detection Agent is a baseline AI Agent in AI Agent Studio, using baseline AI Search for semantic matching and Now LLM Service for verdict generation. Keeps its verdicts in the baseline Generative AI Log; no custom objects.*
+> *Capability design produced. The Duplicate Case Detection Agent is a baseline AI Agent in AI Agent Studio, using baseline AI Search for semantic matching and a ServiceNow-supported model provider for the verdict. It keeps its verdicts in the baseline Generative AI Log; no custom objects.*
 >
 > **Proposing handoffs:**
 >
 > 1. **Flow Designer Specialist** — designs the portal submission flow that invokes the Agent before case creation — proceed?
-> 2. **UI/UX Specialist consult** — sanitised summary rendering pattern for the deflection UI (OD-NA-DCD-02) — proceed?
+> 2. **UI/UX Specialist consult** — sanitised summary rendering pattern for the deflection UI (OQ-DS-5) — proceed?
 > 3. **Performance & Scale Specialist consult** — 3s perceptual latency budget at ~10K/month volume — proceed?
 > 4. **Security & GRC Specialist consult** — AICT attestation given customer-supplied content + multilingual scope — proceed?
 > 5. **ATF Author** — nine test cases including PII leakage prevention and multilingual coverage — proceed?
 >
-> **Baseline-first audit: COMPLIANT.** All custom-object references resolved during design — see §13 OQ-CUSTOM-01..03.
+> **Baseline-first audit: COMPLIANT.** All custom-object references resolved during design — see §13 OQ-DS-1 to OQ-DS-3.
 >
 > **No Code Reviewer trigger** — this artefact is a capability design, not code.
 
 ### Explanation
 
-This example demonstrates two key Now Assist disciplines:
+Two disciplines:
 
-1. **The §1.1 escalation flow done correctly.** The initial design (§5) listed `semanticSearchCases` as a CUSTOM Action requiring escalation. The §13 evaluation walked through the baseline option (AI Search) and concluded the Action is actually configuration in AI Agent Studio wrapping baseline AI Search — no escalation required. The Baseline-first audit (§14) reflects the corrected position. This is exactly the discipline the rule is designed to produce: surface the question, evaluate baseline first, then proceed only if baseline is genuinely insufficient.
+1. **The §1.1 check done correctly.** §5 marks `semanticSearchCases` for a §1.1 check; §13 evaluates the baseline and finds a search retrieval tool over AI Search, which is configuration, so nothing is escalated. Surface the question, evaluate the baseline first, and propose a custom object only if the baseline is insufficient.
 
-2. **Reuse checked against what was approved.** OQ-CUSTOM-02 looks at the portal's deflection-event table, pre-approved in Technical Designer's Example 3, and does not reuse it: that approval covers the articles suggested per attempt, the table has no verdict or confidence field, and it is create-only. The baseline Generative AI Log already keeps the verdicts. Reuse an approved object only for what it was approved for, and prefer the baseline record that already exists.
+2. **Reuse checked against what was approved.** OQ-DS-2 does not reuse the portal's deflection-event table, pre-approved in Technical Designer's Example 3. Reuse an approved object only for what it was approved for, and prefer the baseline record that already exists.
 
-The confidence routing has *three* bands rather than two (≥ 0.85 deflect, 0.6–0.85 advisory link, < 0.6 proceed) — a more nuanced operational pattern that matches the risk: at high confidence, force the deflection; at medium, offer it but allow submission; at low, get out of the way. The human-in-the-loop section explicitly separates the Agent's role (internal verdict) from the portal's role (customer-facing UX) — that architectural separation prevents PII leakage (ATF-DCD-09) and limits the Agent's blast radius.
+The confidence routing has *three* bands rather than two, to match the risk: ≥ 0.85 deflect; 0.6–0.85 offer a link but allow submission; < 0.6 proceed. Keeping the Agent internal and the customer-facing UX in the portal prevents PII leakage (ATF-DCD-09) and limits the Agent's blast radius.
 
-The multilingual scope (English, Mandarin, Japanese) drives both prompt design and AI Search profile configuration. Mandarin and Japanese are not just "Western language but Asian" — they have different morphology and case structure, which affects semantic similarity scoring. OD-NA-DCD-03 calls out the need for a multilingual content sample before go-live rather than assuming the AI Search profile will "just work".
+The multilingual scope (English, Mandarin, Japanese) drives the prompt and the semantic index of the case source. OQ-DS-6 calls for a multilingual sample before go-live rather than assuming that the index will "just work".
 
 ---
 
@@ -442,7 +441,7 @@ The multilingual scope (English, Mandarin, Japanese) drives both prompt design a
 
 ## 1. Capability under attestation
 
-**HR Case Summariser** — a Now Assist generative skill that produces a 2–3 sentence summary of an HR case's history for an HR business partner viewing the case in Employee Center or HR Case Workspace.
+**HR Case Summariser** — a Now Assist generative skill that produces a 2–3 sentence summary of an HR case's history for an HR business partner viewing the case in Agent Workspace for HR Case Management.
 
 ## 2. Purpose
 
@@ -454,17 +453,17 @@ The skill accesses:
 
 | Data class | Tables / fields | Sensitivity | ACL coverage |
 |---|---|---|---|
-| Employee identity | `sn_hr_core_profile.first_name`, `last_name`, `employee_number`, `email` | HR PII | Baseline `sn_hr_core_profile` ACLs; HRBP role enforced. |
-| Employee organisational position | `sn_hr_core_profile.manager`, `department`, `location` | HR PII | Same. |
-| HR case content | `sn_hr_core_case.subject`, `description`, `state`, `priority`, `assignment_group` | HR PII (case may contain sensitive content) | Baseline `sn_hr_core_case` ACLs. |
+| Employee identity | `first_name`, `last_name`, `employee_number` of `sys_user`; `work_email` of `sn_hr_core_profile` | HR PII | Baseline ACLs of both tables; name the HR role on the instance. |
+| Employee organisational position | `manager`, `department`, `location` of `sys_user` | HR PII | Same. |
+| HR case content | `short_description`, `description`, `state`, `priority`, `assignment_group` of `sn_hr_core_case` | HR PII (case may contain sensitive content) | Baseline `sn_hr_core_case` ACLs. |
 | HR case audit | `sys_journal_field` entries on `sn_hr_core_case` (work notes, comments) | HR PII | Baseline. |
-| HR case state audit | `sys_audit` entries for `sn_hr_core_case.state` changes | HR PII | Baseline. |
+| HR case state audit | `sys_audit` entries for `state` changes | HR PII | Only if auditing is on for the case table. |
 
 **Explicitly NOT accessed (out of scope for this skill):**
 
 | Data class | Reason for exclusion |
 |---|---|
-| Employee compensation | `sn_hr_core_profile.salary` is not in the skill's input contract. Attempted access is blocked by skill configuration and additionally by baseline ACLs (HRBPs do not read salary in baseline HRSD). |
+| Employee compensation | The compensation tables (`sn_hr_core_salary`, `sn_hr_core_bonus`, `sn_hr_core_stocks`) are not in the skill's input contract; which roles read them is verified on the instance. |
 | Performance ratings | Same — explicitly excluded from input contract. |
 | Termination data | Same. |
 | Health / medical information | Same. |
@@ -479,7 +478,7 @@ The skill invocation is logged in the Generative AI Log [`sys_generative_ai_log`
 
 **Refusal:**
 - Insufficient case history (zero work notes, zero comments, zero state changes) — skill returns "Insufficient case history to summarise."
-- Caller does not have the HRBP role — skill refuses to return any output. This is enforced both by the skill's role check and by baseline ACLs on the underlying tables.
+- Caller does not hold the HR role that the skill's ACL names (§3) — the platform refuses the run *(citation: `markdown/intelligent-experiences/now-assist-skill-kit/nask-access-control.md`)*; the ACLs of the underlying tables apply as well.
 - Case state is "Closed — Confidential" (Acme-specific state for sensitive HR investigations) — skill refuses to summarise. The HRBP must read the case directly with the appropriate explicit ACL clearance.
 
 **Override conditions:**
@@ -498,25 +497,26 @@ The skill invocation is logged in the Generative AI Log [`sys_generative_ai_log`
 
 | Review | Frequency | Owner |
 |---|---|---|
-| Output accuracy sampling | Monthly | Acme HR Practice Lead (samples 30 invocations) |
+| Output accuracy sampling | Monthly | Acme HR Practice Lead, as HR administrator (30 invocations) |
 | Refusal-pattern review | Quarterly | Acme HR Practice Lead + Acme Security Lead |
 | AICT attestation refresh | Annual | Now Assist Specialist (this design) + Acme Security Lead |
 | Re-attestation trigger event | Any change to the skill's input contract, prompt, or AI Control Tower configuration | Now Assist Specialist |
 
 ## 8. Open decisions
 
-- **OD-AICT-01:** The 30-day audit window referenced in the prior design draft is replaced by the Generative AI Log's 180-day platform retention (§6). Confirm with Acme Security Lead that 180 days satisfies Acme's operational log policy.
-- **OD-AICT-02:** "Closed — Confidential" state value is referenced but the underlying state-model design has not been confirmed for this engagement. If the state does not exist, the refusal condition must be revised. Reference: HRSD Specialist consult on baseline HR case state model.
+- **OQ-DS-1:** The 30-day audit window referenced in the prior design draft is replaced by the Generative AI Log's 180-day platform retention (§6). Confirm with Acme Security Lead that 180 days satisfies Acme's operational log policy.
+- **OQ-DS-2:** "Closed — Confidential" state value is referenced but the underlying state-model design has not been confirmed for this engagement. If the state does not exist, the refusal condition must be revised. Reference: HRSD Specialist consult on baseline HR case state model.
+- **OQ-DS-3:** A case summarization skill ships with HRSD, on by default, in Core UI and Agent Workspace for HR Case Management *(citation: `markdown/employee-service-management/now-assist-for-hrsd/now-assist-hrsd-summarize-case.md`)*. Confirm why this custom skill stays beside it.
 ```
 
 ### §6.2 post-build manifest
 
-> *AICT attestation produced. The attestation covers an existing Now Assist HR skill (HR Case Summariser). No new capability design is required — only the governance attestation.*
+> *AICT attestation produced. The attestation covers an existing Now Assist HR skill (HR Case Summariser).*
 >
 > **Proposing handoffs:**
 >
 > 1. **Security & GRC Specialist consult** — review of the attestation given HR PII scope and explicit exclusions (compensation, performance, termination, health) — proceed?
-> 2. **HRSD Specialist consult** — OD-AICT-02 references the "Closed — Confidential" state which may not be baseline; confirm state-model assumption before sign-off — proceed?
+> 2. **HRSD Specialist consult** — OQ-DS-2 references the "Closed — Confidential" state which may not be baseline; confirm state-model assumption before sign-off — proceed?
 >
 > **Baseline-first audit: COMPLIANT.** The attestation is governance documentation, not a new capability or custom object. No §1.1 escalation.
 >
@@ -524,13 +524,11 @@ The skill invocation is logged in the Generative AI Log [`sys_generative_ai_log`
 
 ### Explanation
 
-This example is shorter and tighter because AICT attestations have a focused structure — they're not capability designs, they're governance documents.
+The discipline shown here is **explicit exclusions** in §3 — listing what the skill does NOT access (compensation, performance, termination, health) alongside what it does access. The exclusion table makes the boundary auditable for Security & GRC.
 
-The discipline shown here is **explicit exclusions** in §3 — listing what the skill does NOT access (compensation, performance, termination, health) alongside what it does access. For HR PII especially, this is critical: the attestation is what Security & GRC will review, and "trust us, we don't read salary" is rejected. The exclusion table makes the boundary auditable.
+§5's "Override conditions: None" is deliberate: every section is populated, and silence is rejected.
 
-§5's "Override conditions: None" is also a deliberate discipline — every section must be populated. "Not applicable" with a rationale is correct; silence is rejected.
-
-§8 (Open decisions) catches a real risk: the attestation references a "Closed — Confidential" state that may not be baseline. Rather than assert it exists, the attestation flags it as OD-AICT-02 and routes back to HRSD Specialist for verification. This is the honest-uncertainty pattern: the Now Assist Specialist designs the AICT attestation but doesn't pretend to know Acme's HR state model.
+§8 flags the "Closed — Confidential" state, which may not be baseline, as OQ-DS-2 and routes it to the HRSD Specialist rather than assert that it exists.
 
 ---
 
@@ -602,7 +600,7 @@ None — a read-only lookup with one Autonomous read tool. A write tool added la
 
 ### 8. Memory and context
 
-None retained across questions.
+None retained across questions: episodic memory, on by default, and long-term memory are switched off.
 
 ### 9. Multilanguage scope
 
@@ -610,7 +608,7 @@ English only; a question in another language gets an English answer saying so.
 
 ### 10. AI Control Tower attestation
 
-Purpose: group membership lookup for service desk analysts. Data classes: user name, group membership, group name. Output: the chat answer. Refusal conditions: as item 4. Audit retention: the engagement's default.
+Purpose: group membership lookup for service desk analysts. Data classes: user name, group membership, group name. Output: the chat answer. Refusal conditions: as item 4. Audit retention: 180 days, in the Generative AI Log.
 
 ### 11. Performance budget
 
@@ -623,10 +621,12 @@ One tool call per question; a design target of an answer within 10 seconds.
 - Ambiguity: two users with the same name — the agent asks which.
 - Access: an analyst without `itil` cannot invoke the agent; an analyst who also holds `admin` gets an answer computed with `itil` only.
 - Governance: the attestation's data classes match the tool's reads.
+- Quality: the first three cases as test scenarios of an automated evaluation (citation: `markdown/intelligent-experiences/launch-aia-eval.md`).
 
 ### 13. Open decisions
 
-- **OD-1:** the approved role for role filtering is `itil` on the assumption that it lets the tool read group membership — confirm on the instance before the build.
+- **OQ-DS-1:** the approved role for role filtering is `itil` on the assumption that it lets the tool read group membership — confirm on the instance before the build.
+- **OQ-DS-2:** on the Foundation, Advanced and Prime tiers a net-new agent needs Prime — confirm the client's package (citation: `markdown/intelligent-experiences/ai-native-sku-overview.md`).
 
 ### 14. Baseline-first audit
 
@@ -687,7 +687,7 @@ The agent's cases, invoked through the workflow; plus an analyst without `itil` 
 
 ### 11. Open decisions
 
-OD-1 above.
+OQ-DS-1 and OQ-DS-2 above.
 
 ### 12. Baseline-first audit
 
@@ -720,7 +720,7 @@ Live mode, instance `pdi`, preset `full` (both tools need `NOW_ASSIST_ENABLED` a
 >
 > **Proposing handoffs:**
 >
-> 1. **Security & GRC Specialist consult** — review of the access rules and the role filtering (OD-1) — proceed?
+> 1. **Security & GRC Specialist consult** — review of the access rules and the role filtering (OQ-DS-1) — proceed?
 >
 > **Baseline-first audit: COMPLIANT** — §1.1 Verdict A.
 >
@@ -728,7 +728,7 @@ Live mode, instance `pdi`, preset `full` (both tools need `NOW_ASSIST_ENABLED` a
 
 ### Explanation
 
-The example shows the three disciplines this skill adds for agentic solutions. The agent's tool is an AI Agent Studio tool that already exists, so linking it is configuration and the verdict is A; one of this product's server tools is never the agent's tool. The access rules are written for the agent and the workflow separately, because each has its own ACL, identity and role filtering, and the invoker must pass both. The build manifest asks one question per call, naming every record the call writes in order, builds the agent inactive because an inserted agent is active at once (PN-17), and ends by offering to restore the capture target (PN-18) — running the solution stays a separate approval.
+The example shows the three disciplines this skill adds for agentic solutions. The agent's tool is an AI Agent Studio tool that already exists, so linking it is configuration and the verdict is A; one of this product's server tools is never the agent's tool. The agent and the workflow each have their own access rules, and the invoker must pass both. The build manifest asks one question per call, builds the agent inactive (PN-17) and ends by offering to restore the capture target (PN-18).
 
 ---
 

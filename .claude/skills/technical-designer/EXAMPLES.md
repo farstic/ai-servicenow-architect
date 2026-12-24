@@ -78,36 +78,37 @@ No persistent storage proposed. The risk score is computed at form load and rend
 - Risk recomputes from historical data continuously; persisting would create staleness.
 - Form-load latency budget (sub-200ms for the badge call) accommodates real-time computation per the existing `SLABreachRiskCalculator` performance profile.
 
-If persistence is later required (e.g., for list views or reporting), the recommended design is a calculated field (`x_acme_itsm_sla_risk_score`, the app's field on another scope's table *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*) on `incident` populated by an async BR — that is a follow-up design, not in scope here.
+If persistence is later required (e.g., for list views or reporting), the recommended design is a stored field (`x_acme_itsm_sla_risk_score`, the app's field on another scope's table *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*) on `incident` populated by an async BR — that is a follow-up design, not in scope here.
 
 **No new tables. No new fields. No indexes.** Section captured explicitly to confirm absence is intentional.
 
 ## 4. Access control matrix
 
-The badge is a read-only UI surface. ACL implications are limited to ensuring the risk-calculation Script Include's existing role guard (`itil` or system context) is the gate.
+The badge is a read-only UI surface. The gates are the execute ACL on the new client-callable wrapper and the calculator's existing role guard (`itil` or system context).
 
 | Component | Operation | Role | Condition | Rationale |
 |---|---|---|---|---|
 | Client-side badge UI | render | itil | (none — handled by SOW) | The badge is a UI surface; visibility follows the form's existing ACL on `incident`. |
 | `SLABreachRiskCalculator.calculateRisk` | execute | itil OR system | implicit in Script Include | Existing role guard preserved; no change required for this design. |
+| `SLABreachRiskClient` | execute | itil | (none) | New: users must satisfy an ACL on a client-callable Script Include *(citation: `markdown/api-reference/scripts/c_ScriptIncludes.md`)*. |
 
-No new ACLs required.
+One new ACL: the last row.
 
 ## 5. Server-side logic outline
 
-**No new server-side logic.** The existing `x_acme_itsm.SLABreachRiskCalculator` Script Include is reused as-is. A new `client_callable` wrapper Script Include is required to expose `calculateRisk` to the UI Action's GlideAjax call:
+**No new calculation logic.** The existing `x_acme_itsm.SLABreachRiskCalculator` Script Include is reused as-is. A new `client_callable` wrapper Script Include is required to expose `calculateRisk` to the Client Script's GlideAjax call:
 
 | Item | Type | Purpose | Inputs | Outputs | Rationale |
 |---|---|---|---|---|---|
-| `SLABreachRiskClient` | Script Include (client_callable: **true**) | GlideAjax wrapper around `SLABreachRiskCalculator.calculateRisk` | `sysparm_incident_sysid` | JSON: `{ risk, score, basis }` | Client cannot invoke a non-client-callable Script Include directly. The wrapper enforces role check (`itil`) and delegates. **Rationale: server not client because the calculator's data access requires server-side aggregation; rationale BR not flow because this is request-response, not event-driven orchestration.** |
+| `SLABreachRiskClient` | Script Include (client_callable: **true**) | GlideAjax wrapper around `SLABreachRiskCalculator.calculateRisk` | `sysparm_incident_sysid` | JSON: `{ risk, score, basis }` | Client cannot invoke a non-client-callable Script Include directly. The wrapper enforces role check (`itil`) and delegates. **Rationale: server not client because the calculator's data access requires server-side aggregation; Script Include not flow because this is request-response, not event-driven orchestration.** |
 
-The wrapper's body delegates to `SLABreachRiskCalculator` and returns the JSON serialisation. Implementation detail (the actual delegation code) is the Developer's deliverable.
+The delegation code is the Developer's deliverable.
 
 ## 6. Client-side logic outline
 
 | Item | Type | Table | When | Condition | Rationale |
 |---|---|---|---|---|---|
-| `SLA Risk Badge` | Client Script (onLoad) | incident | onLoad | `g_form.getValue('sys_id')` is set | **Rationale client not server: the badge is a UI affordance, rendered transiently per form load with no side effects on the record.** Calls `GlideAjax('x_acme_itsm.SLABreachRiskClient', 'calculateRisk', { sysparm_incident_sysid: <sys_id> })` and renders the result via a Service Operations Workspace badge component. On error, renders `"—"` with tooltip "Risk unavailable" per the story's third scenario. |
+| `SLA Risk Badge` | Client Script (onLoad) | incident | onLoad | not `g_form.isNewRecord()` | **Rationale client not server: the badge is a UI affordance, rendered transiently per form load with no side effects on the record.** Calls `new GlideAjax('x_acme_itsm.SLABreachRiskClient')`, `addParam` for `sysparm_name` = `calculateRisk` and `sysparm_incident_sysid` = `g_form.getUniqueValue()`, then `getXMLAnswer(callback)`, and renders the result via a Service Operations Workspace badge component. On error, renders `"—"` with tooltip "Risk unavailable" per the story's third scenario. |
 
 ## 7. Process automation outline
 
@@ -128,7 +129,7 @@ The wrapper's body delegates to `SLABreachRiskCalculator` and returns the JSON s
 - Existing `SLABreachRiskCalculator` profile shows ~80ms for two `GlideAggregate` queries on the `task_sla` historical lookback — within budget.
 - The GlideAjax round-trip adds ~50ms typical, ~100ms p95 — total ~130–180ms, within budget.
 - Caching: server-side caching is rejected because the calculation is per-incident and must reflect the current SLA state. Per-form-session caching is acceptable but not required — the Client Script can hold the result in a closure for the duration of the form session.
-- Async load: the badge SHOULD render asynchronously after form paint (don't block form load on the GlideAjax call). The Client Script renders a placeholder immediately, then updates with the result on AJAX completion.
+- Async load: the badge SHOULD render asynchronously after form paint (don't block form load on the GlideAjax call): a placeholder first, then the result.
 
 **Consult flag: Performance & Scale Specialist** — fires on volume context (~500K incidents). The existing Script Include profile must be re-validated against current production query plans before go-live.
 
@@ -136,10 +137,10 @@ The wrapper's body delegates to `SLABreachRiskCalculator` and returns the JSON s
 
 | Concern | Mitigation |
 |---|---|
-| Privilege escalation via GlideAjax | The wrapper Script Include enforces `gs.hasRole('itil')` before delegation. Non-itil callers get a `null` response, badge renders "—". |
+| Privilege escalation via GlideAjax | The execute ACL refuses callers without `itil`, and the wrapper checks `gs.hasRole('itil')` before delegation. They get no result; the badge renders "—". |
 | Information disclosure — risk band reveals operational data | The score and band are derived from the caller's already-readable incident; no privilege escalation. |
 | Injection via `sysparm_incident_sysid` | The wrapper validates the parameter as a sys_id format (32-char hex) before delegation. |
-| Audit | The risk calculation is a read; no audit record required beyond standard `incident` view audit. |
+| Audit | The risk calculation is a read; no audit record is required; auditing records changes, not views. |
 
 **No consult flag.** Sensitive-data classification is "none beyond standard ITSM" and ACLs are minimal.
 
@@ -154,7 +155,7 @@ The wrapper's body delegates to `SLABreachRiskCalculator` and returns the JSON s
 | Happy path — high score | ATF: open incident with mocked task_sla data producing score=75, assert badge text "High", colour red, score "75". |
 | Happy path — low score | ATF: open incident with mocked task_sla data producing score=25, assert badge text "Low", colour green. |
 | Risk service unavailable | ATF: temporarily break `SLABreachRiskClient` (rename or fail-fast), open incident, assert badge shows "—" with tooltip. |
-| Non-itil caller | ATF: impersonate non-itil user with read access to the incident, confirm GlideAjax returns null, badge renders "—". |
+| Non-itil caller | ATF: impersonate non-itil user with read access to the incident, confirm the execute ACL refuses the call, badge renders "—". |
 | Performance | Load test: 50 concurrent form opens, assert p95 badge-render time <200ms. |
 
 **Hand-off:** ATF Author writes the actual test cases.
@@ -167,7 +168,7 @@ OQ-DS-3. **Caching policy** — per-form-session caching is recommended but not 
 
 ## Downstream handoff manifest
 
-- **Developer** — implements `x_acme_itsm.SLABreachRiskClient` Script Include (client_callable wrapper) and the `SLA Risk Badge` Client Script.
+- **Developer** — implements `x_acme_itsm.SLABreachRiskClient` Script Include (client_callable wrapper) with its execute ACL and the `SLA Risk Badge` Client Script.
 - **Flow Designer Specialist** — not required. No flows in this design.
 - **Integration Specialist** — not required. No integrations in this design.
 - **UI/UX Specialist** — consult required for SOW badge component pattern (see OQ-DS-1).
@@ -184,19 +185,17 @@ OQ-DS-3. **Caching policy** — per-form-session caching is recommended but not 
 
 > *Technical design produced. Proposing handoff to Developer for the `SLABreachRiskClient` Script Include and `SLA Risk Badge` Client Script implementations listed in the spec — proceed?*
 >
-> **Routing-time consult flag (§3.1) standing:** Performance & Scale Specialist consult is recommended before go-live to validate the existing Script Include's query plans against current ~500K-incident volume.
+> **Routing-time consult flag (§3.1) standing:** Performance & Scale Specialist, before go-live.
 >
 > **UI/UX Specialist consult** — OQ-DS-1 (SOW badge component pattern) should be resolved before Developer implementation begins.
 
 ### Explanation
 
-The design spec uses all 14 sections in order, marking sections "Not applicable" with rationale where appropriate (data model, flows, integrations, notifications, CMDB) rather than skipping them. This is a deliberate discipline: empty sections force the designer to confirm absence is intentional, not an oversight.
+The design spec uses all 14 sections in order; an empty section states its rationale, which confirms that the absence is intentional, not an oversight.
 
-The performance section explicitly flags the §3.1 consult and articulates the latency budget. The security section walks through four concerns rather than handwaving "ACLs are fine".
+The performance section gives the latency budget and flags the §3.1 consult; the security section answers each concern rather than handwaving "ACLs are fine".
 
-The handoff manifest names exactly which builders consume the design (Developer here; not Flow Designer or Integration Specialist because their sections are empty). UI/UX Specialist is correctly surfaced as a consult — Technical Designer doesn't pretend to know the SOW UX framework, that's a domain consult.
-
-The Developer handoff is the post-build §6.2 trigger. Once Developer produces the wrapper Script Include and the Client Script (both JS), the Code Reviewer trigger will fire on those artefacts — but not on this design spec, which is text.
+The handoff manifest names exactly which builders consume the design. UI/UX Specialist is a consult because Technical Designer doesn't pretend to know the SOW UX framework. The Code Reviewer trigger will fire on the Developer's two JS artefacts, not on this design spec, which is text.
 
 ---
 
@@ -230,7 +229,7 @@ The Developer handoff is the post-build §6.2 trigger. Once Developer produces t
 | | |
 |---|---|
 | Parent story | Internal Transfer Lifecycle Event (HR business partner initiates on internal role acceptance) |
-| Scope | x_acme_hrsd |
+| Scope | x_acme_hrsd; LE case rules another scope may not create: `sn_hr_le` |
 | Author | Technical Designer |
 | Date | 2026-05-09 |
 | Release family | Australia |
@@ -241,7 +240,7 @@ Provide an HR Lifecycle Event in HRSD that, on initiation by an HR business part
 
 ## 2. Scope decision
 
-**Scoped:** `x_acme_hrsd`, pre-approved in the dispatch envelope over the module's own scopes (`sn_hr_core`, `sn_hr_le`): the engagement keeps its HRSD configuration — activity sets, document templates and the three LE case fields — in its existing HRSD app.
+**Scoped:** `x_acme_hrsd`, pre-approved in the dispatch envelope over the module's own scopes (`sn_hr_core`, `sn_hr_le`): the scripts and the two Workday sync fields with their role-only field ACLs live in the existing HRSD app. The target cost centre with its data policy, and the ACLs on the LE case with a condition or on the whole table, are created in `sn_hr_le`, the table's own scope: another scope may create neither a mandatory field nor such ACLs *(citation: `markdown/application-development/r_CreationRestrsAcrossAppScopes.md`)*.
 
 ## 3. Data model
 
@@ -257,34 +256,35 @@ Weighed and not used: Job Profile [`sn_hr_core_job_profile`] and Position [`sn_h
 
 | Name | Type | Label | Mandatory | Default | Reference | Description |
 |---|---|---|---|---|---|---|
-| `x_acme_hrsd_target_cost_center` | reference | Target cost centre | on Internal Transfer LEs (data policy) | — | `cmn_cost_center` | Cost-centre alignment for the new role. |
-| `x_acme_hrsd_workday_sync_status` | choice | Workday sync status | no | (empty) | — | Values: pending, in_progress, success, failed. Empty on every other LE; the Internal Transfer flow sets `pending`. |
+| `u_cost_center` (in `sn_hr_le`) | reference | Target cost centre | on Internal Transfer LEs (data policy) | — | `cmn_cost_center` | Cost-centre alignment for the new role. |
+| `x_acme_hrsd_workday_sync_status` | choice | Workday sync status | no | (empty) | — | Values: pending, in_progress, success, failed. Empty on every other LE; a before rule sets `pending` (Section 5). |
 | `x_acme_hrsd_workday_sync_attempts` | integer | Workday sync attempts | no | 0 | — | Used by retry logic. |
 
 ### Indexes
 
 | Index | Columns | Rationale |
 |---|---|---|
-| `idx_workday_sync_status` | `x_acme_hrsd_workday_sync_status` | The scheduled job's "ready-to-sync transfers" query filters on it. |
+| `idx_workday_sync_status` | `x_acme_hrsd_workday_sync_status` | The scheduled job's "ready-to-sync transfers" query filters on it. Created by hand on each instance: update sets do not carry indexes *(citation: `markdown/application-development/deploy-your-app.md`)*. |
 
 ## 4. Access control matrix
 
 | Table | Operation | Role | Condition | Rationale |
 |---|---|---|---|---|
-| `sn_hr_le_case` (Internal Transfer LE) | create | `x_acme_hrsd.hr_business_partner` | LE definition = Internal Transfer | Only HRBPs initiate transfers. |
-| `sn_hr_le_case` | read | no employee ACL added | — | Whether the transferring employee sees their LE case as its subject person is left to the HR service's **Show case to subject person** option (Employee Service Center only), which shows the HR case to the subject person when it is created *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)*, and the design selects that option on the Internal Transfer HR service, because the Section 9 notification points the employee to the HR case. Users such as the case's Opened for, Opened by, Watch list and Collaborators keep access to it even where a COE security policy restricts it, and `sn_hr_le_case` is one of the tables those policies secure *(citations: `markdown/employee-service-management/hr-service-delivery/hr-create-coe-security-policy.md`, `markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md`)*. Employees hold client roles such as `sn_hr_core.hrsm_employee`, which client role assignment rules assign *(citations: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`, `markdown/employee-service-management/hr-service-delivery/c_ClientRoles.md`, `markdown/employee-service-management/hr-service-delivery/t_ClientRoleAssignRules.md`)*; `sn_hr_core.basic` is the HR agent role: it contains `sn_hr_core.case_writer` and through it `sn_hr_core.case_reader`, read access to all HR cases *(citation: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`)*. |
+| `sn_hr_le_case` (Internal Transfer LE) | create | `x_acme_hrsd.hr_business_partner` | (none: a new record's fields are empty) | HRBPs initiate transfers. The baseline role for creating LE cases is `sn_hr_le.case_writer` *(citation: `markdown/employee-service-management/lifecycle-events/create-hr-lifecycle-event-case.md`)*. |
+| `sn_hr_le_case` | read | no employee ACL added | — | Whether the transferring employee sees their LE case as its subject person is left to the HR service's **Show case to subject person** option (Employee Service Center only), which shows the HR case to the subject person when it is created *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)*, and the design selects that option on the Internal Transfer HR service, because the Section 9 notification points the employee to the HR case. Users such as the case's Opened for, Opened by, Watch list and Collaborators keep access to it even where a COE security policy restricts it, and `sn_hr_le_case` is one of the tables those policies secure *(citations: `markdown/employee-service-management/hr-service-delivery/hr-create-coe-security-policy.md`, `markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md`)*. Employees hold client roles such as `sn_hr_core.hrsm_employee`, which client role assignment rules assign *(citations: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`, `markdown/employee-service-management/hr-service-delivery/c_ClientRoles.md`, `markdown/employee-service-management/hr-service-delivery/t_ClientRoleAssignRules.md`)*. |
 | `sn_hr_le_case` (Internal Transfer LE) | read | `x_acme_hrsd.hr_business_partner` | `assigned_to` = current user | HRBPs read the transfers assigned to them. Confirm that no baseline HR ACL grants this role wider read: where two or more ACLs match, passing any one of them grants access *(citation: `markdown/platform-security/access-control/exploring-access-control-list.md`)*. |
-| `sn_hr_le_case.x_acme_hrsd_target_cost_center` field-level | write | `x_acme_hrsd.hr_business_partner` | LE definition = Internal Transfer AND the LE is open | HRBPs set the target cost centre while the transfer is open. |
-| `sn_hr_le_case.x_acme_hrsd_workday_sync_status`, `x_acme_hrsd_workday_sync_attempts` field-level | write | `sn_hr_core.admin` | (none) | The sync job writes them in system context; admins correct them by hand. |
-| `sn_hr_le_case.x_acme_hrsd_workday_sync_status` field-level | read | `sn_hr_core.case_reader` | Deny-Unless: anyone without the role is denied | Sync status is operational metadata, not employee-facing. A Deny-Unless ACL denies access unless its role, condition and script requirements are met, and it is evaluated before Allow-If ACLs; a user who passes it gets access only when a matching Allow-If ACL permits it, or by default when no Allow-If ACL matches *(citation: `markdown/platform-security/access-control/acl-denial-behavior.md`)*. HR agents and HR admins hold the role: `sn_hr_core.basic` contains `sn_hr_core.case_writer` and through it `sn_hr_core.case_reader`, and `sn_hr_core.admin` contains `sn_hr_core.manager`, which contains `sn_hr_core.basic` *(citation: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`)*. |
+| `sn_hr_le_case`, and field-level on its `u_cost_center` | write | `x_acme_hrsd.hr_business_partner` | HR service = Internal Transfer AND `assigned_to` = current user AND the LE is open | HRBPs set the target cost centre while the transfer is open; the table ACL and the field ACL must both pass *(citation: `markdown/platform-security/access-control/exploring-access-control-list.md`)*. |
+| `sn_hr_le_case.x_acme_hrsd_workday_sync_status`, `x_acme_hrsd_workday_sync_attempts` field-level | write | `sn_hr_core.admin` | (none) | The sync job writes them in system context; admins correct them by hand. Role only: another scope's ACL carries no condition. |
+| `sn_hr_le_case.x_acme_hrsd_workday_sync_status` field-level | read | `sn_hr_core.case_reader` | Deny-Unless: anyone without the role is denied | Sync status is operational metadata, not employee-facing. A Deny-Unless ACL denies access unless its role, condition and script requirements are met, and it is evaluated before Allow-If ACLs; a user who passes it gets access only when a matching Allow-If ACL permits it, or by default when no Allow-If ACL matches *(citation: `markdown/platform-security/access-control/acl-denial-behavior.md`)*. The role reads all HR cases; HR agents and HR admins hold it: the HR agent role `sn_hr_core.basic` contains `sn_hr_core.case_writer` and through it `sn_hr_core.case_reader`, and `sn_hr_core.admin` contains `sn_hr_core.manager`, which contains `sn_hr_core.basic` *(citation: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`)*. |
 
 ## 5. Server-side logic outline
 
 | Item | Type | Table | When | Order | Condition | Rationale |
 |---|---|---|---|---|---|---|
-| `SyncToWorkday` | Scheduled Job | (no table) | daily 06:00 AEST | n/a | n/a | Queries Internal Transfer `sn_hr_le_case` records whose target job starts today or earlier AND `x_acme_hrsd_workday_sync_status IN (pending, failed)` AND `x_acme_hrsd_workday_sync_attempts < 5`. Calls the Workday HR spoke per record. **Scheduled not BR because the trigger is date-based, not event-based.** |
-| `WorkdayTransferUtils` | Script Include | n/a | n/a | n/a | n/a | Encapsulates the Workday call (input shaping, response parsing, retry-status update). Called by `SyncToWorkday` and the Workday flow. **Script Include not inline because reused by both scheduled job and a flow.** |
-| `Require Target Cost Centre` | Data Policy | `sn_hr_le_case` | insert and update | n/a | LE definition = Internal Transfer | Makes `x_acme_hrsd_target_cost_center` mandatory on transfers only, on every route into the table: by default a data policy applies to all GlideRecord operations, the REST Table API and Scripted REST APIs included, and to the form as a client-side UI policy *(citation: `markdown/platform-administration/c_DataPolicy.md`)*. **Data policy, not a dictionary mandatory, because the field stays optional on every other LE; and no separate UI policy, because the data policy already applies on the form.** |
+| `SyncToWorkday` | Scheduled Job | (no table) | daily 06:00 AEST | n/a | n/a | Queries Internal Transfer `sn_hr_le_case` records, not Draft or Cancelled, whose target job has started AND `x_acme_hrsd_workday_sync_status IN (pending, failed)` AND `x_acme_hrsd_workday_sync_attempts < 5`. Calls the Workday HR spoke per record. **Scheduled not BR because the trigger is date-based, not event-based.** |
+| `WorkdayTransferUtils` | Script Include | n/a | n/a | n/a | n/a | Encapsulates the Workday call (input shaping, response parsing, retry-status update). Called by `SyncToWorkday` and the Workday subflow. **Script Include not inline because both reuse it.** |
+| `SetWorkdaySyncPending` | Business Rule | `sn_hr_le_case` | before insert | 100 | HR service = Internal Transfer | **Set field values**: `x_acme_hrsd_workday_sync_status` = `pending`. **BR not flow because the value belongs to the first save; no script, because a before rule on another scope's table may only set values** *(citation: `markdown/application-development/r_CreationRestrsAcrossAppScopes.md`)*. |
+| `Require Target Cost Centre` | Data Policy, created with its field in `sn_hr_le` (from `x_acme_hrsd` it could not make a field mandatory); try it on the instance first (OQ-DS-6) | `sn_hr_le_case` | insert and update | n/a | HR service = Internal Transfer AND state is neither Draft, in which the case is created, nor Cancelled *(citation: `markdown/employee-service-management/lifecycle-events/create-hr-lifecycle-event-case.md`)* | Makes `u_cost_center` mandatory on transfers only, on every route into the table: by default a data policy applies to all GlideRecord operations, the REST Table API and Scripted REST APIs included, and to the form as a client-side UI policy *(citation: `markdown/platform-administration/c_DataPolicy.md`)*. **Data policy, not a dictionary mandatory, because the field stays optional on every other LE; and no separate UI policy, because the data policy already applies on the form.** |
 
 No effective-date rule: the effective date is the target job's start date, held on the job record.
 
@@ -296,10 +296,10 @@ No effective-date rule: the effective date is the target job's start date, held 
 
 | Item | Type | Trigger | Inputs | Outputs | Step list (high-level) | Error handling |
 |---|---|---|---|---|---|---|
-| `Internal Transfer LE Flow` | Flow | LE case insert with definition = "Internal Transfer" | LE case sys_id | (none — orchestrates only) | 1) Create source-manager offboarding HR case (assignment due 7d before the target job's start date). 2) Create target-manager onboarding HR case (assignment due 1d before that date). 3) Send employee comms email. 4) Schedule Workday sync (sets `x_acme_hrsd_workday_sync_status` to `pending` on the LE case). | If any sub-case creation fails, notify the HRBP and add a work note to the LE case — no custom state value. |
+| `Internal Transfer` LE type | Activity sets of the LE type [`sn_hr_le_type`] that the Internal Transfer HR service names | Three sets: Immediate; Date, 7 days before and 1 day before the start date of `subject_person_job` *(citations: `markdown/employee-service-management/lifecycle-events/le-activity-set-trigger-types.md`, `markdown/employee-service-management/lifecycle-events/adopt-jobs-table.md`)* | LE case | (none — orchestrates only) | 1) Immediate: Notification activity to the employee. 2) 7 days before: Fulfiller activity (HR Service) that opens the source-manager offboarding HR case. 3) 1 day before: the same for the target-manager onboarding HR case *(citation: `markdown/employee-service-management/lifecycle-events/configure-hr-lifecycle-event-activity.md`)*. | The HRBP follows the status of the sets and activities on the LE case *(citation: `markdown/employee-service-management/lifecycle-events/create-hr-lifecycle-event-case.md`)* — no custom state value. |
 | `WorkdaySyncOnDemand` | Subflow | Called from scheduled job per record | LE case sys_id | Updated `x_acme_hrsd_workday_sync_status` | 1) Call `WorkdayTransferUtils.syncReportingLine` through the Workday HR spoke. 2) Update the LE case's sync fields. 3) On success, append note to LE case. 4) On failure, increment attempt count; if ≥5, escalate to HR admin. | Built into the subflow. |
 
-**Hand-off note:** Flow Designer Specialist consumes this outline and produces the actual flow design.
+**Hand-off note:** the LE type, its sets and its HR service are HRSD configuration, not a flow. Flow Designer Specialist consumes the subflow outline and produces the actual flow design.
 
 ## 8. Integration touchpoints
 
@@ -313,12 +313,12 @@ No effective-date rule: the effective date is the target job's start date, held 
 
 | Item | Trigger | Recipient | Content | Channel |
 |---|---|---|---|---|
-| Employee transfer comms | LE case insert | Employee (subject_person) | "Your transfer to <target role> is scheduled for <effective date>. See HR case for details." | Email + Employee Center notification. |
+| Employee transfer comms | The Immediate set's Notification activity | Employee (subject_person) | "Your transfer to <target role> is scheduled for <effective date>. See HR case for details." | Email. |
 | HR admin escalation | `x_acme_hrsd_workday_sync_attempts` ≥ 5 | HR admin group | "Workday sync for transfer <LE case number> failed 5 attempts. Manual intervention required." | Email + in-platform task. |
 
 ## 10. Performance considerations
 
-- Volume is low (~50/month) — no scale concerns for the LE flow itself.
+- Volume is low (~50/month) — no scale concerns for the LE itself.
 - The scheduled job processes all due transfers in a single 06:00 AEST run. At ~50/month with ~5 ready per day, this is well within batch budget.
 - Workday API latency: assume 500–1500ms per call. Sequential processing is acceptable at this volume; parallelisation not required.
 
@@ -329,9 +329,9 @@ No effective-date rule: the effective date is the target job's start date, held 
 | Concern | Mitigation |
 |---|---|
 | HR PII in transit to Workday | OAuth 2.0 over TLS 1.2+ through the Workday HR spoke's configuration, managed by the Integration Specialist; no PII logged outside the HR case tables. |
-| HR PII on the LE case | A field-level Deny-Unless ACL on `x_acme_hrsd_workday_sync_status` requires `sn_hr_core.case_reader`, which HR agents and HR admins hold, so a user without it cannot read it, such as an employee whose only HR role is `sn_hr_core.hrsm_employee`, which contains no other role *(citation: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`)*; the design adds no employee read ACL on the LE case, and the HR service's **Show case to subject person** option decides whether the Employee Service Center shows the case to the transferring employee as its subject person (Section 4); HRBPs read only the transfers assigned to them (Section 4); the LE case's baseline HRSD ACLs govern the rest. |
+| HR PII on the LE case | A field-level Deny-Unless ACL on `x_acme_hrsd_workday_sync_status` requires `sn_hr_core.case_reader`, which HR agents and HR admins hold, so a user without it cannot read it, such as an employee whose only HR role is `sn_hr_core.hrsm_employee`, which contains no other role *(citation: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`)*; Section 4 settles what employees and HRBPs read, and the baseline HRSD ACLs govern the rest. |
 | Workday credential leakage | The credential lives in the spoke's OAuth 2.0 configuration, never in code. Integration Specialist owns this design. |
-| Audit | Baseline HRSD case audit covers LE state transitions; sync attempts are field changes on the LE case. |
+| Audit | Confirm **Audit** is set on `sn_hr_le_case` itself: it is not inherited *(citation: `markdown/platform-security/exploring-auditing.md`)*. |
 
 **Consult flag: Security & GRC Specialist — fires.** HR PII in scope; non-trivial field-level ACLs on the LE case; outbound integration with regulated employee data. Recommend Security & GRC review of:
 - The ACL matrix above (especially the field-level Deny-Unless ACL on `x_acme_hrsd_workday_sync_status`).
@@ -346,9 +346,9 @@ No effective-date rule: the effective date is the target job's start date, held 
 
 | Coverage area | Test approach |
 |---|---|
-| LE initiation creates correct sub-cases | ATF: HRBP initiates LE, assert source-manager and target-manager HR cases created with correct due dates. |
-| Effective date from the target job | ATF: initiate an Internal Transfer LE whose `subject_person_job` starts on a known date; assert the offboarding and onboarding cases are due 7d and 1d before it. |
-| Target cost centre required | ATF: submit an Internal Transfer LE without a target cost centre; assert the form will not submit, and that a server-side script making the same insert is rejected by the data policy. |
+| LE initiation creates correct sub-cases | ATF: HRBP initiates LE, assert the sets trigger and the source-manager and target-manager HR cases are created. |
+| Effective date from the target job | ATF: initiate an Internal Transfer LE whose `subject_person_job` starts on a known date; assert the offboarding and onboarding cases are opened 7 days and 1 day before it. |
+| Target cost centre required | ATF: move an Internal Transfer LE without a target cost centre out of Draft; assert the form will not save, and that a server-side script making the same update is rejected by the data policy. |
 | Workday sync happy path | ATF + integration mock: scheduled job runs, mock Workday returns success, assert status = success and LE case has confirmation note. |
 | Workday sync retry | ATF + integration mock: mock Workday returns 500, assert `x_acme_hrsd_workday_sync_attempts` increments and re-runs next day. |
 | Workday sync escalation | ATF + integration mock: 5 consecutive failures, assert HR admin escalation notification dispatched. |
@@ -361,13 +361,14 @@ OQ-DS-2. **Effective date source** — the design takes the target job's start d
 OQ-DS-3. **Workday API contract** — the spoke's Change Job and Change Organization actions cover the transfer and the cost centre, and the corpus lists no inputs for them; confirm their inputs with Integration Specialist (next handoff).
 OQ-DS-4. **Source manager change scenarios** — what happens if the source manager changes between LE initiation and effective date? Out of scope here; flag for product owner.
 OQ-DS-5. **Compensation changes** — explicitly out of scope per the input. Compensation flows through a separate Lifecycle Event.
+OQ-DS-6. **Scope access** — new fields from `x_acme_hrsd` need **Can read** and **Allow configuration** on `sn_hr_le_case` *(citation: `markdown/application-development/c_ExampleGrantingAccessToConfigRecs.md`)*, and the sync scripts **Can update**; the corpus does not print the table's settings. Check them, and try the data policy in `sn_hr_le`, on the instance before build.
 
 ## Downstream handoff manifest
 
-- **Developer** — implements the `SyncToWorkday` Scheduled Job and the `WorkdayTransferUtils` Script Include, and configures the `Require Target Cost Centre` Data Policy and the three fields on `sn_hr_le_case`.
-- **Flow Designer Specialist** — designs `Internal Transfer LE Flow` and `WorkdaySyncOnDemand` Subflow per Section 7 outline.
+- **Developer** — implements the `SyncToWorkday` Scheduled Job and the `WorkdayTransferUtils` Script Include, and configures the three fields, the ACLs, the before rule and the `Require Target Cost Centre` Data Policy, each in the scope named above.
+- **Flow Designer Specialist** — designs the `WorkdaySyncOnDemand` Subflow per Section 7 outline.
 - **Integration Specialist** — designs the Workday HR spoke invocation and its OAuth 2.0 configuration — no custom alias — and the retry pattern `WorkdayTransferUtils` uses.
-- **HRSD Specialist** — consult on Lifecycle Event activity-set configuration and Employee Center notification template.
+- **HRSD Specialist** — consult on the LE type, its three activity sets, its HR service and the notification template.
 
 ## Consult flags
 
@@ -382,8 +383,8 @@ OQ-DS-5. **Compensation changes** — explicitly out of scope per the input. Com
 
 > *Technical design produced. Proposing handoffs:*
 >
-> 1. *Developer for the `SyncToWorkday` Scheduled Job and the `WorkdayTransferUtils` Script Include, with the `Require Target Cost Centre` Data Policy and the three LE case fields — proceed?*
-> 2. *Flow Designer Specialist for the Internal Transfer LE Flow and Workday Sync Subflow design — proceed?*
+> 1. *Developer for the `SyncToWorkday` Scheduled Job and the `WorkdayTransferUtils` Script Include, with the `Require Target Cost Centre` Data Policy, the before rule, the ACLs and the three LE case fields — proceed?*
+> 2. *Flow Designer Specialist for the Workday Sync Subflow design — proceed?*
 > 3. *Integration Specialist for the Workday HR spoke invocation, its OAuth 2.0 configuration and the retry design — proceed?*
 >
 > **Standing routing-time consults (§3.1):**
@@ -391,19 +392,19 @@ OQ-DS-5. **Compensation changes** — explicitly out of scope per the input. Com
 > - **Licensing & Entitlement** — fires on the Integration Hub subscription the Workday HR spoke requires.
 >
 > **Domain consults:**
-> - **HRSD Specialist** — consult recommended on Lifecycle Event activity-set configuration before Flow Designer dispatch.
+> - **HRSD Specialist** — consult recommended on the LE type and activity-set configuration before the build.
 
 ### Explanation
 
-This is a multi-builder design — three builders consume the spec (Developer, Flow Designer Specialist, Integration Specialist). The spec uses tables aggressively (field list, ACL matrix, server-side list, integration touchpoints) rather than prose, because that's what downstream builders consume cleanly.
+Three builders consume the spec (Developer, Flow Designer Specialist, Integration Specialist), so it uses tables, not prose.
 
-The rationale column on the server-side list is mandatory ("scheduled not BR because…", "data policy, not a dictionary mandatory, because…") — that's an anti-pattern guard. Without rationale, the design is just a list, and the Developer can't second-guess the choices.
+Section 2 decides the scope record by record: what another scope may not create on `sn_hr_le_case` is built in `sn_hr_le`, the rest in the approved app.
 
-The §3.1 consult flags fire correctly: Security & GRC fires on HR PII + outbound integration; Performance & Scale does NOT fire because the volume is low — and the spec says so explicitly rather than firing the consult defensively.
+The rationale column on the server-side list is mandatory ("scheduled not BR because…", "data policy, not a dictionary mandatory, because…"): without it, the design is just a list, and the Developer can't second-guess the choices.
 
-The HRSD Specialist domain consult is correctly surfaced — Technical Designer designs the data model — the Jobs records for the titles and the effective date, three fields on the LE case for the rest, no table — and the server-side list, but doesn't pretend to know HRSD's Lifecycle Event activity-set conventions. That's a domain expert handoff before Flow Designer Specialist can build the LE flow.
+The LE type with its activity sets does the orchestration, and no custom flow rebuilds it. Technical Designer doesn't pretend to know HRSD's activity-set conventions: that's a domain expert handoff.
 
-OQ-DS-4 (source manager change scenarios) is a real question that the input didn't cover. Technical Designer surfaces it rather than inventing a design — that's the convergent-but-honest discipline.
+OQ-DS-4 (source manager change scenarios) is a real question that the input didn't cover: it is surfaced, not designed.
 
 ---
 
@@ -468,20 +469,20 @@ Add AI-driven case deflection to the Acme customer-facing portal. Before a custo
 | `attempted_subject` | string(255) | Attempted subject | yes | — | — | Customer's draft case subject. |
 | `suggested_articles` | string(2000) | Suggested articles (JSON) | no | — | — | JSON array of `{ article_sys_id, score }`. |
 | `accepted_article` | reference | Accepted article | no | — | `kb_knowledge` | Set if customer accepted; null if not. |
-| `created_on` | glide_date_time | Created on | yes | now | — | Standard. |
+| `sys_created_on` | glide_date_time | Created | auto | — | — | System field; do not add. |
 
 ### Indexes
 
 | Index | Columns | Rationale |
 |---|---|---|
-| `idx_account_created` | `customer_account`, `created_on` | Per-customer review of suggestions and acceptances. |
+| `idx_account_created` | `customer_account`, `sys_created_on` | Per-customer review of suggestions and acceptances. |
 | `idx_session` | `session_id` | Reconciliation if portal logs and platform logs need correlation. |
 
 ## 4. Access control matrix
 
 | Table | Operation | Role | Condition | Rationale |
 |---|---|---|---|---|
-| `x_acme_csm_portal_deflection_event` | create | `snc_internal` (system context) | (none) | Only created by the portal-side flow, not directly by users. |
+| `x_acme_csm_portal_deflection_event` | create | no role granted | — | No user creates it; the subflow writes it, run as system user. |
 | `x_acme_csm_portal_deflection_event` | read | `sn_customerservice_agent` | `customer_account = caller account` | CSM agents see deflection events for accounts they support. |
 | `x_acme_csm_portal_deflection_event` | read | `csm_admin` | (none) | Admins see all. |
 | `x_acme_csm_portal_deflection_event` | write | (none) | (none) | Read-only after creation. Audit integrity. |
@@ -493,7 +494,7 @@ Add AI-driven case deflection to the Acme customer-facing portal. Before a custo
 |---|---|---|---|---|---|---|
 | `LogDeflectionEvent` | Script Include | n/a | n/a | n/a | n/a | Public method `logEvent(sessionId, accountSysId, subject, suggestedArticles, acceptedArticleOrNull)`. Called by the portal flow after each deflection attempt. **Script Include not inline because the accept and decline paths of the callback both use it.** |
 
-No deflection-rate job: Self-Service Analytics is assumed to capture the deflection outcomes in Deflection Metric [`ssa_deflection_metric`] on its own schedule *(citation: `markdown/servicenow-platform/knowledge-management/ssa-concepts.md`)* — see OQ-DS-6.
+No deflection-rate job: Self-Service Analytics is assumed to supply the rate (Section 3, OQ-DS-6).
 
 ## 6. Client-side logic outline
 
@@ -503,7 +504,7 @@ No deflection-rate job: Self-Service Analytics is assumed to capture the deflect
 
 | Item | Type | Trigger | Inputs | Outputs | Step list (high-level) | Error handling |
 |---|---|---|---|---|---|---|
-| `Portal Deflection Orchestrator` | Subflow | Called from the Service Portal widget on customer subject submission | session_id, account, subject text | { suggested_articles, status } | 1) Call Now Assist deflection skill (see Section 8). 2) Return suggested articles to widget. 3) On widget callback (customer accepts or declines), call `LogDeflectionEvent` with the suggestions and the accepted article, if any. 4) If declined, allow widget to submit case via standard CSM portal path. | If Now Assist skill fails or times out (>3s), return empty suggestions; widget falls back to standard case-submission path. |
+| `Portal Deflection Orchestrator` | Subflow | Called from the Service Portal widget on customer subject submission, and again when the customer accepts or declines | session_id, account, subject text; on the second call the suggestions and the accepted article | { suggested_articles, status } | 1) First call: call Now Assist deflection skill (see Section 8). 2) Return suggested articles to widget. 3) Second call: call `LogDeflectionEvent` with the suggestions and the accepted article, if any. 4) If declined, allow widget to submit case via standard CSM portal path. | If Now Assist skill fails or times out (>3s), return empty suggestions; widget falls back to standard case-submission path. |
 
 **Hand-off note:** Flow Designer Specialist consumes this outline and produces the actual subflow design.
 
@@ -524,9 +525,8 @@ No deflection-rate job: Self-Service Analytics is assumed to capture the deflect
 ## 10. Performance considerations
 
 - Deflection skill latency: budget ≤ 2 seconds (perceptual budget for "while customer waits"). Now Assist Specialist must validate this against the chosen LLM and AI Search index size.
-- Volume: ~10K/month attempted, ~250 peak per business day, ~30 per business hour. Concurrent peak budget: ~3 concurrent skill calls. Well within Now Assist throughput envelope.
+- Volume: ~10K/month attempted, ~250 peak per business day, ~30 per business hour. Concurrent peak: ~3 skill calls; provider throughput limit not documented: verify.
 - `x_acme_csm_portal_deflection_event` write rate: ~10K/month, no concern.
-- Deflection outcomes and rate: assumed to be computed by Self-Service Analytics' own scheduled job, not by this design (OQ-DS-6).
 
 **Consult flag: Performance & Scale Specialist — does not fire** at this volume. The 2-second perceptual latency budget on the skill is a Now Assist concern, not a platform-scale concern.
 
@@ -536,7 +536,7 @@ No deflection-rate job: Self-Service Analytics is assumed to capture the deflect
 |---|---|
 | Customer-supplied subject text — could contain PII or competitive-sensitive content | Logged to `x_acme_csm_portal_deflection_event.attempted_subject` with field-level read restriction (Section 4). Now Assist skill governance must address content classification (Now Assist Specialist scope). |
 | KB article exposure to customers without entitlement | The deflection skill must filter suggestions to KBs published to the customer's portal context. Now Assist Specialist owns this filtering logic. |
-| Deflection-event tampering | Read-only after creation (Section 4); no write ACLs. Audit integrity. |
+| Deflection-event tampering | Read-only after creation (Section 4); no write ACLs. **Audit** is set on the table. |
 | Cross-account leakage in deflection-event reads | ACL condition `customer_account = caller account` enforced for `sn_customerservice_agent`. |
 
 **Consult flag: Security & GRC Specialist — fires.** Customer-supplied content logged to the platform; non-trivial ACLs; new scoped app crossing into customer-facing surface. Security & GRC review of:
@@ -602,13 +602,11 @@ OQ-DS-6. **Self-Service Analytics activity** — Self-Service Analytics derives 
 
 ### Explanation
 
-This design exercises **multiple consult flags simultaneously** — Security & GRC for customer content, DevOps for the new scoped app — and surfaces **multiple builder handoffs** — Developer, Flow Designer Specialist, **Now Assist Specialist**, UI/UX Specialist, Reporting & Analytics. Technical Designer's job is to identify all of these correctly and refuse to encroach on their territory.
+This design exercises **multiple consult flags simultaneously** and surfaces **multiple builder handoffs**. Technical Designer's job is to identify all of these correctly and refuse to encroach on their territory: Section 6 is "Not applicable" with a rationale pointing to UI/UX Specialist, and Section 8 hands the skill itself to Now Assist Specialist.
 
-Notable discipline: Section 6 (Client-side logic) is "Not applicable" with a rationale pointing to UI/UX Specialist — Technical Designer doesn't pretend to design Service Portal widgets. Section 8 (Integrations) uses the "internal Now Assist skill" as the only touchpoint and immediately hands off to Now Assist Specialist for the skill itself.
+The ACL matrix in Section 4 has a **field-level** restriction on `attempted_subject` (customer-supplied content) — an anti-pattern guard against logging PII without protection.
 
-The Section 3 (Data model) field list and indexes follow a strict tabular format — that's what Developer consumes cleanly. The ACL matrix in Section 4 has **field-level** restrictions on `attempted_subject` (customer-supplied content) — an anti-pattern guard against logging PII without protection.
-
-OQ-DS-1 (customer-content classification policy) explicitly routes to Security & GRC Specialist rather than being resolved here. That's the "honest uncertainty" pattern — Technical Designer surfaces what cannot be answered without policy input.
+OQ-DS-1 (customer-content classification policy) routes to Security & GRC Specialist rather than being resolved here: Technical Designer surfaces what cannot be answered without policy input.
 
 ---
 

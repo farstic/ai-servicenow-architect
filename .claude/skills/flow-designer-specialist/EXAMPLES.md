@@ -30,7 +30,7 @@ Each example: input prompt → expected output (the flow design specification) �
 ### Expected output
 
 #### Capability statement
-This flow takes a `change_request` transition into "Authorize" and drives it to a final approval/rejection/timeout outcome with notifications and audit, without producing duplicate approvals on re-trigger.
+This flow takes a `change_request` transition into "Authorize" and drives it to an approved, rejected or unanswered outcome with notifications and audit, without duplicate approvals.
 
 #### Layer placement
 - **Top-level flow.** Single trigger, lifecycle-bound to `change_request`.
@@ -39,7 +39,7 @@ This flow takes a `change_request` transition into "Authorize" and drives it to 
 #### Trigger
 | Property | Value |
 |---|---|
-| Type | Record |
+| Type | Record, Updated; run the trigger *Once* (the rule for approval flows) |
 | Table | `change_request` |
 | Condition | `state` changes to `-3` (Authorize) *(citation: `markdown/it-service-management/change-management/state-model-activate-tasks.md`)* |
 | Run as | System |
@@ -55,15 +55,15 @@ None (side-effects only: state transitions, notifications, audit entries).
 
 #### Steps
 
-1. **Idempotency guard** — Decision: does an active `sysapproval_approver` record exist for this CHG with state `requested`? If yes → end flow (already in flight).
+1. **Idempotency guard** — Decision: does a `sysapproval_approver` record with state `requested` exist for this CHG (made by another flow, a script or by hand)? If yes → end flow.
 2. **Look Up Record** — refresh `current` to get latest field values (assignment_group, type, risk, requested_by).
 3. **Decision Table lookup** (kept over the Change approval policy, per the dispatch envelope) — `x_acme_change.cab_approver_routing` returns `cab_approver_group` and `approval_sla_business_days` (default 5).
    - Decision Table inputs: assignment_group, type, risk.
    - Decision Table outputs: cab_approver_group (sys_user_group), approval_sla_business_days (integer).
 4. **Ask for Approval** — to the resolved `cab_approver_group`.
-   - Approval expression: ANYONE in group.
-   - Due date: now + `approval_sla_business_days` business days (use baseline business calendar).
-   - Wait for: approved | rejected | timeout.
+   - Rules: *Anyone approves*, or anyone rejects (without a rejection rule a rejection ends as canceled).
+   - Due date: now + `approval_sla_business_days` business days on a schedule, with the Due Date's action set to cancel.
+   - Approval State: approved | rejected | cancelled (the Due Date passed).
 5. **Decision: outcome**
    - **Approved branch:**
      1. Update Record: `current.state = -2` (Scheduled), `current.approval = approved`.
@@ -71,11 +71,11 @@ None (side-effects only: state transitions, notifications, audit entries).
    - **Rejected branch:**
      1. Update Record: `current.state = 4` (Canceled), `current.approval = rejected`, append rejection reason to `work_notes`.
      2. Call subflow `notifyChangeStakeholders` with outcome=rejected.
-   - **Timeout branch:**
+   - **Cancelled branch (no answer in time):**
      1. Look Up Record: `sys_user_group` where `name = 'Change Managers'`.
      2. Ask for Approval (escalation): to change manager group, due date now + 1 business day.
-     3. Recurse into the same outcome decision (approved/rejected/timeout — second timeout closes as Canceled with reason "no response from CAB or Change Manager").
-6. **Flow error handler** — a Log action records the handler's Error Status code and message and the current sys_id in `sys_flow_log`, which the flow's execution details show, and the email Action notifies `change-ops@acme` *(citations: `markdown/build-workflows/workflow-studio/flow-error-handler.md`, `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`)*.
+     3. The same three branches follow; a second cancelled closes the CHG as Canceled with reason "no response from CAB or Change Manager".
+6. **Flow error handler** — a Log action (level Error) records the handler's Error Status code and message and the current sys_id in `sys_flow_log`, and the email Action notifies `change-ops@acme` *(citations: `markdown/build-workflows/workflow-studio/flow-error-handler.md`, `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`)*.
 
 #### Decision points
 - **Step 1** — idempotency guard.
@@ -83,20 +83,20 @@ None (side-effects only: state transitions, notifications, audit entries).
 - **Step 3** — Decision Table for approver routing (data-driven, not flow-condition-driven, for maintainability).
 
 #### Error handling
-- Per-step On Error: each Update Record and Decision Table lookup has a documented On Error path (continue with default for Decision Table miss; abort to the flow error handler for Update Record failure).
+- Try flow logic around the Decision Table lookup (Catch: continue with the default group). Each Update Record stays outside Try: its failure stops the flow and runs the flow error handler.
 - Flow error handler: logs the failure and notifies ops; no custom dead-letter table.
 - Notification subflow failures are non-blocking — the state transition completes even if Teams is unreachable; the failure is logged.
 
 #### Transaction strategy
 - **Async: the trigger's *Where to run the flow* left at *Run flow in background*** — approvals are long-running (days), the user save must not block.
-- **Idempotency via state guard** — Step 1 prevents duplicate approvals on re-trigger (e.g., admin manually re-saving the record while the flow is in flight).
-- **Compensating actions** — none needed; failures are logged by the error handler for manual recovery rather than auto-rollback (state transitions are recoverable manually).
+- **Idempotency** — *Once* starts the flow one time in the life of the record; the Step 1 guard covers approvals that something else has requested.
+- **Compensating actions** — none needed; failures are logged by the error handler for manual recovery.
 
 #### Custom scripts called out
 None directly in this flow. The notification subflow may use a script step — see Example 2.
 
 #### Spoke consumption
-- **Microsoft Teams Spoke** → "Post a Message" Action (used inside `notifyChangeStakeholders` subflow, not directly) *(citation: `markdown/integrate-applications/integration-hub/microsoft-teams-spoke.md`)*.
+- **Microsoft Teams Graph Spoke** → "Post Message" (used inside `notifyChangeStakeholders`, not directly) *(citation: `markdown/integrate-applications/integration-hub/msteams-spoke.md`)*.
 - **Approvals** — baseline platform Action (no spoke needed).
 
 #### Scope and naming
@@ -107,7 +107,7 @@ None directly in this flow. The notification subflow may use a script step — s
 - No custom tables: errors go to the flow error handler, history to the baseline approval and audit records.
 
 #### Observability
-- Flow Execution log captures every step.
+- Outside tests no step details by default (`com.snc.process_flow.reporting.level` is Off); the context and `sys_flow_log` remain.
 - The error handler's notification is the operational alert.
 - Each terminal transition is on baseline records: the approval records (`sysapproval_approver`) carry approver and outcome, the change's audit history (`sys_audit`) carries the state changes, and a second approval record shows that the escalation was used *(citations: `markdown/build-workflows/workflow-studio/ask-approval-flow-designer.md`, `markdown/platform-security/exploring-auditing.md`)*.
 - Performance Analytics indicator: **Change approval cycle time** (ms from trigger to terminal state).
@@ -115,27 +115,28 @@ None directly in this flow. The notification subflow may use a script step — s
 #### Test approach (handoff to ATF Author)
 - Happy path: approval within SLA → state=-2.
 - Rejection path: rejection captures reason → state=4.
-- Timeout path: no response → escalation to change manager.
-- Double-trigger path: re-trigger while in flight → idempotency guard hits.
+- No-answer path: the Due Date passes → cancelled → escalation to change manager.
+- Second start: the CHG is set to Authorize again → no new run (*Once*); a requested approval is already there → the guard ends the flow.
 - Decision Table miss: unknown combination → default approver group used.
 - Notification failure: Teams unavailable → state still transitions, the failure is logged.
 
 #### Open questions
 - **OQ-DS-1:** What is the default approver group when the Decision Table returns no match? Spec did not specify. Proposed default: change manager group.
 - **OQ-DS-2:** Should the rejection reason be required (form-enforced) or optional? Affects step 5 rejection branch.
-- **OQ-DS-3:** Business calendar source — is there a single platform calendar for change SLAs, or scope-specific?
+- **OQ-DS-3:** Schedule for the business days — a single platform schedule for change SLAs, or scope-specific?
+- **OQ-DS-4:** Can a CHG go back to New and be authorised again? *Once* gives it no second run. Proposed default: a new change request.
 
 #### Handoffs proposed
 - **Subflow design** for `notifyChangeStakeholders` — propose Flow Designer Specialist subflow design (Example 2 pattern).
-- **Performance & Scale** — change_request volume is bounded but the trigger condition fires on every state-to-(-3) transition; confirm the trigger condition uses an indexed predicate.
+- **Performance & Scale** — change_request volume is bounded; confirm that the Step 1 look-up on `sysapproval_approver` filters on an indexed field.
 - **Security & GRC** — Decision Table contents (group routing rules) are governance-sensitive; flag for ACL review.
 - **ATF Author** — full test suite per the test approach above.
 
 ### Why this is the gold standard
 
-The design takes a meaty real-world request (CHG approval routing with timeout escalation and idempotency) and produces a complete spec a builder can implement directly. Every required SKILL output section is present and each is filled with substance, not boilerplate: the trigger has an exact condition, the steps are numbered with precise sub-steps, decision points are explicit, and error handling distinguishes per-step from flow-level.
+The design turns a real-world request (CHG approval routing with timeout escalation and idempotency) into a complete spec a builder can implement directly. Every required SKILL output section is filled with substance: exact trigger condition, numbered sub-steps, explicit decision points, error handling per step and per flow.
 
-The idempotency guard at Step 1 is the most important detail — re-trigger scenarios are the single most common cause of "duplicate approval" bugs in production change processes, and the spec called for idempotency without specifying a mechanism. The designer chose the right mechanism (state guard via existing approval record) and surfaced it as Step 1, not as a footnote. The Decision Table choice for approver routing is also non-trivial: a junior designer would have written a chain of `If/Else if` flow conditions, which would be unmaintainable as routing rules grow. The handoff section correctly surfaces three downstream specialists (notification subflow design, Performance & Scale for trigger condition indexing, Security & GRC for Decision Table governance) — none requested by the user, all genuinely relevant.
+Idempotency is the most important detail — the request called for it without specifying a mechanism. The designer chose two (the trigger's *Once*, and a state guard on existing approval records as Step 1) and surfaced both. The Decision Table choice for approver routing is also non-trivial: a junior designer would have written a chain of `If/Else if` flow conditions, which would be unmaintainable as routing rules grow. The handoff section correctly surfaces three downstream specialists (notification subflow design, Performance & Scale for the guard's look-up, Security & GRC for Decision Table governance) — none requested by the user, all genuinely relevant.
 
 ---
 
@@ -183,14 +184,14 @@ None (subflow).
 
 1. **Validate inputs** — Decision: if `channels` is empty, return empty results, success_count=0, failure_count=0.
 2. **Resolve recipient group** — if `recipient_group` is supplied, use it; else Look Up Record: dot-walk `target_record.assignment_group`. If neither is resolvable, return all channels as `failure` with reason "no recipient".
-3. **Resolve message** — call custom Action `x_acme_platform.ResolveNotificationMessage` (server-script Action; Developer-owned). Inputs: target_record, message_template (optional). Output: resolved message text + subject.
-4. **For Each channel in `channels`** — `max_iterations: 10` (defensive cap; channel list is short).
+3. **Resolve message** — call custom Action `x_acme_platform.ResolveNotificationMessage` (server-script Action; Developer-owned). Inputs: target_record, message_template (optional). Output: resolved message text + subject. In a Try block; its Catch returns all channels as `failure`.
+4. **For Each channel in `channels`** (the list is short; For Each has no cap of its own).
    - **Decision: channel type**
-     - **teams branch** → Microsoft Teams Spoke `Post a Message`. Capture spoke result.
+     - **teams branch** → Microsoft Teams Graph Spoke `Post Message`. Capture spoke result.
      - **email branch** → baseline `Send Email` Action targeting recipient_group members. Capture result.
      - **slack branch** → Slack Spoke `Post Message` *(citation: `markdown/integrate-applications/integration-hub/slack-spoke.md`)*. Capture result.
      - **default branch** (unknown channel value) → record `{channel, status:skipped, error_detail:'unknown channel type'}`.
-   - **On Error (per-channel)** — capture error, append `{channel, status:failure, error_detail:<error>}` to results. Do NOT abort the loop — other channels still attempt.
+   - **Try flow logic around the call; in Catch** capture the error, append `{channel, status:failure, error_detail:<error>}` to results. Do NOT abort the loop — other channels still attempt.
 5. **Aggregate results** — count success/failure, build the `results` output list.
 6. **Return** — populate output values.
 
@@ -200,7 +201,7 @@ None (subflow).
 - **Step 4** — channel-type branching.
 
 #### Error handling
-- **Per-channel:** each spoke call has an On Error path that records the failure and continues. One channel failure does not block others — this is the contract callers depend on.
+- **Per-channel:** each spoke call sits in a Try block; its Catch records the failure and the loop continues. One channel failure does not block others — this is the contract callers depend on.
 - **Subflow-level:** the subflow itself does not throw. Callers always get a structured result; partial failure is communicated via `failure_count > 0` and per-channel error_detail.
 - **No DLQ at this layer** — DLQ decisions belong to the calling flow, which knows the business context (P1 incident notification failure ≠ HR case notification failure).
 
@@ -213,11 +214,11 @@ None (subflow).
 - **`x_acme_platform.ResolveNotificationMessage`** (custom Action with server script). Developer handoff:
   - Signature: `(target_record: Reference, message_template_override: String) → {message: String, subject: String}`
   - Logic: if override supplied, use it (with data-pill substitution); else look up scope+table-keyed template from `x_acme_platform_notification_template`; substitute placeholders; return.
-  - Role check: caller (flow context) is system; no role gate needed inside the script (subflow is internal).
+  - Role check: set the subflow's own Run As to System User (the parent's does not apply); no role gate needed inside the script (subflow is internal).
   - Error: throw on missing template AND missing override (caller must specify at least one path).
 
 #### Spoke consumption
-- Microsoft Teams Spoke (current pinned version).
+- Microsoft Teams Graph Spoke (current pinned version).
 - Slack Spoke (current pinned version).
 - Baseline Send Email Action (no spoke; built into platform).
 
@@ -231,9 +232,9 @@ If either spoke is unavailable in the target instance, design degrades to email-
 - Template table: `x_acme_platform_notification_template`, pre-approved in the dispatch envelope (fields: scope, table, key, subject, body).
 
 #### Observability
-- Subflow execution log captures invocation + per-channel outcome.
+- A Log action (level Warn; lower levels are not kept by default) writes invocation + per-channel outcome to `sys_flow_log`.
 - Failure detail is in the returned `results` list — callers decide what to do with it.
-- For trend analysis, callers read the subflow's execution details or their own baseline records. The subflow itself does not own audit.
+- For trend analysis, callers read their own baseline records (execution details are off by default). The subflow itself does not own audit.
 
 #### Test approach (handoff to ATF Author)
 - Happy path: all three channels succeed.
@@ -285,7 +286,7 @@ This flow takes a scheduled trigger and produces customer-feedback emails for re
 | Property | Value |
 |---|---|
 | Type | Scheduled |
-| Schedule | Daily at 02:00 UTC |
+| Schedule | Daily at 02:00, a saved scheduled trigger with *Time zone* UTC (a trigger set in the flow uses the instance time zone) |
 | Run as | System |
 | Active | Yes (toggleable per environment) |
 
@@ -304,15 +305,15 @@ None (side-effects only).
      - `closed_at >= javascript:gs.daysAgo(60)` (and within the last 60 days — bounds the historical sweep so the flow doesn't accidentally re-survey records from years ago if the flag was wiped)
      - `x_acme_itsm_feedback_requested = false`
    - Order by: `closed_at` ascending (oldest first).
-   - Set Limit: 5000 (defensive cap; expected ~2000/day).
-2. **For Each** incident in the result set — `max_iterations: 5000`.
+   - Max Results: 1000 (by default a look-up ignores the rest). Steps 1–2 are a subflow, repeated in *Do the following until*: fewer than 1000 found, or five rounds. Its outputs go into flow variables.
+2. **For Each** incident in the result set (1000 at most).
    - Step 2.1: Call custom Action `x_acme_itsm.SendFeedbackRequest` with input `incident_sys_id = current.sys_id`. The Action returns `{success: bool, error_detail: string}`.
-   - Step 2.2: Decision: if `success = true` → continue; else → append to `failures` flow variable.
-3. **Aggregate and log** — total processed, succeeded and failed; a Log action records run_timestamp, records_processed, succeeded, failed and duration_ms in `sys_flow_log` on every run *(citation: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`)*.
+   - Step 2.2: Decision: if `success = true` → continue; else → append to `failures`, once per incident (the next round finds a failed one again).
+3. **Aggregate and log** — total processed, succeeded and failed; a Log action (level Warn; lower levels are not kept by default) records run_timestamp, records_processed, succeeded, failed and duration_ms in `sys_flow_log` on every run *(citation: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`)*.
 4. **Decision: failure rate**
    - If `failures / processed > 0.10` → notify ops via email Action (alert template `feedback-request-batch-failure`). Include first 10 failure entries in the alert body.
    - Else → no alert; the step-3 summary is the run's record.
-5. **Flow error handler** — a Log action records the error and the run timestamp in `sys_flow_log`, and the email Action notifies ops *(citations: `markdown/build-workflows/workflow-studio/flow-error-handler.md`, `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`)*.
+5. **Flow error handler** — a Log action (level Error) records the error and the run timestamp in `sys_flow_log`, and the email Action notifies ops *(citations: `markdown/build-workflows/workflow-studio/flow-error-handler.md`, `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`)*.
 
 #### Decision points
 - **Step 2.2** — per-record success/failure capture.
@@ -320,13 +321,13 @@ None (side-effects only).
 
 #### Error handling
 - Per-record errors are captured by the custom Action and surfaced via its return value, NOT thrown — the loop continues.
-- The flow error handler catches infrastructure failures inside a run (e.g., ECC queue down) and logs them; it runs only when a running flow catches an error *(citation: `markdown/build-workflows/workflow-studio/flow-error-handler.md`)*.
+- The flow error handler catches infrastructure failures inside a run (e.g., ECC queue down) and logs them; it runs only when a running flow catches an error.
 - Failure-rate alert (>10%) at end-of-run signals systemic issues without flooding ops on a single bad record.
 
 #### Transaction strategy
 - **Async (scheduled)** — no caller waiting.
 - **Idempotency** — the `x_acme_itsm_feedback_requested = false` filter is the idempotency mechanism; once the Action sets the flag to true, a re-run of the flow won't re-process the same record. The custom Action must set the flag *only if the email send succeeded* — see Developer handoff.
-- **Bounded** — set limit of 5000 prevents runaway processing on data anomalies.
+- **Bounded** — five rounds of 1000 prevent runaway processing on data anomalies.
 
 #### Custom scripts called out
 - **`x_acme_itsm.SendFeedbackRequest`** (custom Action with server script). Developer handoff:
@@ -339,7 +340,7 @@ None (side-effects only).
     5. Send email via baseline notification with the example's own feedback-request template (the template lives outside this Action — referenced by name; the platform names its own templates with dots, as `change.update.risk` *(citation: `markdown/platform-administration/t_CreateAnEmailTemplate.md`)*).
     6. On send success: set `incident.x_acme_itsm_feedback_requested = true`, `incident.update()`. Return `{success: true}`.
     7. On send failure: do NOT set the flag. Return `{success: false, error_detail: <error message>}`.
-  - Performance: must complete in <500ms per call (loop budget at 5000 records ÷ 30-min flow window).
+  - Performance: must complete in <350ms per call (5000 records in the 30-min window; a flow is stopped after an hour by default).
   - Error handling: try/catch around send; never throw — always return structured result.
 
 #### Spoke consumption
@@ -354,8 +355,8 @@ None — uses baseline platform email.
 - Field: `x_acme_itsm_feedback_requested` on `incident` (added via the scoped app's table extension).
 
 #### Observability
-- Flow Execution log per run.
-- End-of-run summary recorded by a Log action in `sys_flow_log`, which the flow's execution details show: run_timestamp, records_processed, succeeded, failed, duration_ms *(citation: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`)*.
+- One flow context per run (step details only with reporting on).
+- End-of-run summary in `sys_flow_log` (step 3).
 - Performance Analytics indicator: `feedback_request_send_rate` (records/day surveyed).
 - Alert email on failure rate >10%.
 
@@ -364,11 +365,11 @@ None — uses baseline platform email.
 - Empty result set: no candidates → flow completes with zero processed, no alert.
 - Per-record failure: simulate email failure on 5/100 → 5% rate, no alert; flag NOT set on the 5.
 - High failure rate: simulate 20/100 failures → alert email triggered.
-- Set Limit boundary: simulate 5001 candidates → only 5000 processed, oldest first; remaining 1 picked up next run.
+- Round boundary: simulate 5001 candidates → five rounds, 5000 processed, oldest first; remaining 1 picked up next run.
 - Re-run idempotency: run twice consecutively → second run finds zero candidates (already flagged).
 
 #### Open questions
-- **OQ-DS-1:** Set limit of 5000 — confirm with operations that 30 minutes is the maximum acceptable run duration, and that 5000 is the right ceiling. If volumes exceed 5000/day on average, design needs sharding or hourly runs instead.
+- **OQ-DS-1:** Five rounds of 1000 — confirm with operations that 30 minutes is the maximum acceptable run duration, and that 5000 is the right ceiling. If volumes exceed 5000/day on average, design needs sharding or hourly runs instead.
 - **OQ-DS-2:** The 60-day historical bound — is this the correct rule, or should the flow process all unflagged closed records regardless of age? Affects the look-up condition.
 - **OQ-DS-3:** Should opt-out customers be excluded? No mention in spec. Assumption: respect a `caller_id.x_acme_itsm_feedback_opt_out` flag (the app's own field on `sys_user`, like `x_acme_itsm_feedback_requested` on `incident`). Confirm.
 
@@ -380,9 +381,9 @@ None — uses baseline platform email.
 
 ### Why this is the gold standard
 
-This design exemplifies the *script delegation* pattern: the flow handles orchestration (scheduling, looping, aggregation, alerting), and the per-record work is delegated to a custom Action whose script body is a Developer concern. The flow design specifies the Action's contract (signature, inputs, outputs, role check, performance budget, idempotency posture) without writing the script — exactly the boundary the SKILL describes.
+This design exemplifies the *script delegation* pattern: the flow handles orchestration (scheduling, looping, aggregation, alerting) and delegates the per-record work to a custom Action. It specifies the Action's contract (signature, role check, performance budget, idempotency posture) without writing the script.
 
-The idempotency design is the most important detail. A naive approach would set the flag and then send the email, leaving inconsistent state on send failure. The spec explicitly inverts this: send first, then flag — and only flag if send succeeded. This means a transient failure causes the record to be retried on the next run, rather than silently lost. The set-limit of 5000 plus the 60-day historical bound are also defensive against data anomalies (e.g., someone wipes the flag column en masse) — without them, a single bad day of data could flood ops with re-survey emails. The handoff to Performance & Scale for index review is the right routing-time consult: the Look Up Record's two conditions both need indexes, and confirming that is not the Flow Designer's job.
+The idempotency design is the most important detail. A naive approach would set the flag and then send the email, leaving inconsistent state on send failure. The spec explicitly inverts this: send first, then flag — and only flag if send succeeded. This means a transient failure causes the record to be retried on the next run, rather than silently lost. The five rounds of 1000 plus the 60-day historical bound are also defensive against data anomalies (e.g., someone wipes the flag column en masse) — without them, a single bad day of data could flood ops with re-survey emails. The handoff to Performance & Scale for index review is the right routing-time consult: the look-up's two conditions both need indexes.
 
 ---
 

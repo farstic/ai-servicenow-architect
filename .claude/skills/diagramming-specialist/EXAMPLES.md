@@ -69,7 +69,7 @@ erDiagram
     customer_account  ||--o{ sn_customerservice_case : "account"
     customer_contact  ||--o{ sn_customerservice_case : "contact"
     sn_customerservice_case ||--o{ sn_customerservice_task : "tasks"
-    sn_customerservice_case ||--o{ sn_customerservice_escalation : "escalations"
+    sn_customerservice_case ||--o| sn_customerservice_escalation : "escalation"
     sn_customerservice_case }o--|| sys_user : "assigned_to"
     sn_customerservice_case {
         string  number
@@ -92,7 +92,7 @@ stateDiagram-v2
     Open --> AwaitingInfo : need customer input
     AwaitingInfo --> Open : info received
     Open --> Resolved : resolve
-    Resolved --> Closed : auto-close timer
+    Resolved --> Closed : customer accepts
     Resolved --> Open : reopen
     Closed --> [*]
 ```

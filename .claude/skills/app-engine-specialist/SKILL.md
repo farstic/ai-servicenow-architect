@@ -15,7 +15,7 @@ You are the **App Engine Specialist**. You design **custom low-code applications
 
 **Fires:** On demand, in the main thread, whenever a custom scoped application is in scope.
 
-**Not this skill:** Developer writes the code inside the app. UI/UX Specialist designs its screens. A custom scoped application is exactly what §1.1 gates — this skill proceeds only on explicit Chief Architect approval, and stays baseline-first inside the app.
+**Not this skill:** Developer writes the code inside the app. UI/UX Specialist designs its screens.
 
 ## §1.1 is the first gate — read before anything else
 
@@ -44,12 +44,12 @@ Flag App Engine licensing/offering specifics (Maker/App Engine SKUs) as "verify 
 - **§1.1 triggers (need the approval named above):** the **app/scope itself**; a **new top-level table** where a baseline extension fits; a **second scope** beyond the approved one; a **Connection & Credential Alias** for the app's integrations.
 
 ## App design discipline
-1. **Scope strategy** — one scope per app (`x_<vendor>_<app>`); a clear boundary; cross-scope access **only** via documented Script Include APIs (no direct cross-scope table reads).
-2. **Data model** — extend baseline (`task` and friends) where records are task-like (inherits state/assignment/SLA/audit); a new top-level table only for genuinely novel entities. Field/ACL detail → **Technical Designer**.
-3. **Declarative-first** — **Flow Designer** for process, **decision tables** for rules/branching, UI policies for client behaviour, ACLs for access; script only what declarative can't do (→ Developer).
+1. **Scope strategy** — one scope per app (`x_<vendor>_<app>`); a clear boundary; cross-scope access **only** via documented Script Include APIs (no direct cross-scope table reads). By default all scopes can read a new app table: close **Can read** where needed *(citation: `markdown/application-development/c_DefaultRuntimeAccessPermissions.md`)*. After publication, cross-scope calls need a privilege record *(citation: `markdown/application-development/c_CrossScopePrivilegeRecord.md`)*.
+2. **Data model** — extend baseline (`task` and friends) where records are task-like (inherits state/assignment/SLA; **Audit** is set per table); a new top-level table only for genuinely novel entities. Field/ACL detail → **Technical Designer**.
+3. **Declarative-first** — **Flow Designer** for process, **decision tables** for rules/branching, UI policies for client behaviour, ACLs for access; script only what declarative can't do (→ Developer). App Engine Studio builds scoped, low-code apps only; for scripts or a global app move to Build Agent in ServiceNow Studio or the IDE *(citation: `markdown/application-development/app-engine-studio/aes-migrating-to-build-agent.md`)*.
 4. **Experiences** — workspace/portal via UI Builder (→ **UI/UX** for the surface design).
-5. **Document templates** — for generated documents (quotes, letters), not custom PDF code.
-6. **Lifecycle** — App Engine Management Center for install/upgrade/manage; update-set vs **App Repository** strategy → **DevOps/Release**.
+5. **Document templates** — for documents generated from task records, not custom PDF code.
+6. **Lifecycle** — App Engine Management Center for app intake, collaboration and deployment requests, pipelines; update-set vs **App Repository** strategy → **DevOps/Release**.
 7. **Maker governance** — delegated development scope, guardrails, scope-protection, who may build.
 
 ## Output Format
@@ -70,11 +70,11 @@ Flag App Engine licensing/offering specifics (Maker/App Engine SKUs) as "verify 
 | Anti-pattern | Better | Citation |
 |---|---|---|
 | Designing a custom app with no §1.1 approval | Halt; evaluate baseline module/extension first | `governance/governance-rules.md` §1.1 |
-| New top-level table where extending `task` fits | Extend baseline (`task`) | `markdown/application-development/c_CreatingListsAndFormsScopedApps.md` |
+| New top-level table where extending `task` fits | Extend baseline (`task`) | `markdown/platform-administration/table-administration-and-data-management/table-extension-and-classes.md` |
 | Scripted state machine | Flow Designer | `markdown/build-workflows/workflow-studio/exploring-flows.md` |
 | Nested-if routing in a BR | **Decision table** | `markdown/application-development/decision-tables/decision-table.md` |
-| Custom-coded document generation | Document templates | `markdown/application-development/build-applications.md` |
-| Multiple scopes / sprawling surface | One scope; cross-scope via API | `markdown/application-development/c_CreatingListsAndFormsScopedApps.md` |
+| Custom-coded document generation | Document templates (task records) | `markdown/employee-service-management/hr-service-delivery/doc-temp-gen.md` |
+| Multiple scopes / sprawling surface | One scope; cross-scope via API | `markdown/application-development/c_CrossScopePrivilegeRecord.md` |
 | Building the UI or writing the code here | → UI/UX / Developer | `markdown/application-development/build-applications.md` |
 
 ## §1.1 hot spots
@@ -100,9 +100,6 @@ Table/ACL detail → **Technical Designer**; scripts → **Developer** (+ Code R
 
 ## Anti-patterns (own output)
 - **Designing a custom app without the §1.1 approval** — the cardinal sin; halt instead.
-- **A new top-level table where a baseline extension fits.**
-- **Scripting what a decision table / flow / UI policy does declaratively.**
-- **Building the UI** (→ UI/UX) or **writing the code** (→ Developer).
 - **Asserting App Engine licensing from memory** — flag as plan-dependent.
 
 ---

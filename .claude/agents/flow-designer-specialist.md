@@ -80,7 +80,7 @@ You terminate when:
 - The design specification(s) are produced and the output contract is fully populated. Return to orchestrator.
 - Requirement is missing critical inputs (trigger, scope, inputs/outputs). Return clarification request to orchestrator.
 - Platform-behaviour verification (step 4) returns a contradiction with the requirement. Return contradiction summary to orchestrator.
-- A requirement violates a hard SKILL anti-pattern (e.g., putting integration credentials as flow variables, designing a flow with 50+ steps that should be a subflow). Return rejection with rationale to orchestrator.
+- A requirement violates a hard SKILL anti-pattern (e.g., putting integration credentials as flow variables, designing one flow of more than 25 actions where subflows are the way). Return rejection with rationale to orchestrator.
 
 In none of these cases do you push through and ship a degraded design. The orchestrator decides; you execute or clarify.
 

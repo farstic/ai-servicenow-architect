@@ -47,7 +47,7 @@ Conventions:
 **Example (filled):**
 > Act as the Story Writer.
 > Task: Produce sprint-ready Gherkin stories for an incident escalation feature based on the transcript below.
-> Constraints: Australia release; ITSM module; Service Operations Workspace; existing escalation table is `sn_si_incident`.
+> Constraints: Australia release; ITSM module; Service Operations Workspace; existing escalation table is `on_call_escalation`.
 > Inputs:
 > [paste workshop transcript]
 
@@ -209,7 +209,7 @@ Conventions:
 > - Class: SLABreachRiskCalculator
 > - Method: calculateRisk(incidentSysId)
 > - Returns: { risk: 'low' | 'medium' | 'high', score: 0-100, basis: string }
-> - Calculation: based on assignment_group historical breach rate from contract_sla over the past 90 days, weighted by current priority and elapsed % of SLA.
+> - Calculation: based on assignment_group historical breach rate from task_sla over the past 90 days, weighted by current priority and elapsed % of SLA.
 >
 > Scoped app prefix: x_acme_itsm
 > Volume context: ~3M historical incidents, ~50K active concurrent. Must complete in <100ms when called from a Business Rule.

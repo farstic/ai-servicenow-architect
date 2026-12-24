@@ -27,9 +27,9 @@ Customer case lifecycle (portal + email intake → agent triage → resolution);
 - Channels today: portal + email.
 
 ## Target-state requirements   (MoSCoW)
-- **M** Customers raise cases via **portal** and **email** (baseline Customer Service Portal + inbound email).
-- **M** Agents work cases in a **CRM Workspace (formerly CSM Configurable Workspace)**.
-- **M** On a product-outage case, agents see the **related ITSM incident** and its **service impact** (shared CSDM service layer).
+- **M** Customers raise cases via **portal** and **email** (baseline Business Portal + inbound email).
+- **M** Agents work cases in a **CSM Configurable Workspace (CRM Workspace)**.
+- **M** On a product-outage case, agents see the **related ITSM incident** (`com.sn_cs_sm`) and its **service impact** (shared CSDM service layer).
 - **M** **Platinum** customers route to a **senior queue** with **faster SLAs** (entitlement/SLA by tier).
 - **S** Account data sourced/synced from the **external CRM**.
 
@@ -41,20 +41,20 @@ Customer case lifecycle (portal + email intake → agent triage → resolution);
 
 ## Personas & roles
 - Customer (portal user / contact).
-- CSM Agent (`sn_customerservice_agent`) — senior-queue subset.
+- CSM Agent (`sn_customerservice_agent`, plus `sn_incident_read`) — senior-queue subset.
 - ITSM support (`itil`) — consumes incident/impact, not customer PII.
 
 ## Gap analysis
 | Gap | Category | Severity | Note |
 |---|---|---|---|
-| Case→incident→service visibility | data / UX | major | Needs the shared CSDM service layer + workspace side panel |
+| Case→incident→service visibility | data / UX | major | Baseline Incident field on the case (`com.sn_cs_sm`, one incident per case); service impact through the shared services |
 | Tier-based routing + SLA | process | major | Baseline entitlement/assignment + SLA-by-tier candidate |
 | CRM account sync | integration | major | One-time vs ongoing? drives Integration vs Migration |
 | PII across CSM↔ITSM boundary | data / security | blocker-if-unhandled | Field-level ACL design (Security & GRC) |
 
 ## §1.1 implications to flag for the gateway
 - "Senior queue", "faster SLAs", tier routing — *likely baseline* (assignment groups + entitlements + `contract_sla`), but the **CSM gateway** must issue the §1.1 verdict. Flagged, not ruled.
-- Shared case↔incident service layer — **CMDB & CSDM gateway** to confirm baseline (no bridging table). Flagged.
+- Case↔incident link — *likely baseline* (`com.sn_cs_sm`) *(citation: `markdown/customer-service-management/csm-integration-sm-incident.md`)*; **CSM gateway** to confirm. Flagged.
 
 ## Routing recommendation
 Fire **CSM + ITSM + CMDB & CSDM** gateways (cross-domain, co-fire); sequence builders Technical Designer → (Integration for CRM) → Flow Designer → Developer; **UI/UX** for the workspace + portal; **§3.1 consults: Security & GRC** (PII), **Performance & Scale** (40k+/yr growth). Then Story Writer (PP-04) for the backlog.

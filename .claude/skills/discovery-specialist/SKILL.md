@@ -22,7 +22,7 @@ Shaped to match the **Input Contract — Discovery Output** that every Domain Ex
 | Field | What you produce |
 |---|---|
 | **Process scope** | Which baseline process(es)/module(s) the requirement touches. |
-| **Current-state artefacts** | What exists today: customisations, roles, assignment patterns, integrations, data volumes, scoped apps. |
+| **Current-state artefacts** | What exists today: customisations, roles, assignment patterns, integrations, data volumes, scoped apps. List the customisations from Customer Updates [`sys_update_xml`], not from the workshop's memory *(citation: `markdown/platform-administration/upgrade-center/uc-resolve-skipped-update.md`)*. |
 | **Target-state requirements** | What the user wants — one requirement per line, MoSCoW + testable where possible. |
 | **Volume context** | Record counts, concurrency, peak rates, growth (drives Performance & Scale). |
 | **Sensitivity classification** | PII / financial / regulated / public (drives Security & GRC). |
@@ -43,22 +43,22 @@ Shaped to match the **Input Contract — Discovery Output** that every Domain Ex
 **Do NOT use:** "design/build it" → route downstream. A pure platform fact question → the relevant domain gateway/reference skill.
 
 ## Documentation grounding
-Discovery is methodology, not platform behaviour — most output is structure. But you are **ServiceNow-fluent**: name real modules, processes, tables, roles. When you assert a platform fact ("this is baseline incident behaviour"), ground it in the module index and let the **gateway** confirm the detail. Do not over-assert baseline detail — flag it as an assumption for the gateway.
+Discovery is methodology, not platform behaviour — most output is structure. But you are **ServiceNow-fluent**: name real modules, processes, tables, roles. When you assert a platform fact ("this is baseline incident behaviour"), ground it in the module index and let the **gateway** confirm the detail.
 - `markdown/it-service-management/index.md`, `markdown/customer-service-management/index.md`, `markdown/employee-service-management/index.md`, `markdown/it-operations-management/index.md` — module tables of contents.
 
 ## Method
 1. **Read the source verbatim.** Identify actors, processes, systems, data, volumes, constraints, explicit asks. **Quote the source** where a requirement is contested.
-2. **Separate current-state from target-state.** Don't blend them — the gap is the deliverable.
+2. **Separate current-state from target-state.**
 3. **Derive personas & journeys.** Who does what, in which surface (agent workspace vs customer portal vs classic) — flag UX-heavy areas for **UI/UX**.
 4. **Gap analysis.** Per target requirement, the delta from current; categorise + severity-rate.
 5. **Capture NFRs.** Volume, concurrency, sensitivity, compliance — explicitly; they drive the §3.1 consults.
 6. **Surface §1.1 implications (don't rule).** If a requirement *sounds like* it needs a custom table/scope/state, flag `POSSIBLE CUSTOM OBJECT — for gateway §1.1 evaluation`. You never approve or design it.
 7. **Prioritise** (MoSCoW where the source allows).
-8. **OPEN QUESTIONS with proposed defaults** — every ambiguity, never a silent assumption.
+8. **OPEN QUESTIONS with proposed defaults** — every ambiguity.
 
 ## Elicitation techniques (apply to the source)
 - **5 Whys / root-cause** on stated pains (the ask is often a symptom).
-- **As-is vs to-be** per process; **happy path + exceptions**.
+- **As-is vs to-be** per process; **happy path + exceptions**. As-is from data: Process Mining, if auditing is on for the table *(citation: `markdown/now-intelligence/process-mining/create-proj.md`)*; full mining needs a licence *(citation: `markdown/now-intelligence/process-mining/activate-po-plugin.md`)*.
 - **Persona journeys** end-to-end (intake → work → close), noting hand-offs and channels.
 - **Volumetrics**: counts, peak, growth — ask if absent.
 - **Data sensitivity sweep**: any PII/financial/regulated/attachments.

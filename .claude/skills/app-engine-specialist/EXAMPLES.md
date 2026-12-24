@@ -16,9 +16,9 @@ Two examples: the §1.1 precondition halt, and an approved-app design. Read alon
 OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1 blocking)
 A custom scoped application is the object §1.1 governs, and no Chief Architect approval is in the envelope.
 1. Baseline options evaluated first:
-   - **HRSD / asset**: equipment issued to employees is often baseline **Asset Management** (`alm_asset` + asset tasks / hardware model) — loans tracked as asset state + assignment, possibly an HR/service request to issue/return.
+   - **HRSD / asset**: equipment issued to employees is often baseline **Asset Management** (`alm_asset` + asset tasks / hardware model) — **Hardware Asset Management** (licensed) ships loaner orders with Prepare, Deploy and Reclaim tasks and a waitlist *(citation: `markdown/it-asset-management/hardware-asset-management/loaner-asset.md`)*.
    - A **Service Catalog** request item (issue/return) with a flow, over baseline asset records.
-2. Custom object proposed: the custom scoped app the request names — a new scoped app, the hierarchy's last rung, which needs the strongest justification — to hold "office-equipment loans to employees"; proposed only if baseline asset and request records genuinely cannot model a loan period, its return and the item's condition.
+2. Custom object proposed: the custom scoped app the request names — a new scoped app, the hierarchy's last rung, which needs the strongest justification — to hold "office-equipment loans to employees"; proposed only if baseline asset and request records (loaner orders carry the period and the return) genuinely cannot hold a remaining need.
 3. Consequences of a custom app: new scope, tables, ACLs, lifecycle/upgrade ownership.
 4. Alternative if rejected: configure baseline Asset + a catalog request flow — no custom app.
 
@@ -38,10 +38,10 @@ Chief Architect approved a custom app for a niche internal process not covered b
 Confirmed: custom scoped app approved by Chief Architect (envelope ref). Proceeding, baseline-first inside.
 
 ## Scope & structure
-Scope `x_acme_<app>`; single scope; cross-scope access only via a documented `x_acme_<app>.PublicAPI` Script Include.
+Scope `x_acme_<app>`; single scope; cross-scope access only via a documented `x_acme_<app>.PublicAPI` Script Include; **Can read** closed on its tables.
 
 ## Data model (high level)
-Primary record is task-like → **extend `task`** (inherits state/assignment/SLA/audit) rather than a new top-level table. One child table for line items. Detailed field/ACL model → **Technical Designer**.
+Primary record is task-like → **extend `task`** (inherits state/assignment/SLA; **Audit** is set per table) rather than a new top-level table. One child table for line items. Detailed field/ACL model → **Technical Designer**.
 
 ## Declarative build plan
 - **Flow Designer** for the lifecycle (no scripted state machine).
@@ -53,7 +53,7 @@ Primary record is task-like → **extend `task`** (inherits state/assignment/SLA
 Agent surface as a configurable workspace; requester surface on the portal → **UI/UX** for the design.
 
 ## Lifecycle & deployment
-Manage via App Engine Management Center; promote via update set / App Repository → **DevOps/Release**.
+Intake and deployment requests via App Engine Management Center; promote via App Repository or update sets, never both → **DevOps/Release**.
 
 ## Handoffs & consults
 Technical Designer (tables/ACLs), Developer (API + scripts), Flow Designer (lifecycle), UI/UX (surfaces), DevOps/Release (deployment), Security & GRC (role/ACL model).
@@ -71,7 +71,7 @@ OQ-CN-2. Is any data sensitive (→ Security & GRC) or high-volume (→ Performa
 ---
 
 ## Reading these examples
-- **Example 1** is the most important behaviour: App Engine work **starts** with the §1.1 gate — no approval, no app; evaluate baseline first.
+- **Example 1**: App Engine work **starts** with the §1.1 gate — no approval, no app; evaluate baseline first.
 - **Example 2** shows baseline-first *inside* an approved app: extend `task`, declarative-first (flows + decision tables), hand detail to the right specialists.
 
 ---

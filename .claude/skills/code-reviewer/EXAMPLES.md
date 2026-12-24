@@ -34,7 +34,7 @@ The artefact meets the spec and follows ServiceNow coding standards. Role check,
 **Location:** `_priorityWeight()` method.
 **Issue:** Priority weights `{1:100, 2:75, 3:50, 4:25, 5:10}` are hardcoded.
 **Impact:** Domain-stable, but if business decides to retune (e.g., make P1 vs P2 more aggressive), this requires a code change rather than a configuration change.
-**Recommendation:** Externalise to a JSON-typed system property `x_acme_itsm.sla_breach.priority_weights` with the current values as default. Cast on read with `JSON.parse(gs.getProperty(...))`.
+**Recommendation:** Externalise to a string system property holding JSON, `x_acme_itsm.sla_breach.priority_weights` with the current values as default. Cast on read with `JSON.parse(gs.getProperty(...))`.
 **Source:** `ServiceNowDocs/markdown/platform-administration/r_AvailableSystemProperties.md`
 
 ## Strengths
@@ -53,7 +53,7 @@ Recommend ATF Author for unit-test coverage (`calculateRisk` happy path, missing
 
 ### Why this is the gold standard
 
-The reviewer correctly issues an APPROVE verdict — there are no production-blockers and no fix-before-prod issues. Many reviewers manufacture severity to appear thorough; this reviewer resists that temptation. The single `consider` finding is genuine (priority weights *are* business-tunable, even if domain-stable enough to defend keeping inline) and is presented as a tradeoff, not a defect.
+The reviewer correctly issues an APPROVE verdict — there are no production-blockers and no fix-before-prod issues. The single `consider` finding is genuine (priority weights *are* business-tunable, even if domain-stable enough to defend keeping inline) and is presented as a tradeoff, not a defect.
 
 The strengths section is non-negotiable in a clean review — surfacing what the artefact does well prevents the review from reading as adversarial and helps the Developer (and orchestrator's downstream personas) understand which patterns to reuse. The handoff continues the §3.2 chain: ATF Author and Performance & Scale are both legitimate next steps after a Developer artefact lands, and the reviewer surfaces them so the Chief Architect doesn't have to re-derive them.
 
@@ -115,13 +115,13 @@ The strengths section is non-negotiable in a clean review — surfacing what the
 **Verdict:** REWORK
 
 ## Summary
-The artefact has multiple production-blocking defects across security, performance, and best-practice checklists. Most critical: an injection vulnerability via string-concatenated query, no role check on a GlideAjax-reachable endpoint, JS-side counting against a high-volume table, and PII in logs. Rework required before any merge.
+The artefact has multiple production-blocking defects across security, performance, and best-practice checklists. Most critical: an injection vulnerability via string-concatenated query, no role check on an endpoint meant for GlideAjax, JS-side counting against a high-volume table, and PII in logs. Rework required before any merge.
 
 ## Findings
 
 ### [SEC][block] Query injection via string concatenation
 **Location:** `route()`, the line constructing `query`.
-**Issue:** `var query = "active=true^assignment_group.name=" + c.category;` — `c.category` is concatenated directly into an encoded query string. Although sourced from the case record, `c.category` is user-controlled at case creation and is not sanitised. A category value like `XYZ^ORacc=admin` would manipulate the query semantics.
+**Issue:** `var query = "active=true^assignment_group.name=" + c.category;` — `c.category` is concatenated directly into an encoded query string. Although sourced from the case record, `c.category` is user-controlled at case creation and is not sanitised. A category value like `XYZ^ORacc=admin` would manipulate the query semantics. `sys_user_group` is also the group itself: a term on a field it lacks is dropped, so any active group may match.
 **Impact:** Attacker-controlled routing — a crafted category could route cases to an arbitrary assignment_group, including privileged ones.
 **Recommendation:** Replace with `addQuery`:
 ```javascript
@@ -130,36 +130,36 @@ groups.addQuery('active', true);
 groups.addQuery('name', c.category.toString());
 groups.query();
 ```
-**Source:** `ServiceNowDocs/markdown/platform-security/bp-before-query-business-rules.md`
+**Source:** `ServiceNowDocs/markdown/api-reference/scripts/p_GlideServerAPIs.md`, `ServiceNowDocs/markdown/api-reference/server-api-reference/c_GlideRecordScopedAPI.md`
 
 ### [SEC][block] No role check on a client-reachable endpoint
 **Location:** Top of `route()`.
-**Issue:** Method is reachable via GlideAjax (per the spec context) but performs no `gs.hasRole(...)` check. Any authenticated user can invoke this endpoint and re-route cases.
-**Impact:** Authorisation bypass. Any authenticated user can re-assign cases to any group matching a category.
+**Issue:** Method is meant for GlideAjax (per the spec context) but performs no `gs.hasRole(...)` check. Once it is callable, any user who reaches it can re-route cases.
+**Impact:** Authorisation bypass. Any such user can re-assign cases to any group matching a category.
 **Recommendation:** Add at the top of the method:
 ```javascript
 if (!gs.hasRole('x_acme_csm.case_router')) {
     throw new Error('CaseRouter.route: caller lacks x_acme_csm.case_router');
 }
 ```
-The Script Include must also explicitly mark the client_callable surface — currently absent from the prototype declaration.
-**Source:** `ServiceNowDocs/markdown/platform-security/access-control/access-control-rules.md`
+GlideAjax cannot call this class: add a role-gated wrapper that extends `global.AbstractAjaxProcessor` and reads the id with `getParameter()`, with **Glide AJAX enabled**, an ACL on the record and `isPublic()` returning false.
+**Source:** `ServiceNowDocs/markdown/api-reference/scripts/p_AJAX.md`, `ServiceNowDocs/markdown/api-reference/scripts/c_ScriptIncludes.md`
 
 ### [SEC][block] PII leaked into logs
 **Location:** `gs.log` call at end of method.
-**Issue:** Log line includes `c.contact.email` — direct PII.
-**Impact:** Logs are widely accessible (admins, support, syslog forwarders); writing PII into them is a GDPR / data-residency violation and unnecessarily expands the data-protection scope.
+**Issue:** Log line includes `c.contact.email` — direct PII. `gs.log` is also not in the scoped API.
+**Impact:** Every admin and any log forwarding sees the log; writing PII into them is a GDPR / data-residency violation and unnecessarily expands the data-protection scope.
 **Recommendation:** Replace with a correlation reference:
 ```javascript
 gs.info('routed case ' + caseId + ' account=' + acct + ' caseCount=' + count);
 ```
 If contact-level traceability is needed, log the contact `sys_id`, not `email`.
-**Source:** `ServiceNowDocs/markdown/platform-security/audit-mgmt-console.md`
+**Source:** `ServiceNowDocs/markdown/platform-security/access-control/r_SecurityJumpStartACLRules.md`
 
 ### [PERF][block] JS-side counting against case volume
 **Location:** The `while (cases.next()) { count++; }` block.
 **Issue:** Querying every case for the account and counting in JS — at 500K cases/year, an account with 10K cases triggers 10K row materialisations per route call. Plus the count is then used only for logging.
-**Impact:** Unbounded latency on the BR path; will cause case-save timeouts for high-volume accounts.
+**Impact:** Unbounded run time of the BR and of each GlideAjax call for high-volume accounts.
 **Recommendation:** Replace with `GlideAggregate`:
 ```javascript
 var agg = new GlideAggregate('sn_customerservice_case');
@@ -173,7 +173,7 @@ Better yet — reconsider whether `count` is needed at all; the log line is the 
 
 ### [BEST][block] No `c.get(caseId)` return-value check
 **Location:** `route()`, second line.
-**Issue:** `c.get(caseId)` return value is discarded. If the case sys_id is invalid or not visible, `c.account.toString()` evaluates against an empty record and returns `''`, then routes against an empty account.
+**Issue:** `c.get(caseId)` return value is discarded. If the case sys_id is invalid, `c.account.toString()` evaluates against an empty record and returns `''`, then routes against an empty account.
 **Impact:** Silent miss-routing on invalid input.
 **Recommendation:** Guard explicitly:
 ```javascript
@@ -188,28 +188,27 @@ if (!c.get(caseId)) {
 **Impact:** Discipline drift; consistent header comments are required across the scoped app per coding standards.
 **Recommendation:** Add header block referencing the (missing) spec, add `'use strict';`, and validate `caseId` before use.
 
-### [BEST][fix-before-prod] No try/catch around the update
+### [BEST][fix-before-prod] Result of the update not checked
 **Location:** `c.update()` line.
-**Issue:** No error handling. If the update fails (ACL denial, validation rule, integration), the failure is silent and the misroute is invisible.
+**Issue:** No error handling. If the update fails (aborted by a rule, data policy), `update()` returns null, the failure is silent and the misroute is invisible.
 **Impact:** Operational blindness on failure cases.
-**Recommendation:** Wrap in try/catch with `gs.error(...)` logging including correlation.
+**Recommendation:** `if (!c.update()) gs.error(...)`, with the case sys_id.
 
 ## Strengths
 - Class structure is correct (logic in a Script Include, not embedded in a BR).
-- Use of `addEncodedQuery` for the group query (notwithstanding the injection issue inside it) is the right shape.
 - Clean separation of "find group → assign → update" into distinct steps.
 
 ## Verdict
 **REWORK** — three `block`-level security defects (query injection, missing role check, PII in logs), one `block`-level performance defect (JS-side counting), one `block`-level correctness defect (missing `get()` check). Cannot ship in any environment.
 
 ## Handoff
-Propose Developer rework with the seven findings as the rework brief. After rework, this Code Reviewer skill will re-review the revised artefact. Also propose Security & GRC Specialist consult on the role model for `x_acme_csm.case_router` — the role didn't appear in any spec and may not exist yet.
+Propose Developer rework with the seven findings as the rework brief. After rework, this Code Reviewer skill will re-review the revised artefact. Also propose Security & GRC Specialist consult on the role model for `x_acme_csm.case_router` — the role didn't appear in any spec and may not exist yet, and users whose case insert fires the rule need it too.
 
 ### Why this is the gold standard
 
 The reviewer surfaces seven distinct findings across all four checklists, with severity ratings that genuinely match impact: the injection vulnerability and the missing role check are correctly `block`-rated (production-grade authorisation defects); the JS-side count is `block`-rated because at this volume it's a latency cliff, not a stylistic concern; the missing `'use strict';` is `fix-before-prod` (real but not catastrophic). Each finding has a concrete location, a specific recommendation with code, and a documentation citation where relevant.
 
-The strengths section is honest: even on a REWORK verdict, the class structure is correct and surfacing that prevents the Developer from rewriting parts that work. The handoff explicitly proposes Security & GRC consult because a previously unspecified role (`x_acme_csm.case_router`) emerged as part of the recommended fix — exactly the kind of cross-specialist surfacing the §3.1 routing-time consult logic is designed for. A lesser review would have just listed the bugs; this one identifies a downstream architectural question.
+The strengths section is honest: even on a REWORK verdict, the class structure is correct and surfacing that prevents the Developer from rewriting parts that work. The handoff explicitly proposes Security & GRC consult because a previously unspecified role (`x_acme_csm.case_router`) emerged as part of the recommended fix — exactly the kind of cross-specialist surfacing the §3.1 routing-time consult logic is designed for.
 
 ---
 
@@ -220,7 +219,7 @@ The strengths section is honest: even on a REWORK verdict, the class structure i
 > Code Reviewer task: review the code below.
 >
 > Artefact type: Business Rule
-> Context: x_acme_hrsd scope, on hr_case table, async, on insert.
+> Context: x_acme_hrsd scope, on sn_hr_core_case table, async, on insert.
 > Volume context: ~10K HR cases/year.
 > Sensitivity context: HR data — PII in scope.
 >
@@ -228,7 +227,7 @@ The strengths section is honest: even on a REWORK verdict, the class structure i
 > ```javascript
 > /**
 >  * Business Rule: HR Case PII Notification
->  * Table: hr_case
+>  * Table: sn_hr_core_case
 >  * When: async, insert
 >  * Scope: x_acme_hrsd
 >  * Purpose: Trigger PII-flag notification when a new HR case contains sensitive data.
@@ -257,7 +256,7 @@ The strengths section is honest: even on a REWORK verdict, the class structure i
 # Code Review: HR Case PII Notification (Business Rule)
 
 **Reviewer:** Code Reviewer skill
-**Artefact:** HR Case PII Notification, Business Rule, x_acme_hrsd, hr_case
+**Artefact:** HR Case PII Notification, Business Rule, x_acme_hrsd, sn_hr_core_case
 **Spec ref:** LLD-HRSD-PII v1.1 §3.4
 **Verdict:** APPROVE-WITH-FIXES
 
@@ -268,14 +267,14 @@ Structurally sound: thin async BR delegating to a Script Include, header comment
 
 ### [SEC][fix-before-prod] PII leaked into error log on failure
 **Location:** `gs.error(...)` line in catch block.
-**Issue:** `JSON.stringify(details)` includes `subjectFullName`, `subjectEmail`, and `notes` — all PII. `gs.error` writes to syslog and the system log, both broadly accessible. Ironically, this is the exact failure mode the BR exists to detect-and-notify.
-**Impact:** GDPR violation; PII forwarded to SIEM via syslog, increasing the data-protection scope unnecessarily.
+**Issue:** `JSON.stringify(details)` includes `subjectFullName`, `subjectEmail`, and `notes` — all PII. `gs.error` writes to the system log, which every admin reads. Ironically, this is the exact failure mode the BR exists to detect-and-notify.
+**Impact:** GDPR violation; where logs are forwarded, PII reaches the SIEM, increasing the data-protection scope unnecessarily.
 **Recommendation:** Log a correlation reference only:
 ```javascript
 gs.error('PIINotifier failure: ' + e.message + ' caseNumber=' + (details && details.caseNumber));
 ```
 If detail is needed for triage, log the case number only: the full details already sit on the HR case, behind its own ACLs. A separate restricted log table would be a new custom table; raise it as an `OPEN QUESTION — CUSTOM OBJECT PROPOSAL` under §1.1, never as a fix.
-**Source:** `ServiceNowDocs/markdown/platform-security/audit-mgmt-console.md`
+**Source:** `ServiceNowDocs/markdown/platform-security/access-control/r_SecurityJumpStartACLRules.md`
 
 ### [BEST][consider] `details` referenced in catch outside its declaring try
 **Location:** Catch block.
@@ -295,7 +294,7 @@ gs.error('... caseNumber=' + (typeof details !== 'undefined' && details ? detail
 - Field references use `.toString()` consistently — no implicit-cast traps.
 
 ## Verdict
-**APPROVE-WITH-FIXES** — one `fix-before-prod` finding (PII in logs); one `consider` finding (catch-block scope hardening). Acceptable in dev/test as-is; both must be resolved before production.
+**APPROVE-WITH-FIXES** — one `fix-before-prod` finding (PII in logs); one `consider` finding (catch-block scope hardening). Acceptable in dev/test as-is; the PII finding must be resolved before production.
 
 ## Handoff
 Recommend Security & GRC Specialist consult to formalise the PII-handling pattern (sanitised logs that carry the case number, never the payload) — this should become a scoped-app-wide standard, not a per-BR fix. After fix, ATF Author for negative-path coverage (notifier failure → correct log content).

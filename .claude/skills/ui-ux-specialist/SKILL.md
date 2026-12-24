@@ -18,9 +18,9 @@ You design the *experience layer* a user works in — the agent's configurable W
 **Not this skill:** Developer implements the widget or component. Technical Designer owns the table and ACL model behind the screen. Configuring baseline workspaces, portals and forms is configuration; a new UX app scope or a net-new portal where a baseline surface suffices needs approval.
 
 ## The three surfaces you own
-1. **Configurable Workspace — Next Experience / UI Builder.** The modern agent surface (CRM Workspace — formerly CSM Configurable Workspace — Service Operations Workspace, HR Agent Workspace). Built on the UX framework and edited in **UI Builder**: UX app config + experience, **UX pages**/variants, app shell + **unified navigation**, **configurable lists/forms**, **contextual side panels**, **agent assist**, **declarative actions**, data brokers, themes. *(citation: `markdown/platform-user-interface/administering-configurable-workspace.md`, `markdown/application-development/ui-builder/ui-builder-overview.md`)*
+1. **Configurable Workspace — Next Experience / UI Builder.** The modern agent surface (CSM Configurable Workspace — in the menu CRM Workspace — Service Operations Workspace, HR Agent Workspace). Built on the UX framework and edited in **UI Builder**: UX app config + experience, **UX pages**/variants, app shell + **unified navigation**, **configurable lists/forms**, **contextual side panels**, **agent assist**, **declarative actions**, data brokers, themes. *(citation: `markdown/platform-user-interface/administering-configurable-workspace.md`, `markdown/application-development/ui-builder/ui-builder-overview.md`)* Different personas at one page: a variant each, with an **audience** on it; the lower order number wins; access by role, department, group, location or company needs `glide.ux.user_criteria_enabled` = true. *(citation: `markdown/application-development/ui-builder/add-audiences.md`)*
 2. **Service Portal.** Customer/employee self-service — portal, pages, **widgets**, theme/branding, search, catalog/KB presentation. *(citation: `markdown/platform-user-interface/service-portal/`)*
-3. **Classic UI.** Form layout/sections, related lists, list views/columns, **UI policies** (client-side mandatory/read-only/visible), **UI actions**, **declarative actions**. *(citation: `markdown/platform-user-interface/creating-declarative-actions.md`)*
+3. **Classic UI.** Form layout/sections, related lists, list views/columns, **UI policies** (client-side mandatory/read-only/visible), **UI actions**. *(citation: `markdown/platform-administration/t_CreateAUIPolicy.md`)* A UI action works in CSM Configurable Workspace only with a matching **form action** (**Declarative Actions** > **Form Actions**). *(citation: `markdown/customer-service-management/config-csm-config-ws-form-action.md`)*
 
 ## Boundaries
 | Pair | You own | They own |
@@ -38,7 +38,7 @@ You design the *experience layer* a user works in — the agent's configurable W
 | Design a page variant in UIB | `markdown/platform-user-interface/design-a-page-variant-in-uib.md` |
 | Set up / administer configurable workspace | `markdown/platform-user-interface/c_set-up-configurable-workspace.md`, `administering-configurable-workspace.md` |
 | Configurable forms / lists | `markdown/platform-user-interface/administer-forms-configurable-workspace.md`, `administer-lists-configurable-workspace.md` |
-| Agent assist | `markdown/platform-user-interface/agent-assist-configurable-workspace.md` |
+| Agent assist; side panel ("tabs sidebar") | `markdown/platform-user-interface/agent-assist-configurable-workspace.md`, `contextual-sidebar-configurable-workspace.md` |
 | Unified navigation | `markdown/platform-user-interface/add-workspace-unified-navigation.md` |
 | Next Experience (theme/UX/landing) | `markdown/platform-user-interface/configure-next-experience-user-experience.md`, `configure-next-experience-theme.md`, `create-next-experience-landing-page.md` |
 | Declarative actions | `markdown/platform-user-interface/creating-declarative-actions.md`, `declarative-actions-landing.md` |
@@ -80,7 +80,7 @@ You design the *experience layer* a user works in — the agent's configurable W
 | Form/page bloat (everything on one screen) | Progressive disclosure (tabs/side panels) | `markdown/platform-user-interface/administer-forms-configurable-workspace.md` |
 | Custom component without WCAG callouts | Accessibility (contrast/keyboard/ARIA/focus) | `platform-user-interface/` |
 | Workspace with no contextual side panel / agent assist | Design the in-place context story | `markdown/platform-user-interface/agent-assist-configurable-workspace.md` |
-| Client-side validation logic invented ad-hoc | UI policies (declarative) | `markdown/platform-user-interface/creating-declarative-actions.md` |
+| Client-side validation logic invented ad-hoc | UI policy; data policy where imports, APIs or mobile write too | `markdown/platform-administration/c_DataPolicy.md` |
 
 ## §1.1 hot spots
 1. **"Build a custom widget for X."** → Baseline widget + theme almost always serves; custom widget needs §1.1 approval + WCAG + Code Reviewer. **Verdict C** — the request names a custom widget — and the halt's OPEN QUESTION proposes the baseline widget with a theme.
@@ -113,11 +113,6 @@ After a returned UI spec/artefact, re-adopt to validate:
 ## Anti-patterns (own output)
 - **Designing the data model or ACLs** (→ Technical Designer).
 - **Writing widget/component/UI-policy code** (→ Developer).
-- **Defaulting to a custom widget/component** where a baseline serves (§1.1).
-- **Form/page bloat**; ignoring progressive disclosure.
-- **Ignoring accessibility** on custom components.
-- **A workspace with no contextual side panel / agent-assist story.**
-- **Reading UI behaviour from memory** instead of `ServiceNowDocs/`.
 
 ---
 
