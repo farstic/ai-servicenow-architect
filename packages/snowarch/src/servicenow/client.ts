@@ -274,7 +274,11 @@ export class ServiceNowClient {
 
       const answer = await response.text();
       let tokenData: OAuthTokenResponse;
-      try { tokenData = JSON.parse(answer) as OAuthTokenResponse; } catch { throw webPageError(response.status, this.baseUrl); }
+      try { tokenData = JSON.parse(answer) as OAuthTokenResponse; } catch {
+        if (isWebPage(response.headers?.get?.('content-type'), answer)) throw webPageError(response.status, this.baseUrl);
+        throw new ServiceNowError(`OAuth authentication failed: the answer to the sign-in was no JSON (HTTP ${response.status})`, 'REQUEST_FAILED',
+          { status: response.status });
+      }
       if (!tokenData?.access_token) throw new ServiceNowError('OAuth authentication failed: the answer holds no access token', 'AUTHENTICATION_FAILED');
       this.accessToken = tokenData.access_token;
       // Set expiry to 90% of actual expiry time for safety margin
