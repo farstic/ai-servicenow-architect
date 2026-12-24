@@ -112,10 +112,10 @@ describe('ARC-09-C333 — references', () => {
   it('one that is the whole value keeps its type; [0] and .0 are the same; one in a text becomes text', async () => {
     const { written, error } = await run([find, add({
       active: '{{context.on}}', count: '{{ context.n }}', tags: '{{context.tags}}', map: '{{context.map}}', id: '{{steps[0].result.records[0].sys_id}}', same: '{{steps[0].result.records.0.sys_id}}',
-      text: 'Case {{steps[0].result.records[0].number}}, {{context.n}} times, {{context.on}}', plain: 'a } b {', nested: [{ x: '{{context.n}}' }], off: false, none: null,
+      text: 'Case {{steps[0].result.records[0].number}}, {{context.n}} times, {{context.on}}', plain: 'a } b {', json: '{"n":{{context.n}}}', nested: [{ x: '{{context.n}}' }], off: false, none: null,
     })], { on: true, n: 3, tags: ['a', 'b'], map: { k: 1 } });
     expect(error).toBeUndefined();
-    expect(written).toEqual([{ active: true, count: 3, tags: ['a', 'b'], map: { k: 1 }, id: ID, same: ID, text: 'Case INC1, 3 times, true', plain: 'a } b {', nested: [{ x: 3 }], off: false, none: null }]);
+    expect(written).toEqual([{ active: true, count: 3, tags: ['a', 'b'], map: { k: 1 }, id: ID, same: ID, text: 'Case INC1, 3 times, true', plain: 'a } b {', json: '{"n":3}', nested: [{ x: 3 }], off: false, none: null }]);
   });
 
   it.each<[string, string, RegExp]>([
