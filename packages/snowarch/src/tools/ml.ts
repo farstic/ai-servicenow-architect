@@ -13,7 +13,9 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
+import { mustShow, numberOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
 export function mlToolManifest(): ToolDefinition[] {
@@ -164,7 +166,7 @@ export function mlToolManifest(): ToolDefinition[] {
       description:
         'Find similar past incidents using keyword-based matching. Provide either an incident sys_id ' +
         '(to find similar incidents) or a short_description (for free-text matching). ' +
-        'Returns resolved incidents ranked by keyword match count.',
+        'Returns resolved incidents that hold at least one of the words, ranked by how many, the latest resolved first among equals.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -180,8 +182,8 @@ export function mlToolManifest(): ToolDefinition[] {
     {
       name: 'snow_ml_auto_categorize',
       description:
-        'Auto-categorize a record based on its description by analysing resolved records of the same table. ' +
-        'Queries the last 500 resolved records, groups by category, and matches input keywords to suggest a category.',
+        'Suggest a category for a record from its description: counts the words it shares with the newest 500 resolved records of the same table, ' +
+        'by category. A count of words, not a trained model: a suggestion for a person to confirm.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -229,14 +231,23 @@ export async function dispatchMlAction(
       if (!args.table || !args.field) throw new ServiceNowError('table and field are required', 'INVALID_REQUEST');
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}`, limit: 1000, fields: `${args.field},sys_created_on` });
-      const values = resp.records.map((r: any) => parseFloat(r[args.field]) || 0);
-      const mean = values.reduce((a: number, b: number) => a + b, 0) / (values.length || 1);
-      const variance = values.reduce((sum: number, v: number) => sum + Math.pow(v - mean, 2), 0) / (values.length || 1);
-      const stdDev = Math.sqrt(variance);
+      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}`, asked: `ORDERBY${args.field}`, limit: 1000,
+        fields: `${args.field},sys_created_on` });
+      mustShow(resp.records, args.table, [args.field]);
+      // A record without a value has none: taken for 0 it would pull the mean down and be an anomaly itself.
+      const measured = resp.records.map((record) => ({ record, value: numberOf(record[args.field]) }))
+        .filter((m): m is { record: ServiceNowRecord; value: number } => m.value !== null);
+      if (resp.count > 0 && measured.length === 0) {
+        throw new ServiceNowError(`There is no number in "${args.field}" in any of the ${resp.count} record(s) of "${args.table}" that were read, so there is `
+          + 'nothing to compare: a date, a text or an empty field is none.', 'INVALID_REQUEST');
+      }
+      const mean = measured.reduce((sum, { value }) => sum + value, 0) / (measured.length || 1);
+      const stdDev = Math.sqrt(measured.reduce((sum, { value }) => sum + (value - mean) ** 2, 0) / (measured.length || 1));
       const threshold = args.threshold || 2;
-      const anomalies = resp.records.filter((r: any) => Math.abs((parseFloat(r[args.field]) || 0) - mean) > threshold * stdDev);
-      return { period_days: days, rows_read: pageOf(resp), total_records: resp.count, mean: Math.round(mean * 100) / 100, std_dev: Math.round(stdDev * 100) / 100, threshold_sigma: threshold, anomaly_count: anomalies.length, anomalies: anomalies.slice(0, 20) };
+      const anomalies = measured.filter(({ value }) => Math.abs(value - mean) > threshold * stdDev).map(({ record }) => record);
+      return { period_days: days, rows_read: pageOf(resp), total_records: resp.count, records_with_a_number: measured.length,
+        mean: Math.round(mean * 100) / 100, std_dev: Math.round(stdDev * 100) / 100, threshold_sigma: threshold,
+        anomaly_count: anomalies.length, anomalies: anomalies.slice(0, 20) };
     }
 
     case 'snow_ml_incidents_forecast': {
@@ -343,14 +354,20 @@ export async function dispatchMlAction(
 
       // Build LIKE query for each keyword (up to 5 keywords to avoid query overload)
       const topKeywords = keywords.slice(0, 5);
-      const likeConditions = topKeywords.map((kw: string) => `short_descriptionLIKE${kw}`).join('^OR');
-      const query = `stateIN6,7^(${likeConditions})`;
+      // An encoded query has no brackets: ^OR binds to the condition before it (platform-user-interface/c_EncodedQueryStrings.md). With them the
+      // first word was a field "(short_description", which an instance leaves out, and the last one was looked for with its bracket.
+      const query = [
+        'stateIN6,7',
+        ...(args.incident_sys_id ? [`sys_id!=${args.incident_sys_id}`] : []),
+        topKeywords.map((kw: string) => `short_descriptionLIKE${kw}`).join('^OR'),
+      ].join('^');
 
       const resp = await client.queryRecords({
         table: 'incident',
         query,
+        orderBy: '-resolved_at',
         limit: 200,
-        fields: 'sys_id,number,short_description,category,priority,resolved_at,resolution_code,close_notes',
+        fields: 'sys_id,number,short_description,category,priority,resolved_at,close_code,close_notes',
       });
 
       // Rank by keyword match count
@@ -360,6 +377,7 @@ export async function dispatchMlAction(
           const matchCount = topKeywords.filter((kw: string) => desc.includes(kw)).length;
           return { ...r, _match_score: matchCount };
         })
+        .filter((r: any) => r._match_score > 0)
         .sort((a: any, b: any) => b._match_score - a._match_score)
         .slice(0, limit);
 
@@ -389,6 +407,7 @@ export async function dispatchMlAction(
       const resp = await client.queryRecords({
         table,
         query: 'stateIN6,7^categoryISNOTEMPTY',
+        orderBy: '-sys_created_on',
         limit: 500,
         fields: 'short_description,category,subcategory',
       });
@@ -436,7 +455,7 @@ export async function dispatchMlAction(
         rows_read: pageOf(resp),
         total_resolved_analysed: resp.count,
         suggested_category: topCategory ? topCategory.category : 'unknown',
-        confidence: topCategory ? (topCategory.score > 10 ? 'high' : topCategory.score > 3 ? 'medium' : 'low') : 'none',
+        based_on: `the shared words of the newest ${resp.count} resolved record(s) with a category, counted; no trained model, and no measure of how sure it is`,
         top_categories: scored.slice(0, 5),
       };
     }
