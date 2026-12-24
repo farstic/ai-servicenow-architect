@@ -355,6 +355,35 @@ test('ARC-05-S06 criterion 2 — one section per code, each with a remedy', () =
   }
 });
 
+test('ARC-09-C313 — the note on Basic authentication is on the troubleshooting page, and the file every session loads does not change by it', () => {
+  // The rule file and the protocols page carry the hash of the contract in their first line, so a new field moves that line. Every other byte must stay: the
+  // rule is read by every session, and its remedy for a refused sign-in is addressed to the model, not to the person whose account is blocked.
+  const noted = (c) => c.errorCodes.filter((e) => e.basicNote);
+  const codes = noted(realContract()).map((e) => e.code);
+  assert.deepEqual([...codes].sort(), ['AUTHENTICATION_FAILED', 'INSUFFICIENT_PRIVILEGES']);
+  const withNote = tree();
+  const without = tree(({ contract }) => { for (const e of noted(contract)) delete e.basicNote; });
+  try {
+    assert.equal(run(withNote).code, 0);
+    assert.equal(run(without).code, 0);
+    const lines = (dir, rel) => readFileSync(join(dir, rel), 'utf8').split('\n');
+    for (const rel of [RULE, 'governance/mcp-protocols.md']) {
+      const [a, b] = [lines(withNote, rel), lines(without, rel)];
+      assert.notEqual(a[0], b[0], `${rel}: the header does not carry the contract's hash`);
+      assert.deepEqual(a.slice(1), b.slice(1), `${rel} changed below its header`);
+    }
+    // The page: one paragraph under each of the two codes, after the remedy, and nowhere else.
+    const page = readFileSync(join(withNote, 'docs/TROUBLESHOOTING.md'), 'utf8');
+    for (const e of noted(realContract())) {
+      const section = page.slice(page.indexOf(`### ${e.code}\n`)).split('\n### ')[0];
+      const at = section.indexOf(`**When a Basic sign-in is refused.** ${e.basicNote}`);
+      assert.ok(at > section.indexOf('**Remedy.**') && at < section.indexOf('**Also reported by:**'), `${e.code}: the note is not between the remedy and the last line`);
+    }
+    assert.equal(page.split('**When a Basic sign-in is refused.**').length - 1, codes.length);
+    assert.equal(readFileSync(join(without, 'docs/TROUBLESHOOTING.md'), 'utf8').includes('When a Basic sign-in is refused'), false);
+  } finally { cleanup(withNote); cleanup(without); }
+});
+
 test('ARC-05-S06 criteria 4 and 5 — the tool table, and no retired vocabulary', () => {
   const doc = readFileSync(join(root, 'governance/mcp-protocols.md'), 'utf8');
   const pin = JSON.parse(readFileSync(join(root, 'packages/contract/required-tools.json'), 'utf8'));
