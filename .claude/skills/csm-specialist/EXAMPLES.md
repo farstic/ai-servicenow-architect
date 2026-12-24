@@ -1,6 +1,6 @@
 # CSM Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each example shows the full 5-Part Constraint Envelope output for a realistic dispatch input. Read these alongside `SKILL.md` to understand the gateway's output format and depth.
+Three examples exercising each §1.1 verdict path. Each example shows the whole reply to a realistic dispatch input: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too. Release family: Australia. No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read these alongside `SKILL.md` to understand the gateway's output format and depth.
 
 ---
 
@@ -18,13 +18,9 @@ Three examples exercising each §1.1 verdict path. Each example shows the full 5
 ### Gateway Response
 
 ```markdown
-# CSM Specialist Gateway Response
+Switch on Audit for the case table: the platform then logs every field change with the old and new value, the agent and the time, and the activity stream shows it next to the work notes. No new table or field is needed. One doubt: Audit may already be on for cases; an administrator checks that first (OQ-EV-1).
 
-**Request:** Implement an audit trail on customer cases capturing agent, timestamp, and changed fields.
-**Domain Expert:** CSM Specialist v2.0
-**Release family:** Australia
-
----
+# CSM Specialist Gateway Response — audit trail on customer cases capturing agent, timestamp, and changed fields (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -58,6 +54,7 @@ Baseline notifications fire on key state transitions but are not required for th
 - `sys_history_line` — the field changes of a history set
 - `sys_journal_field` — `work_notes` and `comments` content
 - `sys_audit` — the stored field changes, once Audit (`sys_dictionary.audit`) is on for the case table
+- `task_sla` — the SLA records of a case: they keep when a commitment is met or breached, not who changed a field, so they do not serve this need *(citation: `markdown/it-service-management/service-level-management/r_InstalledWithServiceLevelMgmt.md`)*
 
 (citation: markdown/platform-security/c_DiffBtwnAuditHistSets.md, markdown/platform-security/c_UnderstandingTheSysAuditTable.md, markdown/customer-service-management/csm-data-management.md)
 
@@ -98,11 +95,10 @@ If Technical Designer or Developer is invoked downstream for unrelated work on t
 
 ## Open Questions
 
-None.
+**For an administrator:**
+OQ-EV-1. **Audit on the case table.** Is Audit already set on the Collection entry of `sn_customerservice_case`?
 
----
-
-*End of CSM Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -121,13 +117,12 @@ None.
 ### Gateway Response
 
 ```markdown
-# CSM Specialist Gateway Response
+Add one new choice field to the case, `u_customer_journey_stage`, with your five stages; no baseline field on the case holds them. Agents set it on the case form and the reports count by it, with no new table and no code. One doubt: if the stage should fill itself from the account, one small business rule is added (OQ-EV-1).
 
-**Request:** Add a "customer journey stage" attribute on customer service cases with five values for reporting.
-**Domain Expert:** CSM Specialist v2.0
-**Release family:** Australia
+**Your decision:**
+OQ-EV-1. **Auto-population** — should the field auto-populate from an account-level stage? Where Customer Success Management is active — a separate subscription — an Engagement record tied to the account carries a Stage of Initial onboarding, Adoption, Expand, Renew or Lost *(citations: `markdown/acct-lifecycle-events/account-lifecycle-create-engage.md`, `markdown/acct-lifecycle-events/account-lifecycle-activate.md`)*; a stage field on `customer_account` itself is not documented in the bundled corpus — verify on the instance before design. Proposed default: no, agents set it as asked.
 
----
+# CSM Specialist Gateway Response — "customer journey stage" attribute on customer service cases with five values for reporting (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -215,13 +210,11 @@ Consult flags:
 
 ## Open Questions
 
-OQ-EV-1. **Engagement field-naming convention** — is `u_customer_journey_stage` correct? On `sn_customerservice_case` the platform names a new field by where it is created: in the table's own scope it takes no prefix, so `u_` there is the engagement's mark for a custom field; created from global, the platform adds `u_`; from a scoped app, that app's namespace, `x_<vendor>_<app>_customer_journey_stage` *(citation: `markdown/platform-administration/table-administration-and-data-management/r_DictionaryEntryForm.md`)*. Confirm with Chief Architect before Technical Designer dispatches.
-OQ-EV-2. **Auto-population** — should the field auto-populate from an account-level stage? Where Customer Success Management is active — a separate subscription — an Engagement record tied to the account carries a Stage of Initial onboarding, Adoption, Expand, Renew or Lost *(citations: `markdown/acct-lifecycle-events/account-lifecycle-create-engage.md`, `markdown/acct-lifecycle-events/account-lifecycle-activate.md`)*; a stage field on `customer_account` itself is not documented in the bundled corpus — verify on the instance before design.
+**For an administrator:**
+OQ-EV-2. **Engagement field-naming convention** — is `u_customer_journey_stage` correct? On `sn_customerservice_case` the platform names a new field by where it is created: in the table's own scope it takes no prefix, so `u_` there is the engagement's mark for a custom field; created from global, the platform adds `u_`; from a scoped app, that app's namespace, `x_<vendor>_<app>_customer_journey_stage` *(citation: `markdown/platform-administration/table-administration-and-data-management/r_DictionaryEntryForm.md`)*. Confirm the engagement's rule before the design starts.
 OQ-EV-3. **Choice value localisation** — does the engagement need localised choice labels? Affects sys_choice record design.
 
----
-
-*End of CSM Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -240,13 +233,11 @@ OQ-EV-3. **Choice value localisation** — does the engagement need localised ch
 ### Gateway Response
 
 ```markdown
-# CSM Specialist Gateway Response
+**OPEN QUESTION:** do you approve a separate case escalation table (OQ-EV-1)? Neither the table nor its Script Include is designed before your own yes, in a separate message.
 
-**Request:** Create a custom case-escalation table with structured fields, a related list on the case form, and a Script Include that writes an escalation record when the agent clicks an Escalate button.
-**Domain Expert:** CSM Specialist v2.0
-**Release family:** Australia
+Today the baseline **Escalate Case** link creates an Escalation record with the reason, the business impact and a watch list, and the case form lists it; it has no tiers (OQ-EV-2), and a case takes only one escalation (OQ-EV-5).
 
----
+# CSM Specialist Gateway Response — custom case-escalation table, related list on the case form and Script Include (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -256,7 +247,7 @@ The baseline case and account escalation feature does what the request describes
 2. **The Escalation record** carries the Reason (for example "Inactivity" or "Lack of Progress"), the Escalation Justification — "additional information that explains why this escalation is needed" — the Escalation Severity, the Escalation Type and a Watch List *(citation: `markdown/customer-service-management/case-escalation-form.md`)*.
 3. **State.** The record is Requested, then Escalated or Declined; de-escalating it (`sn_customerservice.deescalation_requester`) closes it *(citations: `markdown/customer-service-management/case-escalation-form.md`, `markdown/customer-service-management/de-escalate-csm-case.md`)*.
 4. **Notification and history.** Users on the watch list receive email notifications, and "for case escalations, updates are replicated to the case activity history as work notes so they aren't visible to the customer" *(citation: `markdown/customer-service-management/case-escalation-form.md`)*.
-5. **On the case form,** "the case or account form for the source record includes an **Escalations** related list" *(same citation)*.
+5. **On the case form,** "the case or account form for the source record includes an **Escalations** related list" *(citation: `markdown/customer-service-management/case-escalation-form.md`)*.
 6. **Templates and severities** shape the escalation; a template can add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*.
 
 ## Part 2 — Data Model Alignment
@@ -269,9 +260,9 @@ The baseline case and account escalation feature does what the request describes
 | "reason code" | Reason |
 | "business-impact summary" | Escalation Justification |
 | "stakeholder list" | Watch List |
-| "a related list on the case form with full escalation history" | the case form's Escalations related list with the case's one record and its state, its updates replicated to the case's work notes; a second escalation — OQ-EV-4 |
+| "a related list on the case form with full escalation history" | the case form's Escalations related list with the case's one record and its state, its updates replicated to the case's work notes; a second escalation — OQ-EV-5 |
 | "the Script Include that creates an escalation record when the agent clicks an Escalate button" | the **Escalate Case** related link creates the record — no Script Include |
-| "from-tier, to-tier" | no field on a case escalation: the escalation's Assignment group is "for account escalations" — OQ-EV-1 |
+| "from-tier, to-tier" | no field on a case escalation: the escalation's Assignment group is "for account escalations" — OQ-EV-2 |
 
 ## Part 3 — §1.1 Baseline-First Verdict
 
@@ -280,13 +271,13 @@ The baseline case and account escalation feature does what the request describes
 ```
 🚨 OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1 Blocking)
 
-Before any specialist may be dispatched, §1.1 requires honest evaluation of baseline alternatives. This proposal halts dispatch until Chief Architect direction is received.
+Before any specialist may be dispatched, §1.1 requires honest evaluation of baseline alternatives. This proposal halts dispatch until the user's decision is received.
 
 1. Baseline option evaluated [citations REQUIRED]:
 
    The case and account escalation feature: the Escalate Case related link, the Escalation record with its Reason, Escalation Justification, Escalation Severity and Watch List, the case form's Escalations related list, and its updates replicated to the case's work notes.
       - Covers: the record, the reason, the business-impact summary, the stakeholders, the related list, and the Escalate button.
-      - Falls short: no field for "from-tier, to-tier" (OQ-EV-1); one escalation per case, so repeat escalations are an OPEN QUESTION (OQ-EV-4).
+      - Falls short: no field for "from-tier, to-tier" (OQ-EV-2); one escalation per case, so repeat escalations are an OPEN QUESTION (OQ-EV-5).
       - Citations: markdown/customer-service-management/case-escalation-form.md, markdown/customer-service-management/escalate-csm-case.md
 
 2. Custom object proposed (smallest viable scope):
@@ -294,7 +285,7 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation of bas
    - Object: the separate "case escalation" table the request names — `sn_customerservice_case_escalation` (proposed — not baseline; a table in the `sn_customerservice` scope begins with that namespace *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*).
    - Kind and place in the §1.1 hierarchy: a new table extending a baseline table, in the baseline `sn_customerservice` scope — the "acceptable" rung.
    - What it would hold, in the request's words: "from-tier, to-tier, reason code, business-impact summary, and stakeholder list", shown as "a related list on the case form with full escalation history".
-   - Rejected as unnecessary: the baseline Escalation record holds all of it but the tiers (OQ-EV-1) and a second escalation of one case (OQ-EV-4).
+   - Rejected as unnecessary: the baseline Escalation record holds all of it but the tiers (OQ-EV-2) and a second escalation of one case (OQ-EV-5).
 
 3. Consequences of approval:
    - **Data model:** a second escalation store beside the baseline Escalation record; the Escalate Case related link and the escalation states would not reach it.
@@ -304,16 +295,16 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation of bas
 
 4. Alternatives if rejected:
    - **Recommended:** the baseline escalation feature — escalation templates and severities configured for the engagement, agents hold the escalation requester role already.
-   - **For the tiers and repeats:** the defaults of OQ-EV-1 and OQ-EV-4.
+   - **For the tiers and repeats:** the defaults of OQ-EV-2 and OQ-EV-5.
 
-Decision required from Chief Architect before any specialist is dispatched.
+Decision required from the user before any specialist is dispatched.
 ```
 
 ## Part 4 — Routing Recommendation
 
 **HALT — §1.1: the request names a custom table.**
 
-No specialist is dispatched until the Chief Architect rules. Options:
+No specialist is dispatched until the user decides. Options:
 
 - **Reject in favour of the baseline escalation feature (recommended).** Configure the templates and severities; no table and no Script Include. Security & GRC consult on the Escalation Justification content.
 - **Approve the table as requested.** Re-dispatch the CSM Specialist with the approval in the envelope; the Security & GRC and Licensing & Entitlement consults fire before Technical Designer.
@@ -328,14 +319,14 @@ No specialist is dispatched until the Chief Architect rules. Options:
 
 ## Open Questions
 
-OQ-EV-1. **OPEN QUESTION: from-tier and to-tier.** Are the tiers severity levels or support teams? **Proposed default:** the Escalation Severity for the level; a move between teams is the case's own reassignment, kept in `sys_audit` once Audit is on for the case table. Confirm with the business which one they mean.
-OQ-EV-2. **Requester roles.** Every `sn_customerservice_agent` holds both requester roles: should all agents escalate and de-escalate? *(citation: `markdown/customer-service-management/r_RolesInstalledWithCustomerService.md`)*
-OQ-EV-3. **Templates and approvals.** Which escalation templates does the engagement need, and does an escalation need approval? A template can add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*.
-OQ-EV-4. **Repeat escalations.** "Multiple escalations cannot be created for the same case" *(citation: `markdown/customer-service-management/escalate-csm-case.md`)*: must one case escalate more than once? **Proposed default:** one record per case, its severity and work notes updated as the case goes on.
+**Your decisions:**
+OQ-EV-1 (blocking). **The custom table.** Do you approve a separate case escalation table, or does the baseline escalation feature take its place, as Part 3 recommends?
+OQ-EV-2. **OPEN QUESTION: from-tier and to-tier.** Are the tiers severity levels or support teams? **Proposed default:** the Escalation Severity for the level; a move between teams is the case's own reassignment, kept in `sys_audit` once Audit is on for the case table. Confirm with the business which one they mean.
+OQ-EV-3. **Requester roles.** Every `sn_customerservice_agent` holds both requester roles: should all agents escalate and de-escalate *(citation: `markdown/customer-service-management/r_RolesInstalledWithCustomerService.md`)*? **Proposed default:** yes, as shipped.
+OQ-EV-4. **Templates and approvals.** Which escalation templates does the engagement need, and does an escalation need approval? A template can add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*. **Proposed default:** one template for case escalations, with its approval skipped.
+OQ-EV-5. **Repeat escalations.** "Multiple escalations cannot be created for the same case" *(citation: `markdown/customer-service-management/escalate-csm-case.md`)*: must one case escalate more than once? **Proposed default:** one record per case, its severity and work notes updated as the case goes on.
 
----
-
-*End of CSM Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---

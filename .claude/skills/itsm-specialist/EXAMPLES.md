@@ -1,6 +1,6 @@
 # ITSM Specialist v2.0 — Examples
 
-Three gold-standard examples of ITSM Specialist gateway output. One per §1.1 verdict (A — fully baseline, B — baseline extension, C — §1.1 halt). Each example shows the input dispatch envelope, the full 5-Part Constraint Envelope produced, and an explanation of why each choice was made.
+Three gold-standard examples of ITSM Specialist gateway output. One per §1.1 verdict (A — fully baseline, B — baseline extension, C — §1.1 halt). Each example shows the input dispatch envelope, the whole reply (the answer, here without its block of steps, then the full 5-Part Constraint Envelope) and why each choice was made. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too.
 
 ---
 
@@ -21,7 +21,14 @@ Three gold-standard examples of ITSM Specialist gateway output. One per §1.1 ve
 ### Expected gateway output
 
 ```markdown
-# ITSM Specialist Gateway Response — P1/P2 incident escalation to on-call duty manager on 15-min no-acknowledgement
+Configure the baseline on-call escalation: a trigger rule on P1 and P2 incidents and an escalation policy that emails the duty manager after 15 minutes without an acknowledgement. No new table or field is needed. One doubt: if the escalation does not write your work note, one business rule adds it.
+
+**Your decisions:**
+OQ-EV-1. **Acknowledgement definition.** Baseline counts an accepted on-call notification, which also assigns the incident. Does the business also count an engineer who assigns the incident by hand? Proposed default: the accepted notification.
+OQ-EV-2. **15-minute timer reference point.** The policy counts from the first on-call notification, when the trigger rule fires, not from the creation of the incident. Is that acceptable? Proposed default: yes.
+OQ-EV-3. **Re-escalation behaviour.** If the duty manager does not acknowledge within another 15 minutes, who is next? One more step in the policy; proposed default: out of scope.
+
+# ITSM Specialist Gateway Response — P1/P2 incident escalation to on-call duty manager on 15-min no-acknowledgement (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -95,10 +102,10 @@ The following are explicitly blocked in any downstream design:
 
 ## Open Questions
 
-OQ-EV-1. **Duty manager resolution.** A shift [`cmn_rota`] typically has one roster per escalation level. Is the duty manager on a later roster of the assignment group's shift, or in a shift of a separate group? Proposed default: a later roster, named in step 2.
-OQ-EV-2. **Acknowledgement definition.** Baseline counts an accepted on-call notification, which also assigns the incident. Does the business also count an engineer who assigns the incident by hand? Proposed default: the accepted notification.
-OQ-EV-3. **15-minute timer reference point.** The policy counts from the first on-call notification, when the trigger rule fires, not from the creation of the incident. Is that acceptable? Proposed default: yes.
-OQ-EV-4. **Re-escalation behaviour.** If the duty manager does not acknowledge within another 15 minutes, who is next? One more step in the policy; out of scope unless specified.
+**For an administrator:**
+OQ-EV-4. **Duty manager resolution.** A shift [`cmn_rota`] typically has one roster per escalation level. Is the duty manager on a later roster of the assignment group's shift, or in a shift of a separate group? Proposed default: a later roster, named in step 2.
+
+Mode: design-only. Release: Australia. Reply saved in `clients/acme/envelopes/`.
 ```
 
 ### Explanation
@@ -129,7 +136,15 @@ Most "escalation", "routing" and "priority matrix" requests in ITSM are configur
 ### Expected gateway output
 
 ```markdown
-# ITSM Specialist Gateway Response — Business severity tracking on incidents, distinct from technical priority
+Add one new field to the incident, `u_business_severity`, that only Service Owners can change; its level sets the escalation timing, and `priority` stays as it is. The rest is configuration. One doubt: a new scoped app for the field would need your approval first (OQ-EV-4).
+
+**Your decisions:**
+OQ-EV-1. **Backfill strategy.** NULL = implicit Low, or explicit Service-Owner-driven backfill exercise? Proposed default: NULL, with a backfill story later if reporting needs it.
+OQ-EV-2. **Read access.** Should `u_business_severity` be visible to all `itil` users (read-only) or restricted to Service Owners? Proposed default: all `itil` users read, only Service Owners write.
+OQ-EV-3. **Escalation-timing linkage.** The request says business severity "drives escalation timing". Which waits and audience does each level get? And if the Service Owner sets the field after the escalation has started, should the trigger rule run again, with **Run Trigger** set to **Every time trigger field changes** *(citation: `markdown/it-service-management/on-call-scheduling/create-trigger-rule-oncall.md`)*? Proposed default: yes.
+OQ-EV-4. **Scope convention.** The proposal uses `u_` prefix on a baseline-scope field. Does the engagement have a standing rule for `u_` or scoped-app custom fields? If an existing scoped app is preferred, the field takes the app's namespace in place of `u_`, `x_<vendor>_<app>_business_severity` *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*, and ACL/BR records move into the scoped app. A new scoped app would be a custom object: Verdict C. Proposed default: `u_` on the baseline table.
+
+# ITSM Specialist Gateway Response — Business severity tracking on incidents, distinct from technical priority (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -173,7 +188,7 @@ Default value:   4
 Mandatory:       false (not all incidents need business severity assessment)
 ```
 
-The `u_` prefix is the engagement's convention for non-scoped custom fields on baseline tables. The dispatch envelope didn't specify scoped app vs. global; given this is a single field on a baseline table without complex logic attached, baseline scope + `u_` prefix is the standing pattern — confirm with engagement standards in Open Questions.
+The `u_` prefix is the engagement's convention for non-scoped custom fields on baseline tables. The dispatch envelope didn't specify scoped app vs. global; given this is a single field on a baseline table without complex logic attached, baseline scope + `u_` prefix is the standing pattern (OQ-EV-4).
 
 *(citation: `markdown/it-service-management/incident-management/incident-mangmt-data-model.md` for the incident data model that we are extending)*
 
@@ -222,7 +237,7 @@ No new tables. No new scoped app. No new state values. The "extension" is a colu
 
 **PROCEED — dispatch to Technical Designer with constraints.**
 
-Technical Designer receives this envelope and produces:
+Technical Designer receives this reply and produces:
 - The full field-extension spec for `incident.u_business_severity` (type, label, choices, default, mandatory).
 - The ACL rule (target table=`incident`, field=`u_business_severity`, operation=write, role=Service Owner role, condition=Service Owner is mapped to this incident's `cmdb_ci`).
 - The Business Rule (server-side enforcement, same logic as ACL but as a defensive layer).
@@ -235,15 +250,14 @@ Technical Designer receives this envelope and produces:
 - **Do not extend `incident.priority` directly** — `priority` is derived. Changing it means altering the baseline Priority Lookup Rules, or disabling the **Priority is managed by Data Lookup - set as read-only** UI policy and writing business logic in their place *(citation: `markdown/it-service-management/incident-management/def-prio-lookup-rules.md`)*; either changes `priority` for every incident and risks breaking baseline reports and Performance Analytics indicators.
 - **Do not hardcode the Service Owner role name** in the ACL condition — reference the role via name lookup or sys_id with a comment explaining why.
 - **Do not implement Service Owner resolution as a custom Script Include** if the engagement already has a working "incident → cmdb_ci → service → Service Owner" path. Reuse it.
-- **Do not skip backfill consideration** — Technical Designer must decide the strategy (NULL = implicit Low, vs explicit backfill script).
+- **Do not skip backfill consideration** — the design carries the answer to OQ-EV-1.
 
 ## Open Questions
 
-OQ-EV-1. **Scope convention.** The proposal uses `u_` prefix on a baseline-scope field. Confirm whether the engagement has a standing rule for `u_` vs scoped-app custom fields. If an existing scoped app is preferred, the field takes the app's namespace in place of `u_`, `x_<vendor>_<app>_business_severity` *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*, and ACL/BR records move into the scoped app. A new scoped app would be a custom object: Verdict C.
-OQ-EV-2. **Service Owner role identity.** The dispatch envelope names `u_service_owner` as the role. Confirm this is the engagement's actual role name and that it's already populated for the relevant CIs.
-OQ-EV-3. **Backfill strategy.** NULL = implicit Low, or explicit Service-Owner-driven backfill exercise? Recommend defaulting to NULL with a future backfill story if reporting needs require it.
-OQ-EV-4. **Read access.** Should `u_business_severity` be visible to all `itil` users (read-only) or restricted to Service Owners? Recommend read-visible-to-itil, write-restricted-to-Service-Owner.
-OQ-EV-5. **Escalation-timing linkage.** The request says business severity "drives escalation timing". Which waits and audience does each level get? And if the Service Owner sets the field after the escalation has started, should the trigger rule run again, with **Run Trigger** set to **Every time trigger field changes** *(citation: `markdown/it-service-management/on-call-scheduling/create-trigger-rule-oncall.md`)*? Proposed default: yes.
+**For an administrator:**
+OQ-EV-5. **Service Owner role identity.** The dispatch envelope names `u_service_owner` as the role. Confirm this is the engagement's actual role name and that it's already populated for the relevant CIs.
+
+Mode: design-only. Release: Australia. Reply saved in `clients/bankco/envelopes/`.
 ```
 
 ### Explanation
@@ -255,7 +269,7 @@ Verdict B: the request needs one schema addition, a new field on a baseline tabl
 - **Part 4's hand-off to Technical Designer** — Technical Designer now has a clear spec to design against. The envelope did not design the ACL matrix or write the BR; that's Technical Designer's job downstream.
 - **Part 5's anti-patterns** include "do not create a custom `business_severity_log` table" — pre-empting the most likely §1.1 violation a builder might introduce when implementing this.
 
-The Open Questions are real and specific. Each one is the kind of decision that, if left ambiguous, leads to rework downstream.
+Each open question, left ambiguous, leads to rework downstream.
 
 ---
 
@@ -276,7 +290,11 @@ The Open Questions are real and specific. Each one is the kind of decision that,
 ### Expected gateway output
 
 ```markdown
-# ITSM Specialist Gateway Response — Multi-dimensional change-approval matrix, requested as a custom table
+**OPEN QUESTION:** do you approve the new table `u_approval_matrix` (OQ-EV-1)? Nothing is designed before your own yes, in a separate message.
+
+Baseline covers the matrix today: Change approval policies hold the ~50 scenarios and the approval groups, and one flow action per step sets their order; only an SLA per approval step is open (OQ-EV-2).
+
+# ITSM Specialist Gateway Response — Multi-dimensional change-approval matrix, requested as a custom table (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -328,7 +346,7 @@ The request names a custom table for the matrix. The baseline tables that alread
 - A quarterly change edits decision records on the policy, not a flow and not a script.
 - The order of the approval steps is a sequence of Apply Change Approval Policy actions, one policy per step, in a copy of the baseline change flow: the base flows are read-only, and the original is deactivated *(citation: `markdown/it-service-management/change-management/change-flows.md`)*.
 
-**What the policy does not hold: an SLA per approval step.** Each action carries one Due Date, and the Due Date decides what happens when it falls due. Whether the scenarios need different durations is OQ-EV-1.
+**What the policy does not hold: an SLA per approval step.** Each action carries one Due Date, and the Due Date decides what happens when it falls due. Whether the scenarios need different durations is OQ-EV-2.
 
 ## Part 3 — §1.1 Baseline-First Verdict
 
@@ -340,9 +358,9 @@ The request names a custom table for the matrix. The baseline tables that alread
 
 | Baseline option | What it covers | Where it falls short |
 |---|---|---|
-| **Change approval policy** — one decision per scenario, approval definitions naming the groups, one Apply Change Approval Policy action per approval step | The five dimensions as decision conditions on the change and the records it references; the groups; their order; quarterly edits as decision records | An SLA per step: each action carries a single Due Date. Verify against the scenarios (OQ-EV-1). |
+| **Change approval policy** — one decision per scenario, approval definitions naming the groups, one Apply Change Approval Policy action per approval step | The five dimensions as decision conditions on the change and the records it references; the groups; their order; quarterly edits as decision records | An SLA per step: each action carries a single Due Date. Verify against the scenarios (OQ-EV-2). |
 | **One Ask for Approval branch per scenario in the flow** | Every scenario, as ~50 conditioned branches | Each quarterly change edits the flow, and each branch's condition becomes a mini-ruleset. The policy holds the same thing as records. |
-| **Decision Table** (`sys_decision`), read by the flow beside the policy | A duration per scenario and step, if OQ-EV-1 needs one | A second place where scenarios are kept, beside the policy's decisions *(citation: `markdown/build-workflows/index.md`)* |
+| **Decision Table** (`sys_decision`), read by the flow beside the policy | A duration per scenario and step, if OQ-EV-2 needs one | A second place where scenarios are kept, beside the policy's decisions *(citation: `markdown/api-reference/server-api-reference/DecisionTableAPI.md`)* |
 
 The Change approval policy covers the request. Nothing in it calls for a new table.
 
@@ -366,7 +384,7 @@ The Change approval policy covers the request. Nothing in it calls for a new tab
 - **If the per-step SLA must vary by scenario:** add a Decision Table returning the duration, read by the flow beside the policy.
 - **Manual workaround:** Change Manager keeps the spreadsheets, with a Service Catalog item that captures the inputs and creates a `change_request` plus a manual approval-routing task. No automation; the status quo.
 
-### Recommendation to the Chief Architect
+### Recommendation
 
 Reject the custom table. The Change approval policy holds the scenarios as decisions and generates the approvals; the per-step SLA is an open question with a baseline answer, not a reason for a table.
 
@@ -374,7 +392,7 @@ Reject the custom table. The Change approval policy holds the scenarios as decis
 
 **HALT — §1.1: the request names a custom table.**
 
-Do not dispatch Technical Designer or Flow Designer Specialist until the Chief Architect rules. Options:
+Do not dispatch Technical Designer or Flow Designer Specialist until the user decides. Options:
 
 - **Reject in favour of the Change approval policy (recommended).** Re-dispatch ITSM Specialist with the ruling. Flow Designer Specialist then designs the approval steps in the copied change flow, with one Apply Change Approval Policy action per step, and the policy's inputs, decisions and approval definitions.
 - **Approve the table as requested.** Re-dispatch ITSM Specialist with the approval in the envelope. **Fire the Security & GRC and Licensing & Entitlement consults before Technical Designer.**
@@ -383,18 +401,24 @@ Do not dispatch Technical Designer or Flow Designer Specialist until the Chief A
 
 - **Do not build a matrix table for what the policy's decisions hold.** One decision per scenario, answered by an approval definition *(citation: `markdown/it-service-management/change-management/change-approval-policy.md`)*.
 - **Do not write one approval branch per scenario in the flow.** One Apply Change Approval Policy action per step generates the approvals *(citation: `markdown/it-service-management/change-management/use-apply-change-approval-policy-flow-activity.md`)*.
-- **Do not set the approval fields on the change by hand.** "You do not need to set the approval fields on the change request manually" *(same citation)*.
+- **Do not set the approval fields on the change by hand.** "You do not need to set the approval fields on the change request manually" *(citation: `markdown/it-service-management/change-management/use-apply-change-approval-policy-flow-activity.md`)*.
 - **Do not duplicate `change_request.risk`** — the decisions read it.
 - **Do not duplicate baseline blackout-window checks** — the decisions read `conflict_status`, which conflict detection sets *(citation: `markdown/api-reference/rest-apis/change-management-api.md`)*; a script that needs the check itself calls the baseline `ChangeCollisionHelper` script include of the Collision Detector plugin (`getBlackoutsByDate`, `isDateInCiMaintenanceWindows`) *(citation: `markdown/api-reference/server-api-reference/c_ChangeCollisionHelperAPI.md`)*.
 - **Do not store PCI scope anywhere but `cmdb_ci`** — the decisions read it through the change's CI.
 
 ## Open Questions
 
-OQ-EV-1. **OPEN QUESTION: per-step SLA.** Do the scenarios need different approval durations per step, or one per step? Each Apply Change Approval Policy action has one Due Date, which chooses what happens when the step falls due; where the duration itself is set is not documented in the bundled corpus — verify on the instance. **Proposed default:** one duration per step, on each step's action; a Decision Table beside the policy only if the scenarios prove to need different durations.
-OQ-EV-2. **Dimension orthogonality.** Can BU and PCI be derived from `cmdb_ci`? Fewer dimensions mean fewer decisions.
-OQ-EV-3. **Quarterly cadence ownership.** Who edits the decisions each quarter? Decisions are created by an admin or a change manager *(citation: `markdown/it-service-management/change-management/create-decisions.md`)*. Affects who holds the role.
-OQ-EV-4. **Audit retention.** PCI audit typically requires 7 years of change history. Confirm the engagement's retention covers the approval records and the edits to the policy's decisions.
-OQ-EV-5. **Standard changes.** Does the policy apply to Standard changes (pre-approved by definition) or only Normal and Emergency? Standard changes typically bypass approval entirely; confirm scope.
+**Your decisions:**
+OQ-EV-1 (blocking). **The custom table.** Do you approve `u_approval_matrix`, or do Change approval policies take its place, as Part 3 recommends?
+OQ-EV-2. **OPEN QUESTION: per-step SLA.** Do the scenarios need different approval durations per step, or one per step? Each Apply Change Approval Policy action has one Due Date, which chooses what happens when the step falls due; where the duration itself is set is not documented in the bundled corpus — verify on the instance. **Proposed default:** one duration per step, on each step's action; a Decision Table beside the policy only if the scenarios prove to need different durations.
+OQ-EV-3. **Quarterly cadence ownership.** Who edits the decisions each quarter? Decisions are created by an admin or a change manager *(citation: `markdown/it-service-management/change-management/create-decisions.md`)*. Affects who holds the role. Proposed default: a change manager.
+OQ-EV-4. **Standard changes.** Does the policy apply to Standard changes (pre-approved by definition) or only Normal and Emergency? Standard changes typically bypass approval entirely. Proposed default: Normal and Emergency only.
+
+**For an administrator:**
+OQ-EV-5. **Dimension orthogonality.** Can BU and PCI be derived from `cmdb_ci`? Fewer dimensions mean fewer decisions.
+OQ-EV-6. **Audit retention.** PCI audit typically requires 7 years of change history. Confirm the engagement's retention covers the approval records and the edits to the policy's decisions.
+
+Mode: design-only. Release: Australia. Reply saved in `clients/globalco/envelopes/`.
 ```
 
 ### Explanation
@@ -403,7 +427,7 @@ Verdict C is the rarest verdict and the most carefully structured. Here it comes
 
 - **Part 2 does the baseline work anyway.** The Change approval policy — inputs, one decision per scenario, approval definitions, one action per step — holds the ~50 scenarios as records, with each claim cited. That finding becomes the halt's recommendation.
 - **The residual is named, not inflated.** The policy action carries one Due Date. A per-step SLA is therefore an open question with a baseline answer (a Decision Table), not a reason for a table.
-- **Part 4's HALT** gives the Chief Architect two options, the recommended one first. There is no silent default.
+- **Part 4's HALT** gives the user two options, the recommended one first. There is no silent default.
 - **Part 5** blocks the drift back to a matrix table or to per-scenario branches.
 
-The Open Questions are the decisions that shape the policy before anyone builds it: the per-step SLA, dimension reduction, who edits the decisions, and audit retention.
+The Open Questions shape the policy before anyone builds it: the per-step SLA, dimension reduction, who edits the decisions, and audit retention.

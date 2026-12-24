@@ -1,6 +1,6 @@
 # ITOM/Discovery Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each shows the full 5-Part Constraint Envelope for a realistic ITOM dispatch. Read alongside `SKILL.md`.
+Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic ITOM dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. Release family: Australia. No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read alongside `SKILL.md`.
 
 ---
 
@@ -17,13 +17,9 @@ Three examples exercising each §1.1 verdict path. Each shows the full 5-Part Co
 ### Gateway Response
 
 ```markdown
-# ITOM/Discovery Specialist Gateway Response
+Use baseline Discovery as it ships: one schedule for the data center's IP range, one SSH credential and the Linux Server pattern, on the MID Server you have. Nothing new is built, and the baseline identification rule keeps the CIs deduplicated. One doubt: Discovery needs a Linux service account with the right sudo rules; an administrator confirms it first (OQ-EV-1).
 
-**Request:** Discover ~2K Linux servers in a single network, populate CMDB with dedup.
-**Domain Expert:** ITOM/Discovery Specialist v2.0
-**Release family:** Australia
-
----
+# ITOM/Discovery Specialist Gateway Response — discovery of ~2,000 Linux servers without duplicate CIs (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -40,7 +36,7 @@ The baseline horizontal Discovery flow for a Linux server:
 9. **IRE reconciliation.** If existing CI found, reconciliation rules determine which fields update (with no rule, sources overwrite each other's values).
 10. **CI insert/update.** `cmdb_ci_linux_server` record inserted or updated.
 
-(citation: markdown/it-operations-management/index.md, markdown/servicenow-platform/configuration-management-database-cmdb/c_CMDBIdentifyandReconcile.md)
+(citation: markdown/it-operations-management/discovery/disco-process-flow-patterns.md, markdown/servicenow-platform/configuration-management-database-cmdb/c_CMDBIdentifyandReconcile.md)
 
 ## Part 2 — Data Model Alignment
 
@@ -70,7 +66,7 @@ The baseline horizontal Discovery flow for a Linux server:
 - `cmdb_identifier` — the identification rule (baseline) *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/r_IWIdentAndReconcil.md`)*
 - `cmdb_rel_ci` — relationships from Linux server to network gear, applications, etc.
 
-(citation: markdown/it-operations-management/index.md, markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md)
+(citation: markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-tables-details.md, markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md)
 
 ## Part 3 — §1.1 Baseline-First Verdict
 
@@ -87,7 +83,7 @@ The Linux server discovery requirement is fully satisfied by baseline ITOM const
 
 No custom CI class. No custom pattern. No custom dedup logic. No custom Business Rules. Pure baseline Discovery configuration.
 
-(citation: markdown/it-operations-management/index.md)
+(citation: markdown/it-operations-management/discovery/disco-process-flow-patterns.md, markdown/platform-security/connections-and-credentials/r_SSHCredentialsForm.md)
 
 ## Part 4 — Routing Recommendation
 
@@ -123,13 +119,12 @@ Consult flags:
 
 ## Open Questions
 
+**For an administrator:**
 OQ-EV-1. **Service account governance** — does the engagement have a Linux service account with the appropriate sudo rules for Discovery? If not, Security & GRC consult fires.
 OQ-EV-2. **Schedule timing** — is there a maintenance-window constraint on Linux servers? Discovery is low-impact but engagement may want to align with established windows.
 OQ-EV-3. **CMDB Health baseline** — is CMDB Health Dashboard active in the engagement? Recommend enabling before initial scan to catch orphan / stale / duplicate CIs in real time.
 
----
-
-*End of ITOM/Discovery Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -147,13 +142,14 @@ OQ-EV-3. **CMDB Health baseline** — is CMDB Health Dashboard active in the eng
 ### Gateway Response
 
 ```markdown
-# ITOM/Discovery Specialist Gateway Response
+Add one new choice field to the Linux server CI, `u_compliance_baseline_tier`, with your three tiers; no baseline field holds them. A reconciliation rule lets only the manual source write it, so that Discovery does not overwrite it. One doubt: if all your servers need a tier, the field goes on their parent class instead (OQ-EV-1).
 
-**Request:** Add a "compliance baseline tier" attribute on Linux server CIs, manually set.
-**Domain Expert:** ITOM/Discovery Specialist v2.0
-**Release family:** Australia
+**Your decisions:**
+OQ-EV-1. **Class placement** — is the field for Linux only, or all servers? If all servers, place on `cmdb_ci_server` (parent class). Confirm before the Technical Designer is dispatched. Proposed default: Linux only.
+OQ-EV-2. **Default tier on Discovery insert** — should new Linux CIs default to one tier on first Discovery, or remain blank until manually set? If default tier, configure on form via UI default (no discovery source writes this field). Proposed default: blank.
+OQ-EV-3. **Compliance reporting consumer** — who consumes the compliance tier reports? Security team, audit team, both? Affects ACL visibility on the field (might need read access for the roles of the Security and audit teams that read the reports). Proposed default: the Security team.
 
----
+# ITOM/Discovery Specialist Gateway Response — compliance baseline tier on Linux server CIs (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -191,7 +187,7 @@ The smallest viable extension:
 
 **Add a single Choice field on `cmdb_ci_linux_server`:**
 
-- **Field name:** `cmdb_ci_linux_server.u_compliance_baseline_tier` (the global form; open question 4 covers a scoped app)
+- **Field name:** `cmdb_ci_linux_server.u_compliance_baseline_tier` (the global form; OQ-EV-4 covers a scoped app)
 - **Type:** Choice. Values: `tier_1_strict` / `tier_2_standard` / `tier_3_relaxed`
 - **Mandatory:** No (existing CIs may not have it set initially; populate over time)
 - **Default:** None — explicit assignment required by Linux Engineering
@@ -209,7 +205,7 @@ One field on a baseline CI class is at the top of §1.1's preference hierarchy. 
 
 Consider: Should the field live on `cmdb_ci_linux_server` (Linux-only) or on `cmdb_ci_server` (all servers) or on `cmdb_ci` (all CIs)?
 
-If the engagement plans to compliance-tier *all* servers (Windows, Solaris, AIX), the field belongs on `cmdb_ci_server` (parent class) so it inherits to all server variants. If only Linux, keep it on `cmdb_ci_linux_server`. Open question in Part 5.
+If the engagement plans to compliance-tier *all* servers (Windows, Solaris, AIX), the field belongs on `cmdb_ci_server` (parent class) so it inherits to all server variants. If only Linux, keep it on `cmdb_ci_linux_server`. See OQ-EV-1.
 
 (citation: markdown/servicenow-platform/configuration-management-database-cmdb/c_CMDBIdentifyandReconcile.md — reconciliation rules for manual fields)
 
@@ -219,7 +215,7 @@ If the engagement plans to compliance-tier *all* servers (Windows, Solaris, AIX)
 
 Technical Designer's deliverable:
 
-1. **Class-placement decision** — confirm `cmdb_ci_linux_server` vs `cmdb_ci_server` for the field. Document rationale.
+1. **Class placement** — `cmdb_ci_linux_server` or `cmdb_ci_server`, as answered in OQ-EV-1. Document rationale.
 2. **Field definition** — `u_compliance_baseline_tier` (Choice, 3 values, mandatory=No).
 3. **Form layout update** — surface field on CI form, in a dedicated "Compliance" section.
 4. **List view update** — add column to default `cmdb_ci_linux_server` list view (or `cmdb_ci_server` if placed on parent).
@@ -227,8 +223,9 @@ Technical Designer's deliverable:
 6. **Audit** — confirm that auditing is on for the class table itself (a child class does not inherit it) and that the field has no `no_audit` attribute; changes go to `sys_audit` *(citation: `markdown/platform-security/exploring-auditing.md`)*.
 7. **Reporting note** — direction to Reporting & Analytics for compliance-tier-based reports (not Technical Designer's deliverable).
 
+Co-fire: **CMDB & CSDM Specialist** (class choice, CSDM phase), its Envelope beside this one; ITOM owns the Discovery and population side.
+
 Consult flags:
-- **CMDB & CSDM Specialist** — co-fire gateway for the CI/CSDM model placement of the field (class choice, CSDM phase); ITOM owns the Discovery/population side.
 - **Reporting & Analytics Specialist** — downstream, non-blocking.
 
 ## Part 5 — Anti-Patterns to Block
@@ -241,14 +238,10 @@ Consult flags:
 
 ## Open Questions
 
-OQ-EV-1. **Class placement** — is the field for Linux only, or all servers? If all servers, place on `cmdb_ci_server` (parent class). Confirm with engagement before Technical Designer dispatch.
-OQ-EV-2. **Default tier on Discovery insert** — should new Linux CIs default to one tier on first Discovery, or remain blank until manually set? If default tier, configure on form via UI default (no discovery source writes this field).
-OQ-EV-3. **Compliance reporting consumer** — who consumes the compliance tier reports? Security team, audit team, both? Affects ACL visibility on the field (might need read access for the roles of the Security and audit teams that read the reports).
-OQ-EV-4. **Engagement field-naming convention** — `u_compliance_baseline_tier` (global) vs the scoped-app form `x_<vendor>_<app>_compliance_baseline_tier` *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*. Confirm with Chief Architect / App Engine Specialist.
+**For an administrator:**
+OQ-EV-4. **Engagement field-naming convention** — `u_compliance_baseline_tier` (global) vs the scoped-app form `x_<vendor>_<app>_compliance_baseline_tier` *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*. Confirm the engagement's rule before the design starts.
 
----
-
-*End of ITOM/Discovery Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -266,13 +259,11 @@ OQ-EV-4. **Engagement field-naming convention** — `u_compliance_baseline_tier`
 ### Gateway Response
 
 ```markdown
-# ITOM/Discovery Specialist Gateway Response
+**OPEN QUESTION:** do you approve a new CI class for AceGrid clusters, `u_cmdb_ci_acegrid_cluster`, under the baseline application cluster (OQ-EV-1)? Neither the class nor its Discovery pattern is designed before your own yes, in a separate message.
 
-**Request:** Create a custom CI class for in-house AceGrid clusters with custom Discovery pattern and CMDB Health rules.
-**Domain Expert:** ITOM/Discovery Specialist v2.0
-**Release family:** Australia
+Today baseline holds a cluster's identity and its links to the nodes; no baseline class has a field for shard count, replication factor or the health metric.
 
----
+# ITOM/Discovery Specialist Gateway Response — AceGrid clusters as a new CI class with its own Discovery pattern (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -329,7 +320,7 @@ The relationship semantics are baseline (`cmdb_rel_ci` covers them). The CI clas
 ```
 🚨 OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1 Blocking)
 
-Before any specialist may be dispatched, §1.1 requires honest evaluation. This proposal halts dispatch until Chief Architect decision is received.
+Before any specialist may be dispatched, §1.1 requires honest evaluation. This proposal halts dispatch until the user's decision is received.
 
 1. Baseline options evaluated [citations REQUIRED]:
 
@@ -341,12 +332,12 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
    b. Use `cmdb_ci_application_cluster` with a child reference to a new "AceGrid metadata" table
       - Covers: cluster identity baseline; AceGrid-specific data in a separate sidecar table
       - Falls short: indirection through a sidecar table makes queries and reports more complex than necessary; sidecar is itself a custom table (similar §1.1 cost to a child CI class but with worse semantics)
-      - Citation: markdown/servicenow-platform/configuration-management-database-cmdb/ (CMDB data-model principles)
+      - Citation: markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-tables-details.md
 
    c. Use baseline `cmdb_ci_appl` (generic application) with multiple tag-based or list-based attributes
       - Covers: storage of arbitrary attributes
       - Falls short: loses the cluster semantic (no first-class relationships to nodes as cluster members), bad for IRE and Discovery (no clear identifier), bad for reporting
-      - Citation: markdown/servicenow-platform/configuration-management-database-cmdb/ (cluster semantics)
+      - Citation: markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-tables-details.md
 
    d. Don't create a CI; track AceGrid via tags on the host servers
       - Covers: lightweight "this Linux server runs AceGrid" tracking
@@ -371,24 +362,26 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
    - **Alternative B: Defer until ServiceNow ships AceGrid CI class.** Not viable unless AceGrid is announced on ServiceNow's roadmap (unlikely for in-house technology).
    - **Alternative C: Tag-based tracking on host servers.** Lightweight; loses cluster semantic; not recommended for the 50-cluster operational scale described in dispatch.
 
-Decision required from Chief Architect before any specialist is dispatched.
+Decision required from the user before any specialist is dispatched.
 
-Recommendation if approved: dispatch Technical Designer + Performance & Scale consult (for Discovery throughput on 50 clusters with an API-based pattern) + DevOps consult (for pattern-version management).
+Recommendation if approved: re-dispatch the ITOM/Discovery Specialist with the approval in the envelope; then the Performance & Scale consult (Discovery throughput on 50 clusters with an API-based pattern), the Licensing & Entitlement consult and the DevOps consult (pattern-version management); then the Technical Designer.
 
 Recommendation if rejected: adopt Alternative A. Document schema-bloat trade-off.
 ```
 
-(citation: markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md, markdown/it-operations-management/discovery-and-service-mapping-patterns/)
+(citation: markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md, markdown/it-operations-management/discovery-and-service-mapping-patterns/c_MappingPatternsCustomization.md)
 
 ## Part 4 — Routing Recommendation
 
-**HALT — §1.1 custom-object proposal in Part 3 requires Chief Architect decision.**
+**HALT — §1.1 custom-object proposal in Part 3 requires the user's decision.**
 
 No specialist is dispatched until proposal is approved, rejected, or replaced.
 
-If approved: dispatch Technical Designer + Performance & Scale + DevOps. Pattern development is non-trivial; allow design time.
+If approved: in the order of Part 3. Pattern development is non-trivial; allow design time.
 
 If rejected: adopt Alternative A (extend `cmdb_ci_application_cluster` directly).
+
+Co-fire: **CMDB & CSDM Specialist** (the class, its identification rule, CMDB Health), its Envelope beside this one.
 
 ## Part 5 — Anti-Patterns to Block
 
@@ -397,24 +390,26 @@ If rejected: adopt Alternative A (extend `cmdb_ci_application_cluster` directly)
 - **Do not create the CI class in a custom scoped app.** Custom scoped apps for single CI classes are §1.1 over-escalation.
 - **Do not create a custom probe that bypasses pattern infrastructure.** Use `sa_pattern` records, even for AceGrid-specific discovery. Custom probes are §1.1 violations and break upgrade-path.
 - **Do not write a custom CMDB Business Rule that dedups AceGrid clusters by leader node.** Use IRE. AceGrid identification rule must be defined as part of the design.
-- **Do not duplicate the AceGrid health metric in a separate "alert" table.** If the AceGrid health metric drops below a threshold, the appropriate baseline path is Event Management — emit an event from AceGrid into `em_event`; an event rule (`em_match_rule`) with CI field matching, since AceGrid is not a host, raises the alert and binds it to the CI.
+- **Do not duplicate the AceGrid health metric in a separate "alert" table.** If the AceGrid health metric drops below a threshold, the appropriate baseline path is Event Management — emit an event from AceGrid into `em_event`; an event rule (`em_match_rule`) with CI field matching, since AceGrid is not a host, raises the alert and binds it to the CI *(citations: `markdown/it-operations-management/event-management/create-event-rules.md`, `markdown/it-operations-management/event-management/ci-binding-process-flow.md`)*.
 - **Do not create custom relationships between AceGrid clusters and their nodes.** Use `cmdb_rel_ci` with appropriate baseline relationship types (Hosted on::Runs on, Depends on::Used by).
-- **Do not skip the IRE identification rule definition.** A child class derives its parent's rule, which may not fit; with no rule at all the results are rejected.
+- **Do not skip the IRE identification rule definition.** A child class derives its parent's rule, which may not fit *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/c_IdentificationRules.md`)*; with no rule at all the results are rejected.
 - **Do not assume cluster names are globally unique without verification.** If the engagement has multiple AceGrid deployments (e.g., prod, staging, dev), `cluster_name` alone may not be unique. Composite identifier (e.g., `cluster_name` + `environment`) may be needed.
-- **Do not bypass the ECC queue for the AceGrid admin API call.** The job and its result go through the queue; the call itself goes from the MID Server to the API.
+- **Do not bypass the ECC queue for the AceGrid admin API call.** The job and its result go through the queue *(citation: `markdown/servicenow-platform/mid-server/ecc-queue-mid-server.md`)*; the call itself goes from the MID Server to the API.
 
 ## Open Questions
 
-OQ-EV-1. **AceGrid admin API stability** — is the API versioned? Pattern development assumes a stable contract. Provide AceGrid API documentation to Technical Designer.
-OQ-EV-2. **Cluster name global uniqueness** — confirm or extend identifier to composite.
-OQ-EV-3. **Health metric threshold for Event Management** — what threshold triggers an alert? Defines the event rule (`em_match_rule`) configuration downstream.
-OQ-EV-4. **AceGrid version diversity** — are all 50 clusters on the same AceGrid version? Version differences in admin API affect pattern stability.
-OQ-EV-5. **Service Map integration** — should AceGrid clusters appear in top-down business service maps? Affects whether new Service Mapping patterns are also needed.
-OQ-EV-6. **DevOps pattern lifecycle** — will AceGrid pattern be deployed via update set or via CI/CD? Affects DevOps consult scope.
+**Your decisions:**
+OQ-EV-1 (blocking). **The new CI class.** Do you approve it, or do fields on the baseline application cluster take its place (Alternative A in Part 3)?
+OQ-EV-2. **Health metric threshold for Event Management** — what threshold triggers an alert? Defines the event rule (`em_match_rule`) configuration downstream. Proposed default: no alert until a threshold is named.
+OQ-EV-3. **Service Map integration** — should AceGrid clusters appear in top-down business service maps? Affects whether new Service Mapping patterns are also needed. Proposed default: not in the first release.
+OQ-EV-4. **DevOps pattern lifecycle** — will AceGrid pattern be deployed via update set or via CI/CD? Affects DevOps consult scope. Proposed default: an update set.
 
----
+**For an administrator:**
+OQ-EV-5. **AceGrid admin API stability** — is the API versioned? Pattern development assumes a stable contract. Provide AceGrid API documentation to Technical Designer.
+OQ-EV-6. **Cluster name global uniqueness** — confirm or extend identifier to composite.
+OQ-EV-7. **AceGrid version diversity** — are all 50 clusters on the same AceGrid version? Version differences in admin API affect pattern stability.
 
-*End of ITOM/Discovery Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -423,7 +418,7 @@ OQ-EV-6. **DevOps pattern lifecycle** — will AceGrid pattern be deployed via u
 
 - **Example 1 (Verdict A)** — pattern for the most common Discovery scenario. Baseline Linux Server pattern, baseline IRE rule, baseline MID Server. PROCEED — baseline configuration only. No Technical Designer dispatch.
 - **Example 2 (Verdict B)** — pattern for a single field extension on a baseline CI class, with IRE reconciliation governance to protect manual-set values from Discovery overwrite. PROCEED — Technical Designer dispatch with envelope as constraints.
-- **Example 3 (Verdict C)** — pattern for §1.1 halt on a new CI class. Four baseline alternatives evaluated, full §1.1 hierarchy considered, smallest-scope custom class proposed (child of baseline `cmdb_ci_application_cluster` in the global scope, NOT new scoped app). HALT — Chief Architect decision required.
+- **Example 3 (Verdict C)** — pattern for §1.1 halt on a new CI class. Four baseline alternatives evaluated, full §1.1 hierarchy considered, smallest-scope custom class proposed (child of baseline `cmdb_ci_application_cluster` in the global scope, NOT new scoped app). HALT — the user's decision required.
 
 The §6.2 post-build review fires after Technical Designer returns a spec for Verdict B and Verdict C (approved). The Domain Expert re-validates against the envelope before Developer is dispatched.
 
