@@ -558,7 +558,9 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     // Under `--json`, stdout carries ONE thing: the object. The plan, the prompt and the per-fix
     // lines are prose, so they follow every other human line to stderr — a caller piping this into
     // `jq` must not have to strip them, and `JSON.parse(stdout)` is the assertion that proves it.
-    const narrate = flags.json ? (text) => err.write(`${text}\n`) : write;
+    // ARC-09-C321: so they do when a person at a terminal sends stdout to a file. The question would wait in that file.
+    const outOfSight = Boolean(input?.isTTY) && !out.isTTY && flags.yes !== true;
+    const narrate = flags.json || outOfSight ? (text) => err.write(`${text}\n`) : write;
     // A plan a nobody can answer is a plan nobody asked for: without a TTY and without `--yes`,
     // `--fix` prints what it would do and stops, which is the safe half of the interaction.
     const interactive = Boolean(input?.isTTY) || Boolean(ask);
