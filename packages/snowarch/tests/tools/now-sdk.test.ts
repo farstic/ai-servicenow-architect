@@ -1,10 +1,12 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ERROR_CODES } from '../../src/errors/codes.js';
 import type { ServiceNowClient } from '../../src/servicenow/client.js';
 import type { FluentCheck } from '../../src/servicenow/probes.js';
 import { dispatchFluentAction, fluentToolManifest } from '../../src/tools/fluent.js';
@@ -84,6 +86,28 @@ describe('ARC-09-C311 — a package installed for the user is found by npm and s
   });
 });
 
+describe('ARC-09-C311 — a build takes the SDK that the project itself has', () => {
+  // `devDependencies` names the version that an application uses (application-development/servicenow-sdk/upgrade-servicenow-sdk.md),
+  // and `npx` installs it there, not globally (install-servicenow-sdk.md, the same area).
+  const says = (word: string) => `process.stdout.write(${JSON.stringify(word)});\n`;
+  const build = async (directory: string) => (await call('snow_fluent_build', { directory })).output;
+  let project = '';
+  beforeEach(() => { project = join(prefix, 'work', 'an app'); mkdirSync(join(project, 'src'), { recursive: true }); });
+
+  it('although no SDK is installed for the user, and from a folder inside the project too', async () => {
+    install(join(project, 'node_modules'), NAMES, says('the project'));
+    expect(await build(project)).toBe('the project');
+    expect(await build(join(project, 'src'))).toBe('the project');
+  });
+
+  it('before the one that is installed for the user, which is taken for a project without its own', async () => {
+    install(globalRoot(), NAMES, says('the user'));
+    expect(await build(project)).toBe('the user');
+    install(join(project, 'node_modules'), NAMES, says('the project'));
+    expect(await build(project)).toBe('the project');
+  });
+});
+
 describe('ARC-09-C311 — what is started, and what is not', () => {
   it.each([
     ['a list of commands', NAMES, join('bin', 'index.js')],
@@ -109,8 +133,16 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
   ])('%s without the package says how to install it, and nothing is started', async (tool, args) => {
     const error = await refusal(tool, args, machine({ installed: false }));
     expect(error.code).toBe('FLUENT_NOT_INSTALLED');
-    expect(error.message).toBe('The ServiceNow SDK is not installed. Install it with: npm.cmd i -g @servicenow/sdk');
+    expect(error.message).toBe('The ServiceNow SDK was not found. Install it for your user: npm.cmd i -g @servicenow/sdk');
     expect(started).toEqual([]);
+  });
+
+  it('no text about a missing SDK sends a reader to PATH: the SDK is looked for in folders, the checkout\'s among them', () => {
+    const entry = ERROR_CODES.find((e) => e.code === 'FLUENT_NOT_INSTALLED')!;
+    expect(`${entry.meaning} ${entry.remedy}`).toBe('The ServiceNow SDK was not found. install it for your user');
+    const page = readFileSync(resolve(fileURLToPath(import.meta.url), '../../../../../docs/MODES-AND-PRESETS.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(page).toContain('installed for your user (`npm i -g @servicenow/sdk`');
+    expect(page).not.toMatch(/`@servicenow\/sdk` on `PATH`|the doctor checks `PATH`|does not count/);
   });
 
   it('build gives the SDK its folder as the argument that the SDK takes, and never as an option', async () => {
@@ -128,6 +160,11 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
     ['its own error beside a warning of Node', { stderr: '(node:1) Warning: old\n', stdout: '[now-sdk] ERROR: Build failed\n', code: 1 },
       'now-sdk error: [now-sdk] ERROR: Build failed\n(node:1) Warning: old'],
     ['that it did not finish in time', { stderr: '', stdout: '', killed: true, code: null }, 'now-sdk error: it did not finish within 30 seconds'],
+    ['the time limit first, and then what it had written', { stderr: '', stdout: '[now-sdk] Building...\n', killed: true, code: null },
+      'now-sdk error: it did not finish within 30 seconds\n[now-sdk] Building...'],
+    ['that it could not be started', { stderr: '', stdout: '', code: 'ENOENT', syscall: 'spawn node' }, 'now-sdk error: it could not be started (ENOENT)'],
+    ['that it wrote too much', { stderr: '', stdout: 'a line\n', code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' },
+      'now-sdk error: it wrote more than 10 MB and was stopped\na line'],
     ['its exit code, when it wrote nothing', { stderr: '', stdout: '', code: 3 }, 'now-sdk error: it ended with exit code 3'],
   ])('a run that fails says %s, and shows no path of this computer', async (_what, failure, message) => {
     const start = async () => { throw Object.assign(new Error(`Command failed: ${process.execPath} ${prefix}`), failure); };
