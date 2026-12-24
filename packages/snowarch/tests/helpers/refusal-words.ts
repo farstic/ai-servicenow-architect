@@ -29,7 +29,10 @@ export function refusalWords(cli: string, shown: string, chmod: string) {
     /** ...and on Windows, where no POSIX command is printed. */
     cannotReadWindows: (n: Nothing): string => `${n}: ${passwords(shown)} This account cannot read it: give this account read access to the file, `
       + 'or ask the account that owns it or an administrator to do so. A backup is not the fix.',
-    /** STORE_UNREADABLE: a read that failed for a reason that is not permissions (a folder at the path, a link that points nowhere): a chmod would do harm. */
+    /** STORE_UNREADABLE with ENOENT, which only a link gives: to a drive that is not connected, for example. Nobody is told to start an empty store. */
+    linkToNowhere: (n: Nothing): string => `${n}: ${passwords(shown)} It, or a folder on the way to it, is a link to a place that is not there now: `
+      + 'connect the drive or repair the link, then run this again.',
+    /** STORE_UNREADABLE: a read that failed for another reason that is not permissions (a folder at the path): a chmod would do harm. */
     cannotReadOther: (n: Nothing, errno: string): string => `${n}: ${passwords(shown)} The system could not read it (${errno}), so it is not a permissions problem: `
       + `look at what is at that path, move it aside, which starts an empty store, and add the instances again with ${cli} instance add.`,
     /** STORE_PERMISSIONS_TOO_OPEN: the first line holds the chmod. */
@@ -59,6 +62,7 @@ export function installerWords(cli: string, file: string) {
     cannotRead: `give this account read access: run chmod 600 ${file} (from the checkout) as the account that owns the file, or ask that account or an administrator `
       + `to change the owner or the mode, then ${again}; a backup is not the fix`,
     cannotReadWindows: `give this account read access to the file, or ask the account that owns it or an administrator to do so, then ${again}; a backup is not the fix`,
+    linkToNowhere: `it, or a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link, then ${again}`,
     cannotReadOther: (errno: string): string => `the system could not read it (${errno}), so it is not a permissions problem: look at what is at that path, `
       + `move it aside, which starts an empty store, and ${again}`,
     tooOpen: `run chmod 600 ${file} (from the checkout), then ${again}`,

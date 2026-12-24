@@ -33,7 +33,7 @@ import { instanceManager } from '../../src/servicenow/instances.js';
 import type { AclTools } from '../../src/store/acl.js';
 import { globalStorePath, loadStore, maskPath, projectStorePath, resolveStorePath } from '../../src/store/index.js';
 import * as paths from '../../src/store/paths.js';
-import { storeCandidates } from '../../src/tools/status.js';
+import { storeCandidates, unconfiguredRefusal } from '../../src/tools/status.js';
 import { IS_ROOT, IS_WINDOWS, STORED_PASSWORD, validStore } from '../helpers/broken-stores.js';
 import { fakeRest } from '../helpers/fake-rest.js';
 import { refusalWords, type Nothing } from '../helpers/refusal-words.js';
@@ -205,7 +205,7 @@ function expectRefusal(out: string, s: Stop, place: string, nothing: Nothing, ch
   const lines = out.split('\n');
   const at = lines.indexOf(`STORE_UNREADABLE — ${shown} cannot be read (${s.errno})`);
   expect(at, `line 1 is not in: ${out}`).toBeGreaterThanOrEqual(0);
-  expect(lines[at + 1]).toBe(chmod === null ? w.cannotReadOther(nothing, s.errno) : w.cannotRead(nothing));
+  expect(lines[at + 1]).toBe(chmod === null ? w.linkToNowhere(nothing) : w.cannotRead(nothing));
   expect(out).not.toContain('elsewhere');
   expect(out).not.toContain(STORED_PASSWORD);
   expect(out).not.toContain(base);
@@ -238,6 +238,11 @@ for (const s of STOPS) {
       expect(r.configErrors.map((e) => e.code)).toEqual(['STORE_UNREADABLE']);
       expect(r.configErrors[0]!.message).toBe(`${maskPath(projectStorePath())} cannot be read (${s.errno})`);
       expect(instanceManager.listNames()).not.toContain('elsewhere');
+    });
+
+    it('a session: every other tool refuses with this error, never with "no instance is configured", and says where the way out is told', () => {
+      expect(unconfiguredRefusal(instanceManager.reload().configErrors)).toEqual({ code: 'STORE_UNREADABLE',
+        message: `${maskPath(projectStorePath())} cannot be read (${s.errno}) — run ${CLI} instance list in a terminal: it says what to do` });
     });
 
     it('instance list', () => {

@@ -203,7 +203,11 @@ describe('the words B06 uses, which cannot import the store: the package\'s name
     expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EPERM', platform: 'darwin' }).remedy).toBe(W.cannotRead);
     expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EACCES', platform: 'win32' }).remedy).toBe(W.cannotReadWindows);
     expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EISDIR', platform: 'linux' }).remedy).toBe(W.cannotReadOther('EISDIR'));
-    expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'ENOENT', platform: 'win32' }).remedy).toBe(W.cannotReadOther('ENOENT'));
+    expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'EIO', platform: 'win32' }).remedy).toBe(W.cannotReadOther('EIO'));
+    // ARC-09-C323 — a link to a place that is not there now: the way back is the drive or the link, never an empty store
+    for (const platform of ['linux', 'win32']) {
+      expect(words('STORE_UNREADABLE', { reason: 'cannot-read', errno: 'ENOENT', platform })).toMatchObject({ what: 'cannot be read', remedy: W.linkToNowhere });
+    }
     expect(words('STORE_SCHEMA_INVALID')).toEqual({ code: 'STORE_SCHEMA_INVALID', what: 'is not a store this release understands', remedy: W.invalid });
     expect(words('STORE_PERMISSIONS_TOO_OPEN').remedy).toBe(W.tooOpen);
     expect(words('STORE_SCHEMA_NEWER').remedy).toBe(W.newer);

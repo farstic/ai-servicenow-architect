@@ -12,13 +12,16 @@
  *     locked on Windows before the bytes are in the file; `store migrate` makes its backup with the same function;
  *   - a copy that cannot be made leaves the store as it is;
  *   - a file whose `version` is not a positive integer is refused before anything is copied, asked or replaced;
- *   - with nothing at the place, the backups beside both places are listed, and a backup goes back beside itself.
+ *   - with nothing at the place, the backups beside both places are listed, and a backup goes back beside itself;
+ *   - what `store backups` prints is what `store restore` takes, and nobody is told to delete the backups of a store that is gone;
+ *   - a store that is a link stays a link, and no password comes to lie beside it.
  *
  * Every secret here is assembled, never spelled.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync,
+  writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { EXIT_FAILED, EXIT_OK } from '../../src/cli/instance.js';
@@ -94,6 +97,10 @@ const put = (path: string, text: string, mode = 0o600): string => {
 };
 const folder = (): string[] => readdirSync(dirname(store)).sort();
 const copies = (path = store): string[] => readdirSync(dirname(path)).filter((f) => f.startsWith('instances.json.bak-')).sort();
+/** The names that `store backups` printed: the last column, as it stands there. */
+const listed = (): string[] => said().split('\n').map((l) => /^\S+Z {2,}\d+ B {2}(.+)$/.exec(l)?.[1]).filter((n): n is string => n !== undefined);
+/** How a backup in the checkout is named: from the checkout, where `<checkout>` would be no path that a shell can take. */
+const here = (path: string): string => join('.local', basename(path));
 const modeOf = (path: string): number => statSync(path).mode & 0o777;
 
 // ── the copy ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -116,7 +123,7 @@ describe('ARC-09-C323 — store restore keeps the store that it replaces', () =>
     const text = said();
     const size = Buffer.byteLength(storeText('second'));
     expect(text).toContain(`Restore ${maskPath(file)} (${size} B) over ${maskPath(store)}.\n  the current store is kept beside it, as instances.json.bak-<time>\n`);
-    expect(text).toContain(`store: the store that was there is kept as ${maskPath(kept)}; it holds its passwords, delete it when you no longer need it\n`);
+    expect(text).toContain(`store: the store that was there is kept as ${here(kept)}; it holds its passwords, delete it when you no longer need it\n`);
     expect(text).not.toMatch(/REPLACED|take a copy first/);
     expect(asked).toHaveLength(1);
     expect(text).not.toContain(STORED_PASSWORD);
@@ -129,7 +136,7 @@ describe('ARC-09-C323 — store restore keeps the store that it replaces', () =>
     expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
     expect(runStoreBackups(io())).toBe(EXIT_OK);
     const kept = join(dirname(store), copies()[0]!);
-    expect(said()).toContain(maskPath(kept));
+    expect(listed()).toEqual([here(kept)]);
     expect(await runStoreRestore([kept, '--yes'], io())).toBe(EXIT_OK);
     expect(JSON.parse(readFileSync(store, 'utf8'))).toEqual(JSON.parse(was));
     expect(copies()).toHaveLength(2);
@@ -226,7 +233,7 @@ describe('ARC-09-C323 — a store that cannot be kept is not replaced', () => {
     expect(await runStoreRestore([file], io())).toBe(EXIT_FAILED);
     expect(asked).toEqual([]);
     const w = refusalWords(CLI, maskPath(store), 'no chmod for this class');
-    expect(complained()).toBe(`STORE_UNREADABLE — ${maskPath(store)} cannot be read (ENOENT)\n${w.cannotReadOther('Nothing changed', 'ENOENT')}\n`);
+    expect(complained()).toBe(`STORE_UNREADABLE — ${maskPath(store)} cannot be read (ENOENT)\n${w.linkToNowhere('Nothing changed')}\n`);
     expect(folder()).toEqual(['instances.json']);
     expect(existsSync(store)).toBe(false);
   });
@@ -301,10 +308,62 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     const a = mine();
     const b = everybody();
     expect(runStoreBackups(io())).toBe(EXIT_OK);
-    expect(said()).toContain(maskPath(a));
-    expect(said()).toContain(maskPath(b));
-    expect(said()).toContain(`2 backups — no store stands beside them; ${CLI} store restore with a file name puts one back`);
+    expect(listed().sort()).toEqual([here(a), maskPath(b)].sort());
+    expect(said()).toContain(`\n2 backups — no store that can be read stands beside them; ${CLI} store restore with a file name puts one back\n`);
     expect(said(), 'the last copies of a store that is gone are not something to delete').not.toContain('delete the ones');
+  });
+
+  it('the checkout\'s store is gone and a global one stands, each with a backup: still nobody is told to delete, and the line says beside how many no store stands', () => {
+    mine();
+    everybody();
+    put(globalStorePath(), storeText('elsewhere'));
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    expect(listed()).toHaveLength(2);
+    expect(said()).toContain(`\n2 backups — no store that can be read stands beside 1 of them; ${CLI} store restore with a file name puts one back\n`);
+    expect(said()).not.toContain('delete the ones');
+  });
+
+  it('a store that is there and does not load is no better than none: its backups are the way back', () => {
+    for (const damaged of [`${SECRET_LIKE} {`, '{"version":1,"instances":[]}\n']) {
+      out = [];
+      put(store, damaged);
+      mine();
+      expect(runStoreBackups(io())).toBe(EXIT_OK);
+      expect(said()).toContain('\n1 backup — no store that can be read stands beside it;');
+      expect(said() + complained()).not.toContain(SECRET_LIKE);
+    }
+  });
+
+  it.skipIf(IS_WINDOWS)('a store that is whole and only at the wrong mode is a store: the sentence of before (skipped on Windows: modes are ACL-inherited)', () => {
+    put(store, storeText('first'), 0o644);
+    mine();
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    expect(said()).toContain('\n1 backup — never pruned automatically; delete the ones you no longer want\n');
+  });
+
+  it('store restore takes every name that store backups prints, just as it is printed, and the bare file name', async () => {
+    const a = mine();
+    const b = everybody();
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    const names = [...listed(), basename(a), basename(b)];
+    expect(names).toHaveLength(4);
+    for (const name of names) {
+      out = [];
+      answers = ['n'];
+      expect(await runStoreRestore([name], io()), name).toBe(EXIT_OK);
+      expect(said(), name).toContain(`to ${maskPath(name.includes('20261001') ? store : globalStorePath())}.\n`);
+      expect(said(), name).toContain(NOTHING_CHANGED);
+    }
+    expect(complained()).toBe('');
+  });
+
+  it('a bare file name that lies beside both places: refused, and both are named as the list names them', async () => {
+    const a = mine();
+    const b = put(join(dirname(globalStorePath()), basename(a)), storeText('everybody'));
+    expect(await runStoreRestore([basename(a), '--yes'], io())).toBe(EXIT_FAILED);
+    expect(complained()).toBe(`store restore: ${basename(a)} lies in more than one place, so name the one you mean: ${here(a)} or ${maskPath(b)}\n`);
+    expect(existsSync(store)).toBe(false);
+    expect(existsSync(globalStorePath())).toBe(false);
   });
 
   it('a backup beside the checkout\'s place goes back to that place; the screen names it and says that nothing stands there; no copy is made', async () => {
@@ -347,7 +406,7 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     const other = storeText('elsewhere');
     put(globalStorePath(), other);
     expect(runStoreBackups(io())).toBe(EXIT_OK);
-    expect(said()).toContain(maskPath(file));
+    expect(listed()).toEqual([here(file)]);
     expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
     expect(loadStore(store)).toMatchObject({ store: { defaultInstance: 'mine' } });
     expect(readFileSync(globalStorePath(), 'utf8')).toBe(other);
@@ -373,7 +432,7 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     expect(runStoreBackups(io())).toBe(EXIT_OK);
     expect(said()).toContain(maskPath(file));
     expect(said()).not.toContain('20261001T000000Z');
-    expect(said()).toContain('1 backup — no store stands beside it;');
+    expect(said()).toContain('1 backup — no store that can be read stands beside it;');
     expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
     expect(loadStore(named)).toMatchObject({ store: { defaultInstance: 'named' } });
     expect(existsSync(store)).toBe(false);
@@ -401,15 +460,16 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     chmodSync(closed, 0o000);
     undo.push(() => chmodSync(closed, 0o700));
     expect(runStoreBackups(io())).toBe(EXIT_OK);
-    expect(said()).toContain(maskPath(a));
+    expect(listed()).toEqual([here(a)]);
     expect(complained()).toBe(`store: ${maskPath(closed)} cannot be read (EACCES), so its backups are not listed\n`);
   });
 
-  it('a link that points nowhere at the store\'s place: the backups beside it are still listed', () => {
+  it('a link that points nowhere at the store\'s place: the backups beside it are still listed, and are not something to delete', () => {
     const a = mine();
     symlinkSync(join(base, 'gone', 'instances.json'), store, 'junction');
     expect(runStoreBackups(io())).toBe(EXIT_OK);
-    expect(said()).toContain(maskPath(a));
+    expect(listed()).toEqual([here(a)]);
+    expect(said()).not.toContain('delete the ones');
   });
 
   it('a .local that is itself a link to nowhere: the list says that it could not look, not that there are no backups', () => {
@@ -418,6 +478,59 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     expect(runStoreBackups(io())).toBe(EXIT_FAILED);
     expect(complained()).toBe(`store: ${maskPath(dirname(store))} cannot be read (ENOENT), so its backups are not listed\n`);
     expect(said()).toBe('');
+  });
+});
+
+// ── a store that is a link ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Somebody keeps the store on an encrypted volume and links `.local/instances.json` to it. Every write used to put its own file over the LINK: the
+// passwords stood on the local disk from then on, and the file on the volume stayed as it was, without a word.
+describe.skipIf(IS_WINDOWS)('ARC-09-C323 — a store that is a link stays a link (skipped on Windows: a link to a file needs a privilege there)', () => {
+  const was = storeText('first');
+  let real: string;
+  beforeEach(() => {
+    mkdirSync(join(base, 'volume'), { mode: 0o700 });
+    real = put(join(realpathSync(join(base, 'volume')), 'instances.json'), was);
+    symlinkSync(real, store);
+  });
+  const stillALink = (): void => {
+    expect(lstatSync(store).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(store)).toBe(real);
+    expect(folder(), 'something with a password lies beside the link').toEqual(['instances.json']);
+    expect(modeOf(real)).toBe(0o600);
+  };
+
+  it('store restore replaces the file that the link leads to, keeps the copy beside that file, and names it so that it can be given back', async () => {
+    const file = put(join(base, 'mine', 'instances.json.copy'), storeText('second'));
+    expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
+    stillALink();
+    expect(JSON.parse(readFileSync(real, 'utf8')).defaultInstance).toBe('second');
+    expect(copies(real)).toHaveLength(1);
+    const kept = join(dirname(real), copies(real)[0]!);
+    expect(readFileSync(kept, 'utf8')).toBe(was);
+    expect(said()).toContain(`is kept as ${kept};`);
+
+    out = [];
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    expect(listed()).toEqual([kept]);
+    expect(await runStoreRestore([listed()[0]!, '--yes'], io())).toBe(EXIT_OK);
+    stillALink();
+    expect(JSON.parse(readFileSync(real, 'utf8')).defaultInstance).toBe('first');
+  });
+
+  it('a backup that an earlier version left beside the link is still listed', () => {
+    const old = put(join(dirname(store), 'instances.json.bak-20261001T000000Z'), storeText('mine'));
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    expect(listed()).toEqual([here(old)]);
+  });
+
+  it('store migrate: the plan names the folder of the file, and the backup is there', async () => {
+    const chain = { migrations: [{ from: 1, to: 2, describe: 'nothing', up: (s: Readonly<migrations.VersionedStore>) => ({ ...s }) }], current: 2 };
+    expect(await runStoreMigrate(['--yes'], io(), chain)).toBe(EXIT_OK);
+    stillALink();
+    expect(JSON.parse(readFileSync(real, 'utf8')).version).toBe(2);
+    expect(copies(real)).toHaveLength(1);
+    expect(said()).toContain(`  backup: ${real}.bak-<timestamp> (0600)\n`);
+    expect(said()).toContain(`(backup ${join(dirname(real), copies(real)[0]!)})\n`);
   });
 });
 

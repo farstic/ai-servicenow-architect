@@ -25,7 +25,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -109,6 +109,7 @@ const WORDS = {
   notJson: `if ${CLI} store backups lists a backup, run ${CLI} store restore with its file name (only ${CLI} store migrate and store restore write backups, so there may be none) and run ${CLI} mode live again; if it lists none, move the file aside, which starts an empty store, and run ${CLI} mode live again`,
   cannotRead: `give this account read access: run chmod 600 ${REL} (from the checkout) as the account that owns the file, or ask that account or an administrator to change the owner or the mode, then run ${CLI} mode live again; a backup is not the fix`,
   cannotReadWindows: `give this account read access to the file, or ask the account that owns it or an administrator to do so, then run ${CLI} mode live again; a backup is not the fix`,
+  linkToNowhere: `it, or a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link, then run ${CLI} mode live again`,
   cannotReadOther: (errno) => `the system could not read it (${errno}), so it is not a permissions problem: look at what is at that path, move it aside, which starts an empty store, and run ${CLI} mode live again`,
   invalid: `run ${CLI} instance list, which names the field that is wrong, then correct it in the file, or restore a backup if ${CLI} store backups lists one (${CLI} store restore with its file name), or move the file aside, and run ${CLI} mode live again`,
 };
@@ -433,6 +434,22 @@ test('a folder at the path of the store is not a permissions problem: the read f
   assert.equal(viaWizard.detail, WORDS.detailWizard({ reason: 'cannot-read' }));
   if (!permission) for (const said of [viaFile, viaWizard]) assert.ok(!/chmod|chown|\bsudo\b/.test(JSON.stringify(said)), 'a chmod on a folder would do harm');
   assert.ok(statSync(join(root, REL)).isDirectory(), 'the folder is still there');
+});
+
+test('ARC-09-C323 — the store is a link to a drive that is not connected: the step says so, on the file path and before the wizard, and tells nobody to start an empty store', async (t) => {
+  const root = makeCheckout({}, t);
+  mkdirSync(join(root, '.local'), { recursive: true });
+  symlinkSync(join(root, 'not-connected', 'instances.json'), join(root, REL), 'junction');
+  const viaFile = await fromInstanceFile({ root, instanceFile: instanceFile(t), contract, line: () => {}, probeAuth: async () => ({ ok: true }) });
+  const viaWizard = await runB06(ctxFor(root, { isTTY: true, spawn: refuseToSpawn }));
+  assert.equal(viaFile.detail, WORDS.detailFile({ reason: 'cannot-read' }));
+  assert.equal(viaWizard.detail, WORDS.detailWizard({ reason: 'cannot-read' }));
+  for (const said of [viaFile, viaWizard]) {
+    assert.equal(said.status, 'fail');
+    assert.equal(said.remedy, WORDS.linkToNowhere);
+    assert.doesNotMatch(JSON.stringify(said), /chmod|chown|\bsudo\b|empty store/);
+  }
+  assert.ok(lstatSync(join(root, REL)).isSymbolicLink(), 'the link is still there');
 });
 
 test('ARC-09-C316 — no path of the installer that refuses a store prints no remedy: every planted class, by every entry, has one, and it is not "none recorded"', async (t) => {
