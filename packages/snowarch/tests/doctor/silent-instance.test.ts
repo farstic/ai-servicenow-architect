@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HANDSHAKE_TIMEOUT_MS, svInstances, svProbes, svStore } from '../../src/doctor/checks.js';
 import { makeProbes } from '../../src/doctor/probes-binding.js';
 import type { CheckContext, CheckResult } from '../../src/doctor/types.js';
+import { ServiceNowClient } from '../../src/servicenow/client.js';
 import { instanceManager } from '../../src/servicenow/instances.js';
 import { createAclTools, SYSTEM_SID } from '../../src/store/acl.js';
 import { instanceSchema } from '../../src/store/schema.js';
@@ -253,6 +254,24 @@ describe('ARC-09-C322 — what SV-04 says of an instance', () => {
     await probe({ onWaiting: (label) => { said.push(label); } });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(said).toEqual(['pdi']);
+  });
+});
+
+describe('ARC-09-C322 — an ordinary request, which is no probe', () => {
+  const client = () => new ServiceNowClient({ instanceUrl: 'https://dev12345.service-now.com', authMethod: 'basic', basic: { username: basic.username, password: basic.password } });
+
+  it('a large answer that arrives slowly is not cut off: its limit ends with the headers', async () => {
+    const rows = [{ sys_id: '0'.repeat(32), script: 'a long one' }];
+    net.answer = async (_url, signal) => ({
+      ...ok({}),
+      text: () => new Promise((done, reject) => {
+        setTimeout(() => done(JSON.stringify({ result: rows })), 45_000);
+        signal?.addEventListener('abort', () => reject(signal.reason));
+      }),
+    });
+    const answer = await within(client().queryRecords({ table: 'sys_script', limit: 1 }).then((r) => r.records, (e: Error) => e.message), 300_000);
+    expect(answer).toEqual({ value: rows, took: 45_000 });
+    expect(net.calls).toHaveLength(1);
   });
 });
 
