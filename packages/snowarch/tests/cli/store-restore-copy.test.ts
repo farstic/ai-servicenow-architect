@@ -470,6 +470,7 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     expect(runStoreBackups(io())).toBe(EXIT_OK);
     expect(listed()).toEqual([here(a)]);
     expect(said()).not.toContain('delete the ones');
+    expect(complained(), 'there may be more, where the link leads').toMatch(/gone cannot be read \(ENOENT\), so its backups are not listed\n$/);
   });
 
   it('a .local that is itself a link to nowhere: the list says that it could not look, not that there are no backups', () => {

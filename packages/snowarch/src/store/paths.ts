@@ -6,7 +6,7 @@
  * `node:path` and `node:os` only — no filesystem writes here, and no reads beyond two
  * questions: what stands at a path, and where a link at it leads.
  */
-import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 
@@ -71,8 +71,8 @@ export function standsAt(path: string): Standing {
  * The file that a write replaces (ARC-09-C323): the path itself, or what the link at it leads to.
  *
  * Somebody who keeps the store on an encrypted volume links `.local/instances.json` to it. A rename over the path put a local file with every password in
- * the place of the link, and the file on the volume stayed as it was. A link that leads nowhere is the system's error, thrown: a store that is not there
- * now is not written anew somewhere else.
+ * the place of the link, and the file on the volume stayed as it was. When only the file is gone, its place is still known, and a restore writes there. A
+ * link whose folder is away is the system's error, thrown: a store that is not there now is not written anew somewhere else.
  */
 export function realStorePath(path: string): string {
   try {
@@ -80,7 +80,29 @@ export function realStorePath(path: string): string {
   } catch {
     return path;   // nothing there, or nobody may look: the write itself says which
   }
-  return realpathSync(path);
+  try {
+    return realpathSync(path);
+  } catch (e) {
+    const file = namedByLink(path);
+    if (standsAt(dirname(file)).state === 'there' && standsAt(file).state === 'missing') return file;
+    throw e;
+  }
+}
+
+/**
+ * The file that the link at this path names, followed link by link, each from the folder where it really lies; the path itself when it is no link
+ * (ARC-09-C323). `realpath` has no answer once that file is gone, and that is when somebody looks for its copies.
+ */
+export function namedByLink(path: string): string {
+  let at = path;
+  for (let step = 0; step < 40; step += 1) {   // as many as the system follows; a circle ends here
+    try {
+      at = resolve(realpathSync(dirname(at)), readlinkSync(at));
+    } catch {
+      return at;
+    }
+  }
+  return at;
 }
 
 /** One place of the store, as the lookup and the status tool list it. */

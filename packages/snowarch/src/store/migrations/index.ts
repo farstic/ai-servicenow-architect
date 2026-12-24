@@ -34,7 +34,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { realAclTools, type AclTools } from '../acl.js';
 import { STORE_VERSION, type Store, type StoreError } from '../schema.js';
-import { errnoName, maskPath, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
+import { errnoName, maskPath, namedByLink, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
 import { saveStore, type StoreAclOutcome } from '../index.js';
 import type { StoreRefusalReason } from '../refusal.js';
 
@@ -382,12 +382,13 @@ export function migrateStore(path: string, {
 }
 
 /**
- * The files whose copies belong to the store at this path (ARC-09-C323): the one at the path, and the one that a link there leads to. The folder of the
- * second can hold the stores of several clients, so a copy is known by the name of its file and never by its folder alone.
+ * The files whose copies belong to the store at this path (ARC-09-C323): the one at the path, and the one that a link there leads to, whether that file is
+ * still there or not. The folder of the second can hold the stores of several clients, so a copy is known by the name of its file and never by its folder
+ * alone.
  */
 export function storeFiles(storePath: string): string[] {
-  let real = storePath;
-  try { real = realStorePath(storePath); } catch { /* the link leads nowhere */ }
+  let real: string;
+  try { real = realStorePath(storePath); } catch { real = namedByLink(storePath); }
   return [...new Set([storePath, real])];
 }
 
@@ -416,6 +417,9 @@ export interface RestoreResult {
   /** What the write did to the store's own permissions (`saveStore`); absent under `dryRun`. */
   acl?: StoreAclOutcome;
 }
+
+/** Nothing stands where a store at this path is written: a link whose file is gone, in a folder that is there, counts as nothing too. */
+const nothingAt = (storePath: string): boolean => { try { return standsAt(realStorePath(storePath)).state === 'missing'; } catch { return false; } };
 
 /**
  * Put a backup back, atomically and 0600, and keep what stood there (ARC-09-C323).
@@ -450,7 +454,7 @@ export function restoreBackup(storePath: string, backupPath: string,
     throw new StoreMigrationError('STORE_SCHEMA_INVALID', `${shown}: version must be a positive integer, so this is no store and cannot be restored`);
   }
 
-  const current = standsAt(storePath).state === 'missing' ? null : readStore(storePath);
+  const current = nothingAt(storePath) ? null : readStore(storePath);
   const result = { version, size: bytes.length, replaces: current !== null };
   if (dryRun) return result;
 
