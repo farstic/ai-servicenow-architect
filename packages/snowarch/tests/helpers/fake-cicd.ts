@@ -31,6 +31,7 @@ export interface CicdCall {
 
 export interface CicdAnswer {
   status: number;
+  /** Sent as JSON; a string is sent as it stands, for an answer that is no JSON (a web page). */
   body: unknown;
 }
 
@@ -219,7 +220,7 @@ export function fakeCicdModule(state: CicdState): Record<string, unknown> {
       const delay = delayTable ? state.db?.delayMs?.(method, delayTable) ?? 0 : 0;
       if (delay > 0) await new Promise((resolve) => { setTimeout(resolve, delay); });
       const answer = answerFor(state, method, u.pathname, query, body);
-      const text = JSON.stringify(answer.body);
+      const text = typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body);
       return {
         ok: answer.status >= 200 && answer.status < 300,
         status: answer.status,
