@@ -409,14 +409,14 @@ export async function fixCommand({ root, config, registry, options, env, home, n
     return { applied: [], report: first.report, checks: first.checks, skipped: true };
   }
   if (!yes) {
-    // Without a terminal `ask` is null: nobody can answer, so nobody is asked and the plan is all that is printed.
+    // `ask` is null where nobody can answer: then nobody is asked, and the plan ends with the way to apply it.
     if (ask) write(APPLY_QUESTION);
     const answer = ask ? await ask() : null;
     // Enter applies (principle 10: propose → review → apply); anything else, including a closed
     // stdin, is a no. A non-interactive caller that means yes says `--yes`.
     const said = String(answer ?? '').trim().toLowerCase();
     if (answer === null || !(said === '' || said === 'y' || said === 'yes')) {
-      write('nothing applied.');
+      write(ask ? 'nothing applied.' : 'nothing applied. Add --yes to apply this plan without a question.');
       return { applied: [], report: first.report, checks: first.checks, declined: true };
     }
   }
@@ -558,12 +558,14 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     // Under `--json`, stdout carries ONE thing: the object. The plan, the prompt and the per-fix
     // lines are prose, so they follow every other human line to stderr — a caller piping this into
     // `jq` must not have to strip them, and `JSON.parse(stdout)` is the assertion that proves it.
-    // ARC-09-C321: so they do when a person at a terminal sends stdout to a file. The question would wait in that file.
-    const outOfSight = Boolean(input?.isTTY) && !out.isTTY && flags.yes !== true;
-    const narrate = flags.json || outOfSight ? (text) => err.write(`${text}\n`) : write;
+    // ARC-09-C321: so they do when a person at a terminal sends stdout to a file and still sees stderr. The question would wait in that file.
+    const typing = Boolean(input?.isTTY);
+    const toErr = Boolean(flags.json) || (typing && !out.isTTY && Boolean(err.isTTY) && flags.yes !== true);
+    const narrate = toErr ? (text) => err.write(`${text}\n`) : write;
     // A plan a nobody can answer is a plan nobody asked for: without a TTY and without `--yes`,
-    // `--fix` prints what it would do and stops, which is the safe half of the interaction.
-    const interactive = Boolean(input?.isTTY) || Boolean(ask);
+    // `--fix` prints what it would do and stops, which is the safe half of the interaction. A question
+    // that goes to a file (`--fix > file 2>&1`) is one that nobody sees, so nobody can answer it either.
+    const interactive = Boolean(ask) || (typing && Boolean((toErr ? err : out).isTTY));
     const outcome = await fixCommand({
       root, config, registry, options: runOptions, env, home, now, write: narrate, platform,
       yes: flags.yes === true,
