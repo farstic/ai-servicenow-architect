@@ -61,8 +61,9 @@ async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }
   try {
     return await start(file, args, timeoutMs);
   } catch (error: any) {
-    // Not `error.message`: it is the command line, with the folder of the user's account in it.
-    const said = String(error.stderr || error.stdout || '').trim();
+    // Not `error.message`: it is the command line, with the folder of the user's account in it. Both streams: the SDK writes its
+    // errors to stdout, and a warning of Node on stderr must not take their place.
+    const said = [error.stdout, error.stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n');
     throw new ServiceNowError(`now-sdk error: ${said
       || (error.killed ? `it did not finish within ${timeoutMs / 1000} seconds` : `it ended with exit code ${error.code}`)}`, 'FLUENT_ERROR');
   }

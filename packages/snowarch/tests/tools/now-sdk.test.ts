@@ -127,6 +127,8 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
   it.each([
     ['what it wrote as errors', { stderr: 'no such topic', stdout: '', code: 1 }, 'now-sdk error: no such topic'],
     ['what it wrote, when it wrote no errors', { stderr: '', stdout: 'Build failed: 2 errors', code: 1 }, 'now-sdk error: Build failed: 2 errors'],
+    ['its own error beside a warning of Node', { stderr: '(node:1) Warning: old\n', stdout: '[now-sdk] ERROR: Build failed\n', code: 1 },
+      'now-sdk error: [now-sdk] ERROR: Build failed\n(node:1) Warning: old'],
     ['that it did not finish in time', { stderr: '', stdout: '', killed: true, code: null }, 'now-sdk error: it did not finish within 30 seconds'],
     ['its exit code, when it wrote nothing', { stderr: '', stdout: '', code: 3 }, 'now-sdk error: it ended with exit code 3'],
   ])('a run that fails says %s, and shows no path of this computer', async (_what, failure, message) => {
