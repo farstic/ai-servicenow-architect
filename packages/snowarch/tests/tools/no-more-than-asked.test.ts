@@ -138,6 +138,15 @@ describe('ARC-09-C334 — a copy does not run beside its original', () => {
     refused(await call('snow_deploy_artifact_clone', { ...args, active: 'true' }, source()), /active must be true or false/);
   });
 
+  it('the package and the display name of the original stay with it, so that a copy for another scope does not name two applications', async () => {
+    const packaged = { ...RULE, sys_package: { link: 'https://dev1.service-now.com/y', value: SCOPE }, sys_name: 'Set priority' };
+    for (const more of [{}, { target_scope: OTHER }]) {
+      const [{ data }] = (await call('snow_deploy_artifact_clone', { ...args, ...more }, source(packaged))).writes;
+      expect(Object.keys(data!).filter((field) => /^sys_(package|name)$/.test(field))).toEqual([]);
+      expect(data).toMatchObject({ name: 'Set priority (copy)', sys_scope: more.target_scope ?? SCOPE });
+    }
+  });
+
   it('a record that is not there is not copied', async () => {
     const { error, writes } = await call('snow_deploy_artifact_clone', args);
     expect(error?.code).toBe('NOT_FOUND');
