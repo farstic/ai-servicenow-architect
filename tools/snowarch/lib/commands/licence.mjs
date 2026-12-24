@@ -43,7 +43,7 @@ import {
   MANIFESTS_FROM, manifestFromArchive, readManifest, releaseTagOf, signManifest, signedRelease,
 } from '../licence/manifest.mjs';
 import {
-  allowedPhrase, bannerLine, heldList, licenceStatus, listStale, readListCache, REFUSED, renewalSentence,
+  allowedPhrase, bannerLine, heldList, licenceStatus, listStale, readListCache, REFUSED, renewalSentence, stateWords,
 } from '../licence/state.mjs';
 import { makePrivateDir } from '../private-dir.mjs';
 
@@ -210,7 +210,7 @@ function show({ log, root, keys, now, flags }) {
     return inForce(s);
   }
   log.step(bannerLine(s));
-  if (s.state === 'missing') log.step(`  no licence is installed at ${licencePath(root)}`);
+  if (s.state === 'missing') log.step(`  ${s.unreadable === undefined ? 'no licence is installed at' : `the licence ${stateWords(s)}:`} ${licencePath(root)}`);
   describe(log, s);
   log.step(listLine(s, now()));
   enforcementLines(log, s);

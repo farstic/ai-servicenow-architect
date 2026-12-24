@@ -28,7 +28,7 @@ import { PRODUCT_KEYS } from './keys.js';
 import { ensureIntegrity, type Ensured } from './integrity.js';
 import { refreshList, LIVE_BUDGET_MS, type RefreshResult } from './refresh.js';
 import {
-  daysLeftPhrase, licenceLine, licenceStatus, projectRoot, readLicenceText, REFUSED, type CheckoutStatus,
+  daysLeftPhrase, licenceLine, licenceStatus, projectRoot, readLicenceText, REFUSED, stateWords, type CheckoutStatus,
 } from './state.js';
 
 interface Options {
@@ -71,7 +71,7 @@ export function assertLicensed(): void {
   const s = currentLicence();
   const { remedy } = remedyFor('LICENCE_NOT_VALID', spell());
   if (REFUSED.includes(s.state)) {
-    throw new ServiceNowError(`licence ${s.state}${s.signatureValid ? ` (${s.id})` : ''} — no tool runs without a valid `
+    throw new ServiceNowError(`licence ${stateWords(s)}${s.signatureValid ? ` (${s.id})` : ''} — no tool runs without a valid `
       + `licence. ${remedy}`, 'LICENCE_NOT_VALID');
   }
   if (s.scope === 'design-only') {
@@ -84,7 +84,7 @@ export function assertLicensed(): void {
 function noticeWhy(s: CheckoutStatus): string | null {
   if (s.state === 'ok') return s.scope === 'design-only' ? `licence ${s.id} covers design-only; live needs a live-scope licence` : null;
   if (s.state === 'expiring') return daysLeftPhrase(s.daysLeft as number);
-  if (s.state === 'missing') return 'this checkout has no licence';
+  if (s.state === 'missing') return s.unreadable === undefined ? 'this checkout has no licence' : 'the licence file is out of reach';
   return s.reason;
 }
 

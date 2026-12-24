@@ -40,16 +40,18 @@ import { cliSpelling } from '../cli/tty.js';
  * instances, they are in the file, and the remedy is one command that the generic sentence does not
  * name. A schema `configError` therefore speaks for itself — its own code, its own message — and
  * everything else keeps the sentence it always had.
+ *
+ * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
+ * several, so it names the command that prints the one for the case.
  */
-export const SCHEMA_CONFIG_ERRORS = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER'] as const;
+export const STORE_ERRORS_THAT_SPEAK = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER', 'STORE_UNREADABLE'] as const;
 
 export function unconfiguredRefusal(configErrors: readonly { code: string; message: string }[]):
 { code: ErrorCodeName; message: string } {
-  const schema = configErrors.find((e) =>
-    (SCHEMA_CONFIG_ERRORS as readonly string[]).includes(e.code));
-  return schema
-    ? { code: schema.code as ErrorCodeName, message: schema.message }
-    : { code: 'NO_INSTANCE_CONFIGURED', message: NO_INSTANCE_MESSAGE(cliSpelling()) };
+  const own = configErrors.find((e) => (STORE_ERRORS_THAT_SPEAK as readonly string[]).includes(e.code));
+  if (!own) return { code: 'NO_INSTANCE_CONFIGURED', message: NO_INSTANCE_MESSAGE(cliSpelling()) };
+  const more = own.code === 'STORE_UNREADABLE' ? ` — run ${cliSpelling()} instance list in a terminal: it says what to do` : '';
+  return { code: own.code as ErrorCodeName, message: `${own.message}${more}` };
 }
 
 /** Set by the server so the status tool can report the real number without importing it. */

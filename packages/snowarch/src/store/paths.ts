@@ -3,8 +3,8 @@
 /**
  * Where the store lives, and how to talk about it in a log.
  *
- * `node:path` and `node:os` only — no filesystem writes here, and no reads beyond the
- * one question the precedence needs: what stands at a path.
+ * `node:path` and `node:os` only — no filesystem writes here, and no reads beyond two
+ * questions: what stands at a path, and where a link at it leads.
  */
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
@@ -65,6 +65,22 @@ export function standsAt(path: string): Standing {
     }
     return at === path ? { state: 'there' } : { state: 'missing' };
   }
+}
+
+/**
+ * The file that a write replaces (ARC-09-C323): the path itself, or what the link at it leads to.
+ *
+ * Somebody who keeps the store on an encrypted volume links `.local/instances.json` to it. A rename over the path put a local file with every password in
+ * the place of the link, and the file on the volume stayed as it was. A link that leads nowhere is the system's error, thrown: a store that is not there
+ * now is not written anew somewhere else.
+ */
+export function realStorePath(path: string): string {
+  try {
+    if (!lstatSync(path).isSymbolicLink()) return path;
+  } catch {
+    return path;   // nothing there, or nobody may look: the write itself says which
+  }
+  return realpathSync(path);
 }
 
 /** One place of the store, as the lookup and the status tool list it. */
@@ -199,6 +215,15 @@ export function maskPath(p: string, { sepChar = sep }: { sepChar?: string } = {}
     break;
   }
   return out;
+}
+
+/**
+ * A file beside the store, as the reader can give it back to a command (ARC-09-C323): from the checkout, `.local/instances.json.bak-…`. The `<checkout>/…` of
+ * `maskPath` is for prose: to a shell it is a redirection, and to a command no path.
+ */
+export function pathToGiveBack(path: string): string {
+  const rest = underPrefix(path, envPath('CLAUDE_PROJECT_DIR') ?? process.cwd());
+  return rest ? rest.replace(/^[\\/]+/, '') : maskPath(path);
 }
 
 /**

@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path';
 
 import { realAclTools, type AclTools } from '../acl.js';
 import { STORE_VERSION, type Store, type StoreError } from '../schema.js';
-import { errnoName, maskPath, standsAt } from '../paths.js';
+import { errnoName, maskPath, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
 import { saveStore, type StoreAclOutcome } from '../index.js';
 import type { StoreRefusalReason } from '../refusal.js';
 
@@ -203,7 +203,13 @@ interface StoreCopy { path: string; open?: string }
 function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclTools): StoreCopy {
   const refused = (e: unknown): StoreWriteError =>
     new StoreWriteError(`a copy of the store could not be written beside it (${errnoName(e)}), so nothing was changed`);
-  const first = join(dirname(storePath), backupName(now()));
+  let first: string;
+  try {
+    // Beside the file itself when the store is a link: a copy beside the link would bring the passwords to the disk they are kept away from.
+    first = join(dirname(realStorePath(storePath)), backupName(now()));
+  } catch (e) {
+    throw refused(e);
+  }
   for (let n = 1; ; n += 1) {
     const path = n === 1 ? first : `${first}-${n}`;
     let fd: number;
@@ -232,13 +238,28 @@ function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclToo
   }
 }
 
-/** Write the store after its copy was made; a write that fails says where the copy is, because the store may or may not have been replaced by then. */
-function replaceStore(path: string, store: unknown, acl: AclTools, copy: StoreCopy | null): StoreAclOutcome {
+/** What Windows answers to a rename over a file that another program has open. */
+const IN_USE: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const holds = (path: string, bytes: Buffer): boolean => { try { return readFileSync(path).equals(bytes); } catch { return false; } };
+const removed = (path: string): boolean => { try { rmSync(path); return true; } catch { return false; } };
+
+/**
+ * Write the store after its copy was made. `was` is what stood there, or null.
+ *
+ * A write that fails looks at the store before it speaks (ARC-09-C323). Nearly always nothing was replaced: then the copy that this run made says what the
+ * store says, so it goes again, and no try leaves one more set of the passwords. Else, or when nobody can tell, the copy stays and is named.
+ */
+function replaceStore(path: string, store: unknown, acl: AclTools, was: Buffer | null, copy: StoreCopy | null): StoreAclOutcome {
   try {
     return saveStore(path, store as Store, { acl }).acl;
   } catch (e) {
-    throw new StoreWriteError(`the store could not be written (${errnoName(e)})`
-      + `${copy ? `; the store that was there is kept as ${maskPath(copy.path)}` : ''}`);
+    const code = errnoName(e);
+    const failed = `the store could not be written (${code})`;
+    if (was !== null && holds(path, was) && (copy === null || removed(copy.path))) {
+      throw new StoreWriteError(`${failed} and is as it was${acl.platform === 'win32' && IN_USE.has(code)
+        ? ': most likely another program has it open. Close that program, then run this again' : ''}`);
+    }
+    throw new StoreWriteError(`${failed}${copy ? `; the store that was there is kept as ${pathToGiveBack(copy.path)}` : ''}`);
   }
 }
 
@@ -354,18 +375,25 @@ export function migrateStore(path: string, {
       `a migration changed credential data and was refused: ${changed.join('; ')}`);
   }
 
-  const written = replaceStore(path, state, acl, copy);
+  const written = replaceStore(path, state, acl, bytes, copy);
   return { migrated: true, from, to: current, steps, acl: written,
     ...(copy ? { backup: copy.path, ...(copy.open === undefined ? {} : { backupOpen: copy.open }) } : {}) };
 }
 
-/** `instances.json.bak-*` beside the store, newest first. A folder that cannot be looked at throws: "no backups" is not what is known of it. */
+/** The folder where the backups of this store are made: beside the file itself when the store is a link that leads somewhere. */
+export function backupFolder(storePath: string): string {
+  try { return dirname(realStorePath(storePath)); } catch { return dirname(storePath); }
+}
+
+/**
+ * `instances.json.bak-*` beside the store, newest first. A folder that cannot be looked at throws: "no backups" is not what is known of it. For a store that is
+ * a link both folders are read: versions before ARC-09-C323 left their backups beside the link.
+ */
 export function listBackups(storePath: string): { path: string; size: number; at: Date }[] {
-  const dir = dirname(storePath);
-  if (standsAt(dir).state === 'missing') return [];
-  return readdirSync(dir)
-    .filter((f) => f.startsWith('instances.json.bak-'))
-    .map((f) => {
+  return [...new Set([dirname(storePath), backupFolder(storePath)])]
+    .flatMap((dir) => (standsAt(dir).state === 'missing' ? [] : readdirSync(dir).map((f) => ({ dir, f }))))
+    .filter(({ f }) => f.startsWith('instances.json.bak-'))
+    .map(({ dir, f }) => {
       const p = join(dir, f);
       const s = statSync(p);
       return { path: p, size: s.size, at: s.mtime };
@@ -425,6 +453,6 @@ export function restoreBackup(storePath: string, backupPath: string,
   if (dryRun) return result;
 
   const copy = current === null ? null : keepCopy(storePath, current, now, acl);
-  const written = replaceStore(storePath, raw, acl, copy);
+  const written = replaceStore(storePath, raw, acl, current, copy);
   return { ...result, acl: written, ...(copy ? { kept: copy.path, ...(copy.open === undefined ? {} : { keptOpen: copy.open }) } : {}) };
 }

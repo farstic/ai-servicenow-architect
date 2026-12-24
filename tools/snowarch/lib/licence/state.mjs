@@ -18,14 +18,16 @@
  * notice print. It lives in `line.mjs`, a leaf the pure status panel can import, and is re-exported
  * here for every caller that already reads the state.
  */
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { checkLicence, readList } from './core.mjs';
 import { PRODUCT_KEYS } from './keys.mjs';
 import { licencePath, revocationsPath } from '../local-paths.mjs';
 
-export { bannerLine, daysLeftPhrase, renewalSentence } from './line.mjs';
+import { stateWords } from './line.mjs';
+
+export { bannerLine, daysLeftPhrase, renewalSentence, stateWords } from './line.mjs';
 
 /**
  * ARC-11-C6 step 4b — the states enforcement refuses, the commands that run without a licence and the decision are
@@ -36,6 +38,8 @@ export { bannerLine, daysLeftPhrase, renewalSentence } from './line.mjs';
  */
 import { allowedCommand, CLI_ALLOWED, CLI_ALLOWED_FORMS, REFUSED, refusesCommand }
   from '../../../../packages/snowarch/dist/licence/gate.js';
+// ARC-09-C323 — what stands at a path is one question with one answer, the package's: that module imports Node's own modules and nothing else.
+import { errnoName, standsAt } from '../../../../packages/snowarch/dist/store/paths.js';
 import { makePrivateDir } from '../private-dir.mjs';
 
 export { allowedCommand, CLI_ALLOWED, CLI_ALLOWED_FORMS, REFUSED, refusesCommand };
@@ -62,11 +66,22 @@ export const REMEDY = (cli) => `Run ${cli} licence check to see why, then instal
  */
 export const SKIP_NOTE = (spell) => `${REMEDY(spell.cli)}. Once a valid licence is in place, run ${spell.bootstrap} again: it runs this step`;
 
-/** The installed licence's text, or `null` when there is none. */
-export function readLicenceText(root) {
+/**
+ * What is at the licence's place (ARC-09-C323): its text, or nothing, or something that cannot be read, with the system's code. The third was told as the
+ * second: with the whole `.local` on a drive that was not connected, every command said "licence missing" to somebody who has one. ONLY WORDS HANG ON
+ * IT: without a text the verdict is `missing`, so what is refused, the exit code and what runs without a licence are as they were. The server's copy is
+ * `packages/snowarch/src/licence/state.ts`, and the parity test holds the two.
+ */
+export function readLicence(root) {
   const path = licencePath(root);
-  try { return existsSync(path) ? readFileSync(path, 'utf8') : null; } catch { return null; }
+  const at = standsAt(path);
+  if (at.state === 'missing') return { text: null };
+  if (at.state === 'unreachable') return { text: null, unreadable: at.errno };
+  try { return { text: readFileSync(path, 'utf8') }; } catch (e) { return { text: null, unreadable: errnoName(e) }; }
 }
+
+/** The installed licence's text, or `null` when there is none that can be read. */
+export const readLicenceText = (root) => readLicence(root).text;
 
 /** The cache, or `null`. A malformed file is an absent one — the hook reads this, and must never crash. */
 export function readListCache(root) {
@@ -111,8 +126,10 @@ export function listStale(cache, now = new Date(), afterMs = LIST_REFRESH_MS) {
 export function licenceStatus(root, { keys = PRODUCT_KEYS, now = new Date() } = {}) {
   const cache = readListCache(root);
   const list = heldList(cache, keys);
-  const status = checkLicence(readLicenceText(root), { keys, list, now });
-  return { ...status, enforced: true, list: list ? { version: list.version, checkedAt: cache.checkedAt } : null };
+  const { text, unreadable } = readLicence(root);
+  const status = checkLicence(text, { keys, list, now });
+  return { ...status, ...(unreadable === undefined ? {} : { unreadable, reason: `.local/licence.json cannot be read (${unreadable})` }),
+    enforced: true, list: list ? { version: list.version, checkedAt: cache.checkedAt } : null };
 }
 
 /**
@@ -137,7 +154,7 @@ export function allowedPhrase({ allowed = CLI_ALLOWED, forms = CLI_ALLOWED_FORMS
 
 /** What a refused command prints: the state, why it was refused, and the remedy. */
 export const refusalLines = (name, s, cli) => [
-  `snowarch ${name}: licence ${s.state}${s.signatureValid ? ` (${s.id})` : ''} — this command does not run `
+  `snowarch ${name}: licence ${stateWords(s)}${s.signatureValid ? ` (${s.id})` : ''} — this command does not run `
     + 'without a valid licence',
   REMEDY(cli),
 ];

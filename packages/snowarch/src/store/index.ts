@@ -6,13 +6,13 @@
  */
 import {
   chmodSync, closeSync, existsSync, fsyncSync, openSync, readFileSync,
-  renameSync, rmSync, statSync, writeSync,
+  renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isProductFolder, makePrivateDir, realAclTools, type AclTools, type EnsureResult, type Exposure } from './acl.js';
 import { parseStore, STORE_VERSION, type Store, type StoreError } from './schema.js';
-import { errnoName, maskPath, shellRemedy, standsAt } from './paths.js';
+import { errnoName, maskPath, realStorePath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
 
 export * from './paths.js';
@@ -254,8 +254,10 @@ const worst = (a: StoreAclOutcome, b: StoreAclOutcome): StoreAclOutcome => (SEVE
 const fromEnsure = (e: EnsureResult): StoreAclOutcome => (e.state === 'locked' ? { state: 'locked', was: e.was }
   : e.state === 'failed' ? { state: 'failed', reason: e.reason } : { state: 'private' });
 
-export function saveStore(path: string, store: Store, options: SaveStoreOptions = {}): SaveStoreResult {
+export function saveStore(at: string, store: Store, options: SaveStoreOptions = {}): SaveStoreResult {
   const acl = options.acl ?? realAclTools();
+  // A store that is a link stays a link: from here on, the path is the file that it leads to (ARC-09-C323).
+  const path = realStorePath(at);
   const dir = dirname(path);
   const win = acl.platform === 'win32';
   const fileExisted = existsSync(path);
@@ -271,15 +273,16 @@ export function saveStore(path: string, store: Store, options: SaveStoreOptions 
   const tmp = join(dir, `.instances.json.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
   const fd = openSync(tmp, 'wx', 0o600);
   try {
-    writeSync(fd, `${JSON.stringify(store, null, 2)}\n`);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
+    try {
+      writeFileSync(fd, `${JSON.stringify(store, null, 2)}\n`);   // all of it: one `writeSync` may take a part of the bytes and say so in a number
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, path);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    // It holds every password: whatever failed, a full disk above all, it does not stay behind (ARC-09-C323).
+    try { rmSync(tmp, { force: true }); } catch { /* what failed first is what is said */ }
     throw e;
   }
   if (!isWindows) chmodSync(path, 0o600);

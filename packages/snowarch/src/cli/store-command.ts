@@ -16,20 +16,20 @@
  * one into `process.exit`, so the whole surface is testable twice in one process.
  */
 import { realpathSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { cliSpelling, needCli, promptLine } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
 import type { AclTools } from '../store/acl.js';
-import type { StoreAclOutcome } from '../store/index.js';
+import { loadStore, type StoreAclOutcome } from '../store/index.js';
 import {
-  accessClause, errnoName, maskPath, projectStorePath, resolveStorePath, standsAt, type StoreCandidate, type StoreResolution,
+  accessClause, errnoName, maskPath, pathToGiveBack, projectStorePath, resolveStorePath, standsAt, type StoreCandidate, type StoreResolution,
 } from '../store/paths.js';
 import { storeRefusalLine2 } from '../store/refusal.js';
 import { STORE_SUB_COMMANDS, storeSubCommandLines, storeSubCommandList,
   type StoreSubCommand } from './help-tables.js';
 import {
-  CURRENT_SCHEMA_VERSION, StoreMigrationError, StoreWriteError, listBackups, migrateStore, restoreBackup,
+  CURRENT_SCHEMA_VERSION, StoreMigrationError, StoreWriteError, backupFolder, listBackups, migrateStore, restoreBackup,
   type Migration,
 } from '../store/migrations/index.js';
 
@@ -168,7 +168,7 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
     `Store schema v${plan.from} → v${plan.to} · ${plan.steps.length} migration`
       + `${plan.steps.length === 1 ? '' : 's'}:`,
     ...plan.steps.map((s) => `  ${s}`),
-    `  backup: ${maskPath(path)}.bak-<timestamp> (0600)`,
+    `  backup: ${maskPath(join(backupFolder(path), 'instances.json'))}.bak-<timestamp> (0600)`,
     '  credentials: untouched',
     '',
   ].join('\n'));
@@ -185,7 +185,7 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
   try {
     const result = migrateStore(path, { ...chain, ...(io.acl ? { acl: io.acl } : {}), cli });
     io.write(`store: migrated schema v${result.from} → v${result.to}`
-      + `${result.backup ? ` (backup ${maskPath(result.backup)})` : ''}\n`);
+      + `${result.backup ? ` (backup ${pathToGiveBack(result.backup)})` : ''}\n`);
     sayWhatIsOpen(io, path, result.backupOpen, result.acl);
     return EXIT_OK;
   } catch (e) {
@@ -201,6 +201,23 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
 const lookedAt = (res: StoreResolution): StoreCandidate[] =>
   (res.path === null ? res.candidates : res.candidates.slice(0, res.candidates.findIndex((c) => c.path === res.path) + 1));
 
+/** The backups beside each of these places, with the place. A folder that cannot be read is told to `unread`, and does not hide what lies beside the other. */
+const backupsBeside = (places: readonly StoreCandidate[], unread: (dir: string, e: unknown) => void = () => {}) =>
+  places.flatMap(({ path: place }) => {
+    try {
+      return listBackups(place).map((b) => ({ ...b, place }));
+    } catch (e) {
+      unread(dirname(place), e);
+      return [];
+    }
+  });
+
+/** Does a store stand here that a reader could still use? One at the wrong mode, or of another schema, is there and is whole. */
+const canBeRead = (path: string): boolean => {
+  const loaded = loadStore(path);
+  return 'store' in loaded || !['STORE_NOT_FOUND', 'STORE_UNREADABLE', 'STORE_SCHEMA_INVALID'].includes(loaded.error.code);
+};
+
 /**
  * The backups, newest first: beside the store, and beside each place where one was looked for before it was found. A store that is gone is the
  * moment the backups are for, and the command used to answer it with "run instance add first".
@@ -209,15 +226,9 @@ export function runStoreBackups(io: StoreIo = defaultStoreIo()): number {
   const cli = cliSpelling(io.platform ?? process.platform, io.env ?? process.env);
   const res = resolveStorePath();
   let unread = 0;
-  const backups = lookedAt(res).flatMap(({ path }) => {
-    try {
-      return listBackups(path);
-    } catch (e) {
-      // One folder that cannot be read does not hide what lies beside the other.
-      unread += 1;
-      io.error(`store: ${maskPath(dirname(path))} cannot be read (${errnoName(e)}), so its backups are not listed\n`);
-      return [];
-    }
+  const backups = backupsBeside(lookedAt(res), (dir, e) => {
+    unread += 1;
+    io.error(`store: ${maskPath(dir)} cannot be read (${errnoName(e)}), so its backups are not listed\n`);
   }).sort((a, b) => b.at.getTime() - a.at.getTime());
   if (backups.length === 0) {
     if (unread > 0) return EXIT_FAILED;
@@ -226,14 +237,27 @@ export function runStoreBackups(io: StoreIo = defaultStoreIo()): number {
     return EXIT_OK;
   }
   for (const b of backups) {
-    io.write(`${b.at.toISOString()}  ${String(b.size).padStart(7)} B  ${maskPath(b.path)}\n`);
+    io.write(`${b.at.toISOString()}  ${String(b.size).padStart(7)} B  ${pathToGiveBack(b.path)}\n`);
   }
   const count = `${backups.length} backup${backups.length === 1 ? '' : 's'}`;
-  io.write(lookedAt(res).every((c) => !c.exists && c.unreachable === undefined)
-    // The last copies of a store that is gone: nobody is told to delete them.
-    ? `\n${count} — no store stands beside ${backups.length === 1 ? 'it' : 'them'}; ${cli} store restore with a file name puts one back\n`
+  // Beside how many of them is there no store that can be read? Those are the last copies of one, and nobody is told to delete them, whatever stands elsewhere.
+  const last = backups.filter((b) => !canBeRead(b.place)).length;
+  const beside = last < backups.length ? `${last} of them` : last === 1 ? 'it' : 'them';
+  io.write(last > 0
+    ? `\n${count} — no store that can be read stands beside ${beside}; ${cli} store restore with a file name puts one back\n`
     : `\n${count} — never pruned automatically; delete the ones you no longer want\n`);
   return EXIT_OK;
+}
+
+/**
+ * The file that the argument of `store restore` names (ARC-09-C323): a path, as every command takes it, or a name from the list, as `store backups` prints it
+ * or the bare file name. The list's names begin with `.local`, which is a path only in the checkout, or with `~`, which PowerShell hands on as it is.
+ */
+function namedBackup(given: string): { file: string } | { several: string[] } {
+  if (standsAt(given).state !== 'missing') return { file: given };
+  const all = backupsBeside(lookedAt(resolveStorePath()));
+  const same = all.filter((b) => pathToGiveBack(b.path) === given || basename(b.path) === given);
+  return same.length > 1 ? { several: same.map((b) => pathToGiveBack(b.path)) } : { file: same[0]?.path ?? given };
 }
 
 /** Are these two the same folder, however each is spelled? No, when one of them is not there. */
@@ -275,11 +299,17 @@ export async function runStoreRestore(argv: readonly string[], io: StoreIo = def
 Promise<number> {
   const platform = io.platform ?? process.platform;
   const cli = cliSpelling(platform, io.env ?? process.env);
-  const file = argv.find((a) => !a.startsWith('--'));
-  if (!file) {
+  const given = argv.find((a) => !a.startsWith('--'));
+  if (!given) {
     io.error(`store restore: name a backup file (${cli} store backups lists them)\n`);
     return EXIT_USAGE;
   }
+  const named = namedBackup(given);
+  if ('several' in named) {
+    io.error(`store restore: ${given} lies in more than one place, so name the one you mean: ${named.several.join(' or ')}\n`);
+    return EXIT_FAILED;
+  }
+  const { file } = named;
   if (standsAt(file).state === 'missing') {
     io.error(`store restore: ${maskPath(file)} is not there\n`);
     return EXIT_FAILED;
@@ -298,14 +328,14 @@ Promise<number> {
   } catch (e) {
     return refused(e);
   }
-  io.write(`${restorePlan(maskPath(file), plan.size, maskPath(path), plan.replaces)}\n`);
+  io.write(`${restorePlan(pathToGiveBack(file), plan.size, maskPath(path), plan.replaces)}\n`);
   if (!argv.includes('--yes') && !(await confirm(io, 'Proceed?'))) {
     io.write(`${NOTHING_CHANGED}\n`);
     return EXIT_OK;
   }
   try {
     const { version, kept, keptOpen, acl } = restoreBackup(path, file, io.acl ? { acl: io.acl } : {});
-    io.write(restoreDone(version, maskPath(file), kept === undefined ? undefined : maskPath(kept)));
+    io.write(restoreDone(version, pathToGiveBack(file), kept === undefined ? undefined : pathToGiveBack(kept)));
     sayWhatIsOpen(io, path, keptOpen, acl);
     // Restoring a backup can legitimately put an OLDER schema back — that is what a rescue is —
     // so the next step is named rather than left to be discovered on the next server start.
