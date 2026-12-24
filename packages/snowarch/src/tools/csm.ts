@@ -150,11 +150,12 @@ export function csmToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_csm_csm_case_sla_read',
-      description: 'Get SLA details and remaining time for a CSM case',
+      description: 'Get the SLAs of a CSM case (task_sla), the newest first: stage, breach and remaining time',
       inputSchema: {
         type: 'object',
         properties: {
           case_sysid: { type: 'string', description: 'sys_id of the CSM case' },
+          limit: { type: 'number', description: 'Max records (default 10)' },
         },
         required: ['case_sysid'],
       },
@@ -261,7 +262,7 @@ export async function dispatchCsmAction(
     }
     case 'snow_csm_csm_case_sla_read': {
       if (!args.case_sysid) throw new ServiceNowError('case_sysid is required', 'INVALID_REQUEST');
-      return await client.queryRecords({ table: 'task_sla', query: `task=${args.case_sysid}`, limit: 10 });
+      return await client.queryRecords({ table: 'task_sla', query: `task=${args.case_sysid}`, orderBy: '-sys_created_on', limit: args.limit ?? 10 });
     }
     case 'snow_csm_csm_products_index': {
       const q = args.query ? `nameCONTAINS${args.query}` : '';

@@ -175,11 +175,12 @@ export function hrsdToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_hr_hr_case_activity_read',
-      description: 'Get the full activity log and journal entries for an HR case',
+      description: 'Get the journal entries (comments and work notes) of an HR case, the newest first',
       inputSchema: {
         type: 'object',
         properties: {
           hr_case_sysid: { type: 'string', description: 'sys_id of the HR case' },
+          limit: { type: 'number', description: 'Max entries (default 100)' },
         },
         required: ['hr_case_sysid'],
       },
@@ -352,7 +353,7 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_case_activity_read': {
       if (!args.hr_case_sysid) throw new ServiceNowError('hr_case_sysid is required', 'INVALID_REQUEST');
-      return await client.queryRecords({ table: 'sys_journal_field', query: `element_id=${args.hr_case_sysid}`, limit: 100 });
+      return await client.queryRecords({ table: 'sys_journal_field', query: `element_id=${args.hr_case_sysid}`, orderBy: '-sys_created_on', limit: args.limit ?? 100 });
     }
     case 'snow_hr_onboarding_case_add': {
       requireWrite();
