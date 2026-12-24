@@ -23,6 +23,8 @@ export interface DoctorOptions {
   probes?: Probes;
   /** The SDK resolver, injected in tests so no cell spawns `npm root -g` (ARC-08-S04). */
   fluent?: () => { installed: boolean; where?: string; version?: string };
+  /** ARC-09-C322 — told the label of an instance that has not answered for ten seconds; the server package prints nothing itself. */
+  onWaiting?: (label: string) => void;
   /** Reserved for ARC-08's merged report; only `server` exists today. */
   section?: 'server';
   /**
@@ -56,6 +58,7 @@ export async function runServerDoctor(opts: DoctorOptions = {}): Promise<DoctorR
     env,
     probes: opts.probes ?? (configured ? makeProbes({ platform, env }) : stubProbesFor({ platform, env })),
     ...(opts.fluent ? { fluent: opts.fluent } : {}),
+    ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}),
   };
 
   const checks: CheckResult[] = [];

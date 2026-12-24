@@ -14,7 +14,7 @@
  * comparing two runs could not tell which changes were theirs.
  */
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
-import { probeAll } from '../servicenow/probes.js';
+import { probeAll, toLastProbe } from '../servicenow/probes.js';
 import { withLogLevel } from '../utils/logging.js';
 import type { ProbeClient, ProbeAll } from '../servicenow/probes.js';
 import type { StoreInstance } from '../store/schema.js';
@@ -91,7 +91,10 @@ export function makeProbes(deps: ProbeBindingDeps = {}): Probes {
       const status = statusOf(result);
       const detail = `${label}: ${describeProbes(result)}`;
       const data = { label, auth: result.auth.status,
-        capabilities: Object.fromEntries(result.capabilities.map((c) => [c.flag, c.status])) };
+        capabilities: Object.fromEntries(result.capabilities.map((c) => [c.flag, c.status])),
+        // ARC-09-C322 — the same answer in the store's shape, statuses only. The doctor writes nothing; B08 stores it for an instance that did not answer,
+        // in place of asking that instance once more.
+        lastProbe: toLastProbe(result) };
       // A CODE beats a hint: `OAUTH_ROPC_DISABLED` has a remedy in the contract, and the registry's
       // is the one `docs/TROUBLESHOOTING.md` prints. Never both — the runner refuses a result that
       // carries a code and a remedy, because that is two answers to one question.

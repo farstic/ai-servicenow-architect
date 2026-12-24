@@ -36,6 +36,7 @@
  * @property {boolean} network        contacts the network; skipped by `--no-network`
  * @property {boolean} spawns         spawns a child other than `git` — never in `--quick`
  * @property {boolean} fixable        `--fix` (ARC-08-S06) can repair it
+ * @property {number} [budgetMs]      how long the runner waits for it, when neither of the runner's two budgets fits
  * @property {(ctx: object) => Promise<CheckResult>} run
  */
 
@@ -84,6 +85,10 @@ export function defineCheck(check) {
   }
   if (check?.offline === true && check?.network !== true) {
     problems.push('offline is only meaningful on a network check — a non-network check always runs');
+  }
+  // ARC-09-C322 — OPTIONAL too: the time a check needs when the runner's two do not fit it. The server's checks name one, because they share one run.
+  if (check?.budgetMs !== undefined && !(Number.isInteger(check.budgetMs) && check.budgetMs > 0)) {
+    problems.push('budgetMs, when declared, must be a whole number of milliseconds');
   }
   if (typeof check?.run !== 'function') problems.push('run must be a function');
   // A server id in the engine's registry, or the reverse, is a re-home nobody meant: the section

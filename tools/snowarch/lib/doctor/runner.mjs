@@ -72,8 +72,11 @@ export function planRun(checks, { quick = false, noNetwork = false, sections = n
   return { selected, skipped };
 }
 
-/** The budget a check gets: its network one when it declares `network`, else the default (the tests read it, and the architecture page quotes both). */
-export const timeoutFor = (check) => (check.network ? NETWORK_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+/**
+ * The budget a check gets: its own when it names one (ARC-09-C322: the server's checks), else its network one when it declares `network`, else the default
+ * (the tests read it, and the architecture page quotes them).
+ */
+export const timeoutFor = (check) => check.budgetMs ?? (check.network ? NETWORK_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
 
 /** What a check that hangs is reported as, built from its budget so that the sentence and the budget cannot disagree ("timed out after 25 s"). */
 export const timedOutText = (budgetMs) => `timed out after ${Math.round(budgetMs / 1000)} s`;
@@ -113,6 +116,13 @@ async function runOne(check, ctx, now, budgetFor = timeoutFor) {
 }
 
 /**
+ * ARC-09-C322 — the codes whose sentence stays true with the instance's LABEL where it says `<host>`: "no answer from `pdi` in time". The check knows the
+ * label, and the placeholder reached the reader as it stands. The label and not the address, because the report is cached and an address may not be. Not in
+ * the sentence of a name that does not resolve: there it is the address that is wrong, never the label.
+ */
+export const LABEL_FOR_HOST = Object.freeze(['CONNECTION_REFUSED', 'CONNECTION_TIMEOUT']);
+
+/**
  * Fill `remedy`/`command` from the contract when the check named a `code`.
  *
  * `docs/TROUBLESHOOTING.md` is generated from the same entries, so a doctor's remedy and the
@@ -135,9 +145,10 @@ export function applyContractRemedy(result, contract, spell) {
   }
   const entry = contract ? remedyFor(contract, result.code, spell) : undefined;
   if (!entry) return result;
+  const label = LABEL_FOR_HOST.includes(result.code) ? result.data?.label : undefined;
   return {
     ...result,
-    remedy: entry.remedy,
+    remedy: typeof label === 'string' ? entry.remedy.replaceAll('<host>', () => label) : entry.remedy,
     ...(entry.command ? { command: entry.command } : {}),
   };
 }

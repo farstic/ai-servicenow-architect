@@ -45,6 +45,11 @@ const TIMEOUT = new Set([
   'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
 ]);
 
+/** The codes above, for an error that has been classified already. */
+const CLASSIFIED: readonly string[] = [
+  'DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'PROXY_UNREACHABLE', 'CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'NETWORK_ERROR',
+] satisfies NetworkErrorCode[];
+
 /**
  * A proxy URL with its userinfo removed.
  *
@@ -205,6 +210,12 @@ export function classifyNetworkError(
 
   const remedyFor = (code: string, issuer?: string) =>
     fillRemedy(code, { host, proxy, proxyVar, issuer });
+
+  // ARC-09-C322 — the client throws its error with one of these codes, and the probes classify what the client threw. Read as a system code it was unknown,
+  // so a refused connection and a name that does not resolve both reached the user as `NETWORK_ERROR`, "the system code was CONNECTION_REFUSED".
+  if (cause && CLASSIFIED.includes(cause)) {
+    return { code: cause as NetworkErrorCode, cause: null, remedy: remedyFor(cause) };
+  }
 
   if (cause && DNS.has(cause)) {
     return { code: 'DNS_FAILURE', cause, remedy: remedyFor('DNS_FAILURE') };

@@ -231,6 +231,10 @@ export class ServiceNowClient {
       password: this.oauthConfig.password,
     });
 
+    // ARC-09-C322 — the limit that every other request has. This one had none of ours, so an instance that did not answer held the first call for as long
+    // as the HTTP library waits (minutes), and then read as a refused sign-in.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
     try {
       const response = await snFetch(tokenUrl, {
         method: 'POST',
@@ -238,6 +242,7 @@ export class ServiceNowClient {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: body.toString(),
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -257,10 +262,14 @@ export class ServiceNowClient {
       if (error instanceof ServiceNowError) {
         throw error;
       }
-      throw new ServiceNowError(
-        `OAuth authentication error: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'AUTHENTICATION_FAILED'
-      );
+      const message = `OAuth authentication error: ${error instanceof Error ? error.message : 'Unknown error'}`;
+      // ARC-09-C322 — a request that got no answer says nothing about the credentials, so it keeps the network's code: with `AUTHENTICATION_FAILED` the
+      // user was sent to change a password that works. What the classifier has no name for stays as it was.
+      const diagnosis = classifyNetworkError(error, process.env, { host: hostOfUrl(this.baseUrl) });
+      if (diagnosis.code !== 'NETWORK_ERROR') throw new ServiceNowError(`${message} — ${diagnosis.remedy}`, diagnosis.code);
+      throw new ServiceNowError(message, 'AUTHENTICATION_FAILED');
+    } finally {
+      clearTimeout(timeout);
     }
   }
 

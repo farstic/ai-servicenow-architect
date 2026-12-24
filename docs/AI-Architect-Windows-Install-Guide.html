@@ -1759,6 +1759,22 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "b08 verify timed out timeout 15 s remedy none recorded slow instance pdi asleep hibernating vpn network bootstrap logs"
   },
   {
+   "id": "b08-no-answer",
+   "see": "WARN B08: \"pdi\" did not answer in time. The installation is complete.",
+   "do": "Nothing has to be installed again. A developer instance (PDI) that was asleep needs a minute or two: open it in a browser, sign in and wait for its home page. Then run .\\snowarch.cmd instance test pdi with your label, the name in the message, in place of pdi. When it says auth: ok, the instance answers.",
+   "href": "#step-6e",
+   "link": "Step 6e",
+   "k": "b08 verify warn warning did not answer in time slow instance pdi asleep hibernating vpn network instance test label"
+  },
+  {
+   "id": "b08-start",
+   "see": "FAIL B08: the server did not finish starting within 165 s on this computer.",
+   "do": "The computer was too busy. Close other programs, then run .\\bootstrap.cmd again: it continues at B08, and nothing is installed again. If B08 fails again, send the newest file in .local\\logs\\ with your message (see \"Asking for help\").",
+   "href": "#step-6e",
+   "link": "Step 6e",
+   "k": "b08 verify fail server did not finish starting within 165 s slow computer busy bootstrap logs"
+  },
+  {
    "id": "mcp-missing",
    "see": "/mcp shows no servicenow line",
    "do": "Claude was started outside your folder. Type /exit, then follow Every day.",
@@ -1819,6 +1835,8 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "basic-auth",
    "acl-restrict",
    "b08-timeout",
+   "b08-no-answer",
+   "b08-start",
    "path0"
   ],
   "step-7": [
