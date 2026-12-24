@@ -96,21 +96,30 @@ describe('ARC-09-C186 — snow_deploy_data_quality_analyze', () => {
 });
 
 describe('ARC-09-C186 — snow_sec_security_dashboard_read', () => {
-  it('counts the incidents of each severity, the vulnerabilities and the resolved ones', async () => {
-    http.counts = {
-      'sn_si_incident?state!=closed^severity=1': 4, 'sn_si_incident?state!=closed^severity=2': 15, 'sn_si_incident?state!=closed^severity=3': 48,
-      'sn_vul_entry?state=open': 931, 'sn_si_incident?state=closed^sys_updated_on>=2026-11-24 12:00:00': 22,
-    };
+  /**
+   * The exact queries, because an instance does not refuse a filter it cannot use: a field that the table does not have is
+   * dropped without a word, and the count is then the whole table's. The tool asked for `state=closed`, but a stored state
+   * is a number (`security-incident-response/setup-assistant-reference.md`), and for `sn_vul_entry`, which lists the
+   * vulnerabilities that are known and not the ones the user has. The fields are the documentation's; no instance with
+   * both products has been asked.
+   */
+  const OPEN = ['sn_si_incident?active=true^severity=1', 'sn_si_incident?active=true^severity=2', 'sn_si_incident?active=true^severity=3'];
+  const VULNERABLE = 'sn_vul_vulnerable_item?active=true';
+  const CLOSED = 'sn_si_incident?active=false^closed_at>=2026-11-24 12:00:00';
+
+  it('counts the open incidents of each severity, the active vulnerable items and the incidents closed in the period', async () => {
+    http.counts = { [OPEN[0]!]: 4, [OPEN[1]!]: 15, [OPEN[2]!]: 48, [VULNERABLE]: 931, [CLOSED]: 22 };
     expect(await tool('snow_sec_security_dashboard_read', {})).toEqual({
       period_days: 30, open_incidents: { high: 4, medium: 15, low: 48 }, open_vulnerabilities: 931, resolved_incidents_period: 22,
     });
+    expect(http.calls).toEqual([...OPEN, VULNERABLE, CLOSED]);
   });
 
   it('ends with the error of a count that fails, and at the first refused sign-in', async () => {
-    http.refused = { 'sn_vul_entry?state=open': DENIED };
+    http.refused = { [VULNERABLE]: DENIED };
     await expect(tool('snow_sec_security_dashboard_read', {})).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES' });
     http.calls.length = 0;
-    http.refused = { 'sn_si_incident?state!=closed^severity=1': SIGN_IN };
+    http.refused = { [OPEN[0]!]: SIGN_IN };
     await expect(tool('snow_sec_security_dashboard_read', {})).rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
     expect(http.calls).toHaveLength(1);
   });

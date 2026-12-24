@@ -210,7 +210,7 @@ export function securityToolManifest(): ToolDefinition[] {
     // ─── Security Dashboard & Posture ─────────────────────────────────
     {
       name: 'snow_sec_security_dashboard_read',
-      description: 'Get security posture dashboard — open incidents by severity, vulnerability counts, mean time to resolve',
+      description: 'Get security posture dashboard — open incidents by severity, active vulnerable items, and the incidents closed in the period',
       inputSchema: {
         type: 'object',
         properties: {
@@ -404,13 +404,16 @@ export async function dispatchSecurityAction(
     case 'snow_sec_security_dashboard_read': {
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+      // `active`, and no state: a stored state is a number of the instance's own process (`security-incident-response/setup-assistant-reference.md`), so the
+      // word "closed" matched none. A vulnerability the user has is a vulnerable item, active until it is closed
+      // (`application-vulnerability-response/avm-vulnerability-fields.md`, "Active VIs"); `sn_vul_entry` lists the ones that are known.
       // One after the other: five at once are five failed sign-ins when the credentials are wrong.
-      const open = (severity: number) => client.countRecords('sn_si_incident', `state!=closed^severity=${severity}`);
+      const open = (severity: number) => client.countRecords('sn_si_incident', `active=true^severity=${severity}`);
       return {
         period_days: days,
         open_incidents: { high: await open(1), medium: await open(2), low: await open(3) },
-        open_vulnerabilities: await client.countRecords('sn_vul_entry', 'state=open'),
-        resolved_incidents_period: await client.countRecords('sn_si_incident', `state=closed^sys_updated_on>=${since}`),
+        open_vulnerabilities: await client.countRecords('sn_vul_vulnerable_item', 'active=true'),
+        resolved_incidents_period: await client.countRecords('sn_si_incident', `active=false^closed_at>=${since}`),
       };
     }
     case 'snow_sec_vulnerabilities_scan': {
