@@ -107,12 +107,22 @@ export function labelPairsOf(raw) {
   return out;
 }
 
-/** The title of a page: the front matter's `title:`, else the first `# ` heading, else an empty string. One line, no tab. */
+/**
+ * How far the front matter of a page may reach. The API reference puts one sentence for every method into `description:`, so the
+ * headers of its main classes are 4,000 to 10,400 characters long; with a limit of 1,200 those pages had no title (ARC-09-C319).
+ */
+const MAX_HEADER = 64 * 1024;
+
+/**
+ * The title of a page: the front matter's `title:`, else the first `# ` heading below the front matter, else an empty string. One
+ * line, no tab. A header that does not close within MAX_HEADER is no header. Both patterns end at the line, so a line of any
+ * length costs one pass.
+ */
 export function titleOf(raw) {
-  const front = /^---\r?\n([\s\S]{0,1200}?)\r?\n---/.exec(raw);
-  const fromFront = front ? /^title:\s*(.+?)\s*$/m.exec(front[1]) : null;
-  const heading = fromFront ? null : /^#\s+(.+?)\s*$/m.exec(raw.slice(0, 4000));
-  return own((fromFront?.[1] ?? heading?.[1] ?? '').replace(/^["']|["']$/g, '').replace(/[\t\r\n]+/g, ' ').trim());
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw.slice(0, MAX_HEADER));
+  const fromFront = front ? /^title:[ \t]*(\S.*)$/m.exec(front[1]) : null;
+  const heading = fromFront ? null : /^#[ \t]+(\S.*)$/m.exec(front ? raw.slice(front[0].length) : raw);
+  return own((fromFront?.[1] ?? heading?.[1] ?? '').trim().replace(/^["']|["']$/g, '').replace(/[\t\r\n]+/g, ' ').trim());
 }
 
 /**
