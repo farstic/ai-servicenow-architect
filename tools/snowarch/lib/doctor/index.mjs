@@ -32,7 +32,7 @@ import { versionInfo } from '../version-info.mjs';
 import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
 import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
-import { applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
+import { APPLY_QUESTION, applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
 import { contractSha, root as configRoot, version as engineVersion } from '../config.mjs';
 import { collectPrereqs } from './prereqs.mjs';
@@ -409,6 +409,8 @@ export async function fixCommand({ root, config, registry, options, env, home, n
     return { applied: [], report: first.report, checks: first.checks, skipped: true };
   }
   if (!yes) {
+    // Without a terminal `ask` is null: nobody can answer, so nobody is asked and the plan is all that is printed.
+    if (ask) write(APPLY_QUESTION);
     const answer = ask ? await ask() : null;
     // Enter applies (principle 10: propose → review → apply); anything else, including a closed
     // stdin, is a no. A non-interactive caller that means yes says `--yes`.
