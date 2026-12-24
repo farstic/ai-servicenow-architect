@@ -1,0 +1,205 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * ARC-09-C186 — the numbers these tools report are the instance's own.
+ *
+ * `runAggregateQuery` took the function it was asked for and sent `sysparm_count` whatever it was, so an AVG came back
+ * as a count with the label AVG. The Aggregate API takes the function as `sysparm_<function>_fields=<field>`
+ * (`markdown/api-reference/rest-apis/c_AggregateAPI.md`), so SUM, AVG, MIN and MAX need a field, and a call without one
+ * is refused before anything is sent. The trend built its months with local dates and `setMonth`, which skips and
+ * repeats months on the last days of a long one, and printed an empty month for every error.
+ *
+ * Every case runs through the router, as a caller meets the tool, and reads the address the instance receives. The fetch
+ * mock REPEATS a lone last queued answer (tests/helpers/fetch-mock.ts), so a case that counts calls counts them all.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { respond, resetFetchMock, snFetchMockModule, type SnFetchState } from '../helpers/fetch-mock.js';
+import { useLicensedSession } from '../helpers/licensed-session.js';
+
+const http = vi.hoisted<SnFetchState>(() => ({ calls: [], queue: [] }));
+vi.mock('../../src/servicenow/http.js', async () => snFetchMockModule(http));
+
+useLicensedSession();
+
+function setEnv() {
+  process.env.SERVICENOW_INSTANCE_URL = 'https://dummy.service-now.com';
+  process.env.SERVICENOW_AUTH_METHOD = 'basic';
+  process.env.SERVICENOW_BASIC_USERNAME = 'd';
+  process.env.SERVICENOW_BASIC_PASSWORD = 'd';
+  process.env.LOG_LEVEL = 'error';
+  delete process.env.MAX_RECORDS;
+}
+
+/** One answer from the instance. */
+function answer(result: unknown): void {
+  const body = JSON.stringify({ result });
+  respond(http, {
+    ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body, headers: { get: () => null },
+  });
+}
+
+/** One refusal from the instance. */
+function refuse(status: number, message: string): void {
+  const body = JSON.stringify({ error: { message } });
+  respond(http, {
+    ok: false, status, statusText: message, json: async () => JSON.parse(body), text: async () => body,
+    headers: { get: () => null },
+  });
+}
+
+/** A tool through the router, as a caller meets it. */
+async function tool(name: string, args: Record<string, unknown>): Promise<Record<string, any>> {
+  const { instanceManager } = await import('../../src/servicenow/instances.js');
+  const { routeToolInvocation } = await import('../../src/tools/index.js');
+  return routeToolInvocation(instanceManager.getClient(), name, args) as Promise<Record<string, any>>;
+}
+
+/** The parameters of every request, in order, as the instance receives them. */
+const sent = () => http.calls.map((c) => {
+  const url = new URL(c.url);
+  return { path: url.pathname, ...Object.fromEntries(url.searchParams) };
+});
+
+/** A group as the Aggregate API answers it. */
+const group = (value: string, stats: Record<string, unknown>) =>
+  ({ stats, groupby_fields: [{ field: 'priority', value }] });
+
+beforeEach(() => { setEnv(); resetFetchMock(http); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('ARC-09-C186 — snow_rpt_aggregate_query_exec asks for the function it was given', () => {
+  it.each(['SUM', 'AVG', 'MIN', 'MAX'])('%s of a field', async (aggregate) => {
+    const groups = [group('1', { [aggregate.toLowerCase()]: { reassignment_count: '1.5000' } })];
+    answer(groups);
+    const r = await tool('snow_rpt_aggregate_query_exec',
+      { table: 'incident', group_by: 'priority', aggregate, aggregate_field: 'reassignment_count', query: 'active=true' });
+    expect(sent()).toEqual([{
+      path: '/api/now/stats/incident', sysparm_group_by: 'priority', sysparm_query: 'active=true',
+      [`sysparm_${aggregate.toLowerCase()}_fields`]: 'reassignment_count',
+    }]);
+    expect(r).toEqual({
+      table: 'incident', group_by: 'priority', aggregate, aggregate_field: 'reassignment_count', results: groups,
+    });
+  });
+
+  it('COUNT, asked for or left out, sends the count and nothing else', async () => {
+    const groups = [group('1', { count: '7' })];
+    answer(groups);
+    const r = await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority' });
+    await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority', aggregate: 'count' });
+    const request = { path: '/api/now/stats/incident', sysparm_group_by: 'priority', sysparm_count: 'true' };
+    expect(sent()).toEqual([request, request]);
+    expect(r).toEqual({ table: 'incident', group_by: 'priority', aggregate: 'COUNT', results: groups });
+  });
+
+  it.each([
+    [{ aggregate: 'AVG' }, 'aggregate_field is required for AVG: name the numeric field to average. COUNT needs no field.'],
+    [{ aggregate: 'sum' }, 'aggregate_field is required for SUM: name the numeric field to add up. COUNT needs no field.'],
+    [{ aggregate: 'MEDIAN', aggregate_field: 'priority' }, 'Unknown aggregate "MEDIAN": use COUNT, SUM, AVG, MIN or MAX.'],
+    [{ table: 'incident?x=1' }, 'Invalid table name'],
+    [{ query: 'active=javascript:gs.log(1)' }, 'Query contains unsafe JavaScript expression'],
+  ])('%j is refused before any call', async (args, message) => {
+    answer([]);
+    await expect(tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority', ...args }))
+      .rejects.toThrow(message);
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it('limit cuts the groups, 20 when it is not given, and the answer says how many were left out', async () => {
+    const groups = Array.from({ length: 25 }, (_, i) => group(String(i), { count: String(i + 1) }));
+    answer(groups);
+    const cut = await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority', limit: 3 });
+    expect(cut.results).toEqual(groups.slice(0, 3));
+    expect(cut.groups_left_out).toBe(22);
+    expect(cut.note).toBe('22 more groups are not shown. Pass a larger limit to see them.');
+    const plain = await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority' });
+    expect([plain.results.length, plain.groups_left_out]).toEqual([20, 5]);
+    const all = await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority', limit: 25 });
+    expect([all.results.length, 'groups_left_out' in all, 'note' in all]).toEqual([25, false, false]);
+    expect(sent().some((s) => 'sysparm_limit' in s), 'the page documents no such parameter').toBe(false);
+  });
+});
+
+describe('ARC-09-C186 — the aggregate of snow_fluent_query is the one it was asked for', () => {
+  it('sends the function with aggregateField, the group and the conditions', async () => {
+    answer({ stats: { avg: { reassignment_count: '1.5000' } } });
+    const r = await tool('snow_fluent_query', {
+      table: 'incident', where: [['active', '=', true]], aggregate: 'AVG', aggregateField: 'reassignment_count',
+    });
+    expect(sent()).toEqual([{
+      path: '/api/now/stats/incident', sysparm_query: 'active=true', sysparm_avg_fields: 'reassignment_count',
+    }]);
+    expect(r).toMatchObject({ operation: 'AVG', field: 'reassignment_count', groupBy: null });
+    answer([]);
+    await tool('snow_fluent_query', { table: 'incident', aggregate: 'COUNT', groupBy: 'priority' });
+    expect(sent()[1]).toEqual({ path: '/api/now/stats/incident', sysparm_group_by: 'priority', sysparm_count: 'true' });
+  });
+
+  it('without the field it is refused before any call, in the words of its own argument', async () => {
+    answer([]);
+    await expect(tool('snow_fluent_query', { table: 'incident', aggregate: 'MAX' })).rejects.toThrow(
+      'aggregateField is required for MAX: name the field whose highest value you want. COUNT needs no field.');
+    expect(http.calls).toHaveLength(0);
+  });
+});
+
+describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
+  const ask = { table: 'incident', date_field: 'opened_at', group_by: 'priority' };
+
+  it.each([
+    ['2026-03-31T10:00:00Z', ['2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03']],
+    ['2026-07-31T10:00:00Z', ['2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07']],
+    ['2026-12-31T23:30:00Z', ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']],
+    ['2028-02-29T00:00:00Z', ['2027-09', '2027-10', '2027-11', '2027-12', '2028-01', '2028-02']],
+  ])('on %s the last six months are six different ones', async (now, months) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    answer([]);
+    const r = await tool('snow_rpt_query_trend', ask);
+    expect(r.periods.map((p: { period: string }) => p.period)).toEqual(months);
+  });
+
+  it('a month runs from its first second to the first second of the next, after the caller\'s filter', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00Z') });
+    const groups = [group('1', { count: '4' })];
+    answer(groups);
+    const r = await tool('snow_rpt_query_trend', { ...ask, periods: 2, query: 'active=true^ORpriority=1' });
+    expect(sent().map((s) => s.sysparm_query)).toEqual([
+      'active=true^ORpriority=1^opened_at>=2026-11-01 00:00:00^opened_at<2026-12-01 00:00:00',
+      'active=true^ORpriority=1^opened_at>=2026-12-01 00:00:00^opened_at<2027-01-01 00:00:00',
+    ]);
+    expect(r.periods).toEqual([{ period: '2026-11', data: groups }, { period: '2026-12', data: groups }]);
+  });
+
+  it('an error in the second month is the answer: its own code, and no third request', async () => {
+    answer([]);
+    refuse(401, 'User Not Authenticated');
+    await expect(tool('snow_rpt_query_trend', ask)).rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
+    expect(http.calls).toHaveLength(2);
+  });
+
+  it('a query of several parts is refused before any call, because the month would bind only to the last', async () => {
+    answer([]);
+    await expect(tool('snow_rpt_query_trend', { ...ask, query: 'active=true^NQpriority=1' })).rejects.toThrow(/\^NQ/);
+    expect(http.calls).toHaveLength(0);
+  });
+});
+
+describe('ARC-09-C186 — a record count is the count of the table, or the error', () => {
+  it('snow_perf_table_record_count_read reads it from the Aggregate API', async () => {
+    answer({ stats: { count: '51234' } });
+    const r = await tool('snow_perf_table_record_count_read', { table: 'incident', query: 'active=true' });
+    expect(sent()).toEqual([{ path: '/api/now/stats/incident', sysparm_query: 'active=true', sysparm_count: 'true' }]);
+    expect(r).toEqual({ table: 'incident', query: 'active=true', record_count: 51234 });
+  });
+
+  it('a count that failed is not answered with the length of a page', async () => {
+    refuse(403, 'Insufficient rights to query records');
+    await expect(tool('snow_perf_table_record_count_read', { table: 'incident' }))
+      .rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES' });
+    expect(http.calls).toHaveLength(1);
+    resetFetchMock(http);
+    answer({ stats: {} });
+    await expect(tool('snow_perf_table_record_count_read', { table: 'incident' })).rejects.toThrow(/incident/);
+    expect(http.calls).toHaveLength(1);
+  });
+});
