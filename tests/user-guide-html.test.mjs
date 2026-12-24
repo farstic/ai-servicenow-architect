@@ -780,3 +780,12 @@ test('ARC-09-C310 — wherever the page names the install of the SDK it shows a 
   for (const r of rows) assert.ok(r.do.includes(`in Windows PowerShell ${WIN}`), `${r.id}: the row does not tell a Windows reader to type npm.cmd`);
   assert.equal(data.trouble.find((r) => r.id === 'fluent').do, `Install the ServiceNow SDK for your user: ${MAC}, or in Windows PowerShell ${WIN}, then open a new window.`);
 });
+
+// ── ARC-09-C321: the question of `doctor --fix` ──────────────────────────────────────────────────────────────────────────────────────────────────
+test('ARC-09-C321 — the page shows the question of doctor --fix in the product\'s words, in its text and on its example screen', async () => {
+  const { APPLY_QUESTION } = await import(href('tools/snowarch/lib/doctor/fix.mjs'));
+  assert.equal(APPLY_QUESTION, 'Apply this plan? Enter = yes · n = no');
+  assert.ok(markup.includes(`<code class="ic">${APPLY_QUESTION}</code>`), 'the text beside the example does not quote the question');
+  const screen = data.terminals.fixplan.split('\n');
+  assert.ok(screen.indexOf(APPLY_QUESTION) > screen.findIndex((l) => l.startsWith('FIX PLAN')), 'the example screen does not show the question under the plan');
+});

@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync,
   realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
 import { applyPlan, buildPlan, FIXERS, fixesBlock, KINDS, logFix,
@@ -223,6 +224,42 @@ test('without --yes the plan is printed and nothing is applied until Enter', asy
   const accepted = await doctorAt(root, { fix: true }, { ask: async () => '' });
   assert.match(accepted.text, /F4 {2}applied/);
   assert.equal(Object.keys(readJson(root, '.local/instances.json').instances.pdi.flags).length, 6);
+});
+
+// ARC-09-C321. The plan ended without a question, and a terminal that only waits looks like a program that hangs.
+const QUESTION = 'Apply this plan? Enter = yes · n = no';
+const times = (text) => text.split(QUESTION).length - 1;
+
+test('ARC-09-C321 — at a terminal the plan ends with the question, before the answer is read', async (t) => {
+  const { root } = driftedTree(t);
+  const before = readJson(root, '.local/instances.json');
+  const screen = [];
+  let whenRead = null;
+  // A terminal, and no `ask` of the test's own: the reader that the product makes for it. The line is given when it is read.
+  const input = Object.assign(new Readable({ read() { whenRead ??= screen.join(''); this.push('n\n'); this.push(null); } }), { isTTY: true });
+  await doctorAt(root, { fix: true }, { out: { write: (x) => screen.push(x) }, input });
+  assert.ok(whenRead?.trimEnd().endsWith(QUESTION), `on the screen when the answer was read:\n${whenRead}`);
+  assert.match(whenRead, /FIX PLAN \([1-9]\d* actions?\)/);
+  assert.equal(times(screen.join('')), 1, 'asked more than once');
+  assert.match(screen.join(''), /nothing applied\./, 'n is a no');
+  assert.deepEqual(readJson(root, '.local/instances.json'), before);
+});
+
+test('ARC-09-C321 — nobody is asked where nobody can answer, or where there is nothing to answer', async (t) => {
+  const { root } = driftedTree(t);
+  assert.equal(times((await doctorAt(root, { fix: true })).text), 0, 'without a terminal');
+  assert.equal(times((await doctorAt(root, { fix: true, yes: true })).text), 0, 'with --yes');
+  let asked = 0;
+  const repaired = await doctorAt(root, { fix: true }, { ask: async () => { asked += 1; return 'n'; } });
+  assert.match(repaired.text, /FIX PLAN \(0 actions\)/);
+  assert.deepEqual([times(repaired.text), asked], [0, 0], 'with nothing to repair');
+});
+
+test('ARC-09-C321 — under --json the question goes where the plan goes, and stdout stays one object', async (t) => {
+  const { root } = driftedTree(t);
+  const r = await doctorAt(root, { fix: true, json: true }, { ask: async () => 'n' });
+  JSON.parse(r.text);
+  assert.equal(times(r.err), 1);
 });
 
 test('a closed stdin is not a yes', async (t) => {
