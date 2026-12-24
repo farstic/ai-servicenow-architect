@@ -10,6 +10,7 @@
  * became an empty text, a condition nobody could read counted as true, and a tool that does not exist showed only
  * when its turn came.
  */
+import { auditCall } from '../audit/line.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -23,10 +24,10 @@ const ON_ERROR = ['stop', 'skip', 'continue'] as const;
 
 /** A step that was checked: its tool exists, and every reference in it and its condition are understood. */
 interface PlaybookStep {
+  tool: ToolDefinition;
   tool_name: string;
   args_template: Record<string, unknown>;
   on_error: (typeof ON_ERROR)[number];
-  writes: boolean;
   when?: Condition;
 }
 
@@ -252,7 +253,7 @@ async function checkPlaybook(steps: unknown, { forRun }: { forRun: boolean }): P
       }
     }
     return {
-      tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'], writes: tool.mutates,
+      tool, tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'],
       ...(condition === undefined || condition === '' ? {} : { when: checkCondition(condition, i, `${at}.condition`) }),
     };
   });
@@ -392,7 +393,7 @@ export async function dispatchOrchestrationAction(
 
         if (dryRun) {
           stepResults.push({
-            step_index: i, tool_name: step.tool_name, status: 'dry_run', writes: step.writes, ...(condition ? { condition } : {}),
+            step_index: i, tool_name: step.tool_name, status: 'dry_run', writes: step.tool.mutates, ...(condition ? { condition } : {}),
             result: { resolved_args: resolvedArgs },
           });
           continue;
@@ -414,6 +415,12 @@ export async function dispatchOrchestrationAction(
         // Whether the step returned or threw: a tool that wrote and then failed has still written.
         const cuts = scope ? await scope.end({ step: i, tool: step.tool_name }) : [];
         const withCuts = cuts.length > 0 ? { warnings: cuts } : {};
+        const ms = Date.now() - startTime;
+        // ARC-09-C342: now, and not with the line of the playbook, so that a run that dies half way has left the lines of its writes.
+        auditCall({
+          runtime: currentInstance(), tool: step.tool, args: resolvedArgs, ms, calledBy: name, warnings: cuts,
+          ...(failed ? { error: failure } : { answer: result }),
+        });
 
         if (failed) {
           stepResults.push({
@@ -423,7 +430,7 @@ export async function dispatchOrchestrationAction(
             ...(condition ? { condition } : {}),
             error: failure instanceof ServiceNowError ? failure.message : String(failure),
             ...withCuts,
-            duration_ms: Date.now() - startTime,
+            duration_ms: ms,
           });
           if (failure instanceof ServiceNowError && failure.code === 'AUTHENTICATION_FAILED') {
             // Whatever on_error says: the next step would sign in with the same credentials, and enough of that locks the account.
@@ -444,7 +451,7 @@ export async function dispatchOrchestrationAction(
           ...(condition ? { condition } : {}),
           result,
           ...withCuts,
-          duration_ms: Date.now() - startTime,
+          duration_ms: ms,
         });
         // `stop` means "do not go on past a step that did not do what was asked". A write that stored
         // less than it was sent did not, the playbook cannot take it back, and the next step usually

@@ -1098,7 +1098,11 @@ file. It is created 0600 in a 0700 directory, rotates at 10 MB keeping three old
 `@farstic/snowarch/audit` exports `appendAudit` / `tailAudit` / `readAuditTail` so the CLI can write
 its own lines with `source: "cli"`.
 
-The line is `{ ts, instance, environment, tool, gate, table, sysId, query, result, ms, source, note? }`.
+The line is `{ ts, instance, environment, tool, calledBy?, gate, table, sysId, query, result, dryRun?, warnings?, ms,
+source, note?, licence? }`, and `src/audit/line.ts` builds it in one place: for a call, for a step of a playbook and for an
+item of a batch. The last two have a line for each write that was tried, written when it ends, with `calledBy` naming the
+tool that made it, so a playbook that dies half way has left its writes in the trail (ARC-09-C342). The instance of a line
+is the one that the call ran on, also when a switch arrives at the same time.
 What it deliberately omits is the point: **no payload** — `fields`, `data`, `script` and the response
 body never appear, because a trail that recorded what was written would be a second copy of client
 data sitting in a checkout — **no credential**, and **no instance URL**, only the label, because this

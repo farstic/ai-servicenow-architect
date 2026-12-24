@@ -40,6 +40,15 @@ function refusalCode(text: string): 'INSUFFICIENT_PRIVILEGES' | 'INSTANCE_REFUSE
   return RULE_REFUSAL.test(t) ? 'INSTANCE_REFUSED' : 'INSUFFICIENT_PRIVILEGES';
 }
 
+/** The code of an answer that is not 2xx: of a request, and of one item of a batch (ARC-09-C342). `text` is what the answer says. */
+export function codeOfStatus(status: number, text: string): ErrorCodeName {
+  if (status === 401) return 'AUTHENTICATION_FAILED';
+  if (status === 403) return refusalCode(text);
+  if (status === 404) return 'NOT_FOUND';
+  if (status === 400) return 'INVALID_REQUEST';
+  return status === 429 || status === 503 ? 'RATE_LIMITED' : 'REQUEST_FAILED';
+}
+
 /** How much of a refusal's non-JSON body the message shows (ARC-09-C176): enough to name a gateway, not a page. */
 const NON_JSON_BODY_SHOWN = 200;
 
@@ -81,6 +90,26 @@ function decodeBatchBody(body: unknown): unknown {
     if (Buffer.from(decoded, 'utf8').toString('base64') === compact) text = decoded;
   }
   try { return JSON.parse(text); } catch { return text; }
+}
+
+/**
+ * ARC-09-C342: the bytes of a file that is handed over as base64, or a refusal before anything is sent. `Buffer.from`
+ * decodes whatever it is given: the head of a data URL became bytes of the file, and a plain text became a damaged one.
+ * White space is taken out (a wrapped text); the round trip is the test of the rest, as in `decodeBatchBody`.
+ */
+function fileBytes(content: unknown): Buffer {
+  const refuse = (why: string): never => { throw new ServiceNowError(`content_base64 ${why} Nothing was sent.`, 'INVALID_REQUEST'); };
+  if (typeof content !== 'string') return refuse('is not a text.');
+  const text = content.trim();
+  const head = /^data:/i.test(text) ? text.slice(0, text.indexOf(',') + 1) : '';
+  if (head !== '' && !/;base64,$/i.test(head)) refuse('is a data URL without ;base64 in its head.');
+  const base64 = text.slice(head.length).replace(/\s+/g, '');
+  if (base64 === '') refuse('is empty.');
+  const bytes = Buffer.from(base64, 'base64');
+  if (bytes.toString('base64') !== base64) {
+    refuse('is not base64. It takes the bytes of the file in standard base64, filled up with =, and not a text or a path.');
+  }
+  return bytes;
 }
 
 // ─── Input validation helpers ────────────────────────────────────────────────
@@ -382,17 +411,8 @@ export class ServiceNowClient {
           // invisible until `ServiceNowError` took the registry's union as its code type.
           // `REQUEST_FAILED` is the registered code for exactly this case: the instance
           // refused and its response is the only information there is.
-          let errorCode: ErrorCodeName = 'REQUEST_FAILED';
-          if (response.status === 401) {
-            errorCode = 'AUTHENTICATION_FAILED';
-          } else if (response.status === 403) {
-            errorCode = refusalCode(`${errorMessage} ${errorDetail ?? ''}`);
-          } else if (response.status === 404) {
-            errorCode = 'NOT_FOUND';
-          } else if (response.status === 400) {
-            errorCode = 'INVALID_REQUEST';
-          } else if (response.status === 429 || response.status === 503) {
-            errorCode = 'RATE_LIMITED';
+          const errorCode = codeOfStatus(response.status, `${errorMessage} ${errorDetail ?? ''}`);
+          if (errorCode === 'RATE_LIMITED') {
             // Honor Retry-After (delta-seconds or HTTP-date) for the backoff below.
             const ra = response.headers.get('retry-after');
             if (ra) {
@@ -1245,8 +1265,9 @@ export class ServiceNowClient {
   }
 
   /**
-   * Upload a file attachment to a ServiceNow record via the Attachment API.
-   * Accepts base64-encoded content and uploads it as a multipart form.
+   * Upload a file to a record (the Attachment API, `markdown/api-reference/rest-apis/c_AttachmentAPI.md`). The content is
+   * base64, with or without `data:<type>;base64,` in front; what goes out is the bytes. The answer is the stored record,
+   * with `warnings` when its size is not the size that was sent (ARC-09-C342).
    */
   async uploadAttachment(
     table: string,
@@ -1255,6 +1276,7 @@ export class ServiceNowClient {
     contentType: string,
     contentBase64: string
   ): Promise<any> {
+    const bytes = fileBytes(contentBase64);
     await this.authenticate();
 
     const url = `${this.baseUrl}/api/now/attachment/file?table_name=${encodeURIComponent(table)}&table_sys_id=${encodeURIComponent(recordSysId)}&file_name=${encodeURIComponent(fileName)}`;
@@ -1262,39 +1284,34 @@ export class ServiceNowClient {
     logger.info(`Uploading attachment "${fileName}" to ${table}:${recordSysId}`);
 
     try {
-      // Decode base64 to binary
-      const binary = Buffer.from(contentBase64, 'base64');
-
-      const response = await snFetch(url, {
+      let status: number | undefined;
+      const answer = await this.request<{ result?: Record<string, unknown> } | string | null | undefined>(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': contentType,
-          'Authorization': this.getAuthHeader(),
-          'Accept': 'application/json',
-        },
-        body: binary,
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
-        try {
-          const errorJson = JSON.parse(errorText);
-          if (errorJson.error?.message) errorMessage = errorJson.error.message;
-        } catch {
-          // ignore parse error
-        }
-        throw new ServiceNowError(errorMessage, 'ATTACHMENT_UPLOAD_FAILED');
+        headers: { 'Content-Type': contentType },
+        body: bytes,
+      }, 0, (r) => { status = r.status; });
+      const record = typeof answer === 'object' && answer !== null ? answer.result : undefined;
+      if (!record?.sys_id) {
+        throw new ServiceNowError(`No attachment returned for the upload to ${table}:${recordSysId} (HTTP ${status ?? 'unknown'}); body: `
+          + shownBody(answer), 'ATTACHMENT_UPLOAD_FAILED', { status });
       }
-
-      const data = await response.json() as any;
-      return data.result ?? data;
+      const size = String(record.size_bytes ?? '');
+      return size === String(bytes.length) ? record : { ...record, warnings: [{
+        code: 'VALUE_NOT_AS_SENT', table: 'sys_attachment', sys_id: record.sys_id, field: 'size_bytes',
+        message: `sys_attachment.size_bytes is ${size || 'not shown in the answer'}, and ${bytes.length} bytes were sent. The `
+          + 'attachment exists: look at it and, if the file is not whole, remove it and upload the file again: a second upload '
+          + 'does not replace the first.',
+      }] };
     } catch (error) {
-      if (error instanceof ServiceNowError) throw error;
-      throw new ServiceNowError(
-        `Failed to upload attachment: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'ATTACHMENT_UPLOAD_FAILED'
-      );
+      const failed = error instanceof ServiceNowError ? error : new ServiceNowError(
+        `Failed to upload attachment: ${error instanceof Error ? error.message : 'Unknown error'}`, 'ATTACHMENT_UPLOAD_FAILED');
+      const { status = 0 } = (failed.details ?? {}) as { status?: number };
+      // An answer 4xx is a plain no. After anything else the file may be there, which is why it is sent once.
+      if (!(status >= 400 && status < 500)) {
+        failed.message = `${failed.message.replace(/\.?$/, '.')} Look in sys_attachment before you send the file again: a second `
+          + 'upload makes a second attachment.';
+      }
+      throw failed;
     }
   }
 

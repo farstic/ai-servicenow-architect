@@ -391,8 +391,8 @@ export const ERROR_CODES = [
   },
   {
     code: 'ATTACHMENT_UPLOAD_FAILED',
-    meaning: "The attachment was not stored.",
-    remedy: "check the file size and that the target record exists",
+    meaning: "The instance did not confirm that the attachment is stored. A plain refusal has a code of its own.",
+    remedy: "look in sys_attachment before you send the file again: a second upload makes a second attachment",
     showInRule: false,
   },
   {

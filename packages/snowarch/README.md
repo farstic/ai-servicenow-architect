@@ -314,6 +314,23 @@ once at start-up.
 instance URL — the label identifies the instance, and this file ends up in tickets. **Refusals are
 recorded** with their code; non-mutating tools append nothing.
 
+**A playbook and a batch have a line for each write that they tried**, and after those the line of the call itself.
+`calledBy` names the tool that made it:
+
+```json
+{"ts":"2026-09-08T10:24:02.018Z","instance":"pdi","environment":"pdi","tool":"snow_core_record_add",
+ "calledBy":"snow_orch_playbook_exec","gate":"write","table":"incident","sysId":null,"query":null,
+ "result":"INSUFFICIENT_PRIVILEGES","ms":201,"source":"mcp"}
+```
+
+The line of a step is written when the step ends, so a run that dies half way has left the lines of what it did. A step
+that only reads, that was skipped or that was not tried has none. The line of an item of a batch
+(`snow_fluent_request_batch`) has the item's own result and, as `note`, its method; the table and the sys_id are read from
+an address of the Table API, and an item that the instance did not process is `BATCH_FAILED`. The line of the call can say
+`ok` while a step or an item was refused, so read the lines before it as well.
+
+**A dry run** has `"dryRun":true` in its line, and a playbook that ran dry has no lines of steps.
+
 **A write that came back with warnings carries them.** `"warnings":[{"code":"VALUE_TRUNCATED","table":"sys_script","fields":["name"],"count":1}]`
 — the code, the table, the field names and a count, never a value. `result` stays `ok` for a write that
 succeeded, or is the error code for a tool that failed after it wrote; `warnings` says what else happened. A
