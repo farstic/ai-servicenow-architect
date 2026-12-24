@@ -19,7 +19,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
 import { FLAG_NAMES, type FlagName } from '../utils/permissions.js';
 import { npmSpelling } from '../cli/tty.js';
@@ -335,24 +335,31 @@ export function checkFluent({
 /**
  * `npm root -g`, or null. Never throws. The 5 seconds are for the wizard and the doctor, where the answer is a hint. A tool that
  * needs the SDK waits longer, because there a slow npm would be called a missing SDK.
+ *
+ * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
+ * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
  */
-export function npmRoot(timeout = 5_000): string | null {
-  const npm = locate('npm');
+export function npmRoot(timeout = 5_000, {
+  env = process.env,
+  platform = process.platform,
+}: Partial<{ env: NodeJS.ProcessEnv; platform: NodeJS.Platform }> = {}): string | null {
+  const npm = locate('npm', env, platform);
   if (!npm) return null;
+  const shim = npm.toLowerCase().endsWith('.cmd');
+  const program = join(dirname(npm), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  const [file, ...first] = !shim ? [npm] : existsSync(program) ? [process.execPath, program] : ['cmd', '/c', npm];
   let result: SpawnSyncReturns<string>;
   try {
-    result = npm.toLowerCase().endsWith('.cmd')
-      ? spawnSync('cmd', ['/c', npm, 'root', '-g'], { encoding: 'utf8', timeout })
-      : spawnSync(npm, ['root', '-g'], { encoding: 'utf8', timeout });
+    result = spawnSync(file!, [...first, 'root', '-g'], { encoding: 'utf8', timeout });
   } catch { return null; }
   const out = String(result.stdout ?? '').trim();
   return result.status === 0 && out !== '' ? out : null;
 }
 
 /** The absolute path of an executable on PATH, or null. Windows decides by PATHEXT. */
-function locate(name: string, env: NodeJS.ProcessEnv = process.env): string | null {
+function locate(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
   const path = env.PATH ?? env.Path ?? '';
-  const exts = process.platform === 'win32'
+  const exts = platform === 'win32'
     ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
     : [''];
   for (const dir of path.split(delimiter).filter(Boolean)) {

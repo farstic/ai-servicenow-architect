@@ -422,8 +422,8 @@ export const ERROR_CODES = [
   },
   {
     code: 'FLUENT_NOT_INSTALLED',
-    meaning: "The ServiceNow SDK is not on `PATH`.",
-    remedy: "install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there",
+    meaning: "The ServiceNow SDK was not found.",
+    remedy: "install it for your user",
     command: "<npm> i -g @servicenow/sdk",
     showInRule: true,
   },

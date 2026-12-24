@@ -26,14 +26,18 @@ const execFileAsync = promisify(execFileCb);
 
 /** What starting the ServiceNow SDK takes from this machine. A test gives its own. */
 export interface SdkMachine {
-  find: () => FluentCheck;
+  /** The SDK of a project, from its folder upwards; without a project, or when it has none, the one that the doctor finds. */
+  find: (project?: string) => FluentCheck;
   start: (file: string, args: string[], timeoutMs: number) => Promise<{ stdout: string; stderr: string }>;
   /** npm as a reader of the error can type it. */
   npm: string;
 }
 
 const thisMachine = (): SdkMachine => ({
-  find: () => checkFluent({ runNpm: () => npmRoot(20_000) }),
+  find: (project) => {
+    const own = project ? checkFluent({ from: join(project, 'package.json'), runNpm: () => null }) : { installed: false };
+    return own.installed ? own : checkFluent({ runNpm: () => npmRoot(20_000) });
+  },
   // Node itself, and no shell: `npx` is a `.cmd` on Windows, which a direct start does not find, and what the model gives as an
   // argument must not be read by a command interpreter.
   start: (file, args, timeoutMs) => execFileAsync(process.execPath, [file, ...args],
@@ -49,10 +53,17 @@ function commandFile(packageJson: string): string | null {
   return typeof file === 'string' && file !== '' ? join(dirname(packageJson), file) : null;
 }
 
-async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine): Promise<{ stdout: string; stderr: string }> {
-  const { where } = find();
+/** Why a run ended that the SDK did not end itself. Its lines may stop anywhere then, so this stands before them. */
+function cutOff({ killed, code }: { killed?: boolean; code?: unknown }, timeoutMs: number): string {
+  if (killed) return `it did not finish within ${timeoutMs / 1000} seconds`;
+  if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return 'it wrote more than 10 MB and was stopped';
+  return typeof code === 'string' ? `it could not be started (${code})` : '';
+}
+
+async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine, project?: string): Promise<{ stdout: string; stderr: string }> {
+  const { where } = find(project);
   if (!where) {
-    throw new ServiceNowError(`The ServiceNow SDK is not installed. Install it with: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
+    throw new ServiceNowError(`The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
   }
   const file = commandFile(where);
   if (!file) {
@@ -63,9 +74,8 @@ async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }
   } catch (error: any) {
     // Not `error.message`: it is the command line, with the folder of the user's account in it. Both streams: the SDK writes its
     // errors to stdout, and a warning of Node on stderr must not take their place.
-    const said = [error.stdout, error.stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n');
-    throw new ServiceNowError(`now-sdk error: ${said
-      || (error.killed ? `it did not finish within ${timeoutMs / 1000} seconds` : `it ended with exit code ${error.code}`)}`, 'FLUENT_ERROR');
+    const said = [cutOff(error, timeoutMs), error.stdout, error.stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n');
+    throw new ServiceNowError(`now-sdk error: ${said || `it ended with exit code ${error.code}`}`, 'FLUENT_ERROR');
   }
 }
 
@@ -479,8 +489,8 @@ export async function dispatchFluentAction(
       // `now-sdk build <source>` (application-development/servicenow-sdk/servicenow-sdk-cli-commands.md): the folder is the argument.
       // `--directory` is an option the command does not know and ignores, so the server's own folder was built. From the root,
       // so that no name of a folder is read as an option.
-      const buildArgs = ['build', ...(args.directory ? [resolve(args.directory)] : [])];
-      const result = await runNowSdk(buildArgs, 120000, machine);
+      const folder = resolve(args.directory ?? '');
+      const result = await runNowSdk(['build', ...(args.directory ? [folder] : [])], 120000, machine, folder);
       return { action: 'build_completed', output: result.stdout, stderr: result.stderr || undefined };
     }
 
