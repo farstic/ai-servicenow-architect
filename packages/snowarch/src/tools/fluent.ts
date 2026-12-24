@@ -12,7 +12,7 @@
  * that mirrors the GlideQuery API developers use in the platform.
  */
 import { execFile as execFileCb } from 'child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
@@ -117,6 +117,9 @@ const INIT_ANSWERS = [
   { argument: 'scope_name', option: 'scopeName', question: 'Scope name' },
   { argument: 'template', option: 'template', question: 'Select a template' },
 ];
+
+/** What is in the folder of a new project, sorted. A repository without files, and the file that the Finder leaves in each folder it opens, are nothing. */
+const filesIn = (folder: string): string[] => readdirSync(folder).filter((name) => name !== '.git' && name !== '.DS_Store').sort();
 
 export function fluentToolManifest(): ToolDefinition[] {
   return [
@@ -266,7 +269,7 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_init',
       description:
-        'Create a new ServiceNow fluent/now-sdk project for a scoped application, in a folder that exists and holds no project. Runs ' +
+        'Create a new ServiceNow fluent/now-sdk project for a scoped application, in an empty folder that exists (a `.git` in it does not count). Runs ' +
         '`now-sdk init` of the installed ServiceNow SDK. Ask the user for the names and the template. Before a build the folder needs `npm install`. ' +
         'REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.',
       inputSchema: {
@@ -280,7 +283,7 @@ export function fluentToolManifest(): ToolDefinition[] {
             description: 'Structure to start with: base (only what is necessary), or JavaScript or TypeScript, basic or with React',
             enum: ['base', 'javascript.basic', 'javascript.react', 'typescript.basic', 'typescript.react'],
           },
-          directory: { type: 'string', description: 'Full path of the folder (optional, defaults to cwd)' },
+          directory: { type: 'string', description: 'Full path of the empty folder (without it: the folder of the server, which is not empty)' },
         },
         required: ['name', 'package_name', 'scope_name', 'template'],
       },
@@ -529,15 +532,15 @@ export async function dispatchFluentAction(
         throw new ServiceNowError(`Missing: ${missing.map((a) => a.argument).join(', ')}. The SDK would ask for this in a terminal `
           + `(${missing.map((a) => `"${a.question}"`).join(', ')}), and a tool cannot answer. Nothing was started.`, 'INVALID_REQUEST');
       }
-      // `init` creates the application in the current directory, and in one that holds a project it changes that project.
+      // `init` creates the application in the current directory. What it does with files that are there is not documented, so there are none.
       const folder = resolve(args.directory ?? '');
       if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
         throw new ServiceNowError('There is no folder at `directory`. Create it first, and give its full path. Nothing was started.', 'INVALID_REQUEST');
       }
-      const standing = ['package.json', 'now.config.json'].find((file) => existsSync(join(folder, file)));
-      if (standing) {
-        throw new ServiceNowError(`The folder already holds a project (${standing}), and init must not write into it. `
-          + 'Give the folder of the new project in `directory`. Nothing was started.', 'INVALID_REQUEST');
+      const standing = filesIn(folder);
+      if (standing.length > 0) {
+        throw new ServiceNowError(`The folder is not empty (${[...standing.slice(0, 3), ...(standing.length > 3 ? ['…'] : [])].join(', ')}), and init runs only in `
+          + 'an empty one. Give the full path of an empty folder in `directory`. Nothing was started.', 'INVALID_REQUEST');
       }
       // `--option=value`: a value that begins with a dash is not read as an option.
       const result = await runNowSdk(['init', ...answers.map((a) => `--${a.option}=${a.value}`)], 60000, machine, { cwd: folder });
