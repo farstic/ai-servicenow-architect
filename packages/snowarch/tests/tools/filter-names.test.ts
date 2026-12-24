@@ -25,7 +25,9 @@ const http = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, string>>,
   /** Columns that a row shows and that the instance does not filter by. */
   shownOnly: [] as string[],
-  /** The status that a count is answered with, by a part of its query, and the one that everything is answered with. */
+  /** How many records are empty and not empty at once in a column that the table has. */
+  both: {} as Record<string, number>,
+  /** The status that a count is answered with, by a part of its query ('' is the count of the whole table), and the one that everything is answered with. */
   refuses: {} as Record<string, number>, down: 0,
   /** The counts never come. */
   silent: false,
@@ -41,7 +43,7 @@ vi.mock('../../src/servicenow/http.js', () => {
   const count = (table: string, query: string): number => {
     const [, name, or] = /^(.+)ISEMPTY\^(OR)?\1ISNOTEMPTY$/.exec(query) ?? [];
     if (!name) return http.size;
-    if (has(table, name) && !http.shownOnly.includes(name)) return or ? http.size : 0;
+    if (has(table, name) && !http.shownOnly.includes(name)) return or ? http.size : http.both[name] ?? 0;
     return http.strict ? 0 : http.size;
   };
   const row = (table: string, fields: string | null): Record<string, unknown> => {
@@ -63,7 +65,7 @@ vi.mock('../../src/servicenow/http.js', () => {
         http.open -= 1;
         if (http.silent) await new Promise((_, stop) => { init.signal?.addEventListener('abort', () => stop(new Error('aborted'))); });
       }
-      const status = http.down || (kind === 'stats' ? Object.entries(http.refuses).find(([part]) => query.includes(part))?.[1] : 0);
+      const status = http.down || (kind === 'stats' ? Object.entries(http.refuses).find(([part]) => (part ? query.includes(part) : !query))?.[1] : 0);
       const rows = Math.min(http.rows, Number(url.searchParams.get('sysparm_limit') ?? http.rows));
       const body = status ? { error: { message: 'refused' } }
         : { result: kind === 'table' ? Array.from({ length: rows }, () => row(table, url.searchParams.get('sysparm_fields')))
@@ -107,7 +109,7 @@ beforeEach(() => {
   process.env.LOG_LEVEL = 'error';
   client = new ServiceNowClient({ ...signIn, maxRetries: 0 });
   http.calls.length = 0;
-  Object.assign(http, { together: 0, size: 5000, rows: 3, total: '5000', strict: false, shownOnly: [], refuses: {}, down: 0, silent: false, tables: {
+  Object.assign(http, { together: 0, size: 5000, rows: 3, total: '5000', strict: false, shownOnly: [], both: {}, refuses: {}, down: 0, silent: false, tables: {
     incident: { sys_id: '', number: '', active: '', priority: '', assigned_to: 'sys_user', assignment_group: 'sys_user_group', caller_id: 'sys_user',
       sys_created_on: '' },
     sys_user: { sys_id: '', name: '', email: '', active: '', manager: 'sys_user' },
@@ -137,8 +139,9 @@ describe('ARC-09-C344 — a name that the instance does not have', () => {
     await expect(query('incident', filter)).rejects.toThrow(advice);
   });
 
-  it('two of them are named together', async () => {
+  it('two of them are named together, and the table is counted once for both', async () => {
     await expect(query('incident', 'yy=1^priority=1^zz=1')).rejects.toThrow('"incident" by "yy" and "zz": the table has no such columns');
+    expect(http.calls.filter((u) => u.pathname.includes('/stats/') && !u.searchParams.get('sysparm_query'))).toHaveLength(1);
   });
 
   it('a column that the table shows, and by which the instance does not filter, is called that', async () => {
@@ -156,6 +159,47 @@ describe('ARC-09-C344 — a name that the instance does not have', () => {
   it('a wrong name in the sort is refused too: the list would come unsorted', async () => {
     await expect(query('incident', 'active=true^ORDERBYDESCcreated')).rejects.toThrow('by "created"');
     await expect(query('incident', 'active=true', { orderBy: '-opened' })).rejects.toThrow('by "opened"');
+  });
+});
+
+// A name that is left out gives the count of the table without it. The pages have one line for "is empty" and one for "is empty string" and
+// do not say how they differ (platform-user-interface/r_OpAvailableFiltersQueries.md), so a record may be empty and not empty at once.
+describe('ARC-09-C344 — a few records that are empty and not empty at once are no proof that the name was left out', () => {
+  const refused = (e: Error) => ({ refused: e.message });
+
+  it.each(['priority', 'caller_id.email'])('%s: the list is the answer, and the name is known from then on', async (name) => {
+    http.both = { [name]: 3 };
+    const answer = await query('incident', `${name}=x`).catch(refused);
+    expect(answer).toMatchObject({ count: 3 });
+    expect(answer).not.toHaveProperty('filter_not_checked');
+    expect(asked().slice(1)).toEqual([`incident?${name}ISEMPTY^${name}ISNOTEMPTY`, 'incident?']);
+    http.calls.length = 0;
+    await query('incident', `${name}=x`);
+    expect(names()).toEqual([]);
+  });
+
+  it.each([[5003, true], [4500, true], [4499, false]])('%i of 5000 (records come and go between the two counts): refused is %s', async (both, no) => {
+    http.both = { priority: both };
+    const answer = await query('incident', 'priority=1').catch(refused);
+    expect('refused' in answer).toBe(no);
+  });
+
+  it('a wrong name beside it is still refused, and only that one', async () => {
+    http.both = { priority: 3 };
+    await expect(query('incident', 'priority=1^zz=1')).rejects.toThrow('"incident" by "zz": the table has no such column,');
+  });
+
+  it('the table cannot be counted: no proof, so no refusal, and the name is asked about again', async () => {
+    http.refuses = { '': 500 };
+    expect(await query('incident', 'zz=1^priority=1').catch(refused)).toMatchObject({ count: 3, filter_not_checked: ['zz'] });
+    http.refuses = {};
+    await expect(query('incident', 'zz=1')).rejects.toThrow('by "zz"');
+  });
+
+  it('the date of a trend is held to the same proof', async () => {
+    http.both = { sys_created_on: 3 };
+    expect(await tool('snow_rpt_query_trend', { table: 'incident', date_field: 'sys_created_on', group_by: 'priority', periods: 1 }).catch(refused))
+      .toMatchObject({ periods: [{ data: [{ stats: { count: '7' } }] }] });
   });
 });
 
@@ -255,7 +299,8 @@ describe('ARC-09-C344 — which names stand in a filter', () => {
     const filter = `priority=1^${'aB.'.repeat(1300)}`;
     const began = performance.now();
     const answer = await query('incident', filter);
-    expect(answer.filter_not_checked?.[0]?.length).toBeLessThan(100);
+    expect(answer.filter_not_checked).toHaveLength(1);
+    expect(answer.filter_not_checked[0].length).toBeLessThan(100);
     expect(performance.now() - began).toBeLessThan(1000);
   });
 });
@@ -394,5 +439,7 @@ describe('ARC-09-C344 — it is said where a caller reads it', () => {
     expect(description).toMatch(/filter_not_checked/);
     expect(QUERY_SYNTAX_REFERENCE).toMatch(/An instance leaves out the part of a query that it cannot read/);
     expect(QUERY_SYNTAX_REFERENCE).toMatch(/filter_not_checked/);
+    // It counts with two operators that a query_match rule holds; a query_range rule is another one (platform-security/access-control/query-acl-rule.md).
+    expect(QUERY_SYNTAX_REFERENCE).toMatch(/a rule that forbids only comparisons and sorting \(a query_range ACL\) is not seen/);
   });
 });
