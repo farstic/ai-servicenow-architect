@@ -455,7 +455,8 @@ const SCREEN_PHRASES = [
   // The FLUENT line on a Mac without the SDK: the probe's words, the recommendation after them, and the command on its own line below.
   'ServiceNow SDK not installed',
   'recommend: off',
-  'npm i -g @servicenow/sdk',
+  // The product writes npm's name as a value: it is `npm.cmd` in Windows PowerShell (ARC-09-C311).
+  ['npm i -g @servicenow/sdk', '${npm} i -g @servicenow/sdk'],
   // The plan screen's menus.
   'works from the ServiceNow docs and the specialist skills; no instance',
   'also connects one ServiceNow instance (the wizard asks for URL and login)',

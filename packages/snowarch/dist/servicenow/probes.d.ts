@@ -152,15 +152,31 @@ export interface FluentCheck {
  *
  * The spawn is injected, so CI never runs the real `npm root -g` — which would be a network-shaped
  * dependency in a unit test and slow on every cell.
+ *
+ * In the checkout the FOLDERS are looked in, where Node itself would look, and the package is not resolved (ARC-09-C311): the
+ * real one lists what may be imported from it, its package.json is not in the list, and to resolve that file therefore says
+ * "not found" about a package that is there.
  */
 export declare function checkFluent({ from, runNpm, exists, }?: Partial<{
     from: string;
     runNpm: () => string | null;
     exists: (p: string) => boolean;
 }>): FluentCheck;
-/** One capability. Read-only, one request, and `skipped` is never inferred here. */
-export declare function probeCapability(client: ProbeClient, flag: FlagName, { env, fluent, }?: Partial<{
+/**
+ * `npm root -g`, or null. Never throws. The 5 seconds are for the wizard and the doctor, where the answer is a hint. A tool that
+ * needs the SDK waits longer, because there a slow npm would be called a missing SDK.
+ *
+ * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
+ * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
+ */
+export declare function npmRoot(timeout?: number, { env, platform, }?: Partial<{
     env: NodeJS.ProcessEnv;
+    platform: NodeJS.Platform;
+}>): string | null;
+/** One capability. Read-only, one request, and `skipped` is never inferred here. */
+export declare function probeCapability(client: ProbeClient, flag: FlagName, { env, platform, fluent, }?: Partial<{
+    env: NodeJS.ProcessEnv;
+    platform: NodeJS.Platform;
     fluent: typeof checkFluent;
 }>): Promise<CapabilityProbe>;
 export interface ProbeAll {

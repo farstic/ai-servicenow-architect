@@ -22,6 +22,8 @@
 // `node:readline/promises`: the callback form would put the one place a user answers a
 // question behind a callback that cannot be awaited in a validation loop.
 import { createInterface } from 'node:readline/promises';
+import { windowsShell } from '../utils/shell.js';
+export { npmSpelling } from '../utils/shell.js';
 const defaultIo = () => ({ stdin: process.stdin, stdout: process.stdout });
 const defaultExit = (code) => process.exit(code);
 export const EXIT_USAGE = 2;
@@ -48,9 +50,9 @@ export const ARGV_SECRET = 'Secrets are never accepted on the command line (they
  * NOT `platform === 'win32'` ALONE, and that is the whole care this needs: Git Bash on Windows runs
  * `./snowarch` perfectly well, so `SHELL` and `MSYSTEM` keep the POSIX spelling. `spellings()` has
  * carried that condition since it was written; a copy that dropped it would tell a Git Bash user to
- * type something that does not work.
+ * type something that does not work. The condition stands in `../utils/shell.ts`, for npm as well (ARC-09-C311).
  */
-const windowsShell = (platform, env) => (platform === 'win32' && !env.SHELL && !env.MSYSTEM);
+export const cliSpelling = (platform = process.platform, env = process.env) => (windowsShell(platform, env) ? '.\\snowarch.cmd' : './snowarch');
 /**
  * The refusal a sentence with a REQUIRED spelling shares — ARC-07-C31 slice 3, and a control is why.
  *
@@ -71,7 +73,6 @@ export const needCli = (cli, who) => {
     }
     return cli;
 };
-export const cliSpelling = (platform = process.platform, env = process.env) => (windowsShell(platform, env) ? '.\\snowarch.cmd' : './snowarch');
 /**
  * The bootstrap's spelling — ARC-07-W11, needed because the resume line offers it as the fuller
  * answer. One predicate with `cliSpelling`, so the two cannot disagree about which shell this is.

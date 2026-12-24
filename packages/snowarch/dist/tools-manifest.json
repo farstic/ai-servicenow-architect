@@ -9816,7 +9816,7 @@
   },
   {
     "name": "snow_fluent_explain",
-    "description": "Run `npx @servicenow/sdk explain <topic>` to get SDK documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
+    "description": "Run `now-sdk explain <topic>` of the installed ServiceNow SDK to get its documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9835,7 +9835,7 @@
   },
   {
     "name": "snow_fluent_init",
-    "description": "Initialize a new ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk init`. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
+    "description": "Initialize a new ServiceNow fluent/now-sdk project. Runs `now-sdk init` of the installed ServiceNow SDK. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9863,7 +9863,7 @@
   },
   {
     "name": "snow_fluent_build",
-    "description": "Build a ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk build`. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
+    "description": "Build a ServiceNow fluent/now-sdk project. Runs `now-sdk build` of the installed ServiceNow SDK. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9881,7 +9881,7 @@
   },
   {
     "name": "snow_fluent_validate",
-    "description": "Validate a ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk validate`. REQUIRES FLUENT_ENABLED=true.",
+    "description": "Validate a ServiceNow fluent/now-sdk project. Runs `now-sdk validate` of the installed ServiceNow SDK. REQUIRES FLUENT_ENABLED=true.",
     "inputSchema": {
       "type": "object",
       "properties": {
