@@ -1297,12 +1297,13 @@ export class ServiceNowClient {
    * Refuses a field that the table does not have, before a figure is made with it. An instance ignores the part of a query
    * that it cannot read, a wrong field name for one, and answers with the rest
    * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. No record is both
-   * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186).
+   * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186). `advice` is for a
+   * tool that chose the name itself: its caller has none to check.
    */
-  async checkField(table: string, field: string): Promise<void> {
+  async checkField(table: string, field: string, advice = 'Check the name.'): Promise<void> {
     if (await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`) > 0) {
-      throw new ServiceNowError(`The instance ignored the field "${field}": the table "${table}" does not seem to have it, and a `
-        + 'figure made with it would be that of the whole table. Check the name.', 'INVALID_REQUEST');
+      throw new ServiceNowError(`The instance ignored the field "${field}": the table "${table}" does not seem to have it, and the `
+        + `answer would be made from the whole table. ${advice}`, 'INVALID_REQUEST');
     }
   }
 
@@ -1311,10 +1312,10 @@ export class ServiceNowClient {
    * it cannot read with no rows (the same page), so a wrong name gives 0 to `checkField` too, and to the figure. In a field that the table has, every
    * record is empty or not empty: none of them, while the table holds records, says that the name was refused.
    */
-  async confirmNothing(table: string, field: string): Promise<void> {
+  async confirmNothing(table: string, field: string, advice = 'Check the name.'): Promise<void> {
     if (await this.countRecords(table, `${field}ISEMPTY^OR${field}ISNOTEMPTY`) === 0 && await this.countRecords(table) > 0) {
       throw new ServiceNowError(`The instance finds nothing with the field "${field}": the table "${table}" holds records and does not seem to have it. `
-        + 'Check the name.', 'INVALID_REQUEST');
+        + advice, 'INVALID_REQUEST');
     }
   }
 
