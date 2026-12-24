@@ -354,6 +354,17 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     expect(copies(globalStorePath())).toEqual([]);
   });
 
+  it('the checkout\'s store stands and the file lies beside the empty global place: over the store in use, as before, which is kept', async () => {
+    const was = storeText('here');
+    put(store, was);
+    const file = everybody();
+    expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
+    expect(said()).toContain(`over ${maskPath(store)}.\n`);
+    expect(loadStore(store)).toMatchObject({ store: { defaultInstance: 'everybody' } });
+    expect(readFileSync(join(dirname(store), copies()[0]!), 'utf8')).toBe(was);
+    expect(existsSync(globalStorePath())).toBe(false);
+  });
+
   it('SNOW_STORE names a file that is gone: its folder\'s backups are listed, and the file goes to the place it names', async () => {
     const named = join(base, 'named', 'instances.json');
     const file = put(join(base, 'named', 'instances.json.bak-20261003T000000Z'), storeText('named'));
@@ -399,6 +410,14 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     expect(runStoreBackups(io())).toBe(EXIT_OK);
     expect(said()).toContain(maskPath(a));
   });
+
+  it('a .local that is itself a link to nowhere: the list says that it could not look, not that there are no backups', () => {
+    rmSync(dirname(store), { recursive: true });
+    symlinkSync(join(base, 'not-mounted'), dirname(store), 'junction');
+    expect(runStoreBackups(io())).toBe(EXIT_FAILED);
+    expect(complained()).toBe(`store: ${maskPath(dirname(store))} cannot be read (ENOENT), so its backups are not listed\n`);
+    expect(said()).toBe('');
+  });
 });
 
 // ── Windows ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -430,6 +449,16 @@ describe('ARC-09-C323 — on Windows the copy is private before the passwords ar
     expect(await runStoreRestore([file, '--yes'], io({ acl }))).toBe(EXIT_OK);
     expect(said()).toContain('store: its permissions could not be restricted (icacls: access is denied), so other accounts on this computer may be able to read it\n');
     expect(copies()).toHaveLength(1);
+  });
+
+  it('a store that is made where none stood, and could not be locked, is said as well, in the words of instance add', async () => {
+    const { acl } = spy(() => ({ ok: false, reason: 'icacls: access is denied' }));
+    const file = put(join(base, 'mine', 'x.json'), storeText('second'));
+    expect(await runStoreRestore([file, '--yes'], io({ acl, platform: 'win32', env: {} }))).toBe(EXIT_OK);
+    expect(loadStore(store)).toMatchObject({ store: { defaultInstance: 'second' } });
+    const text = said().replace(/\s+/g, ' ');
+    expect(text).toContain('Its permissions could not be restricted (icacls: access is denied), so other accounts on this computer may be able to read it. The store is saved.');
+    expect(text).toContain(`${cliSpelling('win32', {})} doctor --fix tries again`);
   });
 
   it.skipIf(!IS_WINDOWS)('and with the real tools nobody else can read it (Windows only)', () => {
