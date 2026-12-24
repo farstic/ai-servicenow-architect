@@ -6,10 +6,12 @@
  * Inspired by snow-flow's "Analysis" category: KPI management, Performance Analytics, dashboards.
  */
 import type { ErrorCodeName } from '../errors/codes.js';
-import { validateQuery, type ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, validateQuery, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
 import { pageOf } from '../utils/list-page.js';
+import { numberOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
 /** The refusals that are about the table that was asked for, and not about the instance or the connection. */
@@ -50,7 +52,8 @@ export function performanceToolManifest(): ToolDefinition[] {
     {
       name: 'snow_perf_pa_scorecard_read',
       description:
-        'Get current scorecard data for a PA indicator — returns current value, target, trend direction',
+        'The latest score of a Performance Analytics indicator, the one before it, and whether it went up or down. Without two scores there is ' +
+        'no trend. For the scores of a period: snow_perf_pa_time_series_read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -58,10 +61,6 @@ export function performanceToolManifest(): ToolDefinition[] {
           breakdown_sys_id: {
             type: 'string',
             description: 'Optional breakdown (dimension) sys_id to segment data by group',
-          },
-          period: {
-            type: 'string',
-            description: 'Time period: last_7_days, last_30_days, last_quarter, last_year (default: last_30_days)',
           },
           include_scores: { type: 'boolean', description: 'Include individual score records (default false)' },
         },
@@ -216,8 +215,8 @@ export function performanceToolManifest(): ToolDefinition[] {
     {
       name: 'snow_perf_table_completeness_check',
       description:
-        'Analyze data quality and field completeness for a ServiceNow table — ' +
-        'returns percentage of non-empty values per field',
+        'How full the fields of a table are: for each field the number of records with a value and its share of all records, or of those that ' +
+        'a query matches, counted by the instance. "0" is a value. A field that the table does not have is refused by name',
       inputSchema: {
         type: 'object',
         properties: {
@@ -229,10 +228,6 @@ export function performanceToolManifest(): ToolDefinition[] {
           query: {
             type: 'string',
             description: 'Optional encoded query to scope the analysis (e.g. "active=true")',
-          },
-          sample_size: {
-            type: 'number',
-            description: 'Number of records to sample (default 100, max 500)',
           },
         },
         required: ['table', 'fields'],
@@ -276,6 +271,18 @@ export function performanceToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** The way from one score to the next: only from two numbers (ARC-09-C349). */
+function trendOf(latest?: ServiceNowRecord, before?: ServiceNowRecord): string {
+  if (!latest) return 'no score found';
+  if (!before) return 'unknown: there is one score';
+  const [now, then] = [numberOf(latest.value), numberOf(before.value)];
+  if (now === null || then === null) return 'unknown: a score holds no number';
+  return now === then ? 'no change' : now > then ? 'up' : 'down';
+}
+
+/** How many fields are counted at the same time. */
+const FIELDS_AT_ONCE = 6;
+
 export async function dispatchPerformanceAction(
   client: ServiceNowClient,
   name: string,
@@ -310,26 +317,22 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_pa_scorecard_read': {
       if (!args.indicator_sys_id) throw new ServiceNowError('indicator_sys_id is required', 'INVALID_REQUEST');
-      // Query pa_scores for the indicator's latest data
-      const scoreParts = [`indicator=${args.indicator_sys_id}`];
-      if (args.breakdown_sys_id) scoreParts.push(`breakdown_element=${args.breakdown_sys_id}`);
+      // Without a breakdown only the scores of the indicator itself: that of one element is not its value.
+      const element = args.breakdown_sys_id ? `breakdown_element=${args.breakdown_sys_id}` : 'breakdown_elementISEMPTY';
       const scores = await client.queryRecords({
         table: 'pa_scores',
-        query: scoreParts.join('^'),
+        query: `indicator=${args.indicator_sys_id}^${element}`,
+        asked: element,
         limit: args.include_scores ? 50 : 5,
-        orderBy: '-sys_created_on',
+        // The latest day; a score of an old one can be collected today.
+        orderBy: '-date,-sys_created_on',
         fields: 'sys_id,indicator,value,date,breakdown_element,sys_created_on',
       });
 
       // Get indicator metadata
       const indicator = await client.getRecord('pa_indicators', args.indicator_sys_id);
 
-      const latestScore = scores.records[0];
-      const prevScore = scores.records[1];
-      const trend = latestScore && prevScore
-        ? (parseFloat(String(latestScore.value)) > parseFloat(String(prevScore.value)) ? 'up' : 'down')
-        : 'stable';
-
+      const [latest, before] = scores.records;
       return {
         indicator: {
           sys_id: indicator.sys_id,
@@ -337,10 +340,10 @@ export async function dispatchPerformanceAction(
           unit: indicator.unit,
           direction: indicator.direction,
         },
-        current_value: latestScore?.value ?? 'N/A',
-        previous_value: prevScore?.value ?? 'N/A',
-        trend,
-        last_collected: latestScore?.date ?? latestScore?.sys_created_on ?? 'unknown',
+        current_value: latest?.value ?? null,
+        previous_value: before?.value ?? null,
+        trend: trendOf(latest, before),
+        last_collected: latest?.date ?? latest?.sys_created_on ?? null,
         rows_read: pageOf(scores),
         scores: args.include_scores ? scores.records : undefined,
       };
@@ -421,41 +424,28 @@ export async function dispatchPerformanceAction(
     // ── Data Quality ─────────────────────────────────────────────────────────
     case 'snow_perf_table_completeness_check': {
       if (!args.table || !args.fields) throw new ServiceNowError('table and fields are required', 'INVALID_REQUEST');
-      const fieldList = args.fields.split(',').map((f: string) => f.trim()).filter(Boolean);
-      const sampleSize = Math.min(args.sample_size ?? 100, 500);
+      const fields: string[] = [...new Set<string>(args.fields.split(',').map((f: string) => f.trim()).filter(Boolean))];
+      // The first request on its own: a refused sign-in is met once.
+      const total = await client.countRecords(args.table, args.query);
+      const unchecked = new Set((await client.checkFigure(args.table, args.query, total)).filter_not_checked);
 
-      const resp = await client.queryRecords({
-        table: args.table,
-        query: args.query,
-        asked: args.query,
-        limit: sampleSize,
-        fields: fieldList.join(','),
-      });
-
-      const totalRecords = resp.count;
-      const completeness: Record<string, any> = {};
-
-      for (const field of fieldList) {
-        const nonEmpty = resp.records.filter((r: any) => {
-          const val = r[field];
-          return val !== null && val !== undefined && val !== '' && val !== '0' && val !== false;
-        }).length;
-        completeness[field] = {
-          non_empty: nonEmpty,
-          total: totalRecords,
-          completeness_pct: totalRecords > 0 ? ((nonEmpty / totalRecords) * 100).toFixed(1) + '%' : '0%',
-        };
+      const measured: Array<[string, Record<string, unknown>]> = [];
+      for (let i = 0; i < fields.length; i += FIELDS_AT_ONCE) {
+        measured.push(...await Promise.all(fields.slice(i, i + FIELDS_AT_ONCE).map(async (field): Promise<[string, Record<string, unknown>]> => {
+          const filled = await client.countRecords(args.table, inEveryPart(args.query, `${field}ISNOTEMPTY`));
+          const { filter_not_checked: open = [] } = await client.checkFilter(args.table, undefined, { more: [field], nothing: filled === 0 && total > 0 });
+          for (const name of open) unchecked.add(name);
+          // Of a name that could not be checked the count may be that of the whole table.
+          return [field, { non_empty: filled, total, completeness_pct: total > 0 && open.length === 0 ? `${((filled / total) * 100).toFixed(1)}%` : null }];
+        })));
       }
 
       return {
         table: args.table,
-        sample_size: totalRecords,
-        rows_read: pageOf(resp),
         query: args.query || 'all records',
-        field_completeness: completeness,
-        note: totalRecords < sampleSize
-          ? `Only ${totalRecords} records found (less than requested sample of ${sampleSize})`
-          : undefined,
+        total_records: total,
+        ...(unchecked.size > 0 ? { filter_not_checked: [...unchecked] } : {}),
+        field_completeness: Object.fromEntries(measured),
       };
     }
     case 'snow_perf_table_record_count_read': {

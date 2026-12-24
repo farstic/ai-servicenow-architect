@@ -150,6 +150,19 @@ const noFigure = (result: unknown): boolean =>
 const withoutOrder = (query = ''): string =>
   (query.match(/(?:\^\^|[^^])+/g) ?? []).filter((term) => !/^(?:ORDERBY|GROUPBY)/.test(term)).join('^');
 
+/**
+ * A tool's own condition in every part of a caller's query. `^NQ` begins a new query, so a condition at one end holds for the first part, or for the
+ * last, only; `^^` is a caret in a value. In front, it stands before `^EQ` and before the sort (ARC-09-C349).
+ */
+export function inEveryPart(query: string | undefined, own: string): string {
+  const parts = [''];
+  for (const piece of (query ?? '').split(/(\^\^|\^NQ)/)) {
+    if (piece === '^NQ') parts.push('');
+    else parts[parts.length - 1] += piece;
+  }
+  return parts.map((part) => (part ? `${own}^${part}` : own)).join('^NQ');
+}
+
 /** Validate and sanitize ServiceNow encoded query strings */
 export function validateQuery(query: string): string {
   if (!query) return query;
