@@ -184,6 +184,16 @@ describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
     expect(r.periods).toEqual([{ period: '2026-11', data: groups }, { period: '2026-12', data: groups }]);
   });
 
+  it('the order of a list is not sent with a month, and the month stays bound to the filter', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00Z') });
+    known();
+    answer([group('1', { count: '4' })]);
+    await tool('snow_rpt_query_trend', { ...ask, periods: 1, query: 'active=true^ORpriority=1^ORDERBYDESCsys_created_on' });
+    expect(sent().map((s) => s.sysparm_query)).toEqual([
+      CHECK, 'active=true^ORpriority=1^opened_at>=2026-12-01 00:00:00^opened_at<2027-01-01 00:00:00',
+    ]);
+  });
+
   it('an error in the second month is the answer: its own code, and no third month', async () => {
     known();
     answer([]);
