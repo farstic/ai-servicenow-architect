@@ -2291,7 +2291,10 @@ changes, and read in milliseconds. For the whole corpus at the 96d3212 pin it ho
 prints, per term, `PRINTED`, `NOT PRINTED as typed` with the names the corpus prints for the same words, `ABSENT` (a name no page prints, on
 an index with `coverage: full`: the one state that grounds "not documented in the bundled corpus"), `UNKNOWN` (the same on a sparse index:
 no claim) or `NO MATCH` (a phrase), and then one `path:line: text` line per page. It reads the index and the few pages it names, so it
-never walks the corpus: a call of several terms takes well under a second. It exits 0 when every term is printed, 1 when one is not, 2 on
+never walks the corpus: a call of several terms takes well under a second. A name that its page prints with nothing between it and its label
+(`Severity Calculatorsn\_si\_severity\_calculator`, 81 names at the 92a1e74 pin) is `PRINTED, run together with its label ("…")`:
+`gluedForms` in `lib/docs/name-rules.mjs` finds it in the index, and the Stop hook asks the same function before it says that no page
+prints a name (ARC-09-C320). It exits 0 when every term is printed, 1 when one is not, 2 on
 usage, 3 when the corpus or the index is missing. Its pages are ranked by title, then by the label pair, then by mentions, and a name on
 more than 300 pages is ranked on titles and pairs only, so the number of pages it reads is bounded. A format change is a new
 `NAMES_INDEX_VERSION`: an index of another version loads as `null` and E-33 sends the reader to `doctor --fix`.

@@ -63,8 +63,8 @@ const BRACKETED = /(?<=\s)\\?\[([a-z][a-z0-9]*(?:\\?_[a-z0-9]+)*)\\?\](?!\()/g;
 const CLAUSE_END = /[,;:.()|>!?]$/;
 const LABEL_WORD = /^[A-Za-z0-9][A-Za-z0-9&/'-]*$/;
 
-/** The words of the label that stands to the left of a bracketed name, nearest last: `['Requested', 'Item']`. May be empty. */
-function runBefore(raw, index) {
+/** The words of the label that stands to the left of `index`, where a name begins, nearest last: `['Requested', 'Item']`. May be empty. */
+export function runBefore(raw, index) {
   const lineStart = raw.lastIndexOf('\n', index - 1) + 1;
   const head = raw.slice(lineStart, index).replace(/\\(.)/g, '$1');
   const toks = head.trimEnd().split(/\s+/).filter(Boolean);

@@ -300,6 +300,14 @@ test('ARC-09-C320 — presence is proof on a sparse checkout too; the table of a
   assert.equal(dotted.code, LOOKUP_EXIT.notPrinted, 'no page prints the table with that field');
   assert.equal(dotted.out[1], 'sn_lg_hold_custodian.state: NOT PRINTED as typed; the corpus prints: sn_lg_hold_custodian');
   assert.ok(dotted.text.includes(HOLD), dotted.text);
+  const withField = run(w, ['sn_lg_hold_custodian.assigned_to']);
+  assert.equal(withField.out[1], 'sn_lg_hold_custodian.assigned_to: NOT PRINTED as typed; the corpus prints: sn_lg_hold_custodian, assigned_to');
+  assert.doesNotMatch(withField.text, /never on a page with/, 'which nothing has checked for a name that is run together with its label');
+  // two forms on one page are one page, and two pages are two
+  const twice = `${front('Two labels')}<table>\n${cell('Legal hold custodian', 'sn_lg_hold_custodian', 'One label.')}${cell('Hold Contact', 'sn_lg_hold_custodian', 'Another label.')}</table>\n`;
+  const two = run(world(t, { files: { ...GLUED, 'markdown/itsm/two-labels.md': twice } }), ['sn_lg_hold_custodian']);
+  assert.equal(two.out[2], '  sn_lg_hold_custodian: 2 pages (run together with its label)', two.text);
+  assert.equal(two.out.slice(3).length, 2, two.text);
   const both = world(t, { files: { ...GLUED, 'markdown/itsm/clean.md': `${front('Clean')}The table sn\\_si\\_severity\\_calculator holds the rules.\n` } });
   assert.deepEqual(run(both, ['sn_si_severity_calculator']).out.slice(1, 3), ['sn_si_severity_calculator: PRINTED', '  sn_si_severity_calculator: 1 page (name)']);
 });
