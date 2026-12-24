@@ -534,6 +534,68 @@ describe.skipIf(IS_WINDOWS)('ARC-09-C323 — a store that is a link stays a link
   });
 });
 
+// ── the file behind the link is gone ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// That is the moment its copies are for, and they lie beside the file. A link whose file is gone was not followed, so the answer was "no backups", with exit 0,
+// and a restore was refused although the folder was there.
+describe.skipIf(IS_WINDOWS)('ARC-09-C323 — the file that the store is a link to is gone (skipped on Windows: a link to a file needs a privilege there)', () => {
+  const at = (...parts: string[]): string => join(realpathSync(base), ...parts);
+  const LINKS: Array<[string, () => void]> = [
+    ['a link', () => { symlinkSync(at('volume', 'acme.json'), store); }],
+    ['a link to a link', () => {
+      mkdirSync(at('middle'));
+      symlinkSync(at('volume', 'acme.json'), at('middle', 'link.json'));
+      symlinkSync(at('middle', 'link.json'), store);
+    }],
+    ['a relative link', () => { symlinkSync(join('..', '..', 'volume', 'acme.json'), store); }],
+    ['a relative link in a checkout that is reached through a link', () => {
+      mkdirSync(at('far', 'down', 'checkout', '.local'), { recursive: true, mode: 0o700 });
+      symlinkSync(at('far', 'down', 'checkout'), at('shortcut'));
+      process.env.CLAUDE_PROJECT_DIR = at('shortcut');
+      symlinkSync(join('..', '..', '..', '..', 'volume', 'acme.json'), projectStorePath());
+    }],
+  ];
+
+  for (const [how, link] of LINKS) {
+    it(`${how}: the copies beside the file are listed, and a restore puts one back where the link leads`, async () => {
+      link();
+      const copy = put(at('volume', 'acme.json.bak-20261001T000000Z'), storeText('acme'));
+      expect(runStoreBackups(io())).toBe(EXIT_OK);
+      expect(listed()).toEqual([maskPath(copy)]);
+      expect(said()).toContain('\n1 backup — no store that can be read stands beside it;');
+
+      out = [];
+      expect(await runStoreRestore([basename(copy), '--yes'], io())).toBe(EXIT_OK);
+      expect(said()).toContain('\n  no store stands there now\n');
+      expect(said()).not.toContain('is kept');
+      expect(lstatSync(projectStorePath()).isSymbolicLink()).toBe(true);
+      expect(readdirSync(at('volume')).sort()).toEqual(['acme.json', basename(copy)]);
+      expect(modeOf(at('volume', 'acme.json'))).toBe(0o600);
+      expect(loadStore(projectStorePath())).toMatchObject({ store: { defaultInstance: 'acme' } });
+    });
+
+    it(`${how}: with the folder away as well, the list says that it could not look, and nothing is written`, async () => {
+      link();
+      expect(runStoreBackups(io())).toBe(EXIT_FAILED);
+      expect(complained()).toBe(`store: ${maskPath(at('volume'))} cannot be read (ENOENT), so its backups are not listed\n`);
+      expect(said()).toBe('');
+
+      const file = put(join(base, 'mine', 'x.json'), storeText('new'));
+      errs = [];
+      expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_FAILED);
+      expect(complained()).toMatch(/^STORE_UNREADABLE — .* cannot be read \(ENOENT\)\n/);
+      expect(lstatSync(projectStorePath()).isSymbolicLink()).toBe(true);
+      expect(existsSync(at('volume'))).toBe(false);
+    });
+  }
+
+  it('the folder is there and holds no copy: there are none, and that is what the list says', () => {
+    mkdirSync(at('volume'));
+    symlinkSync(at('volume', 'acme.json'), store);
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    expect(said()).toBe('store: no backups\n');
+  });
+});
+
 // ── several stores in one folder ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // One encrypted volume for the sign-ins of two clients: two checkouts, two files side by side. Every copy there was called `instances.json.bak-…`, so
 // each checkout listed the other client's copies as its own, and a restore could put the passwords of one client into the checkout of the other.
