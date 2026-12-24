@@ -18,6 +18,7 @@ import type {
   ServiceMappingSummaryParams,
 } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { shownOf, textOf } from '../utils/record-values.js';
 import { requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
 import { currentCapabilities, reloadInstances, serverStatus } from './status.js';
@@ -403,12 +404,15 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_analysis_impact',
-      description: 'Analyze the downstream impact of a Configuration Item change or outage',
+      description:
+        'List the CIs that a change or an outage of a configuration item may affect (impacted), and those that it stands on (depends_on), '
+        + 'from the relationships in cmdb_rel_ci, each with its type and its distance. In "Depends on::Used by" the parent depends on the '
+        + 'child, so the impact goes from a child to its parents. total_impacted is null when a level was not read to its end',
       inputSchema: {
         type: 'object',
         properties: {
           ci_sys_id: { type: 'string', description: 'CI sys_id to analyze' },
-          depth: { type: 'number', description: 'Relationship depth to traverse (default: 2)' },
+          depth: { type: 'number', description: 'How many relationships away from the CI to look (default: 2)' },
         },
         required: ['ci_sys_id'],
       },
@@ -441,6 +445,41 @@ function notReturned(fields: unknown, records: Array<Record<string, unknown>>): 
   if (typeof fields !== 'string') return [];
   const asked = [...new Set(fields.split(',').map((f) => f.trim()).filter((f) => f !== ''))];
   return asked.filter((f) => !records.some((r) => Object.prototype.hasOwnProperty.call(r, f)));
+}
+
+/** How many relationships are read of one level of a walk. */
+const LEVEL_ROWS = 100;
+
+/**
+ * The CIs that one CI is connected to in `cmdb_rel_ci`, level by level, each once and at its nearest level. "Parent CI depends on child CI.
+ * Meaning that problem/change in the child CI may impact the parent CI" (`markdown/servicenow-platform/configuration-management-database-cmdb/c_CIRelationships.md`):
+ * from a child to its parents is the way of an outage, and from a parent to its children is what it stands on. `notRead` names the levels
+ * of which not every relationship was read, the first one beyond the depth included (ARC-09-C349).
+ */
+async function relatedCis(client: ServiceNowClient, start: string, from: 'child' | 'parent', depth: number) {
+  const to = from === 'child' ? 'parent' : 'child';
+  const found = new Map<string, { sys_id: string; name: string; level: number; relationship: string; through: string }>();
+  const notRead: string[] = [];
+  for (let n = 1, level = [start]; level.length > 0; n += 1) {
+    const query = `${from}IN${level.join(',')}`;
+    if (n > depth) {
+      const beyond = await client.countRecords('cmdb_rel_ci', query);
+      if (beyond > 0) notRead.push(`level ${n}: ${beyond} relationship(s), beyond the depth of ${depth}`);
+      break;
+    }
+    const resp = await client.queryRecords({ table: 'cmdb_rel_ci', query, fields: 'parent,child,type', displayValue: 'all', limit: LEVEL_ROWS });
+    if (resp.truncated !== false || resp.rows_left_out) {
+      notRead.push(`level ${n}: ${resp.count} of ${resp.total ?? 'an unknown number of'} relationships read`);
+    }
+    level = [];
+    for (const rel of resp.records) {
+      const sys_id = textOf(rel[to]);
+      if (!sys_id || sys_id === start || found.has(sys_id)) continue;
+      found.set(sys_id, { sys_id, name: shownOf(rel[to]), level: n, relationship: shownOf(rel.type), through: textOf(rel[from]) });
+      level.push(sys_id);
+    }
+  }
+  return { cis: [...found.values()], notRead };
 }
 
 export async function dispatchCoreAction(
@@ -587,31 +626,20 @@ export async function dispatchCoreAction(
 
     case 'snow_core_analysis_impact': {
       if (!args.ci_sys_id) throw new ServiceNowError('ci_sys_id is required', 'INVALID_REQUEST');
-      const maxDepth = args.depth || 2;
-      const visited = new Set<string>();
-      const impactTree: any[] = [];
-
-      async function traverse(ciSysId: string, currentDepth: number): Promise<any[]> {
-        if (currentDepth > maxDepth || visited.has(ciSysId)) return [];
-        visited.add(ciSysId);
-        const resp = await client.queryRecords({
-          table: 'cmdb_rel_ci',
-          query: `parent=${ciSysId}`,
-          fields: 'sys_id,child,type,parent',
-          limit: 100,
-        });
-        const children: any[] = [];
-        for (const rel of resp.records) {
-          const childId = typeof rel.child === 'object' ? (rel.child as any).value : rel.child;
-          const downstream = await traverse(childId, currentDepth + 1);
-          children.push({ relationship: rel, downstream });
-        }
-        return children;
-      }
-
-      const downstream = await traverse(args.ci_sys_id, 1);
-      impactTree.push({ ci_sys_id: args.ci_sys_id, depth: maxDepth, downstream });
-      return { impact_analysis: impactTree, total_impacted: visited.size - 1 };
+      const depth = Math.trunc(args.depth) > 0 ? Math.trunc(args.depth) : 2;
+      const up = await relatedCis(client, args.ci_sys_id, 'child', depth);
+      const down = await relatedCis(client, args.ci_sys_id, 'parent', depth);
+      const not_read = [...up.notRead.map((at) => `impacted, ${at}`), ...down.notRead.map((at) => `depends_on, ${at}`)];
+      const many = ({ cis, notRead }: typeof up): string => (notRead.length > 0 ? `at least ${cis.length}` : String(cis.length));
+      return {
+        ci_sys_id: args.ci_sys_id, depth,
+        impacted: up.cis, total_impacted: up.notRead.length > 0 ? null : up.cis.length,
+        depends_on: down.cis, total_depends_on: down.notRead.length > 0 ? null : down.cis.length,
+        ...(not_read.length > 0 ? { not_read } : {}),
+        summary: up.cis.length + down.cis.length + not_read.length === 0
+          ? 'cmdb_rel_ci holds no relationship of this CI that this account can see: what an outage of it affects is not known from the CMDB.'
+          : `A change or an outage of this CI may affect ${many(up)} CI(s), and it depends on ${many(down)}${not_read.length > 0 ? '; see not_read' : ''}.`,
+      };
     }
 
     case 'snow_core_discovery_scan_exec': {
