@@ -12,7 +12,7 @@
  * that mirrors the GlideQuery API developers use in the platform.
  */
 import { execFile as execFileCb } from 'child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
@@ -27,7 +27,7 @@ const execFileAsync = promisify(execFileCb);
 /** What starting the ServiceNow SDK takes from this machine. A test gives its own. */
 export interface SdkMachine {
   find: () => FluentCheck;
-  start: (file: string, args: string[], timeoutMs: number) => Promise<{ stdout: string; stderr: string }>;
+  start: (file: string, args: string[], run: { timeout: number; cwd?: string }) => Promise<{ stdout: string; stderr: string }>;
   /** npm as a reader of the error can type it. */
   npm: string;
 }
@@ -36,8 +36,8 @@ const thisMachine = (): SdkMachine => ({
   find: () => checkFluent({ runNpm: () => npmRoot(20_000) }),
   // Node itself, and no shell: `npx` is a `.cmd` on Windows, which a direct start does not find, and what the model gives as an
   // argument must not be read by a command interpreter.
-  start: (file, args, timeoutMs) => execFileAsync(process.execPath, [file, ...args],
-    { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, windowsHide: true }),
+  start: (file, args, run) => execFileAsync(process.execPath, [file, ...args],
+    { ...run, maxBuffer: 10 * 1024 * 1024, windowsHide: true }),
   npm: npmSpelling(),
 });
 
@@ -49,7 +49,11 @@ function commandFile(packageJson: string): string | null {
   return typeof file === 'string' && file !== '' ? join(dirname(packageJson), file) : null;
 }
 
-async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine): Promise<{ stdout: string; stderr: string }> {
+/** What the SDK wrote. Both streams: it writes its errors to stdout, and a warning of Node on stderr must not take their place. */
+const written = ({ stdout, stderr }: { stdout?: unknown; stderr?: unknown }): string =>
+  [stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n');
+
+async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine, cwd?: string): Promise<{ stdout: string; stderr: string }> {
   const { where } = find();
   if (!where) {
     throw new ServiceNowError(`The ServiceNow SDK is not installed. Install it with: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
@@ -59,15 +63,21 @@ async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }
     throw new ServiceNowError(`The installed ServiceNow SDK does not name its command. Install it again with: ${npm} i -g @servicenow/sdk`, 'FLUENT_ERROR');
   }
   try {
-    return await start(file, args, timeoutMs);
+    return await start(file, args, { timeout: timeoutMs, cwd });
   } catch (error: any) {
-    // Not `error.message`: it is the command line, with the folder of the user's account in it. Both streams: the SDK writes its
-    // errors to stdout, and a warning of Node on stderr must not take their place.
-    const said = [error.stdout, error.stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n');
-    throw new ServiceNowError(`now-sdk error: ${said
+    // Not `error.message`: it is the command line, with the folder of the user's account in it.
+    throw new ServiceNowError(`now-sdk error: ${written(error)
       || (error.killed ? `it did not finish within ${timeoutMs / 1000} seconds` : `it ended with exit code ${error.code}`)}`, 'FLUENT_ERROR');
   }
 }
+
+/** What `now-sdk init` asks for in a terminal when it is not given, and the option that gives it (application-development/servicenow-sdk/create-application-now-sdk.md). */
+const INIT_ANSWERS = [
+  { argument: 'name', option: 'appName', question: 'Name of ServiceNow Application' },
+  { argument: 'package_name', option: 'packageName', question: 'NPM package name' },
+  { argument: 'scope_name', option: 'scopeName', question: 'Scope name' },
+  { argument: 'template', option: 'template', question: 'Select a template' },
+];
 
 export function fluentToolManifest(): ToolDefinition[] {
   return [
@@ -217,16 +227,23 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_init',
       description:
-        'Initialize a new ServiceNow fluent/now-sdk project. Runs `now-sdk init` of the installed ServiceNow SDK. ' +
+        'Create a new ServiceNow fluent/now-sdk project in a folder that exists and holds no project. Runs `now-sdk init` of the ' +
+        'installed ServiceNow SDK. Ask the user for the names and the template. Before a build the folder needs `npm install`. ' +
         'REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.',
       inputSchema: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'Project name' },
-          template: { type: 'string', description: 'Project template (optional)' },
-          directory: { type: 'string', description: 'Target directory (optional, defaults to cwd)' },
+          name: { type: 'string', description: 'Name of the application' },
+          package_name: { type: 'string', description: 'npm package name of the project (e.g., "example-app")' },
+          scope_name: { type: 'string', description: 'Scope of the application: begins with x_<vendor prefix>, at most 18 characters, unique on the instance' },
+          template: {
+            type: 'string',
+            description: 'Structure to start with: base (only what is necessary), or JavaScript or TypeScript, basic or with React',
+            enum: ['base', 'javascript.basic', 'javascript.react', 'typescript.basic', 'typescript.react'],
+          },
+          directory: { type: 'string', description: 'Full path of the folder (optional, defaults to cwd)' },
         },
-        required: ['name'],
+        required: ['name', 'package_name', 'scope_name', 'template'],
       },
       gate: 'fluent',
       mutates: true,
@@ -251,8 +268,8 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_validate',
       description:
-        'Validate a ServiceNow fluent/now-sdk project. Runs `now-sdk validate` of the installed ServiceNow SDK. ' +
-        'REQUIRES FLUENT_ENABLED=true.',
+        '[Unsupported] Validate a ServiceNow fluent/now-sdk project: the ServiceNow SDK has no such command. ' +
+        'Run snow_fluent_build, which reports the same errors.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -262,6 +279,8 @@ export function fluentToolManifest(): ToolDefinition[] {
       },
       gate: 'fluent',
       mutates: false,
+      // Registered, and always refuses: the SDK has no such command. It stays registered so that a caller is told what reports the same errors.
+      unsupported: true,
     },
   ];
 }
@@ -464,13 +483,30 @@ export async function dispatchFluentAction(
     case 'snow_fluent_init': {
       requireFluent();
       requireWrite();
-      const name = args.name;
-      if (!name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
-      const initArgs = ['init', '--name', name];
-      if (args.template) initArgs.push('--template', args.template);
-      if (args.directory) initArgs.push('--directory', args.directory);
-      const result = await runNowSdk(initArgs, 60000, machine);
-      return { action: 'project_initialized', name, output: result.stdout, stderr: result.stderr || undefined };
+      const answers = INIT_ANSWERS.map((a) => ({ ...a, value: String(args[a.argument] ?? '').trim() }));
+      const missing = answers.filter((a) => a.value === '');
+      if (missing.length > 0) {
+        throw new ServiceNowError(`Missing: ${missing.map((a) => a.argument).join(', ')}. The SDK would ask for this in a terminal `
+          + `(${missing.map((a) => `"${a.question}"`).join(', ')}), and a tool cannot answer. Nothing was started.`, 'INVALID_REQUEST');
+      }
+      // `init` creates the application in the current directory, and in one that holds a project it changes that project.
+      const folder = resolve(args.directory ?? '');
+      if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new ServiceNowError('There is no folder at `directory`. Create it first, and give its full path. Nothing was started.', 'INVALID_REQUEST');
+      }
+      const standing = ['package.json', 'now.config.json'].find((file) => existsSync(join(folder, file)));
+      if (standing) {
+        throw new ServiceNowError(`The folder already holds a project (${standing}), and init must not write into it. `
+          + 'Give the folder of the new project in `directory`. Nothing was started.', 'INVALID_REQUEST');
+      }
+      // `--option=value`: a value that begins with a dash is not read as an option.
+      const result = await runNowSdk(['init', ...answers.map((a) => `--${a.option}=${a.value}`)], 60000, machine, folder);
+      // A name that the SDK refuses is written as an error, with exit code 0 (@servicenow/sdk-cli 4.15.0, dist/command/init/index.js).
+      const said = written(result);
+      if (/^\[now-sdk\] ERROR:/m.test(said) || !existsSync(join(folder, 'package.json'))) {
+        throw new ServiceNowError(`now-sdk error: ${said || 'it ended without an error and created no project'}`, 'FLUENT_ERROR');
+      }
+      return { action: 'project_initialized', name: args.name, output: result.stdout, stderr: result.stderr || undefined };
     }
 
     case 'snow_fluent_build': {
@@ -486,10 +522,8 @@ export async function dispatchFluentAction(
 
     case 'snow_fluent_validate': {
       requireFluent();
-      const validateArgs = ['validate'];
-      if (args.directory) validateArgs.push('--directory', args.directory);
-      const result = await runNowSdk(validateArgs, 60000, machine);
-      return { action: 'validation_completed', output: result.stdout, stderr: result.stderr || undefined };
+      throw new ServiceNowError('The ServiceNow SDK has no validate command; snow_fluent_build reports the same errors.',
+        'UNSUPPORTED_ON_THIS_INSTANCE');
     }
 
     default:

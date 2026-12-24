@@ -1020,10 +1020,11 @@ file's count and the doctor), `unsupportedTools`, `alsoRequires`, `errorCodes`, 
 `prefix(config)` and `updateSetCaptureSequence`. `tests/contract/no-literals.test.mjs` is the other
 half of the rule: no engine tool holds a flag name, a preset name or an error code of its own.
 
-**A tool's contract entry carries `unsupported: true` when no REST endpoint backs it.** Two do —
-the script-execution stubs — and they stay registered so a refusal can name the route that works
-instead of reading as a misspelling. The generated rule file filters on that flag; before it
-existed, the file named the two tools from a literal, which is a claim about the server made
+**A tool's contract entry carries `unsupported: true` when nothing backs it.** Three do — the two
+script-execution stubs, which have no REST endpoint, and `snow_fluent_validate`, a command that the
+ServiceNow SDK does not have — and they stay registered so a refusal can name the route that works
+instead of reading as a misspelling. The generated rule file names those of them that write; before
+the flag existed, the file named the two stubs from a literal, which is a claim about the server made
 from outside the contract.
 
 **Mode and preset are the two axes of what a session may do**, and they are documented once, in

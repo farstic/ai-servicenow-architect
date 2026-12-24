@@ -46,7 +46,8 @@ export function render(ctx) {
   const { contract, pin, serverKey, header } = ctx;
 
   const asks = contract.tools.filter((t) => t.mutates === true || t.sessionMutates === true);
-  const unsupported = contract.tools.filter((t) => t.unsupported).map((t) => t.name);
+  // Those that write: the sentence is about capturing a write (ARC-09-C330).
+  const unsupported = contract.tools.filter((t) => t.unsupported && t.mutates).map((t) => t.name);
   const byName = new Map(contract.tools.map((t) => [t.name, t]));
   const steps = contract.protocols.updateSetCapture;
   const [ensure, capture] = steps;
