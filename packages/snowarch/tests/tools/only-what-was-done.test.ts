@@ -232,6 +232,8 @@ type Person = ReturnType<typeof person>;
 class Directory extends FakeRestClient {
   readonly tables: Record<string, Array<Record<string, unknown>>>;
   unread = 0;
+  /** Without X-Total-Count, and with so many rows taken out of each page. */
+  noTotal = false; takenOut = 0;
   /** What the instance does with the nth e-mail: refuse it with this code, or keep the first so many addresses. */
   mails: Array<{ code?: string; keep?: number }> = [];
   constructor(users: Person[], groups: Record<string, { name: string; members: Person[] }> = {}) {
@@ -249,8 +251,8 @@ class Directory extends FakeRestClient {
     const [, field, list] = /^(\w+)IN([\w,]*)$/.exec(p.query ?? '') ?? [];
     const of = (v: unknown) => (v && typeof v === 'object' ? (v as { value: string }).value : v) as string;
     const rows = (this.tables[p.table] ?? []).filter((r) => list?.split(',').includes(of(r[field])));
-    const records = rows.slice(p.offset ?? 0, (p.offset ?? 0) + (p.limit ?? 100));
-    return { count: records.length, records, total: rows.length + (p.table === 'sys_user_grmember' ? this.unread : 0) };
+    const records = rows.slice(p.offset ?? 0, (p.offset ?? 0) + (p.limit ?? 100)).slice(this.takenOut);
+    return { count: records.length, records, total: this.noTotal ? null : rows.length + (p.table === 'sys_user_grmember' ? this.unread : 0) };
   }
   override async createRecord(table: string, data: Record<string, unknown>) {
     const nth = this.calls.filter((c) => c.op === 'create').length;
@@ -342,6 +344,14 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
     expect(result.summary).toMatch(/^Queued for 1050 addresses, in 11 e-mails\. /);
   });
 
+  it('a short page is not the last one: rows that may not be read are missing from it, and the next page has more', async () => {
+    const dir = new Directory([], { [GROUP]: { name: 'All', members: many(1050) } });
+    dir.takenOut = 10; dir.tables.sys_user_group = Array.from({ length: 11 }, () => dir.tables.sys_user_group[0]);
+    expect((await send(dir, GROUP)).result.summary).toMatch(/^Queued for 1030 addresses, .*NOT reached \(1\): 20 group members \(this account may not read them\)/);
+    dir.noTotal = true;
+    expect((await send(dir, GROUP)).result.summary).toMatch(/^Queued for 1030 addresses, /);
+  });
+
   it('an address that the instance did not keep is not counted', async () => {
     const dir = new Directory(many(3)); dir.mails = [{ keep: 2 }];
     const { result } = await send(dir, many(3).map((p) => p.sys_id).join(','));
@@ -380,7 +390,8 @@ describe('ARC-09-C335 — a push message is recorded for somebody, and not repor
   const TOOL = 'snow_mob_push_notification_send';
   const push = (dir: Directory, more: Record<string, unknown>) => call(TOOL, { title: 'T', body: 'B', ...more }, dir);
   const dir = () => new Directory([person(1), person(2, { active: 'false' })],
-    { [GROUP]: { name: 'Night shift', members: [person(1), person(2, { active: 'false' }), person(3)] }, [EMPTY]: { name: 'Day shift', members: [person(2, { active: 'false' })] } });
+    { [GROUP]: { name: 'Night shift', members: [person(1), person(2, { active: 'false' }), person(3)] },
+      [EMPTY]: { name: 'Day shift', members: [person(2, { active: 'false' })] } });
 
   it('for one user or one group of this instance', async () => {
     const one = await push(dir(), { user: sysId(1), action_url: 'x' });

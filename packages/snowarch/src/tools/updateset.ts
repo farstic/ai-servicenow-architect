@@ -80,7 +80,7 @@ export function updateSetToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_us_update_set_complete',
-      description: 'Mark an Update Set as complete (ready for migration). **[Scripting]**',
+      description: 'Mark an Update Set as complete (ready for migration). It exports nothing, and a complete set must not be reopened. **[Scripting]**',
       inputSchema: {
         type: 'object',
         properties: {
@@ -185,6 +185,32 @@ async function makeDefault(client: ServiceNowClient, name: string, sysId: string
   }
 }
 
+/**
+ * ARC-09-C335 — closes an update set: the one thing that the three tools for it do. Two of them were named "publish" and "commit" and
+ * said so. A complete set is not reopened, and it tracks nothing more (`markdown/application-development/system-update-sets/t_CompleteUpdateSets.md`),
+ * so whoever captures into it has to be told. The preference is read before the write; afterwards the instance may have changed it.
+ */
+export async function completeUpdateSet(client: ServiceNowClient, sysId: string) {
+  let target: string | undefined; let unread = false;
+  try {
+    const own = { table: 'sys_user_preference', query: 'user=javascript:gs.getUserID()^name=sys_update_set', limit: 1, fields: 'sys_id,value' };
+    target = plain((await client.queryRecords(own)).records[0]?.value);
+  } catch (e) {
+    if (e instanceof ServiceNowError && e.code === 'AUTHENTICATION_FAILED') throw e;
+    unread = true;
+  }
+  const result = await client.updateRecord('sys_update_set', sysId, { state: 'complete' });
+  const set = `update set "${plain(result.name) ?? sysId}"`; const state = plain(result.state);
+  if (state !== undefined && state !== 'complete') {
+    return { ...result, action: 'unchanged', summary: `U${set.slice(1)} is not complete: the instance shows the state "${state}".` };
+  }
+  const captured = target?.toLowerCase() === sysId.toLowerCase()
+    ? ' WARNING: the API writes of this account are captured in this set. Point capture at another one with snow_us_capture_target_set before the next configuration write, which would not be tracked.'
+    : unread ? ' It could not be read whether the API writes of this account are captured in this set: ask snow_us_current_update_set_read before the next configuration write.' : '';
+  return { ...result, action: 'completed', summary: `Marked ${set} complete. Nothing was exported: for a file, open the set and select Export to XML. Do not reopen it; `
+    + `a further change needs another set.${captured}` };
+}
+
 export async function dispatchUpdateSetAction(
   client: ServiceNowClient,
   name: string,
@@ -278,8 +304,7 @@ export async function dispatchUpdateSetAction(
     case 'snow_us_update_set_complete': {
       requireScripting();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sys_update_set', args.sys_id, { state: 'complete' });
-      return { action: 'completed', sys_id: args.sys_id, ...result };
+      return await completeUpdateSet(client, String(args.sys_id));
     }
 
     case 'snow_us_update_set_preview': {

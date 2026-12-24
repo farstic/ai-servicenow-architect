@@ -9,7 +9,7 @@ import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
-import { glideDateTime } from '../utils/glide-time.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 /** The groups an aggregate answers with when the caller gives no limit. */
 const DEFAULT_GROUPS = 20;
@@ -197,7 +197,7 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_scheduled_job_trigger',
-      description: 'Immediately execute a scheduled job on-demand (requires WRITE_ENABLED=true)',
+      description: notOverRestText('snow_rpt_scheduled_job_trigger'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -207,6 +207,7 @@ export function reportingToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_rpt_report_add',
@@ -287,7 +288,7 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_kpi_add',
-      description: '[Write] Create a Key Performance Indicator from ServiceNow data',
+      description: '[Write] Create a Key Performance Indicator. It collects nothing before a data collection job includes it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -428,10 +429,7 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_scheduled_job_trigger': {
       requireWrite();
-      if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      // Trigger by setting next_action to now and ensuring it's active
-      const result = await client.updateRecord('sysauto', args.sys_id, { next_action: glideDateTime(), active: true });
-      return { ...result, summary: `Triggered scheduled job ${args.sys_id} — set next_action to now` };
+      throw notOverRest('snow_rpt_scheduled_job_trigger');
     }
     case 'snow_rpt_report_add': {
       requireWrite();
@@ -497,7 +495,7 @@ export async function dispatchReportingAction(
         field: args.field || '',
         unit: args.unit || '',
       });
-      return { ...result, summary: `Created KPI "${args.name}" (${args.aggregate} on ${args.table})` };
+      return { ...result, summary: `Created KPI "${args.name}" (${args.aggregate} on ${args.table}). It collects nothing before a data collection job includes it.` };
     }
     default:
       return null;

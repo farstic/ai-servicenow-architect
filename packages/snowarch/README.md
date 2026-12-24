@@ -256,10 +256,11 @@ and `_query` never change anything; everything else may.
 `dist/contract.json` carries every tool with its gate and a `mutates` flag, which is what the
 Architect's approval rules are generated from. Read it rather than inferring from names.
 
-Two tools are registered and **always refuse**: `snow_deploy_background_script_exec` and
-`snow_fluent_script_exec`. Server-side script execution has no supported REST endpoint on any
-instance. They stay registered so the refusal is clear — `UNSUPPORTED_ON_THIS_INSTANCE`, naming the
-UI route that does work — rather than reading as a typo.
+Some tools are registered and **always refuse**, and their description starts with `[Unsupported]`:
+what they would do has no supported REST endpoint on any instance. Two would run a server-side script
+(`snow_deploy_background_script_exec` and `snow_fluent_script_exec`); the others would, for example, back
+out an update set, start a discovery or run a transform map. They stay registered so the refusal is
+clear — `UNSUPPORTED_ON_THIS_INSTANCE`, naming the UI route that does work — rather than reading as a typo.
 
 ---
 

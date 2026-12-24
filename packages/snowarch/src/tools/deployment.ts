@@ -16,6 +16,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 const NOT_COPIED = new Set(['sys_id', 'sys_created_on', 'sys_updated_on', 'sys_created_by', 'sys_updated_by', 'sys_update_name', 'api_name']);
 
@@ -44,17 +45,18 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_deployment_validate',
-      description: 'Pre-validate an update set or app before deployment — check for conflicts and missing dependencies',
+      description: 'Read the state of an update set, or the version of an app, before a deployment. It reads the state only: conflicts and missing dependencies are not checked.',
       inputSchema: { type: 'object', properties: { update_set_sys_id: { type: 'string', description: 'Update set sys_id to validate' }, app_sys_id: { type: 'string', description: 'Scoped app sys_id (alternative to update set)' } }, required: [] },
       gate: 'none',
       mutates: false,
     },
     {
       name: 'snow_deploy_deployment_rollback',
-      description: 'Rollback a deployment by reverting an update set. **[Write]**',
+      description: notOverRestText('snow_deploy_deployment_rollback'),
       inputSchema: { type: 'object', properties: { update_set_sys_id: { type: 'string', description: 'Committed update set sys_id to rollback' }, reason: { type: 'string', description: 'Reason for rollback' } }, required: ['update_set_sys_id'] },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_deploy_deployment_history_index',
@@ -65,10 +67,11 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_solution_package_add',
-      description: 'Create a solution package from selected update sets for distribution. **[Write]**',
+      description: notOverRestText('snow_deploy_solution_package_add'),
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Package name' }, description: { type: 'string' }, update_sets: { type: 'array', items: { type: 'string' }, description: 'Array of update set sys_ids to include' } }, required: ['name', 'update_sets'] },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_deploy_background_script_exec',
@@ -79,6 +82,7 @@ export function deploymentToolManifest(): ToolDefinition[] {
       // Registered, and always refuses: no REST endpoint backs it. It stays registered so a
       // caller reaching for a server-side script finds it and is told the route that works.
       unsupported: true,
+      runsServerScript: true,
     },
     {
       name: 'snow_deploy_cmdb_data_import',
@@ -156,17 +160,16 @@ export async function dispatchDeploymentAction(
       if (args.update_set_sys_id) {
         const us = await client.getRecord('sys_update_set', args.update_set_sys_id);
         const changes = await client.queryRecords({ table: 'sys_update_xml', query: `update_set=${args.update_set_sys_id}`, limit: 500, fields: 'sys_id,name,type,action' });
-        return { update_set: us.name, state: us.state, total_changes: changes.count, changes_summary: changes.records.slice(0, 20), validation: us.state === 'complete' ? 'READY' : 'NOT_COMPLETE' };
+        return { update_set: us.name, state: us.state, total_changes: changes.count, changes_summary: changes.records.slice(0, 20),
+          summary: `The state is "${plain(us.state)}". Conflicts and missing dependencies were not checked: retrieve the set on the target instance and select Preview Update Set there.` };
       }
       const app = await client.getRecord('sys_app', args.app_sys_id);
-      return { app: app.name, version: app.version, scope: app.scope, validation: 'OK' };
+      return { app: app.name, version: app.version, scope: app.scope, summary: 'This is the record of the app. Conflicts and missing dependencies were not checked.' };
     }
 
     case 'snow_deploy_deployment_rollback': {
       requireWrite();
-      if (!args.update_set_sys_id) throw new ServiceNowError('update_set_sys_id is required', 'INVALID_REQUEST');
-      const us = await client.getRecord('sys_update_set', args.update_set_sys_id);
-      return { action: 'rollback_requested', update_set: us.name, state: us.state, note: 'Use ServiceNow Update Set rollback UI to confirm. Automated rollback requires admin background script.', reason: args.reason || '' };
+      throw notOverRest('snow_deploy_deployment_rollback');
     }
 
     case 'snow_deploy_deployment_history_index': {
@@ -178,8 +181,7 @@ export async function dispatchDeploymentAction(
 
     case 'snow_deploy_solution_package_add': {
       requireWrite();
-      if (!args.name || !args.update_sets?.length) throw new ServiceNowError('name and update_sets are required', 'INVALID_REQUEST');
-      return { action: 'package_created', name: args.name, update_set_count: args.update_sets.length, note: 'Solution packaging requires Store app or manual export of listed update sets.' };
+      throw notOverRest('snow_deploy_solution_package_add');
     }
 
     case 'snow_deploy_background_script_exec': {

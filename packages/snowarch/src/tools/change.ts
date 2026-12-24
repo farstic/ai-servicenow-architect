@@ -8,6 +8,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+import { plain } from './atf-author.js';
 
 export function changeToolManifest(): ToolDefinition[] {
   return [
@@ -115,14 +116,14 @@ export function changeToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_chg_cab_meeting_schedule',
-      description: '[Write] Schedule a Change Advisory Board (CAB) meeting',
+      description: '[Write] Set the CAB date of a change and mark that it needs the CAB. No meeting is created and nobody is invited: a meeting is made in Change > Change Advisory Board > My CAB Meetings.',
       inputSchema: {
         type: 'object',
         properties: {
           change_id: { type: 'string', description: 'Change request number (CHG...) or sys_id' },
-          date: { type: 'string', description: 'ISO date for the CAB meeting' },
-          duration_minutes: { type: 'number', description: 'Meeting duration in minutes' },
-          attendees: { type: 'string', description: 'Comma-separated group names' },
+          date: { type: 'string', description: 'CAB date (ISO)' },
+          duration_minutes: { type: 'number', description: 'Planned minutes, for the work note' },
+          attendees: { type: 'string', description: 'Comma-separated group names, for the work note' },
         },
         required: ['change_id', 'date'],
       },
@@ -210,15 +211,13 @@ export async function dispatchChangeAction(
         if (resp.count === 0) throw new ServiceNowError(`Change request not found: ${args.change_id}`, 'NOT_FOUND');
         sysId = resp.records[0].sys_id;
       }
-      const workNote = 'CAB meeting scheduled for ' + args.date
-        + (args.duration_minutes ? ', duration: ' + args.duration_minutes + ' minutes' : '')
-        + (args.attendees ? ', attendees: ' + args.attendees : '');
+      const planned = [args.duration_minutes && `${args.duration_minutes} minutes`, args.attendees && `with ${args.attendees}`].filter(Boolean).join(', ');
       const result = await client.updateRecord('change_request', sysId, {
         cab_date: args.date,
         cab_required: 'true',
-        work_notes: workNote,
+        work_notes: `CAB date set to ${args.date}.${planned && ` Planned: ${planned}.`} No CAB meeting was created and nobody was invited.`,
       });
-      return { ...result, summary: `Scheduled CAB meeting for change ${args.change_id} on ${args.date}` };
+      return { ...result, summary: `Set the CAB date of change ${args.change_id} to ${plain(result.cab_date) ?? args.date}; no meeting was created and nobody was invited.` };
     }
     default:
       return null;

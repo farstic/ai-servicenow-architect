@@ -10,6 +10,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+import { completeUpdateSet } from './updateset.js';
 
 export function scriptToolManifest(): ToolDefinition[] {
   return [
@@ -201,7 +202,7 @@ export function scriptToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_scr_changeset_commit',
-      description: '[Scripting] Commit an update set (requires SCRIPTING_ENABLED=true)',
+      description: '[Scripting] Mark an update set complete, as snow_us_update_set_complete does (requires SCRIPTING_ENABLED=true). It exports nothing, and a complete set must not be reopened.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -214,7 +215,7 @@ export function scriptToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_scr_changeset_publish',
-      description: '[Scripting] Publish/export an update set to XML for deployment (requires SCRIPTING_ENABLED=true)',
+      description: '[Scripting] Mark an update set complete, as snow_us_update_set_complete does (requires SCRIPTING_ENABLED=true). It exports nothing, and a complete set must not be reopened.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -675,14 +676,12 @@ export async function dispatchScriptAction(
     case 'snow_scr_changeset_commit': {
       requireScripting();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sys_update_set', args.sys_id, { state: 'complete' });
-      return { ...result, summary: `Committed changeset ${args.sys_id}` };
+      return await completeUpdateSet(client, String(args.sys_id));
     }
     case 'snow_scr_changeset_publish': {
       requireScripting();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sys_update_set', args.sys_id, { state: 'complete' });
-      return { ...result, summary: `Published changeset ${args.sys_id}` };
+      return await completeUpdateSet(client, String(args.sys_id));
     }
     // ── Client Script CRUD ───────────────────────────────────────────────────
     case 'snow_scr_client_script_add': {

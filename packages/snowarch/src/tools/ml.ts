@@ -14,6 +14,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 export function mlToolManifest(): ToolDefinition[] {
   return [
@@ -91,7 +92,7 @@ export function mlToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ml_anomaly_detector_train',
-      description: 'Trigger training of an anomaly detection model for a specific table/field. **[Write]**',
+      description: notOverRestText('snow_ml_anomaly_detector_train'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -102,6 +103,7 @@ export function mlToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_ml_model_evaluate',
@@ -273,8 +275,7 @@ export async function dispatchMlAction(
 
     case 'snow_ml_anomaly_detector_train': {
       requireWrite();
-      if (!args.table || !args.field) throw new ServiceNowError('table and field are required', 'INVALID_REQUEST');
-      return { action: 'anomaly_training_queued', table: args.table, field: args.field, note: 'Configure anomaly detection models via ML Workbench.' };
+      throw notOverRest('snow_ml_anomaly_detector_train');
     }
 
     case 'snow_ml_model_evaluate': {

@@ -16,12 +16,13 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 export function vaToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_va_va_topic_add',
-      description: 'Create a new Virtual Agent conversation topic. **[Write]**',
+      description: notOverRestText('snow_va_va_topic_add'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -35,6 +36,7 @@ export function vaToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_va_va_topic_modify',
@@ -132,16 +134,7 @@ export async function dispatchVaAction(
   switch (name) {
     case 'snow_va_va_topic_add': {
       requireWrite();
-      if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
-      const payload: Record<string, any> = {
-        name: args.name,
-        active: args.active !== false,
-      };
-      if (args.description) payload.description = args.description;
-      if (args.category) payload.category = args.category;
-      if (args.fulfillment_type) payload.fulfillment_type = args.fulfillment_type;
-      const result = await client.createRecord('sys_cs_topic', payload);
-      return { action: 'created', name: args.name, ...result };
+      throw notOverRest('snow_va_va_topic_add');
     }
 
     case 'snow_va_va_topic_modify': {
