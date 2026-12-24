@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useLicensedSession } from '../helpers/licensed-session.js';
 
 const http = vi.hoisted(() => ({
-  calls: [] as string[], counts: {} as Record<string, number>, refused: {} as Record<string, [number, string]>,
+  calls: [] as string[], counts: {} as Record<string, number>, refused: {} as Record<string, [number, string] | Error>,
 }));
 vi.mock('../../src/servicenow/http.js', () => ({
   snFetch: async (address: string | URL) => {
@@ -22,6 +22,7 @@ vi.mock('../../src/servicenow/http.js', () => ({
     const asked = `${url.pathname.split('/').at(-1)}?${url.searchParams.get('sysparm_query') ?? ''}`;
     http.calls.push(asked);
     const no = http.refused[asked];
+    if (no instanceof Error) throw no;
     const body = no ? { error: { message: no[1] } }
       : { result: url.pathname.startsWith('/api/now/table/') ? [{ sys_id: 'a'.repeat(32) }] : { stats: { count: String(http.counts[asked] ?? 0) } } };
     return {
@@ -36,6 +37,7 @@ vi.mock('../../src/servicenow/http.js', () => ({
 useLicensedSession();
 
 const DENIED: [number, string] = [403, 'Insufficient rights to query records'];
+const UNKNOWN: [number, string] = [400, 'Invalid table u_nosuch'];
 const SIGN_IN: [number, string] = [401, 'User Not Authenticated'];
 
 /** A tool through the router, as a caller meets it. */
@@ -51,6 +53,7 @@ beforeEach(() => {
   process.env.SERVICENOW_BASIC_USERNAME = 'd';
   process.env.SERVICENOW_BASIC_PASSWORD = 'd';
   process.env.LOG_LEVEL = 'error';
+  process.env.MAX_RETRIES = '0';
   http.calls.length = 0; http.counts = {}; http.refused = {};
   // The three tools with a period reckon it from now: 180 days back is 27 June, 30 days back is 24 November.
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T12:00:00Z') });
@@ -58,17 +61,29 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('ARC-09-C186 — snow_perf_record_counts_compare', () => {
-  it('counts each table, and says which one it may not read', async () => {
+  it('counts each table, and says what the instance said about one it may not read and one it does not have', async () => {
     http.counts = { 'incident?active=true': 412, 'problem?active=true': 37 };
-    http.refused = { 'sn_hr_core_case?active=true': DENIED };
-    expect(await tool('snow_perf_record_counts_compare', { tables: ['incident', 'sn_hr_core_case', 'problem'], query: 'active=true' })).toEqual({
+    http.refused = { 'sn_hr_core_case?active=true': DENIED, 'u_nosuch?active=true': UNKNOWN };
+    expect(await tool('snow_perf_record_counts_compare', {
+      tables: ['incident', 'sn_hr_core_case', 'u_nosuch', 'problem'], query: 'active=true',
+    })).toEqual({
       query: 'active=true',
       table_counts: {
         incident: { accessible: true, record_count: 412 },
-        sn_hr_core_case: { accessible: false, error: DENIED[1] },
+        sn_hr_core_case: { accessible: false, error: `Could not count "sn_hr_core_case": ${DENIED[1]}` },
+        u_nosuch: { accessible: false, error: `Could not count "u_nosuch": ${UNKNOWN[1]}` },
         problem: { accessible: true, record_count: 37 },
       },
     });
+  });
+
+  it.each([
+    ['an instance that is silent', Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })],
+    ['a rate limit', [429, 'Too many requests'] as [number, string]],
+  ])('ends at %s: that says nothing about the table, and would be waited for again at each of the others', async (_what, failure) => {
+    http.refused = { 'incident?': failure, 'problem?': failure };
+    await expect(tool('snow_perf_record_counts_compare', { tables: ['incident', 'problem'] })).rejects.toThrow('Could not count "incident"');
+    expect(http.calls).toEqual(['incident?']);
   });
 
   it('ends at a refused sign-in: one more for each table can lock the account', async () => {
@@ -86,6 +101,19 @@ describe('ARC-09-C186 — snow_deploy_data_quality_analyze', () => {
       table: 'incident', total_records: 200, stale_records: 50, stale_threshold_days: 180,
       completeness_issues: ['category: 12 empty records'], quality_score: '75%',
     });
+  });
+
+  it('refuses a field that the table does not have: the instance ignores the name and counts every record', async () => {
+    const whole = { 'incident?': 200, 'incident?categroyISEMPTY': 200, 'incident?categroyISEMPTY^categroyISNOTEMPTY': 200 };
+    http.counts = whole;
+    await expect(tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'priority,categroy' }))
+      .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"categroy"') });
+  });
+
+  it('takes a comma too many for no field', async () => {
+    http.counts = { 'incident?': 200, 'incident?categoryISEMPTY': 12, 'incident?ISEMPTY': 200 };
+    expect(await tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'category, ' }))
+      .toMatchObject({ completeness_issues: ['category: 12 empty records'] });
   });
 
   it('gives no half score when one of its counts fails', async () => {
@@ -122,6 +150,32 @@ describe('ARC-09-C186 — snow_sec_security_dashboard_read', () => {
     http.refused = { [OPEN[0]!]: SIGN_IN };
     await expect(tool('snow_sec_security_dashboard_read', {})).rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
     expect(http.calls).toHaveLength(1);
+  });
+});
+
+describe('ARC-09-C186 — the two security lists filter by what an instance stores', () => {
+  const list = (name: string, args: Record<string, unknown>) => tool(`snow_sec_${name}_index`, args);
+
+  it.each([
+    ['open', 'active=true'], ['Closed', 'active=false'], ['16', 'state=16'], [10, 'state=10'], ['-5', 'state=-5'],
+  ])('incidents with the state %j', async (state, query) => {
+    await list('security_incidents', { state, severity: 2 });
+    expect(http.calls).toEqual([`sn_si_incident?${query}^severity=2`]);
+  });
+
+  it.each([
+    ['security_incidents', { state: 'contain' }, 'state "contain" cannot be used as a filter: pass open, closed or the number that this instance stores for it'],
+    ['security_incidents', { state: 'open^ORpriority=1' }, 'cannot be used as a filter'],
+    ['vulnerabilities', { state: 'open' }, 'state "open" cannot be used as a filter: pass the number that this instance stores for it'],
+    ['vulnerabilities', { severity: 'critical' }, 'severity "critical" cannot be used as a filter: pass the number that this instance stores for it'],
+  ])('%s refuses %j before any call: no record has that word, and an empty list reads like "there is none"', async (name, args, words) => {
+    await expect(list(name, args)).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining(words) });
+    expect(http.calls).toEqual([]);
+  });
+
+  it('vulnerabilities with numbers, and with a filter of the caller\'s own', async () => {
+    await list('vulnerabilities', { state: '2', severity: 1, query: 'summaryLIKEopenssl' });
+    expect(http.calls).toEqual(['sn_vul_entry?state=2^severity=1^summaryLIKEopenssl']);
   });
 });
 

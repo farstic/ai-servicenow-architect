@@ -38,6 +38,14 @@ function answer(result: unknown): void {
   });
 }
 
+/** One page of the instance's web server instead of an answer: 200, and no JSON. */
+function webPage(): void {
+  const body = '<html><body>Your instance is currently offline</body></html>';
+  respond(http, {
+    ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body, headers: { get: () => null },
+  });
+}
+
 /** One refusal from the instance. */
 function refuse(status: number, message: string): void {
   const body = JSON.stringify({ error: { message } });
@@ -111,7 +119,7 @@ describe('ARC-09-C186 — snow_rpt_aggregate_query_exec asks for the function it
     const cut = await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority', limit: 3 });
     expect(cut.results).toEqual(groups.slice(0, 3));
     expect(cut.groups_left_out).toBe(22);
-    expect(cut.note).toBe('22 more groups are not shown. Pass a larger limit to see them.');
+    expect(cut.note).toBe('22 more groups are not shown. The groups are not in order of size. Pass a larger limit to see them.');
     const plain = await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority' });
     expect([plain.results.length, plain.groups_left_out]).toEqual([20, 5]);
     const all = await tool('snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority', limit: 25 });
@@ -145,6 +153,9 @@ describe('ARC-09-C186 — the aggregate of snow_fluent_query is the one it was a
 
 describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
   const ask = { table: 'incident', date_field: 'opened_at', group_by: 'priority' };
+  /** The first question is whether the table has the date field: no record is both empty and not empty in one. */
+  const CHECK = 'opened_atISEMPTY^opened_atISNOTEMPTY';
+  const known = () => answer({ stats: { count: '0' } });
 
   it.each([
     ['2026-03-31T10:00:00Z', ['2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03']],
@@ -153,6 +164,7 @@ describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
     ['2028-02-29T00:00:00Z', ['2027-09', '2027-10', '2027-11', '2027-12', '2028-01', '2028-02']],
   ])('on %s the last six months are six different ones', async (now, months) => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    known();
     answer([]);
     const r = await tool('snow_rpt_query_trend', ask);
     expect(r.periods.map((p: { period: string }) => p.period)).toEqual(months);
@@ -161,20 +173,41 @@ describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
   it('a month runs from its first second to the first second of the next, after the caller\'s filter', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00Z') });
     const groups = [group('1', { count: '4' })];
+    known();
     answer(groups);
     const r = await tool('snow_rpt_query_trend', { ...ask, periods: 2, query: 'active=true^ORpriority=1' });
     expect(sent().map((s) => s.sysparm_query)).toEqual([
+      CHECK,
       'active=true^ORpriority=1^opened_at>=2026-11-01 00:00:00^opened_at<2026-12-01 00:00:00',
       'active=true^ORpriority=1^opened_at>=2026-12-01 00:00:00^opened_at<2027-01-01 00:00:00',
     ]);
     expect(r.periods).toEqual([{ period: '2026-11', data: groups }, { period: '2026-12', data: groups }]);
   });
 
-  it('an error in the second month is the answer: its own code, and no third request', async () => {
+  it('an error in the second month is the answer: its own code, and no third month', async () => {
+    known();
     answer([]);
     refuse(401, 'User Not Authenticated');
     await expect(tool('snow_rpt_query_trend', ask)).rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
-    expect(http.calls).toHaveLength(2);
+    expect(http.calls).toHaveLength(3);
+  });
+
+  it.each([
+    ['a web page', () => webPage()],
+    ['no result', () => answer(undefined)],
+  ])('%s in the second month is an error, not a month without records', async (_what, second) => {
+    known();
+    answer([]);
+    second();
+    await expect(tool('snow_rpt_query_trend', ask)).rejects.toMatchObject({ code: 'QUERY_FAILED', message: expect.stringContaining('incident') });
+    expect(http.calls).toHaveLength(3);
+  });
+
+  it('a date field that the table does not have is refused by name: the instance ignores it, and every month would show the same figure', async () => {
+    answer({ stats: { count: '51234' } });
+    await expect(tool('snow_rpt_query_trend', { ...ask, date_field: 'opened_on' }))
+      .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"opened_on"') });
+    expect(sent().map((s) => s.sysparm_query)).toEqual(['opened_onISEMPTY^opened_onISNOTEMPTY']);
   });
 
   it('a query of several parts is refused before any call, because the month would bind only to the last', async () => {
@@ -190,6 +223,18 @@ describe('ARC-09-C186 — a record count is the count of the table, or the error
     const r = await tool('snow_perf_table_record_count_read', { table: 'incident', query: 'active=true' });
     expect(sent()).toEqual([{ path: '/api/now/stats/incident', sysparm_query: 'active=true', sysparm_count: 'true' }]);
     expect(r).toEqual({ table: 'incident', query: 'active=true', record_count: 51234 });
+  });
+
+  it.each([
+    ['active=true^ORDERBYnumber', 'active=true'],
+    ['GROUPBYstate^active=true^ORDERBYDESCsys_created_on^priority=1', 'active=true^priority=1'],
+    ['ORDERBYDESCsys_created_on', undefined],
+    ['short_descriptionLIKEa^^ORDERBYb^active=true', 'short_descriptionLIKEa^^ORDERBYb^active=true'],
+  ])('the order and the groups of a list are not sent with a count: %s', async (query, asked) => {
+    answer({ stats: { count: '3' } });
+    const r = await tool('snow_perf_table_record_count_read', { table: 'incident', query });
+    expect(sent().map((s) => s.sysparm_query)).toEqual([asked]);
+    expect(r).toEqual({ table: 'incident', query, record_count: 3 });
   });
 
   it('a count that failed is not answered with the length of a page', async () => {

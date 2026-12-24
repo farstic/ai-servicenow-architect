@@ -51,10 +51,10 @@ describe('Security Operations tools', () => {
   describe('snow_sec_vulnerabilities_index', () => {
     it('lists vulnerabilities with state filter', async () => {
       mockClient.queryRecords.mockResolvedValue({ count: 5, records: [] });
-      await dispatchSecurityAction(mockClient, 'snow_sec_vulnerabilities_index', { state: 'open', severity: 'critical' });
+      await dispatchSecurityAction(mockClient, 'snow_sec_vulnerabilities_index', { state: '1', severity: '2' });
       expect(mockClient.queryRecords).toHaveBeenCalledWith(expect.objectContaining({
         table: 'sn_vul_entry',
-        query: 'state=open^severity=critical',
+        query: 'state=1^severity=2',
       }));
     });
   });
