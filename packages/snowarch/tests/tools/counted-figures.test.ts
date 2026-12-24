@@ -89,6 +89,12 @@ describe('ARC-09-C186 — snow_perf_record_counts_compare', () => {
     expect(http.calls, 'nothing is sent for that name').toEqual(['incident?', 'problem?']);
   });
 
+  it('refuses a query that may not be sent, and calls no table inaccessible for it: both refusals have the same code', async () => {
+    await expect(tool('snow_perf_record_counts_compare', { tables: ['incident', 'problem'], query: 'active=javascript:gs.log(1)' }))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('unsafe JavaScript expression') });
+    expect(http.calls).toEqual([]);
+  });
+
   it.each([
     ['an instance that is silent', Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })],
     ['a rate limit', [429, 'Too many requests'] as [number, string]],

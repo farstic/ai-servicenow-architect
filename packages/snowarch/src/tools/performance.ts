@@ -6,13 +6,13 @@
  * Inspired by snow-flow's "Analysis" category: KPI management, Performance Analytics, dashboards.
  */
 import type { ErrorCodeName } from '../errors/codes.js';
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { validateQuery, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 
 /** The refusals that are about the table that was asked for, and not about the instance or the connection. */
-const SAID_OF_THE_TABLE: readonly ErrorCodeName[] = ['INSUFFICIENT_PRIVILEGES', 'NOT_FOUND', 'INVALID_REQUEST'];
+const SAID_OF_THE_TABLE: readonly ErrorCodeName[] = ['INSUFFICIENT_PRIVILEGES', 'NOT_FOUND', 'INVALID_REQUEST', 'VALIDATION_ERROR'];
 
 export function performanceToolManifest(): ToolDefinition[] {
   return [
@@ -481,6 +481,8 @@ export async function dispatchPerformanceAction(
       if (!args.tables || !Array.isArray(args.tables) || args.tables.length === 0) {
         throw new ServiceNowError('tables must be a non-empty array', 'INVALID_REQUEST');
       }
+      // A refused query has the code of a refused table name, and it would be said of every table that it is not accessible.
+      validateQuery(args.query);
       const results: Record<string, any> = {};
       for (const table of args.tables) {
         try {
