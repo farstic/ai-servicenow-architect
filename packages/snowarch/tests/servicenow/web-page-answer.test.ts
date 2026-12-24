@@ -61,6 +61,14 @@ describe('ARC-09-C322 — a web page in place of an answer', () => {
     expect(http.calls).toHaveLength(1);
   });
 
+  it.each([['nothing at all', ''], ['plain text', 'The service is starting'], ['JSON without a list', '{}']])('a list that is answered with %s is an error with the status, and no sentence of JavaScript', async (_what, body) => {
+    respond(http, answer(body, 'text/plain'));
+    const error = await failure(client().queryRecords({ table: 'incident', limit: 1 }));
+    expect(error.code).toBe('REQUEST_FAILED');
+    expect(error.message).toBe('Failed to query records: the instance answered without data (HTTP 200)');
+    expect(http.calls).toHaveLength(1);
+  });
+
   it('data that holds a page is data', async () => {
     respond(http, answer(JSON.stringify({ result: [{ sys_id: ID, html: PAGE }] }), 'application/json'));
     expect((await client().queryRecords({ table: 'sys_ui_page', limit: 1 })).records).toEqual([{ sys_id: ID, html: PAGE }]);
