@@ -422,7 +422,7 @@ export const ERROR_CODES = [
   },
   {
     code: 'FLUENT_NOT_INSTALLED',
-    meaning: "The ServiceNow SDK was not found, or npm did not say in time where its global programs are.",
+    meaning: "The ServiceNow SDK was not found, or npm did not say where its global programs are.",
     remedy: "install it for your user",
     command: "<npm> i -g @servicenow/sdk",
     showInRule: true,

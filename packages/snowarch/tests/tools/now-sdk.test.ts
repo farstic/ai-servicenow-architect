@@ -176,7 +176,7 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
   it('no text about a missing SDK sends a reader to PATH: the SDK is looked for in folders, the checkout\'s among them', () => {
     const entry = ERROR_CODES.find((e) => e.code === 'FLUENT_NOT_INSTALLED')!;
     // Both cases of the code since ARC-09-C330.
-    expect(`${entry.meaning} ${entry.remedy}`).toBe('The ServiceNow SDK was not found, or npm did not say in time where its global programs are. install it for your user');
+    expect(`${entry.meaning} ${entry.remedy}`).toBe('The ServiceNow SDK was not found, or npm did not say where its global programs are. install it for your user');
     const page = readFileSync(resolve(fileURLToPath(import.meta.url), '../../../../../docs/MODES-AND-PRESETS.md'), 'utf8').replace(/\s+/g, ' ');
     expect(page).toContain('installed for your user (`npm i -g @servicenow/sdk`');
     expect(page).not.toMatch(/`@servicenow\/sdk` on `PATH`|the doctor checks `PATH`|does not count/);

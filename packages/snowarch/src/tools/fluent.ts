@@ -18,7 +18,7 @@ import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { maskProxiesIn } from '../servicenow/net-errors.js';
-import { checkFluent, npmRoot, npmTooSlow, type FluentCheck } from '../servicenow/probes.js';
+import { checkFluent, npmRoot, type FluentCheck } from '../servicenow/probes.js';
 import { maskHome, maskPathForShell } from '../store/paths.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
@@ -86,14 +86,14 @@ const written = ({ stdout, stderr }: { stdout?: unknown; stderr?: unknown }, fir
 
 async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine,
   { project, cwd }: { project?: string; cwd?: string } = {}): Promise<{ stdout: string; stderr: string }> {
-  const { where, own, noAnswerIn } = find(project);
+  const { where, own, notKnown } = find(project);
   if (project && !own && namesSdk(project)) {
     throw new ServiceNowError(`This project names the ServiceNow SDK in its package.json and does not have it yet: run ${npm} install in ${maskPathForShell(project)}`,
       'FLUENT_ERROR');
   }
   if (!where) {
-    throw new ServiceNowError(noAnswerIn
-      ? `${npmTooSlow(noAnswerIn)}. Try once more. Only if it really is missing, install it for your user: ${npm} i -g @servicenow/sdk`
+    throw new ServiceNowError(notKnown
+      ? `${notKnown}. Try once more. Only if it really is missing, install it for your user: ${npm} i -g @servicenow/sdk`
       : `The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
   }
   const file = commandFile(where);
