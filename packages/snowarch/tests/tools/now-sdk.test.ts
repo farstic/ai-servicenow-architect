@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '../../src/errors/codes.js';
 import type { ServiceNowClient } from '../../src/servicenow/client.js';
 import type { FluentCheck } from '../../src/servicenow/probes.js';
+import { maskPathForShell } from '../../src/store/paths.js';
 import { dispatchFluentAction, fluentToolManifest } from '../../src/tools/fluent.js';
 import { withPreset } from '../helpers/preset.js';
 import { trackTempDir } from '../helpers/server-child.js';
@@ -93,6 +94,29 @@ describe('ARC-09-C311 — a build takes the SDK that the project itself has', ()
     install(join(project, 'node_modules'), NAMES, says('the project'));
     expect(await build(project)).toBe('the project');
   });
+
+  const refused = (directory: string) => build(directory).then((said) => said, (e: { code: string; message: string }) => `${e.code}: ${e.message}`);
+
+  it('a damaged one is installed again in the project: one for the user would never be looked at', async () => {
+    // An `npm install` that was interrupted, or a full disk, leaves a package.json that is empty or cut.
+    install(globalRoot(), NAMES, says('the user'));
+    const damaged = install(join(project, 'node_modules'));
+    for (const text of ['', '{"name":"@servicenow/sdk","vers']) {
+      writeFileSync(damaged, text);
+      expect(await refused(project)).toMatch(/^FLUENT_ERROR: The ServiceNow SDK of this project is damaged: run npm(\.cmd)? install in the project's folder$/);
+    }
+  });
+
+  it.each(['devDependencies', 'dependencies'])('a project whose %s name it and that has none is not built with the one of the user, which is another version', async (list) => {
+    install(globalRoot(), NAMES, says('the user'));
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'an-app', [list]: { '@servicenow/sdk': '4.6.0' } }));
+    const said = await refused(project);
+    expect(said).toMatch(/^FLUENT_ERROR: This project names the ServiceNow SDK in its package\.json and does not have it yet: run npm(\.cmd)? install in /);
+    expect(said.endsWith(` install in ${maskPathForShell(project)}`)).toBe(true);
+    // The same project, once it no longer names it: the one that is there is taken, as for every project that has none.
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'an-app', [list]: { '@servicenow/glide': '26.0.1' } }));
+    expect(await refused(project)).toBe('the user');
+  });
 });
 
 describe('ARC-09-C311 — what is started, and what is not', () => {
@@ -161,9 +185,13 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
     ['what it wrote, when it wrote no errors', { stderr: '', stdout: 'Build failed: 2 errors', code: 1 }, 'now-sdk error: Build failed: 2 errors'],
     ['its own error beside a warning of Node', { stderr: '(node:1) Warning: old\n', stdout: '[now-sdk] ERROR: Build failed\n', code: 1 },
       'now-sdk error: [now-sdk] ERROR: Build failed\n(node:1) Warning: old'],
-    ['that it did not finish in time', { stderr: '', stdout: '', killed: true, code: null }, 'now-sdk error: it did not finish within 30 seconds'],
-    ['the time limit first, and then what it had written', { stderr: '', stdout: '[now-sdk] Building...\n', killed: true, code: null },
+    ['that it did not finish in time', { stderr: '', stdout: '', killed: true, code: null, signal: 'SIGTERM' }, 'now-sdk error: it did not finish within 30 seconds'],
+    ['the time limit first, and then what it had written', { stderr: '', stdout: '[now-sdk] Building...\n', killed: true, code: null, signal: 'SIGTERM' },
       'now-sdk error: it did not finish within 30 seconds\n[now-sdk] Building...'],
+    // The system ends a large build for lack of memory, or Node itself does: no time limit, and no exit code either.
+    ['the signal that ended it', { stderr: '', stdout: '[now-sdk] Building...\n', killed: false, code: null, signal: 'SIGKILL' },
+      'now-sdk error: it was ended by the signal SIGKILL\n[now-sdk] Building...'],
+    ['the signal, when it had written nothing', { stderr: '', stdout: '', killed: false, code: null, signal: 'SIGABRT' }, 'now-sdk error: it was ended by the signal SIGABRT'],
     ['that it could not be started', { stderr: '', stdout: '', code: 'ENOENT', syscall: 'spawn node' }, 'now-sdk error: it could not be started (ENOENT)'],
     ['that it wrote too much', { stderr: '', stdout: 'a line\n', code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' },
       'now-sdk error: it wrote more than 10 MB and was stopped\na line'],
