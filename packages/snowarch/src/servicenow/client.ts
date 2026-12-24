@@ -16,6 +16,8 @@ import { logger } from '../utils/logging.js';
 import { describePage, listAnswer } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { classifyNetworkError } from './net-errors.js';
+import { namesIn, nearest, refusal, type WrongName } from './filter-names.js';
+import { schemaCache } from '../tools/schema-cache.js';
 
 /** The host, for a message; the raw value when it cannot be parsed — this never throws. */
 const hostOfUrl = (url: string): string => { try { return new URL(url).host; } catch { return url; } };
@@ -136,6 +138,10 @@ export function aggregateAsked(asked: unknown, field: unknown, argument: string)
   return aggregate;
 }
 
+/** Whether an answer of the Aggregate API holds no figure other than 0, at any depth: no group, or an empty sum (ARC-09-C344). */
+const noFigure = (result: unknown): boolean =>
+  (result !== null && typeof result === 'object' ? Object.values(result).every(noFigure) : !Number(result));
+
 /**
  * A query for a count, without the terms that sort and group a list (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`). The
  * Aggregate API has parameters of its own for both, and no page says what such a term does to a count (ARC-09-C186). A double
@@ -176,6 +182,20 @@ export function validateQuery(query: string): string {
 export const DEFAULT_MAX_RECORDS = 100;
 export const MAX_PAGE = 1000;
 
+/** ARC-09-C344 — the check of a caller's filter: how many new names in one call, and how long each count is waited for. */
+const NAMES_A_CALL = 6;
+const CHECK_LIMIT_MS = 5_000;
+
+/** Whether the columns that `snow_disco_table_discover` read have the name; one through a reference when those of its table were read too. */
+function inDictionary(table: string, name: string): boolean {
+  const [first, ...rest] = name.split('.');
+  const column = schemaCache.get(currentInstanceOrNull()?.label ?? '', table)?.columns.find(({ element }) => element === first);
+  if (!column || rest.length === 0) return column !== undefined;
+  // The Table API gives a reference as { link, value }.
+  const to = column.reference as { value?: string } | string | undefined;
+  return to !== undefined && inDictionary(typeof to === 'string' ? to : to.value ?? '', rest.join('.'));
+}
+
 export class ServiceNowClient {
   private baseUrl: string;
   private authMethod: 'oauth' | 'basic';
@@ -193,6 +213,9 @@ export class ServiceNowClient {
 
   private accessToken?: string;
   private tokenExpiry?: number;
+
+  /** ARC-09-C344 — `table name`: the instance has the name, or this account may not ask. Lasts as long as the session with the instance. */
+  private readonly filterNames = new Map<string, 'there' | 'barred'>();
 
   constructor(config: ServiceNowConfig) {
     this.baseUrl = config.instanceUrl.replace(/\/$/, ''); // Remove trailing slash
@@ -356,7 +379,8 @@ export class ServiceNowClient {
     url: string,
     options: RequestInit = {},
     requestedRetries: number = this.maxRetries,
-    onResponse?: (response: { status?: number; headers?: { get?: (name: string) => string | null } }) => void
+    onResponse?: (response: { status?: number; headers?: { get?: (name: string) => string | null } }) => void,
+    limitMs: number = this.requestTimeoutMs
   ): Promise<T> {
     let lastError: Error | undefined;
     const maxRetries = Number.isInteger(requestedRetries) && requestedRetries >= 0
@@ -367,7 +391,7 @@ export class ServiceNowClient {
       let retryAfterMs: number | undefined; // set from a 429/503 Retry-After header
       try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+        const timeout = setTimeout(() => controller.abort(), limitMs);
 
         const extraHeaders: Record<string, string> = {};
         const impersonateHeader = this.getImpersonateHeader();
@@ -587,11 +611,14 @@ export class ServiceNowClient {
       const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(
         url, {}, params.retries, (r) => { totalHeader = r.headers?.get?.('x-total-count') ?? null; });
       const total = totalHeader !== null && /^\d+$/.test(String(totalHeader).trim()) ? Number(totalHeader) : null;
+      const query = queryParams.get('sysparm_query');
+      const count = response.result.length;
+      const checked = await this.checkFilter(params.table, params.asked === true ? query : params.asked,
+        { nothing: count === 0 && !total, row: response.result[0] });
 
       // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
       return {
-        ...describePage({ count: response.result.length, total, limit, offset: params.offset ?? 0, table: params.table,
-          query: queryParams.get('sysparm_query') }),
+        ...describePage({ count, total, limit, offset: params.offset ?? 0, table: params.table, query, ...checked }),
         records: response.result,
       };
     } catch (error) {
@@ -714,7 +741,7 @@ export class ServiceNowClient {
    */
   async searchCmdbCi(query?: string, limit: number = 10): Promise<QueryRecordsResponse> {
     logger.info('Searching CMDB CIs');
-    return this.queryRecords({ table: 'cmdb_ci', query, limit: Math.min(limit, 100) });
+    return this.queryRecords({ table: 'cmdb_ci', query, asked: query, limit: Math.min(limit, 100) });
   }
 
   /**
@@ -760,7 +787,7 @@ export class ServiceNowClient {
    */
   async listActiveEvents(query?: string, limit: number = 10): Promise<QueryRecordsResponse> {
     logger.info('Listing active events');
-    return this.queryRecords({ table: 'em_event', query, limit });
+    return this.queryRecords({ table: 'em_event', query, asked: query, limit });
   }
 
   /**
@@ -1017,9 +1044,10 @@ export class ServiceNowClient {
    * One aggregate over a table, for each value of `groupBy` when there is one (the Aggregate API,
    * `markdown/api-reference/rest-apis/c_AggregateAPI.md`). COUNT is a flag of its own there; the other four take the field
    * they are computed over (`aggregateAsked` refuses a call without one). ARC-09-C186: this always asked for the count.
+   * `within`: asked once, and waited for this many milliseconds.
    */
-  async runAggregateQuery(table: string, { groupBy, aggregate = 'COUNT', field, query }:
-  { groupBy?: string; aggregate?: Aggregate; field?: string; query?: string } = {}): Promise<any> {
+  async runAggregateQuery(table: string, { groupBy, aggregate = 'COUNT', field, query, within }:
+  { groupBy?: string; aggregate?: Aggregate; field?: string; query?: string; within?: number } = {}): Promise<any> {
     validateTableName(table);
     if (query) validateQuery(query);
     await this.authenticate();
@@ -1031,7 +1059,7 @@ export class ServiceNowClient {
     else params.set(`sysparm_${aggregate.toLowerCase()}_fields`, field ?? '');
     const url = `${this.baseUrl}/api/now/stats/${table}?${params.toString()}`;
     try {
-      const response = await this.request<any>(url);
+      const response = await this.request<any>(url, {}, within === undefined ? undefined : 0, undefined, within);
       // A page of a web server, or a body without a result, is no answer: taken for one, it would be a month without records.
       if (response?.result === undefined) {
         throw new ServiceNowError(`The instance answered the aggregate over "${table}" without a result.`, 'QUERY_FAILED');
@@ -1051,10 +1079,10 @@ export class ServiceNowClient {
    * is the caller's to see, and so is an answer that holds no number. A figure can be made of several counts, so the error
    * says which table it was.
    */
-  async countRecords(table: string, query?: string): Promise<number> {
+  async countRecords(table: string, query?: string, within?: number): Promise<number> {
     let result;
     try {
-      result = await this.runAggregateQuery(table, { query });
+      result = await this.runAggregateQuery(table, { query, within });
     } catch (error) {
       if (!(error instanceof ServiceNowError)) throw error;
       throw new ServiceNowError(`Could not count "${table}": ${error.message}`, error.code, error.details);
@@ -1090,6 +1118,94 @@ export class ServiceNowClient {
       throw new ServiceNowError(`The instance finds nothing with the field "${field}": the table "${table}" holds records and does not seem to have it. `
         + advice, 'INVALID_REQUEST');
     }
+  }
+
+  /**
+   * The part of a filter that came from the caller of a tool, held against the instance (ARC-09-C344): `checkField` and `confirmNothing` for each
+   * name in it, once for the session. All counts go out together, after the answer that they are about, so that a refused sign-in is met
+   * once. `nothing`: that answer came out as nothing, which is when an instance that answers a name it does not know with no rows is found out.
+   * `row`: a row of it, whose names need no count. `more`: lists of names beside the filter.
+   *
+   * A name that is proven absent is refused. Whatever else happens to a count, the call goes on, and the part is named as not checked.
+   */
+  async checkFilter(table: string, asked: string | null | undefined, { nothing = false, row = {}, more = [] }:
+  { nothing?: boolean; row?: Record<string, unknown>; more?: Array<string | undefined> } = {}): Promise<{ filter_not_checked?: string[] }> {
+    const { names, unread } = namesIn(asked ?? '', more);
+    const key = (name: string): string => `${table} ${name}`;
+    const unknown = names.filter((name) => !(name in row) && !inDictionary(table, name) && this.filterNames.get(key(name)) !== 'there');
+    const barred = unknown.filter((name) => this.filterNames.has(key(name)));
+    const asking = unknown.filter((name) => !barred.includes(name));
+    const now = asking.slice(0, NAMES_A_CALL);
+
+    const limit = Math.min(CHECK_LIMIT_MS, this.requestTimeoutMs);
+    const counts = async (query: (name: string) => string, of: string[]): Promise<Map<string, number>> => {
+      const found = new Map<string, number>();
+      await Promise.all(of.map(async (name) => {
+        try { found.set(name, await this.countRecords(table, query(name), limit)); } catch (error) {
+          if (error instanceof ServiceNowError && ['INSUFFICIENT_PRIVILEGES', 'AUTHENTICATION_FAILED'].includes(error.code)) {
+            this.filterNames.set(key(name), 'barred');
+          }
+        }
+      }));
+      return found;
+    };
+
+    const both = await counts((name) => `${name}ISEMPTY^${name}ISNOTEMPTY`, now);
+    let wrong = now.filter((name) => both.get(name)! > 0);
+    let there = now.filter((name) => both.get(name) === 0);
+    let open = now.filter((name) => !both.has(name));
+    const noRows = nothing && wrong.length === 0 && there.length > 0;
+    if (noRows) {
+      const either = await counts((name) => `${name}ISEMPTY^OR${name}ISNOTEMPTY`, there);
+      const none = there.filter((name) => either.get(name) === 0);
+      open = [...open, ...there.filter((name) => !either.has(name))];
+      there = there.filter((name) => either.get(name)! > 0);
+      // A table without records says nothing about its columns, and nothing is what the filter finds there.
+      const all = none.length === 0 ? 0 : await this.countRecords(table, undefined, limit).catch(() => null);
+      // On which side a record without the reference stands is on no page, so a name through a reference is not proven absent.
+      wrong = all ? none.filter((name) => !name.includes('.')) : [];
+      if (all !== 0) open = [...open, ...none.filter((name) => !wrong.includes(name))];
+    }
+    for (const name of there) this.filterNames.set(key(name), 'there');
+    if (wrong.length > 0) {
+      const named: WrongName[] = [];
+      for (const name of wrong) named.push({ name, ...await this.nearName(table, name, limit) });
+      throw new ServiceNowError(refusal(table, named, noRows), 'INVALID_REQUEST');
+    }
+    const left = [...unread, ...barred, ...open, ...asking.slice(NAMES_A_CALL)];
+    return left.length > 0 ? { filter_not_checked: left } : {};
+  }
+
+  /** The same for a figure, which is not sorted: `result` is what came back, and `columns` are those that it is grouped by or made of. */
+  async checkFigure(table: string, asked: string | undefined, result: unknown, columns: Array<string | undefined> = []):
+  Promise<{ filter_not_checked?: string[] }> {
+    return this.checkFilter(table, withoutOrder(asked), { nothing: noFigure(result), more: columns });
+  }
+
+  /** For the words of a refusal: the columns near a name, as one row of the table shows them; through a reference, the part that is wrong. */
+  private async nearName(table: string, name: string, limitMs: number): Promise<{ near: string[]; shown?: boolean }> {
+    const parts = name.split('.');
+    try {
+      for (let at = table, i = 0; i < parts.length; i += 1) {
+        const part = parts[i]!;
+        const last = i === parts.length - 1;
+        const query = new URLSearchParams({ sysparm_limit: '1', ...(last ? {} : { sysparm_query: `${part}ISNOTEMPTY` }) });
+        const { result: [row] = [] } = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(
+          `${this.baseUrl}/api/now/table/${at}?${query}`, {}, 0, undefined, limitMs);
+        if (!row) break;
+        /** The table that a reference points to. */
+        const to = (column: string): string | undefined => /\/table\/(\w+)\//.exec(String((row[column] as { link?: string } | null)?.link))?.[1];
+        const path = parts.slice(0, i).map((before) => `${before}.`).join('');
+        if (!(part in row)) {
+          return { near: nearest(part, Object.keys(row)).map((column) => `${path}${column}${to(column)
+            ? ` (a reference to ${to(column)}; ${path}${column}.<column> filters by one of its columns)` : ''}`) };
+        }
+        if (last) return { near: [], shown: true };
+        if (!to(part)) break;
+        at = to(part)!;
+      }
+    } catch { /* The refusal stands without them. */ }
+    return { near: [] };
   }
 
   /**

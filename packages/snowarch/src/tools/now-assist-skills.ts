@@ -121,6 +121,7 @@ export async function dispatchNowAssistSkillsAction(
       const resp = await client.queryRecords({
         table: 'sn_now_assist_skill',
         query,
+        asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,name,description,active,model,sys_updated_on',
       });

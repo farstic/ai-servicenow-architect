@@ -355,7 +355,7 @@ export async function dispatchSecurityAction(
       if (args.severity) parts.push(`severity=${args.severity}`);
       if (args.category) parts.push(`category=${args.category}`);
       if (args.query) parts.push(args.query);
-      return await client.queryRecords({ table: 'sn_si_incident', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      return await client.queryRecords({ table: 'sn_si_incident', query: parts.join('^') || '', asked: args.query, limit: args.limit ?? 25 });
     }
     case 'snow_sec_vulnerabilities_index': {
       // No page names either field on this table, so the instance is asked before the list is filtered by one (ARC-09-C186).
@@ -364,7 +364,7 @@ export async function dispatchSecurityAction(
       if (args.ci_sysid) parts.push(`cmdb_ci=${args.ci_sysid}`);
       if (args.query) parts.push(args.query);
       for (const field of fields) await client.checkField('sn_vul_entry', field, OWN_FILTER);
-      const resp = await client.queryRecords({ table: 'sn_vul_entry', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table: 'sn_vul_entry', query: parts.join('^') || '', asked: args.query, limit: args.limit ?? 25 });
       if (resp.count === 0) for (const field of fields) await client.confirmNothing('sn_vul_entry', field, OWN_FILTER);
       return resp;
     }

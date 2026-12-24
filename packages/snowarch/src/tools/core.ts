@@ -75,7 +75,8 @@ export function coreToolManifest(): ToolDefinition[] {
         + 'true when more remain past this page, and next_offset is where to read on. total and truncated are null when the instance does '
         + 'not say how many there are: a short page is then no proof of the end, so read on until one comes empty. rows_left_out is true '
         + 'when fewer rows came than the instance counts: this account may not read some of them. read_from is the table and the query '
-        + 'that were sent.',
+        + 'that were sent. A filter or a sort by a column that the table does not have is refused: the instance would leave that part out '
+        + 'and answer with the rest. filter_not_checked names the parts that could not be checked.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -452,7 +453,7 @@ export async function dispatchCoreAction(
       const params = args as QueryRecordsParams;
       if (!params.table) throw new ServiceNowError('Table name is required', 'INVALID_REQUEST');
       const displayValue = displayValueOf(args.display_value);
-      const { records, ...page } = await client.queryRecords({ ...params, displayValue });
+      const { records, ...page } = await client.queryRecords({ ...params, displayValue, asked: true });
       // ARC-09-C178: a field no returned record carries is named; an empty page says nothing about the fields.
       const absent = records.length === 0 ? [] : notReturned(params.fields, records);
       return { ...page, ...(absent.length > 0 ? { fields_not_returned: absent } : {}), records };

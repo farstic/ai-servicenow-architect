@@ -427,6 +427,7 @@ export async function dispatchPerformanceAction(
       const resp = await client.queryRecords({
         table: args.table,
         query: args.query,
+        asked: args.query,
         limit: sampleSize,
         fields: fieldList.join(','),
       });
@@ -459,7 +460,9 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_table_record_count_read': {
       if (!args.table) throw new ServiceNowError('table is required', 'INVALID_REQUEST');
-      return { table: args.table, query: args.query || 'all records', record_count: await client.countRecords(args.table, args.query) };
+      const record_count = await client.countRecords(args.table, args.query);
+      return { table: args.table, query: args.query || 'all records', record_count,
+        ...await client.checkFigure(args.table, args.query, record_count) };
     }
     case 'snow_perf_dashboard_add': {
       requireWrite();
@@ -488,14 +491,19 @@ export async function dispatchPerformanceAction(
       validateQuery(args.query);
       const results: Record<string, any> = {};
       for (const table of args.tables) {
+        let record_count: number;
         try {
-          results[table] = { accessible: true, record_count: await client.countRecords(table, args.query) };
+          record_count = await client.countRecords(table, args.query);
         } catch (err) {
           // What the instance said about the table is an answer. Anything else would meet the next table too: a refused sign-in
           // can lock the account, and a silent instance would be waited for once more at each of them.
           if (!(err instanceof ServiceNowError) || !SAID_OF_THE_TABLE.includes(err.code)) throw err;
           results[table] = { accessible: false, error: err.message };
+          continue;
         }
+        // A table without a column of the filter would be counted whole: it gets the reason in the place of a number.
+        results[table] = await client.checkFigure(table, args.query, record_count)
+          .then((checked) => ({ accessible: true, record_count, ...checked }), (refused: Error) => ({ accessible: true, error: refused.message }));
       }
       return { query: args.query || 'all records', table_counts: results };
     }

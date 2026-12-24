@@ -289,7 +289,7 @@ export async function dispatchHrsdAction(
       if (args.subject_person) parts.push(`subject_person.user_name=${args.subject_person}`);
       if (args.hr_service) parts.push(`hr_service.name=${args.hr_service}`);
       if (args.query) parts.push(args.query);
-      const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: parts.join('^') || '', asked: args.query, limit: args.limit ?? 25 });
       return resp;
     }
     case 'snow_hr_hr_case_close': {

@@ -339,6 +339,7 @@ export async function dispatchReportingAction(
       const leftOut = Array.isArray(groups) ? Math.max(0, groups.length - limit) : 0;
       return {
         table: args.table, group_by: args.group_by, aggregate, ...(field ? { aggregate_field: field } : {}),
+        ...await client.checkFigure(args.table, args.query, groups, [args.group_by, field]),
         results: leftOut ? groups.slice(0, limit) : groups,
         ...(leftOut ? {
           groups_left_out: leftOut,
@@ -368,7 +369,8 @@ export async function dispatchReportingAction(
         results.push({ period: name(m), data: await client.runAggregateQuery(args.table, { groupBy: args.group_by, query }) });
       }
       if (results.every(({ data }) => Array.isArray(data) && data.length === 0)) await client.confirmNothing(args.table, args.date_field);
-      return { table: args.table, date_field: args.date_field, group_by: args.group_by, periods: results };
+      const checked = await client.checkFigure(args.table, args.query, results.map(({ data }) => data), [args.group_by]);
+      return { table: args.table, date_field: args.date_field, group_by: args.group_by, ...checked, periods: results };
     }
     case 'snow_rpt_performance_analytics_read': {
       if (!args.widget_sys_id) throw new ServiceNowError('widget_sys_id is required', 'INVALID_REQUEST');
@@ -384,17 +386,17 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_report_data_export': {
       if (!args.table) throw new ServiceNowError('table is required', 'INVALID_REQUEST');
-      const resp = await client.queryRecords({ table: args.table, query: args.query, fields: args.fields, limit: Math.min(args.limit || 100, 1000) });
+      const resp = await client.queryRecords({ table: args.table, query: args.query, asked: args.query, fields: args.fields, limit: Math.min(args.limit || 100, 1000) });
       return listAnswer(resp, 'records', { table: args.table, exported_at: new Date().toISOString() });
     }
     case 'snow_rpt_sys_log_read': {
-      const resp = await client.queryRecords({ table: 'syslog', query: args.query || undefined, limit: args.limit || 20, orderBy: '-sys_created_on' });
+      const resp = await client.queryRecords({ table: 'syslog', query: args.query || undefined, asked: args.query, limit: args.limit || 20, orderBy: '-sys_created_on' });
       return listAnswer(resp, 'entries');
     }
     case 'snow_rpt_scheduled_jobs_index': {
       let query = args.active !== false ? 'active=true' : '';
       if (args.query) query = query ? `${query}^${args.query}` : args.query;
-      const resp = await client.queryRecords({ table: 'sysauto', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
+      const resp = await client.queryRecords({ table: 'sysauto', query: query || undefined, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
       return listAnswer(resp, 'jobs');
     }
     case 'snow_rpt_scheduled_job_read': {

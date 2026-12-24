@@ -418,6 +418,7 @@ export async function dispatchIntegrationAction(
       return await client.queryRecords({
         table: 'sys_import_set',
         query: parts.join('^') || undefined,
+        asked: args.query,
         limit: args.limit ?? 25,
         fields: 'sys_id,label,state,table_name,import_count,error_count,sys_created_on',
       });

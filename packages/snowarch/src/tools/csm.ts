@@ -212,7 +212,7 @@ export async function dispatchCsmAction(
       if (args.state) parts.push(`state=${args.state}`);
       if (args.priority) parts.push(`priority=${args.priority}`);
       if (args.query) parts.push(args.query);
-      const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: parts.join('^') || '', asked: args.query, limit: args.limit ?? 25 });
       return resp;
     }
     case 'snow_csm_csm_case_close': {

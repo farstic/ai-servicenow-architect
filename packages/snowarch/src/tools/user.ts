@@ -142,7 +142,7 @@ export async function dispatchUserAction(
 ): Promise<any> {
   switch (name) {
     case 'snow_usr_users_index': {
-      const resp = await client.queryRecords({ table: 'sys_user', query: args.query || 'active=true', limit: args.limit || 20, fields: 'sys_id,user_name,email,first_name,last_name,title,department,active' });
+      const resp = await client.queryRecords({ table: 'sys_user', query: args.query || 'active=true', asked: args.query, limit: args.limit || 20, fields: 'sys_id,user_name,email,first_name,last_name,title,department,active' });
       return listAnswer(resp, 'users');
     }
     case 'snow_usr_user_add': {
@@ -159,7 +159,7 @@ export async function dispatchUserAction(
       return { ...result, summary: `Updated user ${args.sys_id}` };
     }
     case 'snow_usr_groups_index': {
-      const resp = await client.queryRecords({ table: 'sys_user_group', query: args.query || 'active=true', limit: args.limit || 20, fields: 'sys_id,name,description,manager,active' });
+      const resp = await client.queryRecords({ table: 'sys_user_group', query: args.query || 'active=true', asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,description,manager,active' });
       return listAnswer(resp, 'groups');
     }
     case 'snow_usr_group_add': {

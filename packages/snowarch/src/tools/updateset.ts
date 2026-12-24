@@ -220,6 +220,7 @@ export async function dispatchUpdateSetAction(
       const resp = await client.queryRecords({
         table: 'sys_update_set',
         query: query || undefined,
+        asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,name,state,description,release,sys_updated_on,sys_updated_by',
       });

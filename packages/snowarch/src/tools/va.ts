@@ -165,6 +165,7 @@ export async function dispatchVaAction(
       const resp = await client.queryRecords({
         table: 'sys_cs_topic',
         query: query || undefined,
+        asked: args.query,
         limit: args.limit || 50,
         fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on',
       });

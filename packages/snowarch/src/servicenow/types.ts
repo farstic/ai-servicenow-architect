@@ -57,6 +57,11 @@ export interface QueryRecordsParams {
    * dictionary lookup). A 403 is never retried, with or without this (ARC-09-C99).
    */
   retries?: number;
+  /**
+   * ARC-09-C344 — the part of `query` that the caller of the tool wrote; `true` when all of it is, the sort included. Its names are
+   * held against the instance (`checkFilter`), which would leave out one that it does not have and answer with the rest.
+   */
+  asked?: string | true;
 }
 
 export interface QueryRecordsResponse {
@@ -77,6 +82,8 @@ export interface QueryRecordsResponse {
   rows_left_out?: true;
   /** ARC-09-C329: the table and the encoded query that were sent, the sort included; null when no query was. */
   read_from?: { table: string; query: string | null };
+  /** ARC-09-C344: the parts of the caller's filter of which nobody knows whether the instance could read them. */
+  filter_not_checked?: string[];
   /** ARC-09-C329: all of this in one sentence. */
   summary?: string;
 }

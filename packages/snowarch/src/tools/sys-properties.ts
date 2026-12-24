@@ -251,6 +251,7 @@ export async function dispatchSysPropertiesAction(
       const resp = await client.queryRecords({
         table: 'sys_properties',
         query: query || undefined,
+        asked: args.query,
         limit: args.limit || 50,
         fields: 'sys_id,name,value,description,type,category,sys_updated_on',
       });
@@ -326,6 +327,7 @@ export async function dispatchSysPropertiesAction(
       const resp = await client.queryRecords({
         table: 'sys_properties',
         query: query || undefined,
+        asked: args.query,
         limit: 500,
         fields: 'name,value,type,description,category',
       });

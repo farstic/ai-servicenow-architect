@@ -181,7 +181,7 @@ export async function dispatchChangeAction(
     case 'snow_chg_change_requests_index': {
       let query = args.query || '';
       if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
-      const resp = await client.queryRecords({ table: 'change_request', query: query || undefined, limit: args.limit || 10 });
+      const resp = await client.queryRecords({ table: 'change_request', query: query || undefined, asked: args.query, limit: args.limit || 10 });
       return listAnswer(resp, 'records');
     }
     case 'snow_chg_change_for_approval_submit': {

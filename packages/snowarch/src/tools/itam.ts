@@ -192,6 +192,7 @@ export async function dispatchItamAction(
       const resp = await client.queryRecords({
         table,
         query: query || undefined,
+        asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,display_name,asset_tag,serial_number,install_status,assigned_to,location,cost,purchase_date,sys_updated_on',
       });
@@ -235,6 +236,7 @@ export async function dispatchItamAction(
       const resp = await client.queryRecords({
         table: 'alm_license',
         query: args.query || undefined,
+        asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,display_name,license_count,license_available,license_inuse,cost,product,vendor,expiry_date,sys_updated_on',
       });

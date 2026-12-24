@@ -361,7 +361,7 @@ export async function dispatchCatalogAction(
     case 'snow_cat_approvals_index': {
       let query = args.query || '';
       if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
-      const resp = await client.queryRecords({ table: 'sysapproval_approver', query: query || undefined, limit: args.limit || 10 });
+      const resp = await client.queryRecords({ table: 'sysapproval_approver', query: query || undefined, asked: args.query, limit: args.limit || 10 });
       return listAnswer(resp, 'approvals');
     }
     case 'snow_cat_request_approve': {
@@ -387,7 +387,7 @@ export async function dispatchCatalogAction(
       // ARC-09-C229: the two stages an active SLA is in, breached or not; the stored values are PN-25's.
       let query = 'stageINin_progress,paused';
       if (args.query) query = `${args.query}^${query}`;
-      const resp = await client.queryRecords({ table: 'task_sla', query, limit: args.limit || 10 });
+      const resp = await client.queryRecords({ table: 'task_sla', query, asked: args.query, limit: args.limit || 10 });
       return listAnswer(resp, 'slas');
     }
     case 'snow_cat_catalog_variable_add': {

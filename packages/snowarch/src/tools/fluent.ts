@@ -310,11 +310,13 @@ export async function dispatchFluentAction(
       if (args.aggregate) {
         const aggregate = aggregateAsked(args.aggregate, args.aggregateField, 'aggregateField');
         const result = await client.runAggregateQuery(table, { groupBy: args.groupBy, aggregate, field: args.aggregateField, query });
+        const checked = await client.checkFigure(table, query, result, [args.groupBy, args.aggregateField]);
         return {
           type: 'aggregate',
           operation: aggregate,
           field: args.aggregateField || null,
           groupBy: args.groupBy || null,
+          ...checked,
           result,
         };
       }
@@ -329,6 +331,7 @@ export async function dispatchFluentAction(
         fields,
         limit,
         orderBy,
+        asked: true,
       });
 
       const answer = listAnswer(result, 'records', { type: 'select', table, query: query || null, fields: args.select || 'all' });
