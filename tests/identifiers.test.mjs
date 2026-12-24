@@ -26,7 +26,8 @@ const NOT_WHOLE = HAS_CORPUS ? 'the guard reads the whole corpus; this checkout\
 // The allow-list's size by reason. A change here is a decision about the roster, made in review.
 // ARC-09-C144 added 15 example-name entries: names an example invents, written as words (a flow, an action, an alias).
 // ARC-09-C244 took two payload-key entries out, affected_ci and validation_errors: the whole corpus prints both.
-const EXPECTED = { 'example-field': 9, 'payload-key': 21, 'example-role': 3, 'script-variable': 5, 'example-name': 63, 'script-code': 12 };
+// ARC-09-C324 took one example name out, atlas_api: the Integration Specialist's example no longer writes it.
+const EXPECTED = { 'example-field': 9, 'payload-key': 21, 'example-role': 3, 'script-variable': 5, 'example-name': 62, 'script-code': 12 };
 // The excuses the real roster rests on, by kind (sites), and the absent names written only in capitals
 // or in mixed case. A new member of either is a decision made in review, as a new allow-list entry is:
 // the marker covers its whole line, and a platform name retyped in capitals is never looked at.

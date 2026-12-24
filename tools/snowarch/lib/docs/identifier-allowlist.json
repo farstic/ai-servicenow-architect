@@ -49,7 +49,6 @@
     {"file":".claude/skills/integration-specialist/EXAMPLES.md","identifier":"ado_outbound_p95_latency_ms","reason":"example-name"},
     {"file":".claude/skills/integration-specialist/EXAMPLES.md","identifier":"ado_outbound_success_rate","reason":"example-name"},
     {"file":".claude/skills/integration-specialist/EXAMPLES.md","identifier":"already_closed","reason":"payload-key"},
-    {"file":".claude/skills/integration-specialist/EXAMPLES.md","identifier":"atlas_api","reason":"example-name"},
     {"file":".claude/skills/integration-specialist/EXAMPLES.md","identifier":"atlas_connection","reason":"example-name"},
     {"file":".claude/skills/integration-specialist/EXAMPLES.md","identifier":"atlas_spoke_4xx_rate","reason":"example-name"},
     {"file":".claude/skills/integration-specialist/EXAMPLES.md","identifier":"atlas_spoke_p95_latency","reason":"example-name"},
