@@ -232,7 +232,7 @@ async function first(client: ServiceNowClient, table: string, query: string, pro
  * created, with the error's own code. Nothing is deleted. A failure of the first insert wrote nothing, and passes
  * through unchanged.
  */
-function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: string): unknown {
+function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: string, stillActive = false): unknown {
   const [head, ...rest] = progress.created;
   if (!head) return error;
   const also = rest.length === 0 ? '' : `, as were ${rest.map((c) => `${c.table} ${c.sysId}`).join(', ')}`;
@@ -241,6 +241,8 @@ function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: 
   const message = error instanceof Error ? error.message : String(error);
   return new ServiceNowError(`${message} — while ${progress.step}; ${head.table} ${head.sysId} was created, but the call `
     + `did not finish${also}. `
+    // ARC-09-C334: an inserted agent is active at once (PN-17), so an unfinished build leaves it on.
+    + (stillActive ? `The agent is ACTIVE, although active: false was asked, until active is false on its ${CONFIG} record (agent=${head.sysId}). ` : '')
     + `Read them before trying again, and ${retry}. Nothing was deleted.${readBackNote}`,
   error instanceof ServiceNowError ? error.code : 'CREATE_FAILED', error instanceof ServiceNowError ? error.details : undefined);
 }
@@ -304,6 +306,7 @@ async function addAgent(client: ServiceNowClient, args: Row): Promise<Row> {
   let agent: Awaited<ReturnType<typeof write>>;
   let config: ServiceNowRecord | null;
   let version: ServiceNowRecord | null;
+  let stillActive = args.active === false;
   try {
     agent = await write(client, AGENT, sent, args.active !== false, undefined, progress);
     warnings.push(...agent.warnings);
@@ -319,10 +322,11 @@ async function addAgent(client: ServiceNowClient, args: Row): Promise<Row> {
       const done = await write(client, CONFIG, { active: false }, false, String(plain(config.sys_id)), progress);
       warnings.push(...done.warnings);
       config = done.stored;
+      stillActive = false;
     }
     version = await first(client, VERSION, `target_id=${agent.sysId}`, progress);
   } catch (error) {
-    throw leftBehind(error, progress, warnings, 'do not add the agent a second time');
+    throw leftBehind(error, progress, warnings, 'do not add the agent a second time', stillActive);
   }
   if (!config) {
     warnings.push({ table: CONFIG, message: `configuration record not found; the agent may be active. No ${CONFIG} row has `

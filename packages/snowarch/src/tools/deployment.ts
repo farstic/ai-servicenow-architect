@@ -15,6 +15,9 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+import { plain } from './atf-author.js';
+
+const NOT_COPIED = new Set(['sys_id', 'sys_created_on', 'sys_updated_on', 'sys_created_by', 'sys_updated_by', 'sys_update_name', 'api_name']);
 
 export function deploymentToolManifest(): ToolDefinition[] {
   return [
@@ -34,8 +37,8 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_artifact_clone',
-      description: 'Clone a platform artifact to a new name/scope. **[Scripting]**',
-      inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Source artifact table' }, sys_id: { type: 'string', description: 'Source artifact sys_id' }, new_name: { type: 'string', description: 'Name for the cloned artifact' }, target_scope: { type: 'string', description: 'Target application scope (optional)' } }, required: ['table', 'sys_id', 'new_name'] },
+      description: 'Copy one platform artifact under a new name. The copy is inactive unless active is true; related records, such as the roles of an access rule, are not copied. **[Scripting]**',
+      inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Source artifact table' }, sys_id: { type: 'string', description: 'Source artifact sys_id' }, new_name: { type: 'string', description: 'Name for the cloned artifact' }, target_scope: { type: 'string', description: 'Target application (optional): its sys_id, or global' }, active: { type: 'boolean', description: 'Make the copy active at once (default false)' } }, required: ['table', 'sys_id', 'new_name'] },
       gate: 'scripting',
       mutates: true,
     },
@@ -126,13 +129,26 @@ export async function dispatchDeploymentAction(
     case 'snow_deploy_artifact_clone': {
       requireScripting();
       if (!args.table || !args.sys_id || !args.new_name) throw new ServiceNowError('table, sys_id, and new_name are required', 'INVALID_REQUEST');
+      if (args.target_scope && !/^([0-9a-f]{32}|global)$/i.test(args.target_scope)) {
+        throw new ServiceNowError('target_scope must be the sys_id of the application, or global: a name would not be a reference. Nothing was sent.', 'INVALID_REQUEST');
+      }
+      if (args.active !== undefined && typeof args.active !== 'boolean') {
+        throw new ServiceNowError('active must be true or false. Nothing was sent.', 'INVALID_REQUEST');
+      }
       const source = await client.getRecord(args.table, args.sys_id);
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { sys_id: _sysId, sys_created_on: _created, sys_updated_on: _updated, sys_created_by: _createdBy, sys_updated_by: _updatedBy, ...cloneData } = source;
-      cloneData.name = args.new_name;
-      if (args.target_scope) cloneData.sys_scope = args.target_scope;
-      const result = await client.createRecord(args.table, cloneData);
-      return { action: 'cloned', source_sys_id: args.sys_id, new_name: args.new_name, ...result };
+      if (!plain(source.sys_id)) throw new ServiceNowError(`${args.sys_id} is not a ${args.table} record on this instance`, 'NOT_FOUND');
+      // ARC-09-C334: a reference is read as { link, value } and sent as its value; sys_update_name and api_name name the original.
+      const copy: Record<string, unknown> = {};
+      for (const [field, value] of Object.entries(source)) if (!NOT_COPIED.has(field) && plain(value) !== undefined) copy[field] = plain(value);
+      copy.name = args.new_name;
+      if ('active' in source) copy.active = args.active === true;
+      if (args.target_scope) copy.sys_scope = args.target_scope;
+      const result = await client.createRecord(args.table, copy);
+      const state = !('active' in source) ? 'The original shows no `active` field, so the copy is live at once.'
+        : plain(result.active) === 'false' ? 'The copy is inactive.' : plain(result.active) === 'true' ? 'The copy is active.'
+          : 'The answer does not show whether the copy is active: read it.';
+      return { action: 'cloned', source_sys_id: args.sys_id, new_name: args.new_name, ...result,
+        summary: `Copied to "${args.new_name}". ${state} Related records were not copied, such as the roles of an access rule or the actions of a UI policy.` };
     }
 
     case 'snow_deploy_deployment_validate': {

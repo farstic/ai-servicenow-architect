@@ -16,6 +16,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+import { plain } from './atf-author.js';
 
 export function workspaceToolManifest(): ToolDefinition[] {
   return [
@@ -109,14 +110,14 @@ export function workspaceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ws_workspace_add',
-      description: 'Create a new configurable agent workspace. **[Write]**',
+      description: 'Create a workspace of the legacy Agent Workspace (sys_aw_workspace), active at once. A configurable workspace is built in UI Builder. **[Write]**',
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Workspace name' }, description: { type: 'string' }, table: { type: 'string', description: 'Primary table (e.g. incident)' }, icon: { type: 'string', description: 'Workspace icon name' } }, required: ['name', 'table'] },
       gate: 'write',
       mutates: true,
     },
     {
       name: 'snow_ws_workspace_list_configure',
-      description: 'Add or update a list view in an agent workspace. **[Write]**',
+      description: 'Add a list to a workspace of the legacy Agent Workspace (sys_aw_list), or update the one that has the same table and title. A configurable workspace has its own lists and does not show this one. **[Write]**',
       inputSchema: { type: 'object', properties: { workspace_sys_id: { type: 'string', description: 'Workspace sys_id' }, table: { type: 'string', description: 'List table' }, title: { type: 'string', description: 'List title' }, query: { type: 'string', description: 'Encoded query filter' }, columns: { type: 'string', description: 'Comma-separated field names' } }, required: ['workspace_sys_id', 'table', 'title'] },
       gate: 'write',
       mutates: true,
@@ -225,8 +226,19 @@ export async function dispatchWorkspaceAction(
     case 'snow_ws_workspace_list_configure': {
       requireWrite();
       if (!args.workspace_sys_id || !args.table || !args.title) throw new ServiceNowError('workspace_sys_id, table, and title are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sys_aw_list', { workspace: args.workspace_sys_id, table: args.table, title: args.title, ...(args.query ? { query: args.query } : {}), ...(args.columns ? { columns: args.columns } : {}) });
-      return { action: 'created', ...result };
+      if (String(args.title).includes('^')) throw new ServiceNowError('title cannot hold ^, because an existing list is looked up by it. Nothing was sent.', 'INVALID_REQUEST');
+      const key: Record<string, string> = { workspace: args.workspace_sys_id, table: args.table, title: args.title };
+      const change = { ...(args.query ? { query: args.query } : {}), ...(args.columns ? { columns: args.columns } : {}) };
+      const { records } = await client.queryRecords({ table: 'sys_aw_list', query: Object.entries(key).map(([k, v]) => `${k}=${v}`).join('^'), limit: 10 });
+      // ARC-09-C334: compared again here, because an instance leaves out a condition on a column that it does not know.
+      const same = records.filter((r) => Object.entries(key).every(([k, v]) => plain(r[k]) === v));
+      if (same.length > 1) {
+        throw new ServiceNowError(`${same.length} lists have this workspace, table and title: ${same.map((r) => plain(r.sys_id)).join(', ')}. `
+          + 'Change one of them by its sys_id with snow_core_record_modify. Nothing was written.', 'INVALID_REQUEST');
+      }
+      if (same.length === 0) return { action: 'created', ...await client.createRecord('sys_aw_list', { ...key, ...change }) };
+      if (Object.keys(change).length === 0) return { action: 'unchanged', ...same[0] };
+      return { action: 'updated', ...await client.updateRecord('sys_aw_list', plain(same[0].sys_id)!, change) };
     }
     case 'snow_ws_ux_app_route_add': {
       requireWrite();

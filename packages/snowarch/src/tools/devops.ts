@@ -75,7 +75,7 @@ export function devopsToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_devops_devops_change_add',
-      description: 'Create a change request linked to a DevOps deployment for change governance. **[Write]**',
+      description: 'Create a change request for a DevOps deployment, type normal unless type says emergency. Environment, artifact and pipeline stand in its description; the record is not linked to the pipeline. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
@@ -83,7 +83,7 @@ export function devopsToolManifest(): ToolDefinition[] {
           pipeline: { type: 'string', description: 'Pipeline name or sys_id' },
           environment: { type: 'string', description: 'Target environment (prod, staging, dev)' },
           artifact: { type: 'string', description: 'Artifact name or version being deployed' },
-          type: { type: 'string', description: 'Change type: normal, standard, emergency' },
+          type: { type: 'string', description: 'Change type: normal (default) or emergency. A standard change comes from its template and is refused' },
           assigned_to: { type: 'string', description: 'User sys_id' },
           assignment_group: { type: 'string', description: 'Group sys_id' },
         },
@@ -175,14 +175,18 @@ export async function dispatchDevopsAction(
       if (!args.short_description || !args.environment) {
         throw new ServiceNowError('short_description and environment are required', 'INVALID_REQUEST');
       }
+      // ARC-09-C334: a standard change is pre-approved and comes from its template (`change-types.md`).
+      if (String(args.type ?? '').trim().toLowerCase() === 'standard') {
+        throw new ServiceNowError('A standard change comes from its approved template. Made here, without one, it would go ahead without assessment or approval. '
+          + 'Use type normal or emergency, or order the standard change from its catalog. Nothing was sent.', 'INVALID_REQUEST');
+      }
       const payload: Record<string, any> = {
         short_description: args.short_description,
-        type: args.type || 'standard',
-        description: `DevOps deployment to ${args.environment}${args.artifact ? ` — ${args.artifact}` : ''}`,
+        type: args.type || 'normal',
+        description: `DevOps deployment to ${args.environment}${args.artifact ? ` — ${args.artifact}` : ''}${args.pipeline ? ` (pipeline ${args.pipeline})` : ''}`,
       };
       if (args.assigned_to) payload.assigned_to = args.assigned_to;
       if (args.assignment_group) payload.assignment_group = args.assignment_group;
-      // Create as a standard change request linked to devops
       const result = await client.createRecord('change_request', payload);
       return { action: 'created', environment: args.environment, ...result };
     }

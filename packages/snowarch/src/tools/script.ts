@@ -408,7 +408,7 @@ export function scriptToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_scr_acl_add',
-      description: '[Scripting] Create a new ACL rule to control access to a table or field (requires SCRIPTING_ENABLED=true)',
+      description: '[Scripting] Create a new ACL rule to control access to a table or field (requires SCRIPTING_ENABLED=true). Its roles are records of their own in sys_security_acl_role: create the rule with active: false, add its roles, then activate it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -418,7 +418,7 @@ export function scriptToolManifest(): ToolDefinition[] {
           admin_overrides: { type: 'boolean', description: 'Allow admin to override (default: true)' },
           active: { type: 'boolean', description: 'Whether to activate immediately (default: true)' },
           script: { type: 'string', description: 'Optional condition script (return true to allow)' },
-          roles: { type: 'string', description: 'Comma-separated roles required (e.g. "admin,itil")' },
+          roles: { type: 'string', description: 'Refused: a role of an access rule is a record of its own in sys_security_acl_role' },
           description: { type: 'string', description: 'Description of this access rule' },
         },
         required: ['name', 'operation'],
@@ -429,12 +429,12 @@ export function scriptToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_scr_acl_modify',
-      description: '[Scripting] Update an existing ACL rule (requires SCRIPTING_ENABLED=true)',
+      description: '[Scripting] Update an existing ACL rule (requires SCRIPTING_ENABLED=true). Its roles are records of their own in sys_security_acl_role.',
       inputSchema: {
         type: 'object',
         properties: {
           sys_id: { type: 'string', description: 'ACL sys_id' },
-          fields: { type: 'object', description: 'Fields to update (active, script, roles, condition, etc.)' },
+          fields: { type: 'object', description: 'Fields to update (active, script, condition, etc.)' },
         },
         required: ['sys_id', 'fields'],
       },
@@ -491,6 +491,14 @@ function ruleOrder(v: unknown): number {
   if (typeof v !== 'number' || !Number.isInteger(v))
     throw new ServiceNowError(`order must be a whole number (got ${shown(v)}); omit it for the default of 100`, 'INVALID_REQUEST');
   return v;
+}
+
+/** ARC-09-C334: the roles of an access rule stand in a table of their own. Dropped without a word, they left a rule in force that asks for none. */
+function refuseAclRoles(fields: unknown): void {
+  const roles = (fields as { roles?: unknown } | null | undefined)?.roles;
+  if (roles === undefined || roles === null || roles === '') return;
+  throw new ServiceNowError('`roles` is not a field of an access rule: each role is a record of its own in sys_security_acl_role. '
+    + 'Create the rule with active: false (or switch it off), add its roles, then activate it. Nothing was sent.', 'INVALID_REQUEST');
 }
 
 export async function dispatchScriptAction(
@@ -794,6 +802,7 @@ export async function dispatchScriptAction(
     case 'snow_scr_acl_add': {
       requireScripting();
       if (!args.name || !args.operation) throw new ServiceNowError('name and operation are required', 'INVALID_REQUEST');
+      refuseAclRoles(args);
       const data: Record<string, any> = {
         name: args.name,
         operation: args.operation,
@@ -809,6 +818,7 @@ export async function dispatchScriptAction(
     case 'snow_scr_acl_modify': {
       requireScripting();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
+      refuseAclRoles(args.fields);
       const result = await client.updateRecord('sys_security_acl', args.sys_id, args.fields);
       return { ...result, summary: `Updated ACL ${args.sys_id}` };
     }
