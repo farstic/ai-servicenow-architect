@@ -2454,6 +2454,16 @@ the order — you cannot get halfway and have a green tree.
 5. **Regenerate.** `npm run gen`. A new mutating tool changes the `ask` list in
    `.claude/settings.json` and every generated file's header sha; L06 fails until they are committed.
 
+**What every tool keeps.** Four rules, each of them broken somewhere until 2.2.8 (ARC-09-C333 to C343):
+
+1. A tool sends only what it was asked for, and never switches something on that nobody named.
+2. A tool says what the instance stored, not what was sent: "closed", "sent" and "triggered" appear only when the
+   answer shows it.
+3. A tool that cannot do its work over REST refuses before the approval question, because its description begins with
+   that, and it names the way that works.
+4. What was half done is reported item by item (written, refused, not tried), and a refused sign-in stops every loop at
+   once.
+
 **Adding an error code** is its own list, above: registry first, then `npm run gen`.
 
 ---
