@@ -18,7 +18,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HANDSHAKE_TIMEOUT_MS, svInstances, svProbes, svStore } from '../../src/doctor/checks.js';
 import { makeProbes } from '../../src/doctor/probes-binding.js';
 import type { CheckContext, CheckResult } from '../../src/doctor/types.js';
+import { ServiceNowClient } from '../../src/servicenow/client.js';
 import { instanceManager } from '../../src/servicenow/instances.js';
+import type { ServiceNowConfig } from '../../src/servicenow/types.js';
 import { createAclTools, SYSTEM_SID } from '../../src/store/acl.js';
 import { instanceSchema } from '../../src/store/schema.js';
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
@@ -200,6 +202,25 @@ describe('ARC-09-C322 — what SV-04 says of an instance', () => {
     });
   });
 
+  it('an answer without data is an answer: an error with its status, never silence and never the network', async () => {
+    for (const auth of [basic, oauth]) {
+      for (const body of ['', 'The service is starting']) {
+        configure({ pdi: entry('dev12345', { auth }) });
+        net.answer = async () => ({ ...ok({}), text: async () => body });
+        const r = await probe();
+        expect([r.status, r.code, r.detail], `${auth.method}, "${body}"`).toEqual(['warn', 'REQUEST_FAILED', 'pdi: auth error (the instance answered 200 without data)']);
+      }
+    }
+  });
+
+  it('OAuth: an answer that refuses and then holds its body is let go, so that the program can end', async () => {
+    configure({ pdi: entry('dev12345', { auth: oauth }) });
+    let signal: AbortSignal | null | undefined;
+    net.answer = async (_url, given) => { signal = given; return { ...stalled(given), ok: false, status: 503, statusText: 'Service Unavailable' }; };
+    expect(await probe()).toMatchObject({ status: 'warn', code: 'RATE_LIMITED' });
+    expect(signal?.aborted, 'the open request keeps the process alive').toBe(true);
+  });
+
   it('OAuth: a failure of the network without a name of its own is not a refused sign-in', async () => {
     configure({ pdi: entry('dev12345', { auth: oauth }) });
     net.answer = () => Promise.reject(unreachable('ECONNRESET'));
@@ -253,6 +274,41 @@ describe('ARC-09-C322 — what SV-04 says of an instance', () => {
     await probe({ onWaiting: (label) => { said.push(label); } });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(said).toEqual(['pdi']);
+  });
+});
+
+describe('ARC-09-C322 — an ordinary request, which is no probe', () => {
+  const client = (over: Partial<ServiceNowConfig> = {}) => new ServiceNowClient({ instanceUrl: 'https://dev12345.service-now.com', authMethod: 'basic',
+    basic: { username: basic.username, password: basic.password }, ...over });
+
+  it('a large answer that arrives slowly is not cut off: its limit ends with the headers', async () => {
+    const rows = [{ sys_id: '0'.repeat(32), script: 'a long one' }];
+    net.answer = async (_url, signal) => ({
+      ...ok({}),
+      text: () => new Promise((done, reject) => {
+        setTimeout(() => done(JSON.stringify({ result: rows })), 45_000);
+        signal?.addEventListener('abort', () => reject(signal.reason));
+      }),
+    });
+    const answer = await within(client().queryRecords({ table: 'sys_script', limit: 1 }).then((r) => r.records, (e: Error) => e.message), 300_000);
+    expect(answer).toEqual({ value: rows, took: 45_000 });
+    expect(net.calls).toHaveLength(1);
+  });
+
+  it('silence: a read is asked four times and then says that nothing came in time', async () => {
+    const answer = await within(client().queryRecords({ table: 'incident', limit: 1 }).then(() => 'an answer', (e: { code?: string }) => e.code), 300_000);
+    expect(answer?.value).toBe('CONNECTION_TIMEOUT');
+    expect(net.calls).toHaveLength(4);
+  });
+
+  it('no clock runs on after an answer: the program can end', async () => {
+    net.answer = async (url) => records(url);
+    const signIn = { clientId: oauth.clientId, clientSecret: oauth.clientSecret, username: basic.username, password: basic.password };
+    for (const limitBody of [false, true]) {
+      await client({ limitBody }).queryRecords({ table: 'incident', limit: 1 });
+      await client({ limitBody, authMethod: 'oauth', oauth: signIn }).queryRecords({ table: 'incident', limit: 1 });
+      expect(vi.getTimerCount(), limitBody ? 'a probe' : 'an ordinary request').toBe(0);
+    }
   });
 });
 

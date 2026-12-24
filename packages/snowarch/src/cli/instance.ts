@@ -1771,6 +1771,8 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
       // ARC-09-C313 — the line above says `auth failed` or `role missing`, and neither word suggests that a Basic sign-in may be blocked for the account.
       const note = basicNoteFor(all.auth, entry.auth.method);
       if (note !== undefined) io.write(`${all.auth.status === 'role missing' ? roleMissingText(all.auth, note) : note}\n`);
+      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
+      if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail) io.write(`${all.auth.detail}\n`);
     }
   }
 
