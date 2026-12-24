@@ -404,14 +404,14 @@ export async function dispatchSecurityAction(
     case 'snow_sec_security_dashboard_read': {
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const [openHigh, openMed, openLow, vulns, resolved] = await Promise.all([
-        client.queryRecords({ table: 'sn_si_incident', query: `state!=closed^severity=1`, limit: 1, fields: 'sys_id' }),
-        client.queryRecords({ table: 'sn_si_incident', query: `state!=closed^severity=2`, limit: 1, fields: 'sys_id' }),
-        client.queryRecords({ table: 'sn_si_incident', query: `state!=closed^severity=3`, limit: 1, fields: 'sys_id' }),
-        client.queryRecords({ table: 'sn_vul_entry', query: `state=open`, limit: 1, fields: 'sys_id' }),
-        client.queryRecords({ table: 'sn_si_incident', query: `state=closed^sys_updated_on>=${since}`, limit: 1, fields: 'sys_id' }),
-      ]);
-      return { period_days: days, open_incidents: { high: openHigh.count, medium: openMed.count, low: openLow.count }, open_vulnerabilities: vulns.count, resolved_incidents_period: resolved.count };
+      // One after the other: five at once are five failed sign-ins when the credentials are wrong.
+      const open = (severity: number) => client.countRecords('sn_si_incident', `state!=closed^severity=${severity}`);
+      return {
+        period_days: days,
+        open_incidents: { high: await open(1), medium: await open(2), low: await open(3) },
+        open_vulnerabilities: await client.countRecords('sn_vul_entry', 'state=open'),
+        resolved_incidents_period: await client.countRecords('sn_si_incident', `state=closed^sys_updated_on>=${since}`),
+      };
     }
     case 'snow_sec_vulnerabilities_scan': {
       requireWrite();

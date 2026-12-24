@@ -480,9 +480,10 @@ export async function dispatchPerformanceAction(
       const results: Record<string, any> = {};
       for (const table of args.tables) {
         try {
-          const resp = await client.queryRecords({ table, query: args.query, limit: 1 });
-          results[table] = { accessible: true, record_count: resp.count };
+          results[table] = { accessible: true, record_count: await client.countRecords(table, args.query) };
         } catch (err) {
+          // A table the account may not read is an answer; a refused sign-in would be refused again for each table, and that can lock the account.
+          if (err instanceof ServiceNowError && err.code === 'AUTHENTICATION_FAILED') throw err;
           results[table] = { accessible: false, error: err instanceof Error ? err.message : 'Unknown error' };
         }
       }

@@ -106,9 +106,13 @@ describe('ARC-09-C186 — snow_sec_security_dashboard_read', () => {
     });
   });
 
-  it('ends with the error of a count that fails', async () => {
+  it('ends with the error of a count that fails, and at the first refused sign-in', async () => {
     http.refused = { 'sn_vul_entry?state=open': DENIED };
     await expect(tool('snow_sec_security_dashboard_read', {})).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES' });
+    http.calls.length = 0;
+    http.refused = { 'sn_si_incident?state!=closed^severity=1': SIGN_IN };
+    await expect(tool('snow_sec_security_dashboard_read', {})).rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
+    expect(http.calls).toHaveLength(1);
   });
 });
 

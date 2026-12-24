@@ -142,9 +142,9 @@ export async function dispatchMobileAction(
     case 'snow_mob_mobile_analytics_read': {
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const sessions = await client.queryRecords({ table: 'sys_sg_mobile_session', query: `sys_created_on>=${since}`, limit: 1, fields: 'sys_id' });
+      const sessions = await client.countRecords('sys_sg_mobile_session', `sys_created_on>=${since}`);
       const configs = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: 'active=true', limit: 100, fields: 'sys_id,name' });
-      return { period_days: days, total_sessions: sessions.count, active_apps: configs.count, apps: configs.records };
+      return { period_days: days, total_sessions: sessions, active_apps: configs.count, apps: configs.records };
     }
     default:
       return null;
