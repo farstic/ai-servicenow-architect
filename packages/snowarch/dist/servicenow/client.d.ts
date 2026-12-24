@@ -206,9 +206,16 @@ export declare class ServiceNowClient {
      * Refuses a field that the table does not have, before a figure is made with it. An instance ignores the part of a query
      * that it cannot read, a wrong field name for one, and answers with the rest
      * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. No record is both
-     * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186).
+     * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186). `advice` is for a
+     * tool that chose the name itself: its caller has none to check.
      */
-    checkField(table: string, field: string): Promise<void>;
+    checkField(table: string, field: string, advice?: string): Promise<void>;
+    /**
+     * The other half of `checkField`, for an answer that came out as nothing. With `glide.invalid_query.returns_no_rows` an instance answers a query that
+     * it cannot read with no rows (the same page), so a wrong name gives 0 to `checkField` too, and to the figure. In a field that the table has, every
+     * record is empty or not empty: none of them, while the table holds records, says that the name was refused.
+     */
+    confirmNothing(table: string, field: string, advice?: string): Promise<void>;
     /**
      * Natural language search (simplified implementation)
      */

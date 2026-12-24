@@ -17,6 +17,8 @@ function choiceFilter(field, asked, words = {}) {
     throw new ServiceNowError(`${field} "${value}" cannot be used as a filter: pass ${known}the number that this instance stores for it, `
         + 'or put a filter of your own in query.', 'INVALID_REQUEST');
 }
+/** For a vulnerability list whose filter the instance cannot use: the two fields that the documentation names on this table. */
+const OWN_FILTER = 'Put a filter of your own in query: for the severity the documentation names the fields normalized_severity and source_severity.';
 export function securityToolManifest() {
     return [
         {
@@ -350,16 +352,20 @@ export async function dispatchSecurityAction(client, name, args) {
             return await client.queryRecords({ table: 'sn_si_incident', query: parts.join('^') || '', limit: args.limit ?? 25 });
         }
         case 'snow_sec_vulnerabilities_index': {
-            const parts = [];
-            if (args.state)
-                parts.push(choiceFilter('state', args.state));
-            if (args.severity)
-                parts.push(choiceFilter('severity', args.severity));
+            // No page names either field on this table, so the instance is asked before the list is filtered by one (ARC-09-C186).
+            const fields = ['state', 'severity'].filter((field) => args[field]);
+            const parts = fields.map((field) => choiceFilter(field, args[field]));
             if (args.ci_sysid)
                 parts.push(`cmdb_ci=${args.ci_sysid}`);
             if (args.query)
                 parts.push(args.query);
-            return await client.queryRecords({ table: 'sn_vul_entry', query: parts.join('^') || '', limit: args.limit ?? 25 });
+            for (const field of fields)
+                await client.checkField('sn_vul_entry', field, OWN_FILTER);
+            const resp = await client.queryRecords({ table: 'sn_vul_entry', query: parts.join('^') || '', limit: args.limit ?? 25 });
+            if (resp.count === 0)
+                for (const field of fields)
+                    await client.confirmNothing('sn_vul_entry', field, OWN_FILTER);
+            return resp;
         }
         case 'snow_sec_vulnerability_read': {
             if (!args.number_or_sysid)
