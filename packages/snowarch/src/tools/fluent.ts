@@ -13,7 +13,7 @@
  */
 import { execFile as execFileCb } from 'child_process';
 import { promisify } from 'util';
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
@@ -307,27 +307,11 @@ export async function dispatchFluentAction(
 
       // Aggregate query path
       if (args.aggregate) {
-        const aggType = args.aggregate.toUpperCase();
-        const params = new URLSearchParams();
-        if (query) params.set('sysparm_query', query);
-        params.set('sysparm_count', 'true');
-
-        if (args.groupBy) {
-          params.set('sysparm_group_by', args.groupBy);
-        }
-
-        if (aggType !== 'COUNT' && args.aggregateField) {
-          params.set(`sysparm_${aggType.toLowerCase()}`, 'true');
-          params.set('sysparm_avg_fields', args.aggregateField);
-          params.set('sysparm_sum_fields', args.aggregateField);
-          params.set('sysparm_min_fields', args.aggregateField);
-          params.set('sysparm_max_fields', args.aggregateField);
-        }
-
-        const result = await client.runAggregateQuery(table, args.groupBy || '', aggType, query || undefined);
+        const aggregate = aggregateAsked(args.aggregate, args.aggregateField, 'aggregateField');
+        const result = await client.runAggregateQuery(table, { groupBy: args.groupBy, aggregate, field: args.aggregateField, query });
         return {
           type: 'aggregate',
-          operation: aggType,
+          operation: aggregate,
           field: args.aggregateField || null,
           groupBy: args.groupBy || null,
           result,

@@ -5,11 +5,14 @@
  * All tools are Tier 0 (read-only) unless noted.
  * ServiceNow API: GET /api/now/reporting, /api/now/stats/{table}, /api/now/pa/widget/{sys_id}
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
+
+/** The groups an aggregate answers with when the caller gives no limit. */
+const DEFAULT_GROUPS = 20;
 
 export function reportingToolManifest(): ToolDefinition[] {
   return [
@@ -43,15 +46,16 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_aggregate_query_exec',
-      description: 'Run a grouped aggregate (COUNT, SUM, AVG) query on any table (latest release: /api/now/stats/{table})',
+      description: 'Run a grouped aggregate query on any table: COUNT, or SUM, AVG, MIN or MAX of aggregate_field (latest release: /api/now/stats/{table})',
       inputSchema: {
         type: 'object',
         properties: {
           table: { type: 'string', description: 'Table to query (e.g., "incident", "task_sla")' },
           group_by: { type: 'string', description: 'Field to group results by (e.g., "priority", "state", "assignment_group")' },
           aggregate: { type: 'string', description: 'Aggregate function: COUNT (default), SUM, AVG, MIN, MAX' },
+          aggregate_field: { type: 'string', description: 'Field to compute over (e.g., "reassignment_count"): required for SUM, AVG, MIN and MAX; COUNT needs none' },
           query: { type: 'string', description: 'Optional encoded query filter' },
-          limit: { type: 'number', description: 'Max groups (default: 20)' },
+          limit: { type: 'number', description: 'Max groups (default: 20); the answer says how many were left out' },
         },
         required: ['table', 'group_by'],
       },
@@ -60,7 +64,7 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_query_trend',
-      description: 'Get time-bucketed trend data for a table (useful for monthly/weekly trend charts)',
+      description: 'Get the record count of a table for each of the last calendar months (UTC), grouped by a field (useful for monthly trend charts)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -68,7 +72,7 @@ export function reportingToolManifest(): ToolDefinition[] {
           date_field: { type: 'string', description: 'Date field to bucket by (e.g., "opened_at", "sys_created_on")' },
           group_by: { type: 'string', description: 'Secondary grouping field (e.g., "priority", "state")' },
           query: { type: 'string', description: 'Optional encoded query filter' },
-          periods: { type: 'number', description: 'Number of months to look back (default: 6)' },
+          periods: { type: 'number', description: 'Number of months, the current one included (default: 6)' },
         },
         required: ['table', 'date_field', 'group_by'],
       },
@@ -327,27 +331,38 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_aggregate_query_exec': {
       if (!args.table || !args.group_by) throw new ServiceNowError('table and group_by are required', 'INVALID_REQUEST');
-      const result = await client.runAggregateQuery(args.table, args.group_by, args.aggregate || 'COUNT', args.query);
-      return { table: args.table, group_by: args.group_by, aggregate: args.aggregate || 'COUNT', results: result };
+      const aggregate = aggregateAsked(args.aggregate, args.aggregate_field, 'aggregate_field');
+      const field = aggregate === 'COUNT' ? undefined : args.aggregate_field;
+      const groups = await client.runAggregateQuery(args.table, { groupBy: args.group_by, aggregate, field, query: args.query });
+      const limit = Math.trunc(args.limit) > 0 ? Math.trunc(args.limit) : DEFAULT_GROUPS;
+      const leftOut = Array.isArray(groups) ? Math.max(0, groups.length - limit) : 0;
+      return {
+        table: args.table, group_by: args.group_by, aggregate, ...(field ? { aggregate_field: field } : {}),
+        results: leftOut ? groups.slice(0, limit) : groups,
+        ...(leftOut ? {
+          groups_left_out: leftOut,
+          note: `${leftOut} more group${leftOut === 1 ? ' is' : 's are'} not shown. Pass a larger limit to see ${leftOut === 1 ? 'it' : 'them'}.`,
+        } : {}),
+      };
     }
     case 'snow_rpt_query_trend': {
       if (!args.table || !args.date_field || !args.group_by)
         throw new ServiceNowError('table, date_field, and group_by are required', 'INVALID_REQUEST');
-      const periods = args.periods || 6;
+      if (String(args.query ?? '').includes('^NQ')) {
+        throw new ServiceNowError('The query has several parts (^NQ), and the month would apply only to the last one, so every '
+          + 'count would be too high. Ask for the trend of each part on its own.', 'INVALID_REQUEST');
+      }
+      // Months are counted, not reached by moving a date: from the 31st, "one month back" can land in the same month.
+      const periods = Math.trunc(args.periods) > 0 ? Math.trunc(args.periods) : 6;
+      const now = new Date();
+      const thisMonth = now.getUTCFullYear() * 12 + now.getUTCMonth();
+      const name = (m: number) => `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}`;
       const results = [];
-      for (let i = periods - 1; i >= 0; i--) {
-        const d = new Date();
-        d.setMonth(d.getMonth() - i);
-        const year = d.getFullYear();
-        const month = String(d.getMonth() + 1).padStart(2, '0');
-        const q = `${args.date_field}BETWEEN${year}-${month}-01 00:00:00@${year}-${month}-31 23:59:59`;
-        const fullQuery = args.query ? `${args.query}^${q}` : q;
-        try {
-          const result = await client.runAggregateQuery(args.table, args.group_by, 'COUNT', fullQuery);
-          results.push({ period: `${year}-${month}`, data: result });
-        } catch {
-          results.push({ period: `${year}-${month}`, data: [] });
-        }
+      for (let m = thisMonth - periods + 1; m <= thisMonth; m += 1) {
+        const month = `${args.date_field}>=${name(m)}-01 00:00:00^${args.date_field}<${name(m + 1)}-01 00:00:00`;
+        const query = args.query ? `${args.query}^${month}` : month;
+        // An error ends the call: a month that could not be read is not a month without records (ARC-09-C186).
+        results.push({ period: name(m), data: await client.runAggregateQuery(args.table, { groupBy: args.group_by, query }) });
       }
       return { table: args.table, date_field: args.date_field, group_by: args.group_by, periods: results };
     }

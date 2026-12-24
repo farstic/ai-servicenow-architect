@@ -108,6 +108,33 @@ function validateSysId(sysId: string): string {
  */
 const SAFE_GS_PATTERN = /^javascript:gs\.(getUserID|beginningOfToday|endOfToday|beginningOfYesterday|endOfYesterday|beginningOfLastMonth|endOfLastMonth|beginningOfThisMonth|endOfThisMonth|beginningOfThisQuarter|endOfThisQuarter|beginningOfThisYear|endOfThisYear|beginningOfNextMonth|endOfNextMonth|beginningOfLast7Days|endOfLast7Days|beginningOfLastYear|endOfLastYear|daysAgo|daysAgoStart|daysAgoEnd|daysAgoLocal|hoursAgo|hoursAgoStart|hoursAgoEnd|minutesAgo|minutesAgoStart|minutesAgoEnd|monthsAgo|monthsAgoStart|monthsAgoEnd|quartersAgo|quartersAgoStart|quartersAgoEnd|yearsAgo|now|dateGenerate)\([\d,\s'":-]*\)$/i;
 
+/** What the Aggregate API computes (`markdown/api-reference/rest-apis/c_AggregateAPI.md`), and what its field is to it, for the sentence that asks for one. */
+const AGGREGATE_FIELD = {
+  SUM: 'the numeric field to add up',
+  AVG: 'the numeric field to average',
+  MIN: 'the field whose lowest value you want',
+  MAX: 'the field whose highest value you want',
+} as const;
+export type Aggregate = 'COUNT' | keyof typeof AGGREGATE_FIELD;
+
+/**
+ * The function a tool's caller asked for, COUNT when none was, refused here when the instance could not be asked for it: before any call (ARC-09-C186).
+ * `argument` is the tool's own name for the field.
+ */
+export function aggregateAsked(asked: unknown, field: unknown, argument: string): Aggregate {
+  const name = String(asked || 'COUNT').toUpperCase();
+  if (name === 'COUNT') return name;
+  if (!Object.hasOwn(AGGREGATE_FIELD, name)) {
+    throw new ServiceNowError(`Unknown aggregate "${asked}": use COUNT, SUM, AVG, MIN or MAX.`, 'INVALID_REQUEST');
+  }
+  const aggregate = name as keyof typeof AGGREGATE_FIELD;
+  if (!field) {
+    throw new ServiceNowError(
+      `${argument} is required for ${aggregate}: name ${AGGREGATE_FIELD[aggregate]}. COUNT needs no field.`, 'INVALID_REQUEST');
+  }
+  return aggregate;
+}
+
 /** Validate and sanitize ServiceNow encoded query strings */
 export function validateQuery(query: string): string {
   if (!query) return query;
@@ -1206,14 +1233,20 @@ export class ServiceNowClient {
   }
 
   /**
-   * Run aggregate/stats query on a table (ServiceNow Reporting API)
+   * One aggregate over a table, for each value of `groupBy` when there is one (the Aggregate API,
+   * `markdown/api-reference/rest-apis/c_AggregateAPI.md`). COUNT is a flag of its own there; the other four take the field
+   * they are computed over (`aggregateAsked` refuses a call without one). ARC-09-C186: this always asked for the count.
    */
-  async runAggregateQuery(table: string, groupBy: string, _aggregate: string = 'COUNT', query?: string): Promise<any> {
+  async runAggregateQuery(table: string, { groupBy, aggregate = 'COUNT', field, query }:
+  { groupBy?: string; aggregate?: Aggregate; field?: string; query?: string } = {}): Promise<any> {
+    validateTableName(table);
+    if (query) validateQuery(query);
     await this.authenticate();
     const params = new URLSearchParams();
-    params.set('sysparm_group_by', groupBy);
+    if (groupBy) params.set('sysparm_group_by', groupBy);
     if (query) params.set('sysparm_query', query);
-    params.set('sysparm_count', 'true');
+    if (aggregate === 'COUNT') params.set('sysparm_count', 'true');
+    else params.set(`sysparm_${aggregate.toLowerCase()}_fields`, field ?? '');
     const url = `${this.baseUrl}/api/now/stats/${table}?${params.toString()}`;
     try {
       const response = await this.request<any>(url);
@@ -1225,6 +1258,19 @@ export class ServiceNowClient {
         'QUERY_FAILED'
       );
     }
+  }
+
+  /**
+   * How many records of a table match a query: the instance's count, never the length of a page (ARC-09-C186). An error
+   * is the caller's to see, and so is an answer that holds no number.
+   */
+  async countRecords(table: string, query?: string): Promise<number> {
+    const result = await this.runAggregateQuery(table, { query });
+    const count = String(result?.stats?.count ?? '').trim();
+    if (!/^\d+$/.test(count)) {
+      throw new ServiceNowError(`The instance answered the count of "${table}" without a number.`, 'QUERY_FAILED');
+    }
+    return Number(count);
   }
 
   /**

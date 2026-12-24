@@ -55,7 +55,7 @@ async function tool(name: string, args: Record<string, unknown>): Promise<Record
 }
 
 /** The parameters of every request, in order, as the instance receives them. */
-const sent = () => http.calls.map((c) => {
+const sent = (): Record<string, string>[] => http.calls.map((c) => {
   const url = new URL(c.url);
   return { path: url.pathname, ...Object.fromEntries(url.searchParams) };
 });

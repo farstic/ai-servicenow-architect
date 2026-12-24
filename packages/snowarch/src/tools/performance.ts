@@ -452,16 +452,7 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_table_record_count_read': {
       if (!args.table) throw new ServiceNowError('table is required', 'INVALID_REQUEST');
-      // Use aggregate query for accurate count
-      try {
-        const resp = await client.runAggregateQuery(args.table, '', 'COUNT', args.query);
-        const count = resp?.stats?.count ?? resp?.count ?? 'unknown';
-        return { table: args.table, query: args.query || 'all records', record_count: count };
-      } catch {
-        // Fallback: query with limit=1 to at least confirm table exists
-        const resp = await client.queryRecords({ table: args.table, query: args.query, limit: 1 });
-        return { table: args.table, query: args.query || 'all records', record_count: resp.count, note: 'Count may be approximate (aggregate API unavailable)' };
-      }
+      return { table: args.table, query: args.query || 'all records', record_count: await client.countRecords(args.table, args.query) };
     }
     case 'snow_perf_dashboard_add': {
       requireWrite();
