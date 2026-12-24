@@ -2616,7 +2616,8 @@ instance tool answers with that code. Migrating is something a person asks for â
 migrate`, which prints the plan first and takes `--dry-run` and `--yes`.
 
 **Backups are never pruned.** Every migration and every restore copies the store to `instances.json.bak-<timestamp>`
-(0600, byte-identical to the input) before it writes, and writes nothing when the copy cannot be made. `./snowarch store backups` lists them and
+(0600, byte-identical to the input) before it writes, and writes nothing when the copy cannot be made. The copy of a store that is a link lies
+beside the file that the link leads to and carries that file's name, so two stores in one folder are never mixed. `./snowarch store backups` lists them and
 `./snowarch store restore <file>` puts one back; deleting old ones is a `rm` the user runs. An
 automatic prune would be this code deleting the rescue copy of a credential file it had just
 rewritten.

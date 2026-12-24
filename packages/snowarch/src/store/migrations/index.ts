@@ -30,7 +30,7 @@
  * `CURRENT_SCHEMA_VERSION`, so a bumped constant with no migration is a failing build.
  */
 import { closeSync, fsyncSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { realAclTools, type AclTools } from '../acl.js';
 import { STORE_VERSION, type Store, type StoreError } from '../schema.js';
@@ -181,9 +181,9 @@ export function authUnchanged(before: VersionedStore, after: VersionedStore): st
   return problems;
 }
 
-/** `instances.json.bak-20261001T101500Z` — sorts chronologically, and says what it is. */
-export function backupName(at: Date): string {
-  return `instances.json.bak-${at.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`;
+/** `instances.json.bak-20261001T101500Z` — named after the file it is a copy of, sorts chronologically, and says what it is. */
+export function backupName(at: Date, file = 'instances.json'): string {
+  return `${basename(file)}.bak-${at.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`;
 }
 
 /** A copy of the store beside it. `open` is why its permissions could not be restricted (Windows only), and absent when they were. */
@@ -206,7 +206,8 @@ function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclToo
   let first: string;
   try {
     // Beside the file itself when the store is a link: a copy beside the link would bring the passwords to the disk they are kept away from.
-    first = join(dirname(realStorePath(storePath)), backupName(now()));
+    const file = realStorePath(storePath);
+    first = join(dirname(file), backupName(now(), file));
   } catch (e) {
     throw refused(e);
   }
@@ -380,21 +381,22 @@ export function migrateStore(path: string, {
     ...(copy ? { backup: copy.path, ...(copy.open === undefined ? {} : { backupOpen: copy.open }) } : {}) };
 }
 
-/** The folder where the backups of this store are made: beside the file itself when the store is a link that leads somewhere. */
-export function backupFolder(storePath: string): string {
-  try { return dirname(realStorePath(storePath)); } catch { return dirname(storePath); }
+/**
+ * The files whose copies belong to the store at this path (ARC-09-C323): the one at the path, and the one that a link there leads to. The folder of the
+ * second can hold the stores of several clients, so a copy is known by the name of its file and never by its folder alone.
+ */
+export function storeFiles(storePath: string): string[] {
+  let real = storePath;
+  try { real = realStorePath(storePath); } catch { /* the link leads nowhere */ }
+  return [...new Set([storePath, real])];
 }
 
-/**
- * `instances.json.bak-*` beside the store, newest first. A folder that cannot be looked at throws: "no backups" is not what is known of it. For a store that is
- * a link both folders are read: versions before ARC-09-C323 left their backups beside the link.
- */
-export function listBackups(storePath: string): { path: string; size: number; at: Date }[] {
-  return [...new Set([dirname(storePath), backupFolder(storePath)])]
-    .flatMap((dir) => (standsAt(dir).state === 'missing' ? [] : readdirSync(dir).map((f) => ({ dir, f }))))
-    .filter(({ f }) => f.startsWith('instances.json.bak-'))
-    .map(({ dir, f }) => {
-      const p = join(dir, f);
+/** The copies of one of these files, `<its name>.bak-*` beside it, newest first. A folder that cannot be looked at throws: nobody knows that it holds none. */
+export function listBackups(file: string): { path: string; size: number; at: Date }[] {
+  return readdirSync(dirname(file))
+    .filter((f) => f.startsWith(`${basename(file)}.bak-`))
+    .map((f) => {
+      const p = join(dirname(file), f);
       const s = statSync(p);
       return { path: p, size: s.size, at: s.mtime };
     })

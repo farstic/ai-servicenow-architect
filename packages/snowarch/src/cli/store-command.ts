@@ -16,20 +16,20 @@
  * one into `process.exit`, so the whole surface is testable twice in one process.
  */
 import { realpathSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname } from 'node:path';
 
 import { cliSpelling, needCli, promptLine } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
 import type { AclTools } from '../store/acl.js';
 import { loadStore, type StoreAclOutcome } from '../store/index.js';
 import {
-  accessClause, errnoName, maskPath, pathToGiveBack, projectStorePath, resolveStorePath, standsAt, type StoreCandidate, type StoreResolution,
+  accessClause, errnoName, maskPath, pathToGiveBack, projectStorePath, realStorePath, resolveStorePath, standsAt, type StoreCandidate, type StoreResolution,
 } from '../store/paths.js';
 import { storeRefusalLine2 } from '../store/refusal.js';
 import { STORE_SUB_COMMANDS, storeSubCommandLines, storeSubCommandList,
   type StoreSubCommand } from './help-tables.js';
 import {
-  CURRENT_SCHEMA_VERSION, StoreMigrationError, StoreWriteError, backupFolder, listBackups, migrateStore, restoreBackup,
+  CURRENT_SCHEMA_VERSION, StoreMigrationError, StoreWriteError, listBackups, migrateStore, restoreBackup, storeFiles,
   type Migration,
 } from '../store/migrations/index.js';
 
@@ -168,7 +168,7 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
     `Store schema v${plan.from} → v${plan.to} · ${plan.steps.length} migration`
       + `${plan.steps.length === 1 ? '' : 's'}:`,
     ...plan.steps.map((s) => `  ${s}`),
-    `  backup: ${maskPath(join(backupFolder(path), 'instances.json'))}.bak-<timestamp> (0600)`,
+    `  backup: ${maskPath(realStorePath(path))}.bak-<timestamp> (0600)`,
     '  credentials: untouched',
     '',
   ].join('\n'));
@@ -201,16 +201,16 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
 const lookedAt = (res: StoreResolution): StoreCandidate[] =>
   (res.path === null ? res.candidates : res.candidates.slice(0, res.candidates.findIndex((c) => c.path === res.path) + 1));
 
-/** The backups beside each of these places, with the place. A folder that cannot be read is told to `unread`, and does not hide what lies beside the other. */
+/** The backups of the store at each of these places, with the place. A folder that cannot be read is told to `unread`, and does not hide the others. */
 const backupsBeside = (places: readonly StoreCandidate[], unread: (dir: string, e: unknown) => void = () => {}) =>
-  places.flatMap(({ path: place }) => {
+  places.filter((c) => standsAt(dirname(c.path)).state !== 'missing').flatMap(({ path: place }) => storeFiles(place).flatMap((file) => {
     try {
-      return listBackups(place).map((b) => ({ ...b, place }));
+      return listBackups(file).map((b) => ({ ...b, place }));
     } catch (e) {
-      unread(dirname(place), e);
+      unread(dirname(file), e);
       return [];
     }
-  });
+  }));
 
 /** Does a store stand here that a reader could still use? One at the wrong mode, or of another schema, is there and is whole. */
 const canBeRead = (path: string): boolean => {
@@ -281,9 +281,15 @@ function restoreTarget(file: string): string {
 }
 
 /** What `store restore` says before it asks. Exported so that the user guide's screen is held to it, not to a copy of it. */
-export const restorePlan = (file: string, size: number | string, path: string, replaces: boolean): string =>
+export const restorePlan = (file: string, size: number | string, path: string, replaces: boolean, copy = 'beside it, as instances.json'): string =>
   `Restore ${file} (${size} B) ${replaces ? 'over' : 'to'} ${path}.\n`
-  + `  ${replaces ? 'the current store is kept beside it, as instances.json.bak-<time>' : 'no store stands there now'}\n`;
+  + `  ${replaces ? `the current store is kept ${copy}.bak-<time>` : 'no store stands there now'}\n`;
+
+/** Where the copy of the store at this path goes, for that sentence: a link's copy lies beside the file that it leads to. */
+function copyOf(path: string): string {
+  const [, real] = storeFiles(path);
+  return real === undefined ? `beside it, as ${basename(path)}` : `as ${maskPath(real)}`;
+}
 
 /** What it says when it is done. The copy holds passwords, and people make copies in a hurry: so it says that, and who deletes it. */
 export const restoreDone = (version: number, file: string, kept?: string): string =>
@@ -328,7 +334,7 @@ Promise<number> {
   } catch (e) {
     return refused(e);
   }
-  io.write(`${restorePlan(pathToGiveBack(file), plan.size, maskPath(path), plan.replaces)}\n`);
+  io.write(`${restorePlan(pathToGiveBack(file), plan.size, maskPath(path), plan.replaces, copyOf(path))}\n`);
   if (!argv.includes('--yes') && !(await confirm(io, 'Proceed?'))) {
     io.write(`${NOTHING_CHANGED}\n`);
     return EXIT_OK;
