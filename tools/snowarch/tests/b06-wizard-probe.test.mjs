@@ -24,6 +24,7 @@ import { tempDir } from './helpers/temp.mjs';
 
 import { WIZARD, awaitProbe, firstLine, probeWizard, wizardExitFailure, wizardProbeFailure,
   WIZARD_ABSENT } from '../lib/steps/B06.mjs';
+import { spellings } from '../lib/text.mjs';
 
 const CLI = join('packages', 'snowarch', 'dist', 'cli', 'index.js');
 
@@ -118,6 +119,13 @@ test('ARC-06-C5 — the "re-bootstrap this build" sentence appears for ABSENT an
 
   // Both directions: exactly one class carries that text, so the count cannot drift silently.
   assert.equal(saying.filter(([, r]) => r.detail === WIZARD_ABSENT).length, 1);
+});
+
+test('ARC-09-C311 — the command that installs the dependencies is the one this shell runs', () => {
+  // `npm` is a script that Windows PowerShell blocks by default. The step reads the spelling once, for the process it is in, so
+  // this is red without the repair on the Windows systems only.
+  assert.equal(wizardProbeFailure({ klass: WIZARD.CRASHED, status: 1, detail: 'x' }).remedy,
+    `run: ${spellings().npm} ci --omit=dev --ignore-scripts   (at the repository root)`);
 });
 
 test('awaitProbe normalises both shapes, and keeps what was printed', async () => {

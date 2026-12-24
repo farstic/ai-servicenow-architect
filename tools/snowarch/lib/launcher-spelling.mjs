@@ -19,7 +19,8 @@
 // Nothing imports this file's dependencies because it has none, so `spellings` is initialised before
 // any cycle can be entered, and a module-load call on it is safe from anywhere.
 //
-// WHAT MAY BE ADDED HERE: nothing. A sentence that needs the spelling takes it as an argument.
+// WHAT MAY BE ADDED HERE: a command that a Windows shell wants spelled its own way (`npm`, ARC-09-C311), and nothing else. A sentence
+// that needs a spelling takes it as an argument.
 
 /**
  * Are we talking to a shell that spells paths the Windows way?
@@ -42,8 +43,9 @@ export function spellings(where = {}) {
     // branch below prefixes both — the author knew the rule and applied it to one of the two.
     // PowerShell does not resolve a command from the current directory, and nothing in the bootstrap
     // puts the checkout on PATH, so a bare `snowarch.cmd` is the one spelling PowerShell refuses.
-    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd' }
-    : { bootstrap: './bootstrap.sh', cli: './snowarch' };
+    // `npm.cmd` because PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
+    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm: 'npm.cmd' }
+    : { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm' };
 }
 
 /**

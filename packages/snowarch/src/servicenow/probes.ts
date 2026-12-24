@@ -22,6 +22,7 @@ import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 
 import { FLAG_NAMES, type FlagName } from '../utils/permissions.js';
+import { npmSpelling } from '../cli/tty.js';
 import { classifyNetworkError } from './net-errors.js';
 
 /**
@@ -308,38 +309,41 @@ function sdkVersion(packageJson: string, read = readFileSync): string | undefine
  *
  * The spawn is injected, so CI never runs the real `npm root -g` — which would be a network-shaped
  * dependency in a unit test and slow on every cell.
+ *
+ * In the checkout the FOLDERS are looked in, where Node itself would look, and the package is not resolved (ARC-09-C311): the
+ * real one lists what may be imported from it, its package.json is not in the list, and to resolve that file therefore says
+ * "not found" about a package that is there.
  */
 export function checkFluent({
   from = import.meta.url,
-  runNpm = defaultNpmRoot,
+  runNpm = npmRoot,
   exists = existsSync,
 }: Partial<{
   from: string;
   runNpm: () => string | null;
   exists: (p: string) => boolean;
 }> = {}): FluentCheck {
-  try {
-    const resolved = createRequire(from).resolve('@servicenow/sdk/package.json');
-    return { installed: true, where: resolved, version: sdkVersion(resolved) };
-  } catch { /* not in the checkout; try the global root */ }
-
-  const root = runNpm();
-  if (!root) return { installed: false };
-  const candidate = join(root, '@servicenow', 'sdk', 'package.json');
-  return exists(candidate)
-    ? { installed: true, where: candidate, version: sdkVersion(candidate) }
-    : { installed: false };
+  const inside = (root: string): string => join(root, '@servicenow', 'sdk', 'package.json');
+  let found = (createRequire(from).resolve.paths('@servicenow/sdk') ?? []).map(inside).find((p) => exists(p));
+  if (!found) {
+    const root = runNpm();
+    if (root && exists(inside(root))) found = inside(root);
+  }
+  return found ? { installed: true, where: found, version: sdkVersion(found) } : { installed: false };
 }
 
-/** `npm root -g`, with a 5 s deadline, or null. Never throws: this is a hint, not a dependency. */
-function defaultNpmRoot(): string | null {
+/**
+ * `npm root -g`, or null. Never throws. The 5 seconds are for the wizard and the doctor, where the answer is a hint. A tool that
+ * needs the SDK waits longer, because there a slow npm would be called a missing SDK.
+ */
+export function npmRoot(timeout = 5_000): string | null {
   const npm = locate('npm');
   if (!npm) return null;
   let result: SpawnSyncReturns<string>;
   try {
     result = npm.toLowerCase().endsWith('.cmd')
-      ? spawnSync('cmd', ['/c', npm, 'root', '-g'], { encoding: 'utf8', timeout: 5_000 })
-      : spawnSync(npm, ['root', '-g'], { encoding: 'utf8', timeout: 5_000 });
+      ? spawnSync('cmd', ['/c', npm, 'root', '-g'], { encoding: 'utf8', timeout })
+      : spawnSync(npm, ['root', '-g'], { encoding: 'utf8', timeout });
   } catch { return null; }
   const out = String(result.stdout ?? '').trim();
   return result.status === 0 && out !== '' ? out : null;
@@ -363,8 +367,9 @@ function locate(name: string, env: NodeJS.ProcessEnv = process.env): string | nu
 /** One capability. Read-only, one request, and `skipped` is never inferred here. */
 export async function probeCapability(client: ProbeClient, flag: FlagName, {
   env = process.env,
+  platform = process.platform,
   fluent = checkFluent,
-}: Partial<{ env: NodeJS.ProcessEnv; fluent: typeof checkFluent }> = {}): Promise<CapabilityProbe> {
+}: Partial<{ env: NodeJS.ProcessEnv; platform: NodeJS.Platform; fluent: typeof checkFluent }> = {}): Promise<CapabilityProbe> {
   const row = CAPABILITY_TABLE[flag];
   if (!row) return { flag, status: 'error', detail: `no probe defined for ${flag}` };
 
@@ -372,7 +377,7 @@ export async function probeCapability(client: ProbeClient, flag: FlagName, {
     const found = fluent();
     return found.installed
       ? { flag, status: 'ok', detail: '@servicenow/sdk found' }
-      : { flag, status: 'not installed', detail: '@servicenow/sdk not found — npm i -g @servicenow/sdk' };
+      : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform, env)} i -g @servicenow/sdk` };
   }
 
   try {

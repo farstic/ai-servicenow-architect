@@ -101,6 +101,15 @@ export const bootstrapSpelling = (platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env): string =>
   (windowsShell(platform, env) ? '.\\bootstrap.cmd' : './bootstrap.sh');
 
+/**
+ * npm as a reader can type it (ARC-09-C311). Windows PowerShell takes the script `npm.ps1` for the bare name, and the default
+ * policy blocks every script; `npm.cmd` runs in PowerShell and in cmd. The engine's `spellings()` holds the same answer, and
+ * the test that walks both copies over the four shells walks this one too.
+ */
+export const npmSpelling = (platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env): string =>
+  (windowsShell(platform, env) ? 'npm.cmd' : 'npm');
+
 export function noTtyMessage(platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env): string {
   // ARC-07-C1, closed by W7. TWO defects in one message: the win32 line appended a bare

@@ -19,7 +19,7 @@ import {
   type FlagName, type Flags, type PresetName,
 } from '../utils/permissions.js';
 import { statusWords, type LastProbe, type ProbeStatus } from '../servicenow/probes.js';
-import { cliSpelling } from './tty.js';
+import { cliSpelling, npmSpelling } from './tty.js';
 
 /** Every line this screen prints fits here. A wrapped hint is indented under its annotation. */
 export const COLUMNS = 100;
@@ -178,7 +178,7 @@ export const recordedSuffix = (at: string | null | undefined): string =>
 const howToTakeIt = (row?: number): string => (row ? ` (type ${row})` : '');
 
 function annotationParts(status: ProbeStatus | undefined, hint?: string,
-  row?: number): { head: string; tail: string; command?: string } {
+  row?: number): { head: string; tail: string } {
   const recommendOff = `recommend: off${howToTakeIt(row)}`;
   switch (status) {
     case 'ok': return { head: 'ok', tail: '' };
@@ -202,10 +202,9 @@ function annotationParts(status: ProbeStatus | undefined, hint?: string,
       // note WRAPS — the row's prefix is 24 columns and a recorded date leaves under 60 for the text —
       // and my first version put `npm i -g @servicenow/sdk` inside it, which folded as
       // `… until you run: npm` / `i -g @servicenow/sdk`: a command broken in half, on a line a reader
-      // selects and pastes. So it is returned separately and printed on its own aligned line, which is
-      // exactly what ARC-07-C26 did with the change-later asides one row earlier.
-      return { head: statusWords(status), tail: ` — ${recommendOff}`,
-        command: 'npm i -g @servicenow/sdk' };
+      // selects and pastes. So `annotationCommand` has it and it is printed on its own aligned line, which
+      // is exactly what ARC-07-C26 did with the change-later asides one row earlier.
+      return { head: statusWords(status), tail: ` — ${recommendOff}` };
     case 'skipped': return { head: 'skipped', tail: '' };
     case undefined: return { head: 'not run', tail: '' };
     default: return { head: String(status), tail: '' };
@@ -213,8 +212,8 @@ function annotationParts(status: ProbeStatus | undefined, hint?: string,
 }
 
 /** The command that clears this probe result, if naming one helps — ARC-07-W16. One definition. */
-export const annotationCommand = (status: ProbeStatus | undefined): string | null =>
-  annotationParts(status).command ?? null;
+export const annotationCommand = (status: ProbeStatus | undefined, npm: string): string | null =>
+  (status === 'not installed' ? `${npm} i -g @servicenow/sdk` : null);
 
 export function annotate(status: ProbeStatus | undefined, hint?: string,
   recordedAt: string | null = null, row?: number): string {
@@ -247,6 +246,8 @@ export interface ScreenInput {
    * equality fails on the runner with no way for the case to say which platform it meant. Now it can.
    */
   cli?: string;
+  /** npm as this screen should print it, for the same reason and with the same default (ARC-09-C311). */
+  npm?: string;
   label: string;
   environment: Environment;
   preset: PresetName;
@@ -369,6 +370,7 @@ export function renderReviewScreen(input: ScreenInput): string {
   const { label, environment, preset, flags, probes, hints, probesRecordedAt } = input;
   // The DEFAULT keeps production behaviour: a Windows user still sees `.\snowarch.cmd`.
   const cli = input.cli ?? cliSpelling();
+  const npm = input.npm ?? npmSpelling();
   // LOCKED, not "is production": an acknowledged raise is still production — the banner says so —
   // and what the acknowledgement changes is whether the boxes may be touched.
   const locked = environment === 'prod' && input.prodAcknowledged !== true;
@@ -413,7 +415,7 @@ export function renderReviewScreen(input: ScreenInput): string {
     const prefix = `  ${row}  ${box} ${name} `;
     lines.push(...wrapRow(prefix, note));
     // ...and the command, whole, on its own line under the note it belongs to.
-    const command = locked ? null : annotationCommand(probes?.[PROBE_FIELD[flag]]);
+    const command = locked ? null : annotationCommand(probes?.[PROBE_FIELD[flag]], npm);
     if (command) lines.push(`${' '.repeat(prefix.length)}${command}`);
   });
 

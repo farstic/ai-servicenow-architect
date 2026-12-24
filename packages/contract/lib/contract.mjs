@@ -127,8 +127,8 @@ export const errorCodes = (c) => c.errorCodes;
  *
  * `codes.ts` is read by three audiences and cannot hold a literal for all of them: the generated rules
  * page is COMMITTED and must be one spelling on every machine, while the server and the engine's doctor
- * print to whoever is reading. So the table holds `<cli>` and `<bootstrap>` and every reader fills them
- * in — the generators with a PINNED POSIX spelling, the runtime with the shell in front of it.
+ * print to whoever is reading. So the table holds `<cli>`, `<bootstrap>` and `<npm>` (ARC-09-C311) and every
+ * reader fills them in — the generators with a PINNED POSIX spelling, the runtime with the shell in front of it.
  *
  * `spell` IS REQUIRED. ARC-07-W17's first attempt at this defaulted, and the engine's reader substituted
  * nothing, so `{cli}` reached users verbatim; that is why C32 became a row rather than a fix. A missing
@@ -136,11 +136,11 @@ export const errorCodes = (c) => c.errorCodes;
  */
 export function fillLauncher(text, spell) {
   if (typeof text !== 'string') return text;
-  if (!spell || typeof spell.cli !== 'string' || typeof spell.bootstrap !== 'string') {
+  if (!spell || typeof spell.cli !== 'string' || typeof spell.bootstrap !== 'string' || typeof spell.npm !== 'string') {
     throw new TypeError('fillLauncher needs a spellings object — a placeholder printed verbatim is '
       + 'the defect ARC-07-C32 exists to close, so there is no default here');
   }
-  return text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap);
+  return text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm);
 }
 
 /**
