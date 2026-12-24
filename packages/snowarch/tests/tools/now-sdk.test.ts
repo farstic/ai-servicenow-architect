@@ -247,9 +247,9 @@ describe('ARC-09-C330 — a new project', () => {
   // `wx`: never over a file that stands. The folder of the server is this package, with a package.json of its own.
   const project = (dir: string) => writeFileSync(join(dir, 'package.json'), '{}', { flag: 'wx' });
   let folder = '';
-  let runs: Array<{ args: string[]; cwd: string }> = [];
+  let runs: Array<{ args: string[]; cwd: string; timeout: number }> = [];
   const sdk = (said: { stdout: string; stderr: string } = { stdout: 'done', stderr: '' }, creates = true) => machine(installed(NAMES), {
-    start: async (_file: string, args: string[], { cwd }: { cwd: string }) => { runs.push({ args, cwd }); if (creates) project(cwd); return said; },
+    start: async (_file: string, args: string[], { cwd, timeout }: { cwd: string; timeout: number }) => { runs.push({ args, cwd, timeout }); if (creates) project(cwd); return said; },
   });
   beforeEach(() => { runs = []; folder = join(prefix, 'new app'); mkdirSync(folder); });
 
@@ -263,7 +263,7 @@ describe('ARC-09-C330 — a new project', () => {
 
   it('a name that looks like an option stays the name', async () => {
     await call('snow_fluent_init', { ...FOUR, name: '--from', directory: folder }, sdk());
-    expect(runs).toEqual([{ args: ['init', '--appName=--from', ...OPTIONS.slice(2)], cwd: folder }]);
+    expect(runs).toEqual([{ args: ['init', '--appName=--from', ...OPTIONS.slice(2)], cwd: folder, timeout: 60_000 }]);
   });
 
   it.each([
@@ -278,17 +278,29 @@ describe('ARC-09-C330 — a new project', () => {
     expect(runs).toEqual([]);
   });
 
-  it.each(['package.json', 'now.config.json'])('a folder with a %s is a project that stands, and nothing is started', async (file) => {
+  // Whether the SDK writes over a file that is there is not known: the pages start from a directory that was made for the application (create-application-now-sdk.md, step 1).
+  it.each(['package.json', 'now.config.json', 'README.md', '.gitignore'])('a folder with a %s is not empty, and nothing is started', async (file) => {
     writeFileSync(join(folder, file), '{}');
     const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk());
     expect(error.code).toBe('INVALID_REQUEST');
-    expect(error.message).toContain(`already holds a project (${file})`);
+    expect(error.message).toBe(`The folder is not empty (${file}), and init runs only in an empty one. Give the full path of an empty folder in \`directory\`. Nothing was started.`);
     expect(runs).toEqual([]);
+  });
+
+  it('three names are enough to say what is there', async () => {
+    for (const file of ['d', 'b', 'a', 'c']) writeFileSync(join(folder, file), '');
+    expect((await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk())).message).toMatch(/^The folder is not empty \(a, b, c, …\), /);
+  });
+
+  it('a new repository and a folder that the Finder has opened are empty', async () => {
+    mkdirSync(join(folder, '.git'));
+    writeFileSync(join(folder, '.DS_Store'), '');
+    expect((await call('snow_fluent_init', { ...FOUR, directory: folder }, sdk())).action).toBe('project_initialized');
   });
 
   it('without `directory` it is the folder of the server, and the same rule holds', async () => {
     expect(existsSync(resolve('package.json'))).toBe(true);
-    expect((await refusal('snow_fluent_init', FOUR, sdk())).message).toContain('already holds a project (package.json)');
+    expect((await refusal('snow_fluent_init', FOUR, sdk())).message).toMatch(/^The folder is not empty \(/);
     expect(runs).toEqual([]);
   });
 
@@ -361,9 +373,9 @@ describe('ARC-09-C330 — a new project', () => {
     expect(result).toMatchObject({ action: 'project_initialized', output: stdout });
   });
 
-  it('the model is told that the application is a scoped one, that all four are needed, and which templates there are', () => {
+  it('the model is told that the application is a scoped one, that the folder is empty, that all four are needed, and which templates there are', () => {
     const { description, inputSchema } = fluentToolManifest().find((t) => t.name === 'snow_fluent_init')!;
-    expect(description).toMatch(/scoped application/);
+    expect(description).toMatch(/scoped application, in an empty folder that exists/);
     expect(inputSchema.required).toEqual(['name', 'package_name', 'scope_name', 'template']);
     expect((inputSchema.properties as Record<string, { enum?: string[] }>).template!.enum)
       .toEqual(['base', 'javascript.basic', 'javascript.react', 'typescript.basic', 'typescript.react']);
