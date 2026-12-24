@@ -1,0 +1,64 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * ARC-09-C343: which tables, columns and values each tool uses (tests/fixtures/table-needs.json, found by calling the
+ * tool), and whether an instance has them (tests/fixtures/table-facts.json, read once by scripts/read-table-facts.mjs).
+ */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { collectToolCatalog } from '../../src/tools/index.js';
+import { useLicensedSession } from '../helpers/licensed-session.js';
+import { refused } from '../helpers/no-programs.js';
+import { needsOf, needsOfEveryWrite, type Uses } from '../helpers/tool-harness.js';
+
+// A tool that starts a program of this machine, or asks the network past the harness, is refused and noted.
+vi.mock('node:child_process', async () => (await import('../helpers/no-programs.js')).noPrograms());
+vi.mock('../../src/servicenow/http.js', async () => (await import('../helpers/no-programs.js')).refusing('snFetch', 'resetHttpDispatcher', 'proxyConfigured'));
+
+useLicensedSession();
+const NEEDS = new URL('../fixtures/table-needs.json', import.meta.url);
+const FACTS = new URL('../fixtures/table-facts.json', import.meta.url);
+const now: Record<string, Uses | string> = {};
+
+beforeAll(async () => {
+  now['before every write'] = await needsOfEveryWrite();
+  for (const tool of collectToolCatalog()) {
+    const uses = await needsOf(tool);
+    now[tool.name] = refused.length > 0 ? `tries ${[...new Set(refused.splice(0))].join(', ')}` : uses;
+  }
+}, 120_000);
+
+it('table-needs.json says what every tool uses', () => {
+  const lines = Object.entries(now).map(([tool, uses]) => `${JSON.stringify(tool)}: ${JSON.stringify(uses)}`);
+  if (process.env.RENEW_TABLE_NEEDS) writeFileSync(NEEDS, `{\n${lines.join(',\n')}\n}\n`);
+  const kept = JSON.parse(readFileSync(NEEDS, 'utf8'));
+  const stale = [...new Set([...Object.keys(kept), ...Object.keys(now)])].filter((t) => JSON.stringify(kept[t]) !== JSON.stringify(now[t]));
+  expect(stale, 'these tools use other tables, columns or values than the file says: renew it with RENEW_TABLE_NEEDS=1 in '
+    + 'the environment of this test, and read the change').toEqual([]);
+});
+
+it('tells the choice of a tool from the words of the caller', () => {
+  expect(now.snow_cmdb_reconcile).toEqual({
+    cmdb_ci: { write: { install_status: ['7'], operational_status: ['6'] } },
+    cmdb_rel_ci: { filter: { child: [], parent: [] }, read: { child: [], parent: [], type: [] }, write: { child: [], parent: [] } },
+  });
+  expect(now.snow_us_active_update_set_ensure).toMatchObject({ sys_update_set: { filter: { state: ['in progress'], sys_created_by: [] } } });
+  expect(now.snow_core_record_add).toBe('only the table that the caller names');
+});
+
+it('gets through every tool but these', () => {
+  const refused = Object.entries(now).filter(([, uses]) => /^(refuses|never|tries)/.test(String(uses)));
+  expect(Object.fromEntries(refused)).toEqual({
+    snow_core_natural_language_modify: 'refuses every call: NOT_IMPLEMENTED',
+    snow_core_instance_switch: 'refuses every call: UNKNOWN_INSTANCE',
+    snow_deploy_background_script_exec: 'refuses every call: UNSUPPORTED_ON_THIS_INSTANCE',
+    snow_fluent_script_exec: 'refuses every call: UNSUPPORTED_ON_THIS_INSTANCE',
+    ...Object.fromEntries(['explain', 'init', 'build', 'validate'].map((x) => [`snow_fluent_${x}`, 'never called here: it starts the ServiceNow SDK on this machine'])),
+  });
+});
+
+const waits = existsSync(FACTS) ? '' : ' (skipped: waits for table-facts.json, which the owner reads once from a developer instance)';
+it.skipIf(waits)(`an instance has every table, column and choice value that a tool uses${waits}`, async () => {
+  const { missing } = await import(new URL('../../scripts/read-table-facts.mjs', import.meta.url).href);
+  expect(missing(now, JSON.parse(readFileSync(FACTS, 'utf8'))).missing).toEqual([]);
+});
