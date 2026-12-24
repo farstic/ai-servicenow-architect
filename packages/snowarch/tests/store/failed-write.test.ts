@@ -23,8 +23,12 @@ import type { Store } from '../../src/store/schema.js';
 import { STORED_PASSWORD, validStore } from '../helpers/broken-stores.js';
 import { removeTempDir, trackTempDir } from '../helpers/server-child.js';
 
-/** Which call fails, and with what. `after` lets the rename happen first: a system that did the work and then reported an error. */
-const fails = vi.hoisted(() => ({ write: '', fsync: '', rename: '', after: false, half: false }));
+/**
+ * Which call fails, and with what. `after` lets the rename happen first: a system that did the work and then reported an error. `held` is how many times
+ * the removal of a file whose name holds `file` is refused: a scanner that looks at a file which was just written.
+ */
+const NOTHING = { write: '', fsync: '', rename: '', after: false, half: false, file: '', held: 0 };
+const fails = vi.hoisted(() => ({ write: '', fsync: '', rename: '', after: false, half: false, file: '', held: 0 }));
 
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof import('node:fs')>();
@@ -45,6 +49,10 @@ vi.mock('node:fs', async (original) => {
       if (fails.rename) refuse(fails.rename);
       real.renameSync(from, to);
     }) as typeof real.renameSync,
+    rmSync: ((path: string, options?: Parameters<typeof real.rmSync>[1]) => {
+      if (fails.held > 0 && fails.file && String(path).includes(fails.file)) { fails.held -= 1; refuse('EBUSY'); }
+      real.rmSync(path, options);
+    }) as typeof real.rmSync,
   };
   return { ...real, ...over, default: { ...real, ...over } };
 });
@@ -61,9 +69,11 @@ const textOf = (label: string): string => {
   return `${JSON.stringify({ ...v, defaultInstance: label, instances: { [label]: v.instances.keep } }, null, 2)}\n`;
 };
 const folder = (): string[] => readdirSync(join(base, 'checkout', '.local')).sort();
+/** What is said of a file that could not be removed. */
+const stays = (file: string): string => `A file that may hold the saved passwords could not be removed: delete ${join('.local', file)}`;
 
 beforeEach(() => {
-  Object.assign(fails, { write: '', fsync: '', rename: '', after: false, half: false });
+  Object.assign(fails, NOTHING);
   saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
   for (const k of KEYS) delete process.env[k];
   base = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-failed-write-')));
@@ -79,7 +89,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  Object.assign(fails, { write: '', fsync: '', rename: '', after: false, half: false });
+  Object.assign(fails, NOTHING);
   for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
   removeTempDir(base);
 });
@@ -95,6 +105,25 @@ describe('ARC-09-C323 — saveStore leaves nothing behind when a write fails', (
       expect(readFileSync(store, 'utf8')).toBe(textOf('first'));
     });
   }
+
+  it('another program holds the new file for a moment: its removal is tried again, and it is gone', () => {
+    Object.assign(fails, { rename: 'EPERM', file: '.tmp-', held: 2 });
+    expect(() => saveStore(store, JSON.parse(textOf('second')) as Store)).toThrow('EPERM');
+    expect(fails.held).toBe(0);
+    expect(folder()).toEqual(['instances.json']);
+  });
+
+  it('the new file cannot be removed: it holds the passwords, so the error names it, without the way to the home folder', () => {
+    Object.assign(fails, { rename: 'EPERM', file: '.tmp-', held: 100 });
+    let thrown: Error & { code?: string } = new Error('nothing was thrown');
+    try { saveStore(store, JSON.parse(textOf('second')) as Store); } catch (e) { thrown = e as Error; }
+    const [left] = folder().filter((f) => f.includes('.tmp-'));
+    expect(left).toBeDefined();
+    expect(thrown.message).toBe(`the store could not be written (EPERM). ${stays(left!)}`);
+    expect(thrown.code, 'what failed first').toBe('EPERM');
+    expect(JSON.stringify(thrown), 'node prints these beside the message').not.toContain(base);
+    expect(readFileSync(store, 'utf8')).toBe(textOf('first'));
+  });
 
   it('the system takes a part of the bytes at a time: the whole of the store is written, never a part of it', () => {
     fails.half = true;
@@ -132,6 +161,30 @@ describe('ARC-09-C323 — store restore meets a store that cannot be replaced', 
       expect(complained).toBe(`store restore: the store could not be written (${set.rename}) and is as it was\n`);
       expect(folder()).toEqual(['instances.json']);
     }
+  });
+
+  it('the new file cannot be removed: what happened is said as before, and then the file is named', async () => {
+    Object.assign(fails, { rename: 'EPERM', file: '.tmp-', held: 100 });
+    expect(await restore('win32')).toBe(EXIT_FAILED);
+    const [left, ...more] = folder().filter((f) => f !== 'instances.json');
+    expect(more, 'the copy is gone').toEqual([]);
+    expect(complained).toBe('store restore: the store could not be written (EPERM) and is as it was: most likely another program has it open. '
+      + `Close that program, then run this again. ${stays(left!)}\n`);
+  });
+
+  it('the copy cannot be written, and what there is of it cannot be removed: it is named as well', async () => {
+    Object.assign(fails, { write: 'ENOSPC', file: '.bak-', held: 100 });
+    expect(await restore('linux')).toBe(EXIT_FAILED);
+    const [left] = folder().filter((f) => f.includes('.bak-'));
+    expect(complained).toBe(`store restore: a copy of the store could not be written beside it (ENOSPC), so nothing was changed. ${stays(left!)}\n`);
+    expect(readFileSync(store, 'utf8')).toBe(textOf('first'));
+  });
+
+  it('the store is as it was and its copy cannot be removed: the copy is named, so that nobody has to find it', async () => {
+    Object.assign(fails, { rename: 'EPERM', file: '.bak-', held: 100 });
+    expect(await restore('linux')).toBe(EXIT_FAILED);
+    const [kept] = folder().filter((f) => f.includes('.bak-'));
+    expect(complained).toBe(`store restore: the store could not be written (EPERM); the store that was there is kept as ${join('.local', kept!)}\n`);
   });
 
   it('the store is not as it was: the copy stays, and is named', async () => {
