@@ -77,6 +77,18 @@ describe('ARC-09-C186 — snow_perf_record_counts_compare', () => {
     });
   });
 
+  it('counts the others beside a name that no table can have, and says so of that one', async () => {
+    http.counts = { 'incident?': 412, 'problem?': 37 };
+    expect(await tool('snow_perf_record_counts_compare', { tables: ['incident', 'HR Case', 'problem'] })).toMatchObject({
+      table_counts: {
+        incident: { accessible: true, record_count: 412 },
+        'HR Case': { accessible: false, error: expect.stringContaining('Invalid table name: "HR Case"') },
+        problem: { accessible: true, record_count: 37 },
+      },
+    });
+    expect(http.calls, 'nothing is sent for that name').toEqual(['incident?', 'problem?']);
+  });
+
   it.each([
     ['an instance that is silent', Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })],
     ['a rate limit', [429, 'Too many requests'] as [number, string]],
