@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { maskProxiesIn } from '../servicenow/net-errors.js';
 import { checkFluent, npmRoot, type FluentCheck } from '../servicenow/probes.js';
 import { maskHome } from '../store/paths.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -40,9 +41,12 @@ const thisMachine = (): SdkMachine => ({
     return own.installed ? own : checkFluent({ runNpm: () => npmRoot(20_000) });
   },
   // Node itself, and no shell: `npx` is a `.cmd` on Windows, which a direct start does not find, and what the model gives as an
-  // argument must not be read by a command interpreter.
-  start: (file, args, run) => execFileAsync(process.execPath, [file, ...args],
-    { ...run, maxBuffer: 10 * 1024 * 1024, windowsHide: true }),
+  // argument must not be read by a command interpreter. The input is closed: a question that nobody can answer must not wait.
+  start: (file, args, run) => {
+    const running = execFileAsync(process.execPath, [file, ...args], { ...run, maxBuffer: 10 * 1024 * 1024, windowsHide: true });
+    running.child.stdin?.end();
+    return running;
+  },
   npm: npmSpelling(),
 });
 
@@ -63,10 +67,10 @@ function cutOff({ killed, code }: { killed?: boolean; code?: unknown }, timeoutM
 
 /**
  * What the SDK wrote, for an error. Both streams: it writes its errors to stdout, and a warning of Node on stderr must not take their place.
- * It writes full paths, so the folder of the user's account is shortened.
+ * It writes full paths, so the folder of the user's account is shortened, and the password of a proxy address is taken out.
  */
 const written = ({ stdout, stderr }: { stdout?: unknown; stderr?: unknown }, first = ''): string =>
-  maskHome([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n'));
+  maskProxiesIn(maskHome([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
 
 async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine,
   { project, cwd }: { project?: string; cwd?: string } = {}): Promise<{ stdout: string; stderr: string }> {
@@ -79,7 +83,8 @@ async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }
     throw new ServiceNowError(`The installed ServiceNow SDK does not name its command. Install it again with: ${npm} i -g @servicenow/sdk`, 'FLUENT_ERROR');
   }
   try {
-    return await start(file, args, { timeout: timeoutMs, cwd });
+    const { stdout, stderr } = await start(file, args, { timeout: timeoutMs, cwd });
+    return { stdout: maskProxiesIn(stdout), stderr: maskProxiesIn(stderr) };
   } catch (error: any) {
     // Not `error.message`: it is the command line, with the folder of the user's account in it.
     throw new ServiceNowError(`now-sdk error: ${written(error, cutOff(error, timeoutMs)) || `it ended with exit code ${error.code}`}`, 'FLUENT_ERROR');
@@ -242,8 +247,8 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_init',
       description:
-        'Create a new ServiceNow fluent/now-sdk project in a folder that exists and holds no project. Runs `now-sdk init` of the ' +
-        'installed ServiceNow SDK. Ask the user for the names and the template. Before a build the folder needs `npm install`. ' +
+        'Create a new ServiceNow fluent/now-sdk project for a scoped application, in a folder that exists and holds no project. Runs ' +
+        '`now-sdk init` of the installed ServiceNow SDK. Ask the user for the names and the template. Before a build the folder needs `npm install`. ' +
         'REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.',
       inputSchema: {
         type: 'object',

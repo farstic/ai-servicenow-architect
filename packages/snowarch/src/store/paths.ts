@@ -149,18 +149,26 @@ export function maskPath(p: string, { sepChar = sep }: { sepChar?: string } = {}
   return out;
 }
 
-/**
- * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
- * either separator and any case, because the program spells the path its own way. A folder whose name only begins like the home is left alone.
- */
-export function maskHome(text: string, { sepChar = sep }: { sepChar?: string } = {}): string {
+/** The home of the environment, and the one of the user database: a shell can have been given another. */
+function homeFolders(): string[] {
   let osHome = '';
   try { osHome = userInfo().homedir; } catch { /* no user database: the variable is all there is */ }
+  return [homedir(), osHome];
+}
+
+/**
+ * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
+ * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
+ * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ */
+export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }: Partial<{ sepChar: string; homes: string[] }> = {}): string {
   const windows = sepChar === '\\';
-  return [homedir(), osHome].reduce((out, home) => {
-    const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const literal = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return homes.reduce((out, home) => {
+    const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/');
     if (parts.join('') === '') return out;
-    return out.replace(new RegExp(`${parts.join(windows ? '[\\\\/]' : '/')}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
+    const spelled = parts.map((part) => `(?:${literal(part)}|${literal(encodeURI(part))})`).join(windows ? '[\\\\/]' : '/');
+    return out.replace(new RegExp(`${spelled}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
   }, text);
 }
 
