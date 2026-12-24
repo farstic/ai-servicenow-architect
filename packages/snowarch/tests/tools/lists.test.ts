@@ -45,12 +45,7 @@ vi.mock('../../src/servicenow/http.js', () => ({
 }));
 
 // The walk over all tools below also calls those that start the ServiceNow SDK, and `npx` would ask the network for it: no test may do that.
-vi.mock('node:child_process', async (original) => ({
-  ...await original<typeof import('node:child_process')>(),
-  execFile: (...all: unknown[]) => (all.at(-1) as (error: Error) => void)(Object.assign(new Error('no program is started here'), { code: 'ENOENT' })),
-  spawnSync: () => ({ status: 1, stdout: '', stderr: '' }),
-  spawn: () => { throw new Error('no program is started here'); },
-}));
+vi.mock('node:child_process', async () => (await import('../helpers/no-programs.js')).noPrograms());
 
 useLicensedSession();
 
