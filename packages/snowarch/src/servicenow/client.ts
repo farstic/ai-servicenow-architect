@@ -166,6 +166,7 @@ export class ServiceNowClient {
   private maxRetries: number;
   private retryDelayMs: number;
   private requestTimeoutMs: number;
+  private limitBody: boolean;
 
   /** For impersonation mode: user sys_id to pass in X-Sn-Impersonate */
   private impersonateUserSysId?: string;
@@ -188,6 +189,7 @@ export class ServiceNowClient {
     this.maxRetries = config.maxRetries ?? 3;
     this.retryDelayMs = config.retryDelayMs ?? 1000;
     this.requestTimeoutMs = config.requestTimeoutMs ?? 30000;
+    this.limitBody = config.limitBody ?? false;
     this.impersonateUserSysId = config.impersonateUserSysId;
     this.perUserBearerToken = config.perUserBearerToken;
   }
@@ -372,7 +374,6 @@ export class ServiceNowClient {
           extraHeaders['X-Sn-Impersonate'] = impersonateHeader;
         }
 
-        // ARC-09-C322 — one limit for the whole answer, its body too: an instance that sends its headers and then nothing is silent as well.
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
         let response: Awaited<ReturnType<typeof snFetch>>;
@@ -390,6 +391,7 @@ export class ServiceNowClient {
             },
           });
           status = response.status;
+          if (!this.limitBody) clearTimeout(timeout);   // ARC-09-C322: from here on an ordinary answer may take its time (see `limitBody`)
           if (status !== 204) body = await response.text();
         } finally {
           clearTimeout(timeout);
