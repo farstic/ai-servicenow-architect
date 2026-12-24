@@ -5,10 +5,14 @@
  * All read-only tools: Tier 0.
  * Inspired by snow-flow's "Analysis" category: KPI management, Performance Analytics, dashboards.
  */
+import type { ErrorCodeName } from '../errors/codes.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+
+/** The refusals that are about the table that was asked for, and not about the instance or the connection. */
+const SAID_OF_THE_TABLE: readonly ErrorCodeName[] = ['INSUFFICIENT_PRIVILEGES', 'NOT_FOUND', 'INVALID_REQUEST'];
 
 export function performanceToolManifest(): ToolDefinition[] {
   return [
@@ -482,9 +486,10 @@ export async function dispatchPerformanceAction(
         try {
           results[table] = { accessible: true, record_count: await client.countRecords(table, args.query) };
         } catch (err) {
-          // A table the account may not read is an answer; a refused sign-in would be refused again for each table, and that can lock the account.
-          if (err instanceof ServiceNowError && err.code === 'AUTHENTICATION_FAILED') throw err;
-          results[table] = { accessible: false, error: err instanceof Error ? err.message : 'Unknown error' };
+          // What the instance said about the table is an answer. Anything else would meet the next table too: a refused sign-in
+          // can lock the account, and a silent instance would be waited for once more at each of them.
+          if (!(err instanceof ServiceNowError) || !SAID_OF_THE_TABLE.includes(err.code)) throw err;
+          results[table] = { accessible: false, error: err.message };
         }
       }
       return { query: args.query || 'all records', table_counts: results };

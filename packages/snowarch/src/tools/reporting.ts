@@ -341,7 +341,8 @@ export async function dispatchReportingAction(
         results: leftOut ? groups.slice(0, limit) : groups,
         ...(leftOut ? {
           groups_left_out: leftOut,
-          note: `${leftOut} more group${leftOut === 1 ? ' is' : 's are'} not shown. Pass a larger limit to see ${leftOut === 1 ? 'it' : 'them'}.`,
+          note: `${leftOut} more group${leftOut === 1 ? ' is' : 's are'} not shown. The groups are not in order of size. `
+            + `Pass a larger limit to see ${leftOut === 1 ? 'it' : 'them'}.`,
         } : {}),
       };
     }
@@ -352,6 +353,7 @@ export async function dispatchReportingAction(
         throw new ServiceNowError('The query has several parts (^NQ), and the month would apply only to the last one, so every '
           + 'count would be too high. Ask for the trend of each part on its own.', 'INVALID_REQUEST');
       }
+      await client.checkField(args.table, args.date_field);
       // Months are counted, not reached by moving a date: from the 31st, "one month back" can land in the same month.
       const periods = Math.trunc(args.periods) > 0 ? Math.trunc(args.periods) : 6;
       const now = new Date();

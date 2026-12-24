@@ -204,7 +204,8 @@ export async function dispatchDeploymentAction(
       const stale = await client.countRecords(args.table, `sys_updated_on<${staleSince}`);
       const issues: string[] = [];
       if (args.required_fields) {
-        for (const field of args.required_fields.split(',').map((f: string) => f.trim())) {
+        for (const field of args.required_fields.split(',').map((f: string) => f.trim()).filter(Boolean)) {
+          await client.checkField(args.table, field);
           const empty = await client.countRecords(args.table, `${field}ISEMPTY`);
           if (empty > 0) issues.push(`${field}: ${empty} empty records`);
         }

@@ -135,6 +135,14 @@ export function aggregateAsked(asked: unknown, field: unknown, argument: string)
   return aggregate;
 }
 
+/**
+ * A query for a count, without the terms that sort and group a list (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`). The
+ * Aggregate API has parameters of its own for both, and no page says what such a term does to a count (ARC-09-C186). A double
+ * caret stands for a caret in a value and separates nothing.
+ */
+const withoutOrder = (query = ''): string =>
+  (query.match(/(?:\^\^|[^^])+/g) ?? []).filter((term) => !/^(?:ORDERBY|GROUPBY)/.test(term)).join('^');
+
 /** Validate and sanitize ServiceNow encoded query strings */
 export function validateQuery(query: string): string {
   if (!query) return query;
@@ -1244,12 +1252,17 @@ export class ServiceNowClient {
     await this.authenticate();
     const params = new URLSearchParams();
     if (groupBy) params.set('sysparm_group_by', groupBy);
-    if (query) params.set('sysparm_query', query);
+    const filter = withoutOrder(query);
+    if (filter) params.set('sysparm_query', filter);
     if (aggregate === 'COUNT') params.set('sysparm_count', 'true');
     else params.set(`sysparm_${aggregate.toLowerCase()}_fields`, field ?? '');
     const url = `${this.baseUrl}/api/now/stats/${table}?${params.toString()}`;
     try {
       const response = await this.request<any>(url);
+      // A page of a web server, or a body without a result, is no answer: taken for one, it would be a month without records.
+      if (response?.result === undefined) {
+        throw new ServiceNowError(`The instance answered the aggregate over "${table}" without a result.`, 'QUERY_FAILED');
+      }
       return response.result;
     } catch (error) {
       if (error instanceof ServiceNowError) throw error;
@@ -1262,15 +1275,35 @@ export class ServiceNowClient {
 
   /**
    * How many records of a table match a query: the instance's count, never the length of a page (ARC-09-C186). An error
-   * is the caller's to see, and so is an answer that holds no number.
+   * is the caller's to see, and so is an answer that holds no number. A figure can be made of several counts, so the error
+   * says which table it was.
    */
   async countRecords(table: string, query?: string): Promise<number> {
-    const result = await this.runAggregateQuery(table, { query });
+    let result;
+    try {
+      result = await this.runAggregateQuery(table, { query });
+    } catch (error) {
+      if (!(error instanceof ServiceNowError)) throw error;
+      throw new ServiceNowError(`Could not count "${table}": ${error.message}`, error.code, error.details);
+    }
     const count = String(result?.stats?.count ?? '').trim();
     if (!/^\d+$/.test(count)) {
-      throw new ServiceNowError(`The instance answered the count of "${table}" without a number.`, 'QUERY_FAILED');
+      throw new ServiceNowError(`Could not count "${table}": the instance answered without a number.`, 'QUERY_FAILED');
     }
     return Number(count);
+  }
+
+  /**
+   * Refuses a field that the table does not have, before a figure is made with it. An instance ignores the part of a query
+   * that it cannot read, a wrong field name for one, and answers with the rest
+   * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. No record is both
+   * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186).
+   */
+  async checkField(table: string, field: string): Promise<void> {
+    if (await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`) > 0) {
+      throw new ServiceNowError(`The instance ignored the field "${field}": the table "${table}" does not seem to have it, and a `
+        + 'figure made with it would be that of the whole table. Check the name.', 'INVALID_REQUEST');
+    }
   }
 
   /**

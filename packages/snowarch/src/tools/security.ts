@@ -9,6 +9,22 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 
+/**
+ * A filter on a choice field. An instance stores a choice as a value of its own process, a number for the states
+ * (`markdown/security-management/security-incident-response/setup-assistant-reference.md`), and answers a word that no record
+ * holds with an empty list, which reads like "there is none" (ARC-09-C186). So a number passes, `words` are the ones that have
+ * a meaning on every instance, and any other word is refused.
+ */
+function choiceFilter(field: string, asked: unknown, words: Record<string, string> = {}): string {
+  const value = String(asked).trim();
+  const word = Object.keys(words).find((w) => w === value.toLowerCase());
+  if (word) return words[word]!;
+  if (/^-?\d+$/.test(value)) return `${field}=${value}`;
+  const known = Object.keys(words).length ? `${Object.keys(words).join(', ')} or ` : '';
+  throw new ServiceNowError(`${field} "${value}" cannot be used as a filter: pass ${known}the number that this instance stores for it, `
+    + 'or put a filter of your own in query.', 'INVALID_REQUEST');
+}
+
 export function securityToolManifest(): ToolDefinition[] {
   return [
     {
@@ -63,7 +79,7 @@ export function securityToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state (open, analysis, contain, eradicate, recover, review, closed)' },
+          state: { type: 'string', description: 'Filter by state: open (every active record), closed (every other), or the number that the instance stores for a state' },
           severity: { type: 'number', description: 'Filter by severity (1=High, 2=Medium, 3=Low)' },
           category: { type: 'string', description: 'Filter by incident category' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
@@ -80,8 +96,8 @@ export function securityToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state (open, in_review, risk_accepted, closed)' },
-          severity: { type: 'string', description: 'Filter by CVSS severity (critical, high, medium, low)' },
+          state: { type: 'string', description: 'Filter by state: the number that the instance stores for it' },
+          severity: { type: 'string', description: 'Filter by severity: the number that the instance stores for it' },
           ci_sysid: { type: 'string', description: 'Filter by affected CI sys_id' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
           query: { type: 'string', description: 'Additional encoded query string' },
@@ -210,7 +226,7 @@ export function securityToolManifest(): ToolDefinition[] {
     // ─── Security Dashboard & Posture ─────────────────────────────────
     {
       name: 'snow_sec_security_dashboard_read',
-      description: 'Get security posture dashboard — open incidents by severity, active vulnerable items, and the incidents closed in the period',
+      description: 'Get security posture dashboard — open incidents by severity, active vulnerable items (deferred ones too), and the incidents closed or cancelled in the period',
       inputSchema: {
         type: 'object',
         properties: {
@@ -332,7 +348,7 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_security_incidents_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
+      if (args.state) parts.push(choiceFilter('state', args.state, { open: 'active=true', closed: 'active=false' }));
       if (args.severity) parts.push(`severity=${args.severity}`);
       if (args.category) parts.push(`category=${args.category}`);
       if (args.query) parts.push(args.query);
@@ -340,8 +356,8 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_vulnerabilities_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
-      if (args.severity) parts.push(`severity=${args.severity}`);
+      if (args.state) parts.push(choiceFilter('state', args.state));
+      if (args.severity) parts.push(choiceFilter('severity', args.severity));
       if (args.ci_sysid) parts.push(`cmdb_ci=${args.ci_sysid}`);
       if (args.query) parts.push(args.query);
       return await client.queryRecords({ table: 'sn_vul_entry', query: parts.join('^') || '', limit: args.limit ?? 25 });
