@@ -118,6 +118,9 @@ const INIT_ANSWERS = [
   { argument: 'template', option: 'template', question: 'Select a template' },
 ];
 
+/** The way on from `validate`, in its description and in its refusal: who wanted only a check learns that a build is more than that. */
+const INSTEAD_OF_VALIDATE = 'snow_fluent_build reports the errors; it writes into the project and needs WRITE_ENABLED.';
+
 /** What is in the folder of a new project, sorted. A repository without files, and the file that the Finder leaves in each folder it opens, are nothing. */
 const filesIn = (folder: string): string[] => readdirSync(folder).filter((name) => name !== '.git' && name !== '.DS_Store').sort();
 
@@ -311,8 +314,7 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_validate',
       description:
-        '[Unsupported] Validate a ServiceNow fluent/now-sdk project: the ServiceNow SDK has no such command. ' +
-        'Run snow_fluent_build, which reports the same errors.',
+        `[Unsupported] Validate a ServiceNow fluent/now-sdk project: the ServiceNow SDK has no such command. ${INSTEAD_OF_VALIDATE}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -322,7 +324,7 @@ export function fluentToolManifest(): ToolDefinition[] {
       },
       gate: 'fluent',
       mutates: false,
-      // Registered, and always refuses: the SDK has no such command. It stays registered so that a caller is told what reports the same errors.
+      // Registered, and always refuses: the SDK has no such command. It stays registered so that a caller is told what reports the errors.
       unsupported: true,
     },
   ];
@@ -573,8 +575,7 @@ export async function dispatchFluentAction(
 
     case 'snow_fluent_validate': {
       requireFluent();
-      throw new ServiceNowError('The ServiceNow SDK has no validate command; snow_fluent_build reports the same errors.',
-        'UNSUPPORTED_ON_THIS_INSTANCE');
+      throw new ServiceNowError(`The ServiceNow SDK has no validate command. ${INSTEAD_OF_VALIDATE}`, 'UNSUPPORTED_ON_THIS_INSTANCE');
     }
 
     default:
