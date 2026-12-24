@@ -376,12 +376,17 @@ test('the two unsupported stubs come from the contract, not from a literal', () 
   // ARC-05-S06 added `unsupported` to the tool entry precisely so this sentence stops being a
   // claim about the server made from outside the contract. A fixture that marks a THIRD tool
   // proves the renderer reads the flag rather than remembering the two names.
+  // ARC-09-C330: both sentences are about writes, so a READ that always refuses is not named in them.
   const dir = tree((s) => {
-    s.contract.tools.find((t) => t.name === 'snow_core_records_query').unsupported = true;
+    for (const name of ['snow_core_record_add', 'snow_core_records_query']) s.contract.tools.find((t) => t.name === name).unsupported = true;
   });
   try {
     run(dir);
-    assert.match(ruleOf(dir), /`snow_core_records_query`/);
+    const sentences = [ruleOf(dir).match(/^Not a substitute: .*$/m), readFileSync(join(dir, 'governance/mcp-protocols.md'), 'utf8').match(/^\*\*Not substitutes\.[\s\S]*?\n\n/m)];
+    for (const [sentence] of sentences) {
+      assert.match(sentence, /`snow_core_record_add`/);
+      assert.doesNotMatch(sentence, /`snow_core_records_query`/);
+    }
   } finally { cleanup(dir); }
 
   const none = tree((s) => { for (const t of s.contract.tools) delete t.unsupported; });

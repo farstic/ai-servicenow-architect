@@ -1,6 +1,6 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,10 +25,10 @@ const ECHO = 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n';
 const NAMES = { sdk: 'bin/index.js', 'now-sdk': 'bin/index.js', 'now-sdk-debug': 'bin/debug.js' };
 
 /** The package as npm leaves it below a root, with the shape of the real one: three commands, and no package.json among its exports. */
-function install(root: string, bin: unknown = NAMES): string {
+function install(root: string, bin: unknown = NAMES, script: string = ECHO): string {
   const dir = join(root, '@servicenow', 'sdk');
   mkdirSync(join(dir, 'bin'), { recursive: true });
-  writeFileSync(join(dir, 'bin', 'index.js'), ECHO);
+  writeFileSync(join(dir, 'bin', 'index.js'), script);
   writeFileSync(join(dir, 'package.json'), JSON.stringify(
     { name: '@servicenow/sdk', version: '0.0.0-fixture', bin, exports: { './api': './dist/api/index.js' } }));
   return join(dir, 'package.json');
@@ -49,14 +49,27 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
-describe('ARC-09-C311 — a package installed for the user is found by npm and started by Node', () => {
-  const globalRoot = () => (process.platform === 'win32' ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules'));
+const globalRoot = () => (process.platform === 'win32' ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules'));
 
+let started: Array<{ file: string; args: string[] }> = [];
+const machine = (found: FluentCheck, over: Record<string, unknown> = {}) => ({
+  find: () => found,
+  start: async (file: string, args: string[]) => { started.push({ file, args }); return { stdout: 'done', stderr: '' }; },
+  npm: 'npm.cmd',
+  ...over,
+});
+const installed = (bin: unknown): FluentCheck => ({ installed: true, where: install(join(prefix, 'here'), bin) });
+const refusal = async (tool: string, args: Record<string, unknown>, m: unknown) => {
+  const error = await call(tool, args, m).then(() => null, (e: unknown) => e as { code: string; message: string });
+  expect(error, `${tool} did not refuse`).not.toBeNull();
+  return error!;
+};
+beforeEach(() => { started = []; });
+
+describe('ARC-09-C311 — a package installed for the user is found by npm and started by Node', () => {
   it.each([
     ['snow_fluent_explain', { topic: 'tables' }, 'explain'],
-    ['snow_fluent_init', { name: 'example-app' }, 'init'],
     ['snow_fluent_build', {}, 'build'],
-    ['snow_fluent_validate', {}, 'validate'],
   ])('%s reaches it', async (tool, args, command) => {
     install(globalRoot());
     const { output } = await call(tool, args);
@@ -72,21 +85,6 @@ describe('ARC-09-C311 — a package installed for the user is found by npm and s
 });
 
 describe('ARC-09-C311 — what is started, and what is not', () => {
-  let started: Array<{ file: string; args: string[] }> = [];
-  const machine = (found: FluentCheck, over: Record<string, unknown> = {}) => ({
-    find: () => found,
-    start: async (file: string, args: string[]) => { started.push({ file, args }); return { stdout: 'done', stderr: '' }; },
-    npm: 'npm.cmd',
-    ...over,
-  });
-  const installed = (bin: unknown): FluentCheck => ({ installed: true, where: install(join(prefix, 'here'), bin) });
-  const refusal = async (tool: string, args: Record<string, unknown>, m: unknown) => {
-    const error = await call(tool, args, m).then(() => null, (e: unknown) => e as { code: string; message: string });
-    expect(error, `${tool} did not refuse`).not.toBeNull();
-    return error!;
-  };
-  beforeEach(() => { started = []; });
-
   it.each([
     ['a list of commands', NAMES, join('bin', 'index.js')],
     ['one file', 'cli.js', 'cli.js'],
@@ -107,7 +105,7 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
   });
 
   it.each([
-    ['snow_fluent_explain', { topic: 'tables' }], ['snow_fluent_init', { name: 'example-app' }], ['snow_fluent_build', {}], ['snow_fluent_validate', {}],
+    ['snow_fluent_explain', { topic: 'tables' }], ['snow_fluent_build', {}],
   ])('%s without the package says how to install it, and nothing is started', async (tool, args) => {
     const error = await refusal(tool, args, machine({ installed: false }));
     expect(error.code).toBe('FLUENT_NOT_INSTALLED');
@@ -140,5 +138,105 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
 
   it('no description tells the model that npx runs', () => {
     expect(fluentToolManifest().filter((t) => /npx/.test(t.description)).map((t) => t.name)).toEqual([]);
+  });
+});
+
+/**
+ * ARC-09-C330 — a new project (application-development/servicenow-sdk/servicenow-sdk-cli-commands.md, `init`).
+ *
+ * The tool gave the SDK `--name` and `--directory`, which it does not know and ignores. So the SDK asked for every name in a
+ * terminal that is not there, in the folder of the server, until the time was over.
+ */
+describe('ARC-09-C330 — a new project', () => {
+  const FOUR = { name: 'Example App', package_name: 'example-app', scope_name: 'x_snc_example', template: 'base' };
+  const OPTIONS = ['init', '--appName=Example App', '--packageName=example-app', '--scopeName=x_snc_example', '--template=base'];
+  // `wx`: never over a file that stands. The folder of the server is this package, with a package.json of its own.
+  const project = (dir: string) => writeFileSync(join(dir, 'package.json'), '{}', { flag: 'wx' });
+  let folder = '';
+  let runs: Array<{ args: string[]; cwd: string }> = [];
+  const sdk = (said: { stdout: string; stderr: string } = { stdout: 'done', stderr: '' }, creates = true) => machine(installed(NAMES), {
+    start: async (_file: string, args: string[], { cwd }: { cwd: string }) => { runs.push({ args, cwd }); if (creates) project(cwd); return said; },
+  });
+  beforeEach(() => { runs = []; folder = join(prefix, 'new app'); mkdirSync(folder); });
+
+  it('is created in `directory` by the installed SDK, with the options that the SDK knows', async () => {
+    install(globalRoot(), NAMES, `require('node:fs').writeFileSync('package.json', '{}', { flag: 'wx' });\n${ECHO}`);
+    const result = await call('snow_fluent_init', { ...FOUR, directory: folder });
+    expect(result.action).toBe('project_initialized');
+    expect(JSON.parse(result.output)).toEqual(OPTIONS);
+    expect(existsSync(join(folder, 'package.json'))).toBe(true);
+  });
+
+  it('a name that looks like an option stays the name', async () => {
+    await call('snow_fluent_init', { ...FOUR, name: '--from', directory: folder }, sdk());
+    expect(runs).toEqual([{ args: ['init', '--appName=--from', ...OPTIONS.slice(2)], cwd: folder }]);
+  });
+
+  it.each([
+    ['nothing is given', {}, 'name, package_name, scope_name, template',
+      '"Name of ServiceNow Application", "NPM package name", "Scope name", "Select a template"'],
+    ['only the name is given', { name: 'Example App' }, 'package_name, scope_name, template', '"NPM package name", "Scope name", "Select a template"'],
+    ['the template is empty', { ...FOUR, template: ' ' }, 'template', '"Select a template"'],
+  ])('when %s, one refusal names all that is missing and what the SDK would ask', async (_what, given, missing, questions) => {
+    const error = await refusal('snow_fluent_init', { ...given, directory: folder }, sdk());
+    expect(error.code).toBe('INVALID_REQUEST');
+    expect(error.message).toBe(`Missing: ${missing}. The SDK would ask for this in a terminal (${questions}), and a tool cannot answer. Nothing was started.`);
+    expect(runs).toEqual([]);
+  });
+
+  it.each(['package.json', 'now.config.json'])('a folder with a %s is a project that stands, and nothing is started', async (file) => {
+    writeFileSync(join(folder, file), '{}');
+    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk());
+    expect(error.code).toBe('INVALID_REQUEST');
+    expect(error.message).toContain(`already holds a project (${file})`);
+    expect(runs).toEqual([]);
+  });
+
+  it('without `directory` it is the folder of the server, and the same rule holds', async () => {
+    expect(existsSync(resolve('package.json'))).toBe(true);
+    expect((await refusal('snow_fluent_init', FOUR, sdk())).message).toContain('already holds a project (package.json)');
+    expect(runs).toEqual([]);
+  });
+
+  it('a folder that is not there is not created', async () => {
+    writeFileSync(join(prefix, 'a file'), '');
+    for (const directory of [join(prefix, 'not there'), join(prefix, 'a file')]) {
+      const error = await refusal('snow_fluent_init', { ...FOUR, directory }, sdk());
+      expect(error.code).toBe('INVALID_REQUEST');
+      expect(error.message).toContain('There is no folder at `directory`');
+    }
+    expect(existsSync(join(prefix, 'not there'))).toBe(false);
+    expect(runs).toEqual([]);
+  });
+
+  it('without the SDK it says how to install it', async () => {
+    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, machine({ installed: false }));
+    expect(error.code).toBe('FLUENT_NOT_INSTALLED');
+    expect(started).toEqual([]);
+  });
+
+  // `init` of the SDK catches a refused name, writes it as an error and ends with exit code 0 (4.15.0, dist/command/init/index.js).
+  const REFUSED = '[now-sdk] Bootstrapping a new ServiceNow application project with SDK 4.15.0...\n[now-sdk] ERROR: scopeName cannot end in an underscore';
+  it.each([
+    ['an error and no project', { stdout: `${REFUSED}\n`, stderr: '' }, false, `now-sdk error: ${REFUSED}`],
+    ['an error after a part of the project', { stdout: `${REFUSED}\n`, stderr: '' }, true, `now-sdk error: ${REFUSED}`],
+    ['no word and no project', { stdout: '', stderr: '' }, false, 'now-sdk error: it ended without an error and created no project'],
+  ])('exit code 0 with %s is not a new project', async (_what, said, creates, message) => {
+    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk(said, creates));
+    expect(error.code).toBe('FLUENT_ERROR');
+    expect(error.message).toBe(message);
+  });
+
+  it('a warning of the SDK is no error, and reaches the answer', async () => {
+    const stdout = "[now-sdk] WARN: The scope name 'x_snc_example' does not start with your instance's vendor prefix 'x_1'.\n";
+    const result = await call('snow_fluent_init', { ...FOUR, directory: folder }, sdk({ stdout, stderr: '' }));
+    expect(result).toMatchObject({ action: 'project_initialized', output: stdout });
+  });
+
+  it('the model is told that all four are needed, and which templates there are', () => {
+    const { inputSchema } = fluentToolManifest().find((t) => t.name === 'snow_fluent_init')!;
+    expect(inputSchema.required).toEqual(['name', 'package_name', 'scope_name', 'template']);
+    expect((inputSchema.properties as Record<string, { enum?: string[] }>).template!.enum)
+      .toEqual(['base', 'javascript.basic', 'javascript.react', 'typescript.basic', 'typescript.react']);
   });
 });

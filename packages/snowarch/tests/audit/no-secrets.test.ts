@@ -257,12 +257,12 @@ describe('criterion 4 - no credential in the audit file or on stderr', () => {
       // Every mutating tool, called with the marker in every argument shape they take. Most
       // refuse at validation; that is the point - the audit line and the log are written for
       // refusals too, and a refusal message is a common place for an argument to be echoed.
-      // The same two `contract.test.ts` excludes, for the same measured reason: they spawn the
-      // `@servicenow/sdk` CLI and wait for it (92 s and 60 s before giving up), so including
-      // them makes this a test of how long a build takes rather than of what gets logged. They
-      // are covered anyway — under `read-only` the fluent gate refuses long before the spawn,
-      // and the case below runs them there.
-      const SPAWNS_AN_EXTERNAL_PROCESS = ['snow_fluent_build', 'snow_fluent_validate'];
+      // The same one `contract.test.ts` excludes, for the same measured reason: it spawns the
+      // `@servicenow/sdk` CLI and waits for it (92 s before giving up), so including
+      // it makes this a test of how long a build takes rather than of what gets logged. It
+      // is covered anyway — under `read-only` the fluent gate refuses long before the spawn,
+      // and the case below runs it there.
+      const SPAWNS_AN_EXTERNAL_PROCESS = ['snow_fluent_build'];
       const mutating = collectToolCatalog()
         .filter((t) => t.mutates || t.sessionMutates)
         .filter((t) => !SPAWNS_AN_EXTERNAL_PROCESS.includes(t.name));
@@ -333,22 +333,17 @@ describe('criterion 4 - no credential in the audit file or on stderr', () => {
     } finally { await client.close(); }
   }, 60_000);
 
-  it('including the two SDK-spawning tools, refused at the gate under read-only', async () => {
-    // The half the sweep above cannot run without waiting on an external build. Here the
-    // fluent gate refuses before the spawn, so the pair is still exercised with the fixture
+  it('including the SDK-spawning tool, refused at the gate under read-only', async () => {
+    // The part the sweep above cannot run without waiting on an external build. Here the
+    // fluent gate refuses before the spawn, so the tool is still exercised with the fixture
     // credentials loaded and the marker in the arguments — which is what the criterion is
-    // about. Skipping them entirely would have left two tools no leak test ever touched.
+    // about. Skipping it entirely would have left a tool no leak test ever touched.
     writeStore('read-only');
     const { client, stderr } = await connect();
     try {
-      for (const name of ['snow_fluent_build', 'snow_fluent_validate']) {   // build mutates, validate does not
-        // The marker goes in `directory`, the one argument both declare. The bag the sweep above sends is refused
-        // before the gate since ARC-09-C121 (none of it is declared here), and this case is about the gate.
-        await client.callTool({ name, arguments: { directory: MARKER } }).catch(() => undefined);
-      }
-      // One line, not two: `snow_fluent_validate` is `mutates: false` (it validates a local
-      // source tree and changes nothing), so it appends nothing — which is criterion 2's rule
-      // holding for a tool that happens also to be excluded above.
+      // The marker goes in `directory`, the one argument it declares. The bag the sweep above sends is refused
+      // before the gate since ARC-09-C121 (none of it is declared here), and this case is about the gate.
+      await client.callTool({ name: 'snow_fluent_build', arguments: { directory: MARKER } }).catch(() => undefined);
       const lines = auditLines();
       expect(lines).toHaveLength(1);
       expect(lines[0]!.tool).toBe('snow_fluent_build');

@@ -195,13 +195,13 @@ describe('(b) a preset that satisfies a gate lets the tool through', () => {
   };
 
   /**
-   * These two do not call the ServiceNow client at all — they spawn the `@servicenow/sdk`
-   * CLI and wait for it. Measured here: 92 s and 60 s before giving up. The throwing proxy
-   * cannot intercept an external process, so including them would make this suite a test of
-   * how long a build takes. (a) still covers them: with every flag off the `fluent` gate
+   * This one does not call the ServiceNow client at all — it spawns the `@servicenow/sdk`
+   * CLI and waits for it. Measured here: 92 s before giving up. The throwing proxy
+   * cannot intercept an external process, so including it would make this suite a test of
+   * how long a build takes. (a) still covers it: with every flag off the `fluent` gate
    * refuses long before the spawn.
    */
-  const SPAWNS_AN_EXTERNAL_PROCESS = ['snow_fluent_build', 'snow_fluent_validate'];
+  const SPAWNS_AN_EXTERNAL_PROCESS = ['snow_fluent_build'];
 
   it('the exclusion list names exactly the tools that spawn, and they are gated', () => {
     for (const name of SPAWNS_AN_EXTERNAL_PROCESS) {
