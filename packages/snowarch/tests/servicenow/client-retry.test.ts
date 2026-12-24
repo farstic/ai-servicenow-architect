@@ -282,6 +282,18 @@ describe('ARC-09-C332 — a change that got no answer is not sent again', () => 
     }
   });
 
+  // ARC-09-C322 — a delete has codes of its own, chosen by the words of a refusal. "This operation was aborted" is no refusal: it ended as a missing right,
+  // so the reader asked for a role while the instance was asleep.
+  it.each(NOT_KNOWN.filter(([, , code]) => code !== 'REQUEST_FAILED'))('%s: a delete ends with the same code, not as a refusal', async (_what, meets, code) => {
+    const end = await send('delete', meets());
+    expect(end.code).toBe(code);
+    expect(end.message).toMatch(LOOK);
+  });
+
+  it('a delete that never left ends with the code of the network', async () => {
+    expect((await send('delete', failed('ECONNREFUSED', { syscall: 'connect' }))).code).toBe('CONNECTION_REFUSED');
+  });
+
   it('a delete that the instance answered with a 502 says it as well', async () => {
     const end = await send('delete', answered(502));
     expect(end.code).toBe('DELETE_FAILED');

@@ -21,8 +21,8 @@ const answer = (body: string, type?: string) => ({
   text: async () => body, json: async () => JSON.parse(body),
 });
 const PAGE = '<!DOCTYPE html>\n<html lang="en"><body>Your instance is currently offline</body></html>';
-const client = () => new ServiceNowClient({
-  instanceUrl: 'https://test.service-now.com', authMethod: 'basic', basic: { username: 'u', password: ['p', 'w'].join('') }, maxRetries: 3, retryDelayMs: 0,
+const client = (host = 'test') => new ServiceNowClient({
+  instanceUrl: `https://${host}.service-now.com`, authMethod: 'basic', basic: { username: 'u', password: ['p', 'w'].join('') }, maxRetries: 3, retryDelayMs: 0,
 });
 const failure = async (work: Promise<unknown>) => {
   const error = await work.then(() => null, (e: unknown) => e as { code: string; message: string });
@@ -51,6 +51,7 @@ describe('ARC-09-C322 — a web page in place of an answer', () => {
     ['create', () => client().createRecord('incident', { short_description: 'x' })],
     ['update', () => client().updateRecord('incident', ID, { short_description: 'x' })],
     ['delete', () => client().deleteRecord('incident', ID)],
+    ['delete, on a host whose name holds "acl",', () => client('test-acl').deleteRecord('incident', ID)],
   ])('a %s answered with a page is not done, and the caller reads the record before it is sent again', async (_what, write) => {
     respond(http, answer(PAGE));
     const error = await failure(write());
