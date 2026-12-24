@@ -1,0 +1,131 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * A small instance behind the one HTTP seam (`src/servicenow/http.ts`): records in tables, read and counted by an encoded query.
+ *
+ * A case holds what stands in the tables and what the tool says about it, and not which requests it sent. The instance does what the pages
+ * say: a condition on a column that the table does not have is left out, or empties the answer with the property
+ * (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query); the total comes in X-Total-Count; a reference comes as { link, value }.
+ *
+ *   const instance = vi.hoisted(() => ({ calls: [], tables: {} }) as SmallInstance);
+ *   vi.mock('../../src/servicenow/http.js', async () => (await import('../helpers/small-instance.js')).smallInstance(instance));
+ */
+export interface Reference { to: string; value: string; text: string }
+
+export interface SmallInstance {
+  calls: URL[];
+  /** Table → its records. The columns of a table are those that one of its records has. */
+  tables: Record<string, Array<Record<string, string | Reference>>>;
+  /** `glide.invalid_query.returns_no_rows`. */
+  strict?: boolean;
+  /** The status of an answer, by a part of its address and query (decoded). */
+  refuses?: Record<string, number>;
+  /** How many of the records that match this account may not read: they are counted and do not come. */
+  hidden?: number;
+}
+
+export const ref = (to: string, value: string, text = value): Reference => ({ to, value, text });
+const raw = (v: string | Reference | undefined): string => (typeof v === 'object' ? v.value : v ?? '');
+const shown = (v: string | Reference | undefined): string => (typeof v === 'object' ? v.text : v ?? '');
+
+const CONDITION = /^([a-z][a-z0-9_.]*?)(ISNOTEMPTY|ISEMPTY|NOT IN|IN|LIKE|CONTAINS|STARTSWITH|!=|>=|<=|=|<|>)(.*)$/s;
+
+function holds(row: Record<string, string | Reference>, column: string, operator: string, value: string): boolean {
+  const has = raw(row[column]);
+  // A comparison reads the date that a script gives; a reference is searched by its text (r_OpAvailableFiltersQueries.md).
+  const days = /^javascript:gs\.daysAgo\((\d+)\)$/.exec(value)?.[1];
+  const than = days ? new Date(Date.now() - Number(days) * 86_400_000).toISOString().slice(0, 19).replace('T', ' ') : value;
+  const text = shown(row[column]).toLowerCase();
+  switch (operator) {
+    case 'ISEMPTY': return has === '';
+    case 'ISNOTEMPTY': return has !== '';
+    case 'IN': return value.split(',').includes(has);
+    case 'NOT IN': return !value.split(',').includes(has);
+    case 'LIKE': case 'CONTAINS': return text.includes(value.toLowerCase());
+    case 'STARTSWITH': return text.startsWith(value.toLowerCase());
+    case '!=': return has !== value;
+    case '>=': return has >= than;
+    case '<=': return has <= than;
+    case '<': return has < than;
+    case '>': return has > than;
+    default: return has === value;
+  }
+}
+
+/** The records of a table that a query matches, in its order. */
+function matching(instance: SmallInstance, table: string, query: string): Array<Record<string, string | Reference>> {
+  const rows = instance.tables[table] ?? [];
+  const columns = new Set(rows.flatMap((row) => Object.keys(row)));
+  const sort: Array<[string, number]> = [];
+  let unread = false;
+  const parts = query.split('^NQ').map((part) => {
+    // a^ORb^c is (a or b) and c.
+    const all: Array<Array<[string, string, string]>> = [];
+    for (const term of part.split('^').filter(Boolean)) {
+      const by = /^ORDERBY(DESC)?(.+)$/.exec(term);
+      if (by) { if (columns.has(by[2]!)) sort.push([by[2]!, by[1] ? -1 : 1]); continue; }
+      const or = term.startsWith('OR');
+      const [, column, operator, value] = CONDITION.exec(or ? term.slice(2) : term) ?? [];
+      if (!column || !columns.has(column)) { unread = true; continue; }
+      if (or && all.length > 0) all.at(-1)!.push([column, operator!, value!]);
+      else all.push([[column, operator!, value!]]);
+    }
+    return all;
+  });
+  if (unread && instance.strict) return [];
+  const found = rows.filter((row) => parts.some((all) => all.every((either) => either.some(([c, o, v]) => holds(row, c, o, v)))));
+  return sort.length === 0 ? found : [...found].sort((a, b) => {
+    for (const [column, way] of sort) {
+      const [x, y] = [shown(a[column]), shown(b[column])];
+      if (x !== y) return x < y ? -way : way;
+    }
+    return 0;
+  });
+}
+
+export function smallInstance(instance: SmallInstance): Record<string, unknown> {
+  return {
+    snFetch: async (address: string | URL) => {
+      const url = new URL(String(address));
+      instance.calls.push(url);
+      const [, kind, table = '', sysId] = /^\/api\/now\/(table|stats)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
+      const given = (name: string): string => url.searchParams.get(`sysparm_${name}`) ?? '';
+      const status = !(table in instance.tables) ? 400
+        : Object.entries(instance.refuses ?? {}).find(([part]) => `${url.pathname}?${given('query')}`.includes(part))?.[1] ?? 0;
+      const all = given('display_value') === 'all';
+      const cell = (v: string | Reference): unknown => {
+        const link = typeof v === 'object' && v.value ? { link: `https://dummy.service-now.com/api/now/table/${v.to}/${v.value}` } : {};
+        return all ? { display_value: shown(v), value: raw(v), ...link } : typeof v === 'object' && v.value ? { ...link, value: raw(v) } : raw(v);
+      };
+      const names = given('fields').split(',').filter(Boolean);
+      const show = (row: Record<string, string | Reference>): Record<string, unknown> => Object.fromEntries(
+        Object.entries(row).filter(([name]) => names.length === 0 || names.includes(name)).map(([name, v]) => [name, cell(v)]));
+
+      const found = matching(instance, table, given('query'));
+      let result: unknown;
+      if (sysId !== undefined) {
+        const one = (instance.tables[table] ?? []).find((row) => raw(row.sys_id) === sysId);
+        if (one) result = show(one);
+      } else if (kind === 'stats') {
+        const by = given('group_by');
+        const groups = new Map<string, number>();
+        for (const row of by ? found : []) groups.set(raw(row[by]), (groups.get(raw(row[by])) ?? 0) + 1);
+        result = by ? [...groups].map(([value, n]) => ({ stats: { count: String(n) }, groupby_fields: [{ field: by, value }] }))
+          : { stats: { count: String(found.length) } };
+      } else {
+        const from = Number(given('offset') || 0);
+        result = found.slice(instance.hidden ?? 0).slice(from, from + Number(given('limit') || 10_000)).map(show);
+      }
+      const missing = result === undefined;
+      const code = status || (missing ? 404 : 200);
+      const body = code === 200 ? { result }
+        : { error: { message: table in instance.tables ? (missing ? 'No Record found' : 'refused') : `Invalid table ${table}`, detail: '' }, status: 'failure' };
+      return {
+        ok: code === 200, status: code, statusText: '', json: async () => body, text: async () => JSON.stringify(body),
+        headers: { get: (name: string) => (kind === 'table' && sysId === undefined && name.toLowerCase() === 'x-total-count' ? String(found.length) : null) },
+      };
+    },
+    resetHttpDispatcher: () => {},
+    proxyConfigured: () => false,
+  };
+}
