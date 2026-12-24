@@ -64,17 +64,31 @@ export const inputs = INPUTS.B08.resolve;
 
 
 /** ARC-09-C322 — what the reader is told of an instance that did not answer in time. Only of that: every other warning of SV-04 is printed in its own words. */
-export const NO_ANSWER = (label, cli) => `"${label}" did not answer in time. The installation is complete. If it is a developer instance, open it in your `
-  + `browser and sign in, wait for its home page, then run ${cli} instance test ${label}.`;
+export const NO_ANSWER = (label, cli, orProxy = '') => `"${label}" did not answer in time${orProxy}. The installation is complete. If it is a developer `
+  + `instance, open it in your browser and sign in, wait for its home page, then run ${cli} instance test ${label}.`;
+
+/** The codes of an instance that may be asleep: it was silent, or it sent a web page. Behind a proxy silence has the proxy's code, whoever was silent. */
+const ASLEEP = Object.freeze({ CONNECTION_TIMEOUT: '', INSTANCE_SENT_WEB_PAGE: '', PROXY_UNREACHABLE: ', or the proxy did not connect' });
 
 /** SV-04's `unreachable`, with its label and the result that `instance test` would have written; `null` when the instance did answer, whatever it said. */
 const unanswered = (probe) => (probe.status === 'warn' && probe.data?.auth === 'unreachable' ? probe.data : null);
 
+/**
+ * A remedy of the contract as this reader can use it: the label stands in its own place. A sentence with another place that is still open (an address, a
+ * proxy, the issuer of a certificate) is not printed; the command that says it with its values is named instead.
+ */
+function remedyOf({ remedy, data }, spell) {
+  if (!remedy || typeof data?.label !== 'string') return remedy ?? null;
+  const filled = remedy.replaceAll('<label>', () => data.label);
+  return /<[^<>]+>/.test(filled) ? `run ${spell.cli} instance test ${data.label}: it says what is wrong and what to do.` : filled;
+}
+
 /** SV-04's warning as the lines of this step. */
 function warningOf(probe, spell) {
   const silent = unanswered(probe);
-  if (silent && probe.code === 'CONNECTION_TIMEOUT') return [`WARN B08: ${NO_ANSWER(silent.label, spell.cli)}`];
-  return [`WARN B08: ${probe.detail}`, ...(probe.remedy ? [`Remedy: ${probe.remedy}`] : [])];
+  if (silent && Object.hasOwn(ASLEEP, probe.code ?? '')) return [`WARN B08: ${NO_ANSWER(silent.label, spell.cli, ASLEEP[probe.code])}`];
+  const remedy = remedyOf(probe, spell);
+  return [`WARN B08: ${probe.detail}`, ...(remedy ? [`Remedy: ${remedy}`] : [])];
 }
 
 /**
@@ -154,7 +168,7 @@ export const run = async (ctx) => {
   if (failed?.data?.unfinished) {
     return { status: 'fail', detail: `${serverNotStarted()}.`, remedy: `Run ${spell.bootstrap} again; it continues at B08.` };
   }
-  if (failed) return { status: 'fail', detail: failed.detail, remedy: failed.remedy ?? null };
+  if (failed) return { status: 'fail', detail: failed.detail, remedy: remedyOf(failed, spell) };
 
   const handshake = of('SV-05');
   const toolCount = handshake.data?.toolCount ?? null;

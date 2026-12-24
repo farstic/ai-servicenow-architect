@@ -11,7 +11,7 @@
  * sends people to the wrong place — usually to their credentials, which are fine.
  */
 
-/** The six codes this classifier can produce. Registered in `src/errors/codes.ts`. */
+/** The six codes this classifier can produce, and the one that the client finds in an answer. Registered in `src/errors/codes.ts`. */
 import { ERROR_CODES, remedyFor } from '../errors/codes.js';
 import { bootstrapSpelling, cliSpelling } from '../cli/tty.js';
 
@@ -21,6 +21,7 @@ export type NetworkErrorCode =
   | 'PROXY_UNREACHABLE'
   | 'CONNECTION_REFUSED'
   | 'CONNECTION_TIMEOUT'
+  | 'INSTANCE_SENT_WEB_PAGE'
   | 'NETWORK_ERROR';
 
 export interface NetworkDiagnosis {
@@ -47,7 +48,7 @@ const TIMEOUT = new Set([
 
 /** The codes above, for an error that has been classified already. */
 const CLASSIFIED: readonly string[] = [
-  'DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'PROXY_UNREACHABLE', 'CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'NETWORK_ERROR',
+  'DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'PROXY_UNREACHABLE', 'CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE', 'NETWORK_ERROR',
 ] satisfies NetworkErrorCode[];
 
 /**
@@ -78,7 +79,7 @@ export function maskProxyUrl(raw: string | undefined): string {
 
 /** Walk `cause` to the deepest system code. undici nests the real reason two levels down. */
 /** A request that was aborted — by our own deadline, or by a caller's signal. */
-function isAbort(err: unknown): boolean {
+export function isAbort(err: unknown): boolean {
   const seen = new Set<unknown>();
   let node: unknown = err;
   while (node && typeof node === 'object' && !seen.has(node)) {
