@@ -197,6 +197,15 @@ describe('criterion 1 — the non-production screen', () => {
     expect(line('win32', { SHELL: '/usr/bin/bash' })).toBe('npm i -g @servicenow/sdk');
     expect(line('darwin', {})).toBe('npm i -g @servicenow/sdk');
   });
+
+  it('ARC-09-C311 — a project that has the SDK itself is enough, and each line about a missing one says so', () => {
+    // The probe looks in the checkout and at what is installed for the user, and at no project: whoever followed "recommend: off" had a build refused that would have worked.
+    expect(annotate('not installed', undefined, null, 6)).toBe('probe: ServiceNow SDK not installed — recommend: off (type 6), unless your projects have their own');
+    expect(probeNote('not installed')).toBe('probe: ServiceNow SDK not installed — those tools will fail until it is installed; a project with its own can be built');
+    const needs = 'needs the ServiceNow SDK, in the project that is built or installed for your user';
+    expect(FLAG_MEANINGS.FLUENT_ENABLED).toContain(needs);
+    expect(readFileSync(resolve(here, '../../../../docs/MODES-AND-PRESETS.md'), 'utf8').replace(/\s+/g, ' ')).toContain(needs);
+  });
 });
 
 describe('criterion 4 — the production screen', () => {
@@ -570,7 +579,7 @@ describe('ARC-07-C4 — the non-interactive path annotates, and never toggles', 
     // with three probe reasons), so a command inside it folds wherever the words land. It has one
     // home, `annotationCommand`, printed on its own line where it stays whole.
     expect(r.applying).toContain(
-      'FLUENT=on (probe: ServiceNow SDK not installed — those tools will fail until it is installed)');
+      'FLUENT=on (probe: ServiceNow SDK not installed — those tools will fail until it is installed; a project with its own can be built)');
     expect(r.applying).not.toContain('npm i -g');
     // Only the failing one is annotated.
     expect(r.applying).toContain('WRITE=on ');
