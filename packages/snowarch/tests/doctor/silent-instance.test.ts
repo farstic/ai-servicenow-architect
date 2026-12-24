@@ -201,6 +201,14 @@ describe('ARC-09-C322 — what SV-04 says of an instance', () => {
     });
   });
 
+  it('OAuth: an answer that refuses and then holds its body is let go, so that the program can end', async () => {
+    configure({ pdi: entry('dev12345', { auth: oauth }) });
+    let signal: AbortSignal | null | undefined;
+    net.answer = async (_url, given) => { signal = given; return { ...stalled(given), ok: false, status: 503, statusText: 'Service Unavailable' }; };
+    expect(await probe()).toMatchObject({ status: 'warn', code: 'RATE_LIMITED' });
+    expect(signal?.aborted, 'the open request keeps the process alive').toBe(true);
+  });
+
   it('OAuth: a failure of the network without a name of its own is not a refused sign-in', async () => {
     configure({ pdi: entry('dev12345', { auth: oauth }) });
     net.answer = () => Promise.reject(unreachable('ECONNRESET'));
