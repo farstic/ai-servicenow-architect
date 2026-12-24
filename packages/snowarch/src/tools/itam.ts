@@ -12,7 +12,9 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import type { QueryRecordsResponse } from '../servicenow/types.js';
 import { listAnswer } from '../utils/list-page.js';
+import { numberOf, shownOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
 export function itamToolManifest(): ToolDefinition[] {
@@ -104,7 +106,7 @@ export function itamToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_itam_software_licenses_index',
-      description: 'List software license records with compliance status',
+      description: 'List software license records (entitlements, alm_license). Owned against used rights: snow_itam_license_compliance_read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -118,11 +120,13 @@ export function itamToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_itam_license_compliance_read',
-      description: 'Get license compliance summary — purchased vs. installed vs. in use counts',
+      description:
+        'Owned against used rights for each software model and license metric, from the last reconciliation of Software Asset Management Professional '
+        + '(samp_license_metric_result): "under-licensed" when more is used than owned, "unknown" when a figure is missing',
       inputSchema: {
         type: 'object',
         properties: {
-          license_sys_id: { type: 'string', description: 'Software license sys_id (optional — omit for all)' },
+          software_name: { type: 'string', description: 'Optional filter by software name' },
         },
         required: [],
       },
@@ -161,7 +165,9 @@ export function itamToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_itam_license_optimization_read',
-      description: 'Analyze software license usage and recommend optimizations',
+      description:
+        'How much of the owned rights is used, for each software model and license metric (samp_license_metric_result, Software Asset Management '
+        + 'Professional): marks what is used beyond the owned rights and what stays below a threshold',
       inputSchema: {
         type: 'object',
         properties: {
@@ -174,6 +180,44 @@ export function itamToolManifest(): ToolDefinition[] {
       mutates: false,
     },
   ];
+}
+
+/** Where the reconciliation of Software Asset Management leaves what is owned and used, and the labels of the columns that are read. */
+const RESULTS = 'samp_license_metric_result';
+const LABELS = { license: 'Software model result', metric: 'License metric', owned: 'Rights owned', in_use: 'Rights used', available: 'Rights available' };
+
+interface LicenceResult { license: string; metric: string; owned: number | null; in_use: number | null; available: number | null }
+
+/**
+ * Owned and used rights, one row for a software model and a licence metric. The page prints the labels of the columns and not their names
+ * (`markdown/it-asset-management/software-asset-management/license-metric-results-fields.md`), so the names are taken from a record of the
+ * instance: a column is the one that is named with the words of its label. A figure that did not come is null, never 0 (ARC-09-C349).
+ */
+async function licenceResults(client: ServiceNowClient, software?: string): Promise<{ page: QueryRecordsResponse; rows: LicenceResult[] }> {
+  let page: QueryRecordsResponse;
+  try { page = await client.queryRecords({ table: RESULTS, limit: 1 }); } catch (error) {
+    if (!(error instanceof ServiceNowError) || error.code !== 'INVALID_REQUEST') throw error;
+    throw new ServiceNowError(`${error.message}. What is owned and used stands in ${RESULTS}, which the reconciliation of Software Asset Management Professional `
+      + '(com.snc.samp) fills; without it no licence can be judged. snow_itam_software_licenses_index lists the entitlements.', error.code, error.details);
+  }
+  const [record] = page.records;
+  if (!record) return { page, rows: [] };
+
+  const words = (name: string): string => name.toLowerCase().split(/[ _]+/).sort().join(' ');
+  const column = (label: string): string | undefined => Object.keys(record).find((name) => words(name) === words(label));
+  const missing = [LABELS.owned, LABELS.in_use].filter((label) => !column(label));
+  if (missing.length > 0) {
+    throw new ServiceNowError(`A record of ${RESULTS} shows no column for ${missing.map((label) => `"${label}"`).join(', ')}, so no licence can be judged: `
+      + 'this account may not read it, or it has another name here (snow_disco_table_discover lists the columns).', 'INVALID_REQUEST');
+  }
+  const names = Object.values(LABELS).map(column).filter((name) => name !== undefined);
+  const license = column(LABELS.license);
+  page = await client.queryRecords({ table: RESULTS, fields: names.join(','), displayValue: 'all', limit: 100,
+    query: software && license ? `${license}LIKE${software}` : undefined });
+  const of = (row: Record<string, unknown>, label: string): unknown => row[column(label) ?? ''];
+  return { page, rows: page.records.map((row) => ({
+    license: shownOf(of(row, LABELS.license)), metric: shownOf(of(row, LABELS.metric)),
+    owned: numberOf(of(row, LABELS.owned)), in_use: numberOf(of(row, LABELS.in_use)), available: numberOf(of(row, LABELS.available)) })) };
 }
 
 export async function dispatchItamAction(
@@ -244,23 +288,9 @@ export async function dispatchItamAction(
     }
 
     case 'snow_itam_license_compliance_read': {
-      const query = args.license_sys_id ? `sys_id=${args.license_sys_id}` : undefined;
-      const resp = await client.queryRecords({
-        table: 'alm_license',
-        query,
-        limit: args.license_sys_id ? 1 : 100,
-        fields: 'sys_id,display_name,product,license_count,license_available,license_inuse,cost,expiry_date',
-      });
-      const summary = resp.records.map((r: any) => ({
-        license: r.display_name,
-        product: r.product,
-        purchased: r.license_count,
-        in_use: r.license_inuse,
-        available: r.license_available,
-        compliance: Number(r.license_inuse) <= Number(r.license_count) ? 'compliant' : 'over-licensed',
-        expires: r.expiry_date,
-      }));
-      return listAnswer({ ...resp, records: summary }, 'compliance_report');
+      const { page, rows } = await licenceResults(client, args.software_name);
+      return listAnswer({ ...page, records: rows.map((row) => ({ ...row,
+        compliance: row.owned === null || row.in_use === null ? 'unknown' : row.in_use > row.owned ? 'under-licensed' : 'compliant' })) }, 'compliance_report');
     }
 
     case 'snow_itam_asset_contracts_index': {
@@ -297,41 +327,20 @@ export async function dispatchItamAction(
 
     case 'snow_itam_license_optimization_read': {
       const threshold = args.threshold_pct || 80;
-      let query = '';
-      if (args.software_name) query = `display_nameLIKE${args.software_name}`;
-      const resp = await client.queryRecords({
-        table: 'alm_license',
-        query: query || undefined,
-        limit: 100,
-        fields: 'sys_id,display_name,product,license_count,license_available,license_inuse,cost,expiry_date',
+      const { page, rows } = await licenceResults(client, args.software_name);
+      const recommendations = rows.map((row) => {
+        const { owned, in_use } = row;
+        const usage_pct = owned && in_use !== null ? Math.round((in_use / owned) * 100) : null;
+        const recommendation = owned === null || in_use === null ? 'unknown'
+          : in_use > owned ? 'under-licensed — more rights are used than owned'
+            : usage_pct !== null && usage_pct < threshold ? 'below the threshold — look whether fewer rights would do' : 'none';
+        return { ...row, usage_pct, recommendation };
       });
-      const recommendations = resp.records.map((r: any) => {
-        const total = Number(r.license_count) || 0;
-        const inUse = Number(r.license_inuse) || 0;
-        const available = Number(r.license_available) || 0;
-        const usagePct = total > 0 ? Math.round((inUse / total) * 100) : 0;
-        let recommendation = 'optimal';
-        if (usagePct < threshold) recommendation = 'underutilized — consider reducing licenses';
-        if (inUse > total) recommendation = 'over-allocated — purchase additional licenses';
-        return {
-          license: r.display_name,
-          product: r.product,
-          total,
-          in_use: inUse,
-          available,
-          usage_pct: usagePct,
-          cost: r.cost,
-          expires: r.expiry_date,
-          recommendation,
-        };
-      });
-      const underutilized = recommendations.filter((r: any) => r.recommendation.startsWith('underutilized'));
-      const overAllocated = recommendations.filter((r: any) => r.recommendation.startsWith('over-allocated'));
-      return listAnswer({ ...resp, records: recommendations }, 'recommendations', {
-        total_licenses: resp.count,
+      const those = (word: string): number => recommendations.filter(({ recommendation }) => recommendation.startsWith(word)).length;
+      return listAnswer({ ...page, records: recommendations }, 'recommendations', {
         threshold_pct: threshold,
-        underutilized_count: underutilized.length,
-        over_allocated_count: overAllocated.length,
+        under_licensed_count: those('under-licensed'),
+        below_threshold_count: those('below'),
       });
     }
 
