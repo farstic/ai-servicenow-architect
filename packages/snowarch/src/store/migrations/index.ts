@@ -29,13 +29,13 @@
  * through it — the contiguity test refuses a `MIGRATIONS` array that does not end exactly at
  * `CURRENT_SCHEMA_VERSION`, so a bumped constant with no migration is a failing build.
  */
-import { closeSync, fsyncSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 import { realAclTools, type AclTools } from '../acl.js';
 import { STORE_VERSION, type Store, type StoreError } from '../schema.js';
 import { errnoName, maskPath, namedByLink, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
-import { saveStore, type StoreAclOutcome } from '../index.js';
+import { saveStore, stillThere, StoreFileLeft, takeAway, type StoreAclOutcome } from '../index.js';
 import type { StoreRefusalReason } from '../refusal.js';
 
 /**
@@ -201,8 +201,8 @@ interface StoreCopy { path: string; open?: string }
  * The bytes are the caller's, the ones it has read and judged, not a second reading of the file.
  */
 function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclTools): StoreCopy {
-  const refused = (e: unknown): StoreWriteError =>
-    new StoreWriteError(`a copy of the store could not be written beside it (${errnoName(e)}), so nothing was changed`);
+  const refused = (e: unknown, left = ''): StoreWriteError =>
+    new StoreWriteError(`a copy of the store could not be written beside it (${errnoName(e)}), so nothing was changed${left}`);
   let first: string;
   try {
     // Beside the file itself when the store is a link: a copy beside the link would bring the passwords to the disk they are kept away from.
@@ -231,8 +231,7 @@ function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclToo
     } catch (e) {
       // This call made the file, and it does not hold the whole of the store: a rescue copy that is cut off is worse than none.
       closeSync(fd);
-      try { rmSync(path, { force: true }); } catch { /* what failed first is what is said */ }
-      throw refused(e);
+      throw refused(e, takeAway(path) ? '' : `. ${stillThere(path)}`);
     }
     closeSync(fd);
     return { path, ...(open === undefined ? {} : { open }) };
@@ -242,7 +241,6 @@ function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclToo
 /** What Windows answers to a rename over a file that another program has open. */
 const IN_USE: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const holds = (path: string, bytes: Buffer): boolean => { try { return readFileSync(path).equals(bytes); } catch { return false; } };
-const removed = (path: string): boolean => { try { rmSync(path); return true; } catch { return false; } };
 
 /**
  * Write the store after its copy was made. `was` is what stood there, or null.
@@ -256,11 +254,12 @@ function replaceStore(path: string, store: unknown, acl: AclTools, was: Buffer |
   } catch (e) {
     const code = errnoName(e);
     const failed = `the store could not be written (${code})`;
-    if (was !== null && holds(path, was) && (copy === null || removed(copy.path))) {
+    const left = e instanceof StoreFileLeft ? `. ${e.left}` : '';
+    if (was !== null && holds(path, was) && (copy === null || takeAway(copy.path))) {
       throw new StoreWriteError(`${failed} and is as it was${acl.platform === 'win32' && IN_USE.has(code)
-        ? ': most likely another program has it open. Close that program, then run this again' : ''}`);
+        ? ': most likely another program has it open. Close that program, then run this again' : ''}${left}`);
     }
-    throw new StoreWriteError(`${failed}${copy ? `; the store that was there is kept as ${pathToGiveBack(copy.path)}` : ''}`);
+    throw new StoreWriteError(`${failed}${copy ? `; the store that was there is kept as ${pathToGiveBack(copy.path)}` : ''}${left}`);
   }
 }
 

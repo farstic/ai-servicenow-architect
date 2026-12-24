@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isProductFolder, makePrivateDir, realAclTools, type AclTools, type EnsureResult, type Exposure } from './acl.js';
 import { parseStore, STORE_VERSION, type Store, type StoreError } from './schema.js';
-import { errnoName, maskPath, realStorePath, shellRemedy, standsAt } from './paths.js';
+import { errnoName, maskPath, pathToGiveBack, realStorePath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
 
 export * from './paths.js';
@@ -254,6 +254,33 @@ const worst = (a: StoreAclOutcome, b: StoreAclOutcome): StoreAclOutcome => (SEVE
 const fromEnsure = (e: EnsureResult): StoreAclOutcome => (e.state === 'locked' ? { state: 'locked', was: e.was }
   : e.state === 'failed' ? { state: 'failed', reason: e.reason } : { state: 'private' });
 
+/**
+ * Take away a file that may hold the saved passwords, and say whether it is gone (ARC-09-C323). A scanner that looks at a file which was just written
+ * refuses it for a moment on Windows, so it is tried again, for a second in all. By hand: `rmSync` has a `retryDelay`, but Node 24 cuts it to whole
+ * seconds, and 100 ms is no wait at all (measured).
+ */
+export function takeAway(file: string): boolean {
+  for (let n = 1; ; n += 1) {
+    try { rmSync(file, { force: true }); return true; } catch { if (n === 5) return false; }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, n * 100);
+  }
+}
+
+/** What is said of such a file that is still there. */
+export const stillThere = (file: string): string => `A file that may hold the saved passwords could not be removed: delete ${pathToGiveBack(file)}`;
+
+/** A save that failed and could not take its own new file away: `left` is the sentence that names it, and `code` is that of what failed first. */
+export class StoreFileLeft extends Error {
+  readonly code: string;
+  readonly left: string;
+  constructor(cause: unknown, file: string) {
+    super(`the store could not be written (${errnoName(cause)}). ${stillThere(file)}`);
+    this.name = 'StoreFileLeft';
+    this.code = errnoName(cause);
+    this.left = stillThere(file);
+  }
+}
+
 export function saveStore(at: string, store: Store, options: SaveStoreOptions = {}): SaveStoreResult {
   const acl = options.acl ?? realAclTools();
   // A store that is a link stays a link: from here on, the path is the file that it leads to (ARC-09-C323).
@@ -290,8 +317,8 @@ export function saveStore(at: string, store: Store, options: SaveStoreOptions = 
     }
     renameSync(tmp, path);
   } catch (e) {
-    // It holds every password: whatever failed, a full disk above all, it does not stay behind (ARC-09-C323).
-    try { rmSync(tmp, { force: true }); } catch { /* what failed first is what is said */ }
+    // It holds every password: whatever failed, a full disk above all, it does not stay behind, or it is named (ARC-09-C323).
+    if (!takeAway(tmp)) throw new StoreFileLeft(e, tmp);
     throw e;
   }
   if (!isWindows) chmodSync(path, 0o600);
