@@ -1,5 +1,7 @@
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+/** The refusals that are about the table that was asked for, and not about the instance or the connection. */
+const SAID_OF_THE_TABLE = ['INSUFFICIENT_PRIVILEGES', 'NOT_FOUND', 'INVALID_REQUEST'];
 export function performanceToolManifest() {
     return [
         // ── PA Indicators ────────────────────────────────────────────────────────
@@ -446,17 +448,7 @@ export async function dispatchPerformanceAction(client, name, args) {
         case 'snow_perf_table_record_count_read': {
             if (!args.table)
                 throw new ServiceNowError('table is required', 'INVALID_REQUEST');
-            // Use aggregate query for accurate count
-            try {
-                const resp = await client.runAggregateQuery(args.table, '', 'COUNT', args.query);
-                const count = resp?.stats?.count ?? resp?.count ?? 'unknown';
-                return { table: args.table, query: args.query || 'all records', record_count: count };
-            }
-            catch {
-                // Fallback: query with limit=1 to at least confirm table exists
-                const resp = await client.queryRecords({ table: args.table, query: args.query, limit: 1 });
-                return { table: args.table, query: args.query || 'all records', record_count: resp.count, note: 'Count may be approximate (aggregate API unavailable)' };
-            }
+            return { table: args.table, query: args.query || 'all records', record_count: await client.countRecords(args.table, args.query) };
         }
         case 'snow_perf_dashboard_add': {
             requireWrite();
@@ -487,11 +479,14 @@ export async function dispatchPerformanceAction(client, name, args) {
             const results = {};
             for (const table of args.tables) {
                 try {
-                    const resp = await client.queryRecords({ table, query: args.query, limit: 1 });
-                    results[table] = { accessible: true, record_count: resp.count };
+                    results[table] = { accessible: true, record_count: await client.countRecords(table, args.query) };
                 }
                 catch (err) {
-                    results[table] = { accessible: false, error: err instanceof Error ? err.message : 'Unknown error' };
+                    // What the instance said about the table is an answer. Anything else would meet the next table too: a refused sign-in
+                    // can lock the account, and a silent instance would be waited for once more at each of them.
+                    if (!(err instanceof ServiceNowError) || !SAID_OF_THE_TABLE.includes(err.code))
+                        throw err;
+                    results[table] = { accessible: false, error: err.message };
                 }
             }
             return { query: args.query || 'all records', table_counts: results };

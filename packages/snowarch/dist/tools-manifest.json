@@ -2012,7 +2012,7 @@
   },
   {
     "name": "snow_rpt_aggregate_query_exec",
-    "description": "Run a grouped aggregate (COUNT, SUM, AVG) query on any table (latest release: /api/now/stats/{table})",
+    "description": "Run a grouped aggregate query on any table: COUNT, or SUM, AVG, MIN or MAX of aggregate_field (latest release: /api/now/stats/{table})",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2028,13 +2028,17 @@
           "type": "string",
           "description": "Aggregate function: COUNT (default), SUM, AVG, MIN, MAX"
         },
+        "aggregate_field": {
+          "type": "string",
+          "description": "Field to compute over (e.g., \"reassignment_count\"): required for SUM, AVG, MIN and MAX; COUNT needs none"
+        },
         "query": {
           "type": "string",
           "description": "Optional encoded query filter"
         },
         "limit": {
           "type": "number",
-          "description": "Max groups (default: 20)"
+          "description": "Max groups (default: 20); the answer says how many were left out"
         }
       },
       "required": [
@@ -2048,7 +2052,7 @@
   },
   {
     "name": "snow_rpt_query_trend",
-    "description": "Get time-bucketed trend data for a table (useful for monthly/weekly trend charts)",
+    "description": "Get the record count of a table for each of the last calendar months (UTC), grouped by a field (useful for monthly trend charts)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2070,7 +2074,7 @@
         },
         "periods": {
           "type": "number",
-          "description": "Number of months to look back (default: 6)"
+          "description": "Number of months, the current one included (default: 6)"
         }
       },
       "required": [
@@ -4790,7 +4794,7 @@
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by state (open, analysis, contain, eradicate, recover, review, closed)"
+          "description": "Filter by state: open (every active record), closed (every other), or the number that the instance stores for a state"
         },
         "severity": {
           "type": "number",
@@ -4823,11 +4827,11 @@
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by state (open, in_review, risk_accepted, closed)"
+          "description": "Filter by state: the number that the instance stores for it"
         },
         "severity": {
           "type": "string",
-          "description": "Filter by CVSS severity (critical, high, medium, low)"
+          "description": "Filter by severity: the number that the instance stores for it"
         },
         "ci_sysid": {
           "type": "string",
@@ -5042,7 +5046,7 @@
   },
   {
     "name": "snow_sec_security_dashboard_read",
-    "description": "Get security posture dashboard — open incidents by severity, vulnerability counts, mean time to resolve",
+    "description": "Get security posture dashboard — open incidents by severity, active vulnerable items (deferred ones too), and the incidents closed or cancelled in the period",
     "inputSchema": {
       "type": "object",
       "properties": {

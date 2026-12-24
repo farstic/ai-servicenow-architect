@@ -182,20 +182,20 @@ export async function dispatchDeploymentAction(client, name, args) {
         case 'snow_deploy_data_quality_analyze': {
             if (!args.table)
                 throw new ServiceNowError('table is required', 'INVALID_REQUEST');
-            const totalResp = await client.queryRecords({ table: args.table, limit: 1, fields: 'sys_id' });
-            const total = totalResp.count;
+            const total = await client.countRecords(args.table);
             const daysStale = args.days_stale || 180;
             const staleSince = new Date(Date.now() - daysStale * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-            const staleResp = await client.queryRecords({ table: args.table, query: `sys_updated_on<${staleSince}`, limit: 1, fields: 'sys_id' });
+            const stale = await client.countRecords(args.table, `sys_updated_on<${staleSince}`);
             const issues = [];
             if (args.required_fields) {
-                for (const field of args.required_fields.split(',').map((f) => f.trim())) {
-                    const emptyResp = await client.queryRecords({ table: args.table, query: `${field}ISEMPTY`, limit: 1, fields: 'sys_id' });
-                    if (emptyResp.count > 0)
-                        issues.push(`${field}: ${emptyResp.count} empty records`);
+                for (const field of args.required_fields.split(',').map((f) => f.trim()).filter(Boolean)) {
+                    await client.checkField(args.table, field);
+                    const empty = await client.countRecords(args.table, `${field}ISEMPTY`);
+                    if (empty > 0)
+                        issues.push(`${field}: ${empty} empty records`);
                 }
             }
-            return { table: args.table, total_records: total, stale_records: staleResp.count, stale_threshold_days: daysStale, completeness_issues: issues, quality_score: total > 0 ? `${Math.round(((total - staleResp.count) / total) * 100)}%` : 'N/A' };
+            return { table: args.table, total_records: total, stale_records: stale, stale_threshold_days: daysStale, completeness_issues: issues, quality_score: total > 0 ? `${Math.round(((total - stale) / total) * 100)}%` : 'N/A' };
         }
         default:
             return null;

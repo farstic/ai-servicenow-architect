@@ -96,6 +96,36 @@ function validateSysId(sysId) {
  * write them into encoded queries (`markdown/platform-user-interface/r_OpAvailableFiltersQueries.md`).
  */
 const SAFE_GS_PATTERN = /^javascript:gs\.(getUserID|beginningOfToday|endOfToday|beginningOfYesterday|endOfYesterday|beginningOfLastMonth|endOfLastMonth|beginningOfThisMonth|endOfThisMonth|beginningOfThisQuarter|endOfThisQuarter|beginningOfThisYear|endOfThisYear|beginningOfNextMonth|endOfNextMonth|beginningOfLast7Days|endOfLast7Days|beginningOfLastYear|endOfLastYear|daysAgo|daysAgoStart|daysAgoEnd|daysAgoLocal|hoursAgo|hoursAgoStart|hoursAgoEnd|minutesAgo|minutesAgoStart|minutesAgoEnd|monthsAgo|monthsAgoStart|monthsAgoEnd|quartersAgo|quartersAgoStart|quartersAgoEnd|yearsAgo|now|dateGenerate)\([\d,\s'":-]*\)$/i;
+/** What the Aggregate API computes (`markdown/api-reference/rest-apis/c_AggregateAPI.md`), and what its field is to it, for the sentence that asks for one. */
+const AGGREGATE_FIELD = {
+    SUM: 'the numeric field to add up',
+    AVG: 'the numeric field to average',
+    MIN: 'the field whose lowest value you want',
+    MAX: 'the field whose highest value you want',
+};
+/**
+ * The function a tool's caller asked for, COUNT when none was, refused here when the instance could not be asked for it: before any call (ARC-09-C186).
+ * `argument` is the tool's own name for the field.
+ */
+export function aggregateAsked(asked, field, argument) {
+    const name = String(asked || 'COUNT').toUpperCase();
+    if (name === 'COUNT')
+        return name;
+    if (!Object.hasOwn(AGGREGATE_FIELD, name)) {
+        throw new ServiceNowError(`Unknown aggregate "${asked}": use COUNT, SUM, AVG, MIN or MAX.`, 'INVALID_REQUEST');
+    }
+    const aggregate = name;
+    if (!field) {
+        throw new ServiceNowError(`${argument} is required for ${aggregate}: name ${AGGREGATE_FIELD[aggregate]}. COUNT needs no field.`, 'INVALID_REQUEST');
+    }
+    return aggregate;
+}
+/**
+ * A query for a count, without the terms that sort and group a list (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`). The
+ * Aggregate API has parameters of its own for both, and no page says what such a term does to a count (ARC-09-C186). A double
+ * caret stands for a caret in a value and separates nothing.
+ */
+const withoutOrder = (query = '') => (query.match(/(?:\^\^|[^^])+/g) ?? []).filter((term) => !/^(?:ORDERBY|GROUPBY)/.test(term)).join('^');
 /** Validate and sanitize ServiceNow encoded query strings */
 export function validateQuery(query) {
     if (!query)
@@ -1024,24 +1054,71 @@ export class ServiceNowClient {
         return response?.result ?? {};
     }
     /**
-     * Run aggregate/stats query on a table (ServiceNow Reporting API)
+     * One aggregate over a table, for each value of `groupBy` when there is one (the Aggregate API,
+     * `markdown/api-reference/rest-apis/c_AggregateAPI.md`). COUNT is a flag of its own there; the other four take the field
+     * they are computed over (`aggregateAsked` refuses a call without one). ARC-09-C186: this always asked for the count.
      */
-    async runAggregateQuery(table, groupBy, _aggregate = 'COUNT', query) {
+    async runAggregateQuery(table, { groupBy, aggregate = 'COUNT', field, query } = {}) {
+        validateTableName(table);
+        if (query)
+            validateQuery(query);
         await this.authenticate();
         const params = new URLSearchParams();
-        params.set('sysparm_group_by', groupBy);
-        if (query)
-            params.set('sysparm_query', query);
-        params.set('sysparm_count', 'true');
+        if (groupBy)
+            params.set('sysparm_group_by', groupBy);
+        const filter = withoutOrder(query);
+        if (filter)
+            params.set('sysparm_query', filter);
+        if (aggregate === 'COUNT')
+            params.set('sysparm_count', 'true');
+        else
+            params.set(`sysparm_${aggregate.toLowerCase()}_fields`, field ?? '');
         const url = `${this.baseUrl}/api/now/stats/${table}?${params.toString()}`;
         try {
             const response = await this.request(url);
+            // A page of a web server, or a body without a result, is no answer: taken for one, it would be a month without records.
+            if (response?.result === undefined) {
+                throw new ServiceNowError(`The instance answered the aggregate over "${table}" without a result.`, 'QUERY_FAILED');
+            }
             return response.result;
         }
         catch (error) {
             if (error instanceof ServiceNowError)
                 throw error;
             throw new ServiceNowError(`Aggregate query failed: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
+        }
+    }
+    /**
+     * How many records of a table match a query: the instance's count, never the length of a page (ARC-09-C186). An error
+     * is the caller's to see, and so is an answer that holds no number. A figure can be made of several counts, so the error
+     * says which table it was.
+     */
+    async countRecords(table, query) {
+        let result;
+        try {
+            result = await this.runAggregateQuery(table, { query });
+        }
+        catch (error) {
+            if (!(error instanceof ServiceNowError))
+                throw error;
+            throw new ServiceNowError(`Could not count "${table}": ${error.message}`, error.code, error.details);
+        }
+        const count = String(result?.stats?.count ?? '').trim();
+        if (!/^\d+$/.test(count)) {
+            throw new ServiceNowError(`Could not count "${table}": the instance answered without a number.`, 'QUERY_FAILED');
+        }
+        return Number(count);
+    }
+    /**
+     * Refuses a field that the table does not have, before a figure is made with it. An instance ignores the part of a query
+     * that it cannot read, a wrong field name for one, and answers with the rest
+     * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. No record is both
+     * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186).
+     */
+    async checkField(table, field) {
+        if (await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`) > 0) {
+            throw new ServiceNowError(`The instance ignored the field "${field}": the table "${table}" does not seem to have it, and a `
+                + 'figure made with it would be that of the whole table. Check the name.', 'INVALID_REQUEST');
         }
     }
     /**

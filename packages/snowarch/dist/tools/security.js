@@ -1,5 +1,22 @@
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+/**
+ * A filter on a choice field. An instance stores a choice as a value of its own process, a number for the states
+ * (`markdown/security-management/security-incident-response/setup-assistant-reference.md`), and answers a word that no record
+ * holds with an empty list, which reads like "there is none" (ARC-09-C186). So a number passes, `words` are the ones that have
+ * a meaning on every instance, and any other word is refused.
+ */
+function choiceFilter(field, asked, words = {}) {
+    const value = String(asked).trim();
+    const word = Object.keys(words).find((w) => w === value.toLowerCase());
+    if (word)
+        return words[word];
+    if (/^-?\d+$/.test(value))
+        return `${field}=${value}`;
+    const known = Object.keys(words).length ? `${Object.keys(words).join(', ')} or ` : '';
+    throw new ServiceNowError(`${field} "${value}" cannot be used as a filter: pass ${known}the number that this instance stores for it, `
+        + 'or put a filter of your own in query.', 'INVALID_REQUEST');
+}
 export function securityToolManifest() {
     return [
         {
@@ -54,7 +71,7 @@ export function securityToolManifest() {
             inputSchema: {
                 type: 'object',
                 properties: {
-                    state: { type: 'string', description: 'Filter by state (open, analysis, contain, eradicate, recover, review, closed)' },
+                    state: { type: 'string', description: 'Filter by state: open (every active record), closed (every other), or the number that the instance stores for a state' },
                     severity: { type: 'number', description: 'Filter by severity (1=High, 2=Medium, 3=Low)' },
                     category: { type: 'string', description: 'Filter by incident category' },
                     limit: { type: 'number', description: 'Max records to return (default 25)' },
@@ -71,8 +88,8 @@ export function securityToolManifest() {
             inputSchema: {
                 type: 'object',
                 properties: {
-                    state: { type: 'string', description: 'Filter by state (open, in_review, risk_accepted, closed)' },
-                    severity: { type: 'string', description: 'Filter by CVSS severity (critical, high, medium, low)' },
+                    state: { type: 'string', description: 'Filter by state: the number that the instance stores for it' },
+                    severity: { type: 'string', description: 'Filter by severity: the number that the instance stores for it' },
                     ci_sysid: { type: 'string', description: 'Filter by affected CI sys_id' },
                     limit: { type: 'number', description: 'Max records to return (default 25)' },
                     query: { type: 'string', description: 'Additional encoded query string' },
@@ -201,7 +218,7 @@ export function securityToolManifest() {
         // ─── Security Dashboard & Posture ─────────────────────────────────
         {
             name: 'snow_sec_security_dashboard_read',
-            description: 'Get security posture dashboard — open incidents by severity, vulnerability counts, mean time to resolve',
+            description: 'Get security posture dashboard — open incidents by severity, active vulnerable items (deferred ones too), and the incidents closed or cancelled in the period',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -323,7 +340,7 @@ export async function dispatchSecurityAction(client, name, args) {
         case 'snow_sec_security_incidents_index': {
             const parts = [];
             if (args.state)
-                parts.push(`state=${args.state}`);
+                parts.push(choiceFilter('state', args.state, { open: 'active=true', closed: 'active=false' }));
             if (args.severity)
                 parts.push(`severity=${args.severity}`);
             if (args.category)
@@ -335,9 +352,9 @@ export async function dispatchSecurityAction(client, name, args) {
         case 'snow_sec_vulnerabilities_index': {
             const parts = [];
             if (args.state)
-                parts.push(`state=${args.state}`);
+                parts.push(choiceFilter('state', args.state));
             if (args.severity)
-                parts.push(`severity=${args.severity}`);
+                parts.push(choiceFilter('severity', args.severity));
             if (args.ci_sysid)
                 parts.push(`cmdb_ci=${args.ci_sysid}`);
             if (args.query)
@@ -415,14 +432,17 @@ export async function dispatchSecurityAction(client, name, args) {
         case 'snow_sec_security_dashboard_read': {
             const days = args.days || 30;
             const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-            const [openHigh, openMed, openLow, vulns, resolved] = await Promise.all([
-                client.queryRecords({ table: 'sn_si_incident', query: `state!=closed^severity=1`, limit: 1, fields: 'sys_id' }),
-                client.queryRecords({ table: 'sn_si_incident', query: `state!=closed^severity=2`, limit: 1, fields: 'sys_id' }),
-                client.queryRecords({ table: 'sn_si_incident', query: `state!=closed^severity=3`, limit: 1, fields: 'sys_id' }),
-                client.queryRecords({ table: 'sn_vul_entry', query: `state=open`, limit: 1, fields: 'sys_id' }),
-                client.queryRecords({ table: 'sn_si_incident', query: `state=closed^sys_updated_on>=${since}`, limit: 1, fields: 'sys_id' }),
-            ]);
-            return { period_days: days, open_incidents: { high: openHigh.count, medium: openMed.count, low: openLow.count }, open_vulnerabilities: vulns.count, resolved_incidents_period: resolved.count };
+            // `active`, and no state: a stored state is a number of the instance's own process (`security-incident-response/setup-assistant-reference.md`), so the
+            // word "closed" matched none. A vulnerability the user has is a vulnerable item, active until it is closed
+            // (`application-vulnerability-response/avm-vulnerability-fields.md`, "Active VIs"); `sn_vul_entry` lists the ones that are known.
+            // One after the other: five at once are five failed sign-ins when the credentials are wrong.
+            const open = (severity) => client.countRecords('sn_si_incident', `active=true^severity=${severity}`);
+            return {
+                period_days: days,
+                open_incidents: { high: await open(1), medium: await open(2), low: await open(3) },
+                open_vulnerabilities: await client.countRecords('sn_vul_vulnerable_item', 'active=true'),
+                resolved_incidents_period: await client.countRecords('sn_si_incident', `active=false^closed_at>=${since}`),
+            };
         }
         case 'snow_sec_vulnerabilities_scan': {
             requireWrite();
