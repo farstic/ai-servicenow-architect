@@ -140,6 +140,10 @@ server starts on, by the rule the loader follows and the two messages above say 
 which does not start the server, asks that rule of the store (`loads`, which the store readers now report for each entry, and `null` when this build cannot tell, as for a preset that a newer build wrote: such an entry does not turn the line design-only); a full run takes the server's own answer, which its instance list now carries (`active`).
 When the store says that no instance loads, a quick run names none and does not call itself live: it says `Mode: design-only — server enabled but no saved instance loads (./snowarch instance list says why)`, as the full run already said design-only for that store. A test holds the line to the loader over generated stores.
 
+**A skipped instance step says how to get it run.** With no licence in force the bootstrap skips the instance wizard (B06) and the verify step (B08) and printed only the licence's
+remedy: install a valid licence, restart Claude Code. A reader who did that had a licence and still no instance, because only the next bootstrap runs those two steps. Their note now
+ends with "Once a valid licence is in place, run ./bootstrap.sh again: it runs this step" (`.\bootstrap.cmd` on Windows). The licence's own remedy, which E-31 and the server print, is unchanged.
+
 ### Added
 
 - `docs/AI-Architect-Windows-Install-Guide.html`: the interactive form of the Windows install guide. One file of plain HTML, CSS and JavaScript,
@@ -278,6 +282,8 @@ When the store says that no instance loads, a quick run names none and does not 
 - The install guides for Windows and macOS, and their pages, say what to do when the login check or `instance test` answers `AUTHENTICATION_FAILED` although the user name and password are right: ServiceNow's Basic authentication restriction blocks an account that has not been allowed (the role `snc_basic_auth_api_access`), and the guides had sent the reader to retype the password. The user guide's page says so in the three places that told the reader to change it (ARC-09-C313).
 - `docs sync`, `docs status` and doctor's E-12 accept a corpus that has no `legal/` folder, as the 92a1e74 pin has none. An install that has the folder syncs to that pin
   and loses it, and docs-real asks a real checkout for the corpus `LICENSE` only.
+- The note of the skipped B06 (instance) and B08 (verify) says to run the installer again once a valid licence is in place. It said only to install the licence and restart Claude Code,
+  which leaves no instance (ARC-09-C304).
 
 ## 2.2.6 — 2026-11-15
 
