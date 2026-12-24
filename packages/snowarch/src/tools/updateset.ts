@@ -108,7 +108,7 @@ export function updateSetToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_us_update_set_export',
-      description: 'Get the XML export payload for an Update Set (as used in migration). **[Scripting]**',
+      description: 'List what an update set holds: name, type and action of each change. It makes no file: for one, open the set and select Export to XML.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -346,7 +346,7 @@ export async function dispatchUpdateSetAction(
         update_set_name: (updateSet as any).name,
         sys_id: args.sys_id,
         change_count: xmlRecords.count,
-        note: 'Use the ServiceNow Update Set XML Export UI (/sys_update_set.do) to download the actual XML file for import into another instance.',
+        note: 'This lists what the set holds. For a file, open the set and select Export to XML.',
         changes_summary: xmlRecords.records.map((r: any) => ({ name: r.name, type: r.type, action: r.action })),
       };
     }

@@ -53,7 +53,7 @@ const personOf = (row: Row, id: string, at = ''): Person => ({
 });
 
 /** The people behind these sys_ids, each once: a user, and the members of a group. A sys_id of neither is refused. */
-export async function peopleBehind(client: ServiceNowClient, named: readonly string[]) {
+async function peopleBehind(client: ServiceNowClient, named: readonly string[]) {
   const odd = named.filter((id) => !SYS_ID.test(id));
   if (odd.length) throw nothingSent(`${odd.map((id) => `"${id}"`).join(', ')} is no sys_id of a user or a group.`);
   const ids = [...new Set(named.map((id) => id.toLowerCase()))];
@@ -65,7 +65,7 @@ export async function peopleBehind(client: ServiceNowClient, named: readonly str
   const groups = (await rowsOf(client, 'sys_user_group', 'sys_id', others, 'sys_id,name')).rows
     .map((row) => ({ sys_id: String(plain(row.sys_id)), name: plain(row.name) || String(plain(row.sys_id)), members: 0 }));
   const unknown = others.filter((id) => !groups.some((g) => g.sys_id === id));
-  if (unknown.length) throw nothingSent(`${unknown.join(', ')} is no user and no group of this instance.`);
+  if (unknown.length) throw nothingSent(`${unknown.join(', ')} is no user and no group that this account can read.`);
   const members = await rowsOf(client, 'sys_user_grmember', 'group', groups.map((g) => g.sys_id), 'group,user,user.name,user.user_name,user.email,user.active');
   for (const row of members.rows) {
     const id = plain(row.user); const group = groups.find((g) => g.sys_id === plain(row.group));
@@ -112,7 +112,8 @@ export async function queueMail(client: ServiceNowClient, named: readonly string
   return {
     summary: `Queued for ${count} address${count === 1 ? '' : 'es'}${emails.length > 1 ? `, in ${emails.length} e-mails` : ''}.`
       + (notReached.length ? ` NOT reached (${notReached.length}): ${byName(notReached)}.` : '')
-      + (failed ? ` The instance answered: ${failed.message}` : '')
+      + (failed ? ` The instance answered: ${failed.message} Send it again only to those in not_reached whose reason is "the e-mail failed" or "not tried"; `
+        + 'the others have it already.' : '')
       + ' This tool does not see whether it arrives: look into System Mailboxes.',
     action: 'queued', emails, not_reached: notReached,
   };

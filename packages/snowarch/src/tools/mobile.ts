@@ -11,7 +11,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
-import { nothingSent, peopleBehind } from './recipients.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 export function mobileToolManifest(): ToolDefinition[] {
   return [
@@ -73,10 +73,11 @@ export function mobileToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_mob_push_notification_send',
-      description: 'Record a push message for one user or one group. Whether a device gets it is not checked. **[Write]**',
+      description: notOverRestText('snow_mob_push_notification_send'),
       inputSchema: { type: 'object', properties: { user: { type: 'string', description: 'Target user sys_id' }, group: { type: 'string', description: 'Target group sys_id (alternative to user)' }, title: { type: 'string', description: 'Notification title' }, body: { type: 'string', description: 'Notification body text' }, action_url: { type: 'string', description: 'Deep link URL on tap' } }, required: ['title', 'body'] },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_mob_mobile_analytics_read',
@@ -136,16 +137,7 @@ export async function dispatchMobileAction(
     }
     case 'snow_mob_push_notification_send': {
       requireWrite();
-      if (!args.title || !args.body) throw new ServiceNowError('title and body are required', 'INVALID_REQUEST');
-      if (Boolean(args.user) === Boolean(args.group)) throw nothingSent('Name one user or one group, by its sys_id.');
-      const { people, groups: [group] } = await peopleBehind(client, [String(args.user || args.group)]);
-      const who = group ? `group ${group.name}` : people[0].name;
-      if (Boolean(group) !== Boolean(args.group)) throw nothingSent(group ? `${who} is a group: pass it as group.` : `${who} is a user: pass it as user.`);
-      const active = people.filter((p) => p.active).length;
-      if (!active) throw nothingSent(group ? `${who} has no active member.` : `${who} is not active.`);
-      const result = await client.createRecord('sys_push_notification', { title: args.title, body: args.body, ...(args.user ? { user: args.user } : {}), ...(args.group ? { group: args.group } : {}), ...(args.action_url ? { action_url: args.action_url } : {}) });
-      return { ...result, action: 'recorded', summary: `Recorded one push message for ${who}${group ? `, ${active} active member${active === 1 ? '' : 's'}` : ''}. `
-        + 'No device was checked: it arrives only where the app is installed and the person allows push messages.' };
+      throw notOverRest('snow_mob_push_notification_send');
     }
     case 'snow_mob_mobile_analytics_read': {
       const days = args.days || 30;

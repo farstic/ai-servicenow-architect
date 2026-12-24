@@ -15,7 +15,7 @@ withPreset('full');
 /**
  * ARC-09-C335: only what was done.
  *
- * Before: eight tools answered "package_created", "rollback_requested", "Triggered discovery scan" and the like, and
+ * Before: nine tools answered "package_created", "rollback_requested", "Triggered discovery scan" and the like, and
  * nothing of the kind had happened; an emergency message went to sys_ids in place of addresses and was reported as
  * sent; a change carried the note that a CAB meeting was scheduled, and nobody had been invited.
  */
@@ -45,6 +45,7 @@ const NOT_OVER_REST: Array<[string, Record<string, unknown>, RegExp]> = [
   ['snow_va_va_topic_add', { name: 'Reset my VPN' }, /Virtual Agent > Designer/],
   ['snow_ntf_notification_schedule', { notification_id: ID, schedule: '2027-01-15 09:00:00' }, /scheduled job or a flow/],
   ['snow_rpt_scheduled_job_trigger', { sys_id: ID }, /Scheduled Jobs.*Execute Now/],
+  ['snow_mob_push_notification_send', { user: ID, title: 'Outage', body: 'Call the desk' }, /goes out with a notification.*Create Push Notification/],
 ];
 
 describe('ARC-09-C335 — a tool that cannot do its work over REST refuses, and names the way that works', () => {
@@ -139,6 +140,19 @@ describe('ARC-09-C335 — a completed update set was completed, not published', 
     const kept = new FakeRestClient({ updated: { sys_update_set: { sys_id: ID, name: 'ENG-1', state: 'in progress' } } });
     const { result } = await call(TOOLS[1], { sys_id: ID }, kept);
     expect(result.summary).toMatch(/^Update set "ENG-1" is not complete: the instance shows the state "in progress"\./);
+  });
+});
+
+describe('ARC-09-C335 — a list of what an update set holds is no export', () => {
+  it('snow_us_update_set_export: the description and the answer name the way to a file', async () => {
+    const TOOL = 'snow_us_update_set_export'; const WAY = /open the set and select Export to XML/;
+    const { result } = await call(TOOL, { sys_id: ID }, new FakeRestClient({
+      records: { [`sys_update_set/${ID}`]: { sys_id: ID, name: 'ENG-1' } }, queries: { [`sys_update_xml?update_set=${ID}`]: [{ sys_id: NEW, name: 'sys_script_x', type: 'Business Rule', action: 'INSERT_OR_UPDATE' }] } }));
+    expect(result).toMatchObject({ update_set_name: 'ENG-1', changes_summary: [{ name: 'sys_script_x' }] });
+    expect(result.note).toMatch(/what the set holds/); expect(result.note).toMatch(WAY);
+    const { description } = describeTool(TOOL);
+    expect(description).toMatch(/^List what an update set holds/); expect(description).toMatch(WAY);
+    expect(description).not.toMatch(/payload|Scripting/);   // it reads, and its gate is none
   });
 });
 
@@ -281,6 +295,7 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
     expect(result).toMatchObject({ action: 'queued', not_reached: [], emails: [{ sys_id: sysId(0, 'd'), addresses: 2 }] });
     expect(result.summary).toMatch(/^Queued for 2 addresses\. /);
     expect(JSON.stringify(result)).not.toMatch(/\bsent\b/i);
+    expect(result.summary).not.toMatch(/again/);
   });
 
   it('who has no address or is not active is left out, counted and named, and does not hold up the others', async () => {
@@ -315,7 +330,7 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
   });
 
   it('a sys_id of no user and no group, and a name, are refused', async () => {
-    refused(await send(new Directory([person(1)]), `${sysId(1)},${NEW}`), new RegExp(`${NEW} is no user and no group of this instance`));
+    refused(await send(new Directory([person(1)]), `${sysId(1)},${NEW}`), new RegExp(`${NEW} is no user and no group that this account can read`));
     const named = await send(new Directory([person(1)]), `${sysId(1)},Night shift`);
     refused(named, /"Night shift" is no sys_id/);
     expect(named.calls).toEqual([]);
@@ -364,6 +379,8 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
     expect(writes).toHaveLength(3);
     expect(result.summary).toMatch(/^Queued for 150 addresses, in 2 e-mails\. NOT reached \(100\): .*and 90 more, see not_reached\. .*mail 2 was refused/);
     expect(result.not_reached[0]).toMatchObject({ reason: 'the e-mail failed' });
+    // Whoever sends the whole message again would send it twice to 150 people.
+    expect(result.summary).toMatch(/ Send it again only to those in not_reached whose reason is "the e-mail failed" or "not tried"; the others have it already\./);
   });
 
   it('a refused sign-in is not repeated for the next e-mail', async () => {
@@ -371,7 +388,7 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
     const { result, writes } = await send(dir, many(250).map((p) => p.sys_id).join(','));
     expect(writes).toHaveLength(2);
     expect(result.not_reached.filter((p: { reason: string }) => p.reason === 'not tried')).toHaveLength(50);
-    expect(result.summary).toMatch(/mail 2 was refused/);
+    expect(result.summary).toMatch(/mail 2 was refused.*Send it again only to those in not_reached/);
   });
 
   it('nothing was queued: the error of the instance is the answer', async () => {
@@ -383,34 +400,5 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
     const { description, inputSchema } = describeTool(TOOL);
     expect(description).toMatch(/Queue.*e-mail.*active.*not reached/i);
     expect((inputSchema.properties as Record<string, { description: string }>).channels.description).toMatch(/only "email"/i);
-  });
-});
-
-describe('ARC-09-C335 — a push message is recorded for somebody, and not reported as sent', () => {
-  const TOOL = 'snow_mob_push_notification_send';
-  const push = (dir: Directory, more: Record<string, unknown>) => call(TOOL, { title: 'T', body: 'B', ...more }, dir);
-  const dir = () => new Directory([person(1), person(2, { active: 'false' })],
-    { [GROUP]: { name: 'Night shift', members: [person(1), person(2, { active: 'false' }), person(3)] },
-      [EMPTY]: { name: 'Day shift', members: [person(2, { active: 'false' })] } });
-
-  it('for one user or one group of this instance', async () => {
-    const one = await push(dir(), { user: sysId(1), action_url: 'x' });
-    expect(one.writes).toEqual([{ op: 'create', table: 'sys_push_notification', data: { title: 'T', body: 'B', user: sysId(1), action_url: 'x' } }]);
-    expect(one.result).toMatchObject({ action: 'recorded', summary: expect.stringMatching(/^Recorded one push message for Person 1\. .*no device was checked/i) });
-    const group = await push(dir(), { group: GROUP });
-    expect(group.writes[0].data).toEqual({ title: 'T', body: 'B', group: GROUP });
-    expect(group.result.summary).toMatch(/^Recorded one push message for group Night shift, 2 active members\. /);
-    for (const { result } of [one, group]) expect(JSON.stringify(result)).not.toMatch(/\bsent\b/i);
-    expect(describeTool(TOOL).description).toMatch(/Record.*not checked/);
-  });
-
-  it('nobody, both, somebody else and nobody active are refused', async () => {
-    refused(await push(dir(), {}), /one user or one group/);
-    refused(await push(dir(), { user: sysId(1), group: GROUP }), /one user or one group/);
-    refused(await push(dir(), { user: NEW }), /no user and no group/);
-    refused(await push(dir(), { user: GROUP }), /is a group/);
-    refused(await push(dir(), { group: sysId(1) }), /is a user/);
-    refused(await push(dir(), { user: sysId(2) }), /Person 2 is not active/);
-    refused(await push(dir(), { group: EMPTY }), /group Day shift has no active member/);
   });
 });

@@ -4,7 +4,7 @@
  * ARC-09-C335 — what the platform does not offer over REST, and the way that works.
  *
  * Each of these tools answered as if it had done its work. What it had written was the record that such work leaves behind (the
- * status of a discovery, a row of the transform history, the run-time copy of a topic), a column that is not there, or nothing at
+ * status of a discovery, a push message that was attempted, the run-time copy of a topic), a column that is not there, or nothing at
  * all; and a stopped job, or a notification that was off, it switched on for good. They refuse now, before any request, as the two
  * script runners do (ARC-04-S08), and stay registered so that the refusal can name the way. A proof on an instance may bring one back.
  *
@@ -16,6 +16,7 @@
  *   conversational-interfaces/virtual-agent/installed-wth-virtual-agent.md, promote-demote-va-topics.md
  *   platform-administration/t_CreateANotification.md, build-workflows/workflow-studio/building-triggers.md
  *   platform-administration/time-configuration/t_ScheduleAScriptExecution.md, r_SpecialCasesInJobSchedules.md
+ *   platform-administration/r_PushMessageArchitecture.md, t_CreatePushNotification.md, r_InstalledWithPushNotifications.md
  */
 import { ServiceNowError } from '../utils/errors.js';
 
@@ -37,6 +38,8 @@ const NOT_OVER_REST = {
     'A notification goes out when its condition or event occurs; to send at a set time, use a scheduled job or a flow with a scheduled trigger.'],
   snow_rpt_scheduled_job_trigger: ['running a scheduled job at once',
     'Open the job in System Definition > Scheduled Jobs and select Execute Now.'],
+  snow_mob_push_notification_send: ['sending a push message',
+    'A push message goes out with a notification, when its condition or event occurs: System Notification > Create Push Notification.'],
 } as const;
 type NotOverRest = keyof typeof NOT_OVER_REST;
 
