@@ -229,7 +229,7 @@ export function runStoreBackups(io: StoreIo = defaultStoreIo()): number {
     io.write(`${b.at.toISOString()}  ${String(b.size).padStart(7)} B  ${maskPath(b.path)}\n`);
   }
   const count = `${backups.length} backup${backups.length === 1 ? '' : 's'}`;
-  io.write(res.path === null
+  io.write(lookedAt(res).every((c) => !c.exists && c.unreachable === undefined)
     // The last copies of a store that is gone: nobody is told to delete them.
     ? `\n${count} — no store stands beside ${backups.length === 1 ? 'it' : 'them'}; ${cli} store restore with a file name puts one back\n`
     : `\n${count} — never pruned automatically; delete the ones you no longer want\n`);

@@ -373,6 +373,7 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     expect(runStoreBackups(io())).toBe(EXIT_OK);
     expect(said()).toContain(maskPath(file));
     expect(said()).not.toContain('20261001T000000Z');
+    expect(said()).toContain('1 backup — no store stands beside it;');
     expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
     expect(loadStore(named)).toMatchObject({ store: { defaultInstance: 'named' } });
     expect(existsSync(store)).toBe(false);
