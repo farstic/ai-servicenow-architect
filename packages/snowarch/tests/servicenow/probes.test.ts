@@ -235,11 +235,31 @@ describe('probeCapability — criterion 4', () => {
     }
   });
 
+  it('ARC-09-C311 — an SDK in the checkout is found although it does not export its package.json', () => {
+    // The real package lists what may be imported from it, and `./package.json` is not in the list. Asking Node to resolve that
+    // file therefore said "not found" about a package that is there; its folder is looked for instead.
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'fluent-')));
+    const sdk = join(dir, 'node_modules', '@servicenow', 'sdk');
+    mkdirSync(sdk, { recursive: true });
+    writeFileSync(join(sdk, 'package.json'),
+      JSON.stringify({ name: '@servicenow/sdk', version: '0.0.0-fixture', exports: { './api': './dist/api/index.js' } }));
+    const found = checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => null });
+    expect(found).toEqual({ installed: true, where: join(sdk, 'package.json'), version: '0.0.0-fixture' });
+  });
+
   it('...and an npm that cannot be run at all is `not installed`, not a crash', async () => {
     const r = await probeCapability(fakeRest({}), 'FLUENT_ENABLED',
       { fluent: () => ({ installed: false }) });
     expect(r.status).toBe('not installed');
-    expect(r.detail).toContain('npm i -g @servicenow/sdk');
+  });
+
+  it('ARC-09-C311 — the command that installs the SDK is npm.cmd in a Windows shell, and npm elsewhere', async () => {
+    // Windows PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
+    const detail = async (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) =>
+      (await probeCapability(fakeRest({}), 'FLUENT_ENABLED', { fluent: () => ({ installed: false }), platform, env })).detail;
+    expect(await detail('win32', {})).toBe('@servicenow/sdk not found — npm.cmd i -g @servicenow/sdk');
+    expect(await detail('win32', { MSYSTEM: 'MINGW64' })).toBe('@servicenow/sdk not found — npm i -g @servicenow/sdk');
+    expect(await detail('darwin', {})).toBe('@servicenow/sdk not found — npm i -g @servicenow/sdk');
   });
 });
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { remedyFor } from '../../src/errors/codes.js';
-import { bootstrapSpelling, cliSpelling } from '../../src/cli/tty.js';
+import { bootstrapSpelling, cliSpelling, npmSpelling } from '../../src/cli/tty.js';
 import { NO_INSTANCE_MESSAGE } from '../../src/no-instance.js';
 import { removeTempDir, trackTempDir } from '../helpers/server-child.js';
 import { licenceFixture, licensedEnv } from '../../../../tools/snowarch/tests/helpers/licence-hook/index.mjs';
@@ -37,7 +37,7 @@ const unlicensed = (args: readonly string[]) => spawnSync(process.execPath, [CLI
     SNOW_STORE: join(base, 'none', 'instances.json') }, { licence: false }),
 });
 
-const { meaning, remedy } = remedyFor('LICENCE_NOT_VALID', { cli: cliSpelling(), bootstrap: bootstrapSpelling() });
+const { meaning, remedy } = remedyFor('LICENCE_NOT_VALID', { cli: cliSpelling(), bootstrap: bootstrapSpelling(), npm: npmSpelling() });
 
 describe('ARC-11-C6 step 4b — with no licence in force, the package CLI refuses what ./snowarch refuses', () => {
   it('instance list exits 3, naming the state and LICENCE_NOT_VALID with its meaning and remedy, and prints nothing on stdout', () => {

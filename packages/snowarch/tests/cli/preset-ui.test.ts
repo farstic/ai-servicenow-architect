@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { instanceSchema } from '../../src/store/schema.js';
 import type { LastProbe } from '../../src/servicenow/probes.js';
 import { scriptedTty } from '../helpers/scripted-tty.js';
-import { cliSpelling } from '../../src/cli/tty.js';
+import { cliSpelling, npmSpelling } from '../../src/cli/tty.js';
 
 /**
  * ARC-07-S04 — propose, review, apply.
@@ -81,6 +81,7 @@ describe('criterion 1 — the non-production screen', () => {
     // locked-production case went red on four Windows cells after ARC-07-W7. The spelling is DERIVED
     // from the platform rather than typed, so it follows `cliSpelling` if that ever changes.
     cli: cliSpelling('darwin', {}),
+    npm: npmSpelling('darwin', {}),
     label: 'pdi',
     environment: 'pdi',
     preset: 'full',
@@ -179,11 +180,22 @@ describe('criterion 1 — the non-production screen', () => {
     // wrapped note folded `npm i -g @servicenow/sdk` in half.
     expect(annotate('not installed')).toContain('ServiceNow SDK not installed');
     expect(annotate('not installed')).not.toContain('npm i -g');
-    expect(annotationCommand('not installed')).toBe('npm i -g @servicenow/sdk');
-    expect(annotationCommand('ok')).toBe(null);
+    expect(annotationCommand('not installed', 'npm')).toBe('npm i -g @servicenow/sdk');
+    expect(annotationCommand('ok', 'npm')).toBe(null);
     expect(annotate('role missing', 'no itil role')).toContain('role missing — no itil role');
     expect(annotate('skipped')).toBe('probe: skipped');
     expect(annotate(undefined)).toBe('probe: not run');
+  });
+
+  it('ARC-09-C311 — the install of the SDK is typed as npm.cmd in a Windows shell', () => {
+    // Windows PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
+    const line = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => renderReviewScreen({
+      cli: cliSpelling(platform, env), npm: npmSpelling(platform, env), label: 'pdi', environment: 'pdi', preset: 'full',
+      flags: expandPreset('full'), probes: probes({ fluent: 'not installed' }),
+    }).split('\n').find((l) => l.includes('@servicenow/sdk'))?.trim();
+    expect(line('win32', {})).toBe('npm.cmd i -g @servicenow/sdk');
+    expect(line('win32', { SHELL: '/usr/bin/bash' })).toBe('npm i -g @servicenow/sdk');
+    expect(line('darwin', {})).toBe('npm i -g @servicenow/sdk');
   });
 });
 

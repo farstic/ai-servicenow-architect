@@ -66,7 +66,7 @@ test('ARC-07-C32 — no generated page carries a placeholder verbatim', () => {
   const leaks = [];
   for (const rel of generated) {
     read(rel).split('\n').forEach((line, i) => {
-      if (/<cli>|<bootstrap>/.test(line)) leaks.push(`${rel}:${i + 1}: ${line.trim().slice(0, 90)}`);
+      if (/<cli>|<bootstrap>|<npm>/.test(line)) leaks.push(`${rel}:${i + 1}: ${line.trim().slice(0, 90)}`);
     });
   }
   assert.deepEqual(leaks, [],
@@ -118,6 +118,34 @@ test('ARC-07-C32 — every reader substitutes, and a reader that does not is the
     assert.throws(() => contractLib.remedyFor(contractJson, withPlaceholder.code),
       { name: 'TypeError', message: /fillLauncher needs a spellings object/ });
   });
+});
+
+test('ARC-09-C311 — a command of npm is spelled for the shell in front of the reader, and as npm on every page', async () => {
+  // Windows PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script: `npm i -g …` is
+  // refused there and `npm.cmd i -g …` runs. So the table holds `<npm>`. `npm run …` stays: it is for a maintainer's checkout.
+  const typed = codeOf(read('packages/snowarch/src/errors/codes.ts')).split('\n')
+    .filter((line) => /\bnpm(\.cmd)? (i|install|ci)\b/.test(line));
+  assert.deepEqual(typed, [], 'an entry spells npm instead of using `<npm>`');
+  const contractJson = JSON.parse(read('packages/snowarch/dist/contract.json'));
+  assert.equal(contractJson.errorCodes.find((e) => e.code === 'FLUENT_NOT_INSTALLED').command, '<npm> i -g @servicenow/sdk');
+
+  const contractLib = await import('../../packages/contract/lib/contract.mjs');
+  const serverCodes = await import('../../packages/snowarch/dist/errors/codes.js');
+  const { spellings } = await import('../../tools/snowarch/lib/text.mjs');
+  for (const [where, npm] of [[{ platform: 'win32', env: {} }, 'npm.cmd'], [{ platform: 'linux', env: {} }, 'npm']]) {
+    const spell = spellings(where);
+    assert.equal(contractLib.remedyFor(contractJson, 'FLUENT_NOT_INSTALLED', spell).command, `${npm} i -g @servicenow/sdk`, `engine, ${where.platform}`);
+    assert.equal(serverCodes.remedyFor('FLUENT_NOT_INSTALLED', { ...spell }).command, `${npm} i -g @servicenow/sdk`, `server, ${where.platform}`);
+  }
+  // Unfilled without a spelling on the server's side, refused on the engine's: as for the launchers.
+  assert.equal(serverCodes.remedyFor('FLUENT_NOT_INSTALLED').command, '<npm> i -g @servicenow/sdk');
+  assert.throws(() => contractLib.fillLauncher('<npm> i', { cli: './snowarch', bootstrap: './bootstrap.sh' }), { name: 'TypeError' });
+
+  // The committed pages are read on every system and keep the plain name.
+  assert.match(read('docs/TROUBLESHOOTING.md'), /^npm i -g @servicenow\/sdk$/m);
+  for (const rel of ['.claude/rules/00-mode-and-mcp-gate.md', 'governance/mcp-protocols.md']) {
+    assert.ok(read(rel).includes('`npm i -g @servicenow/sdk`'), `${rel} no longer names the install of the SDK as npm`);
+  }
 });
 
 test('ARC-07-C32 — codes.ts needs no launcher exemption any more', () => {
