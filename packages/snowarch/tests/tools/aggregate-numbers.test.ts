@@ -153,7 +153,7 @@ describe('ARC-09-C186 — the aggregate of snow_fluent_query is the one it was a
 
 describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
   const ask = { table: 'incident', date_field: 'opened_at', group_by: 'priority' };
-  /** The first question is whether the table has the date field: no record is both empty and not empty in one. */
+  /** The first question is whether the table has the date field: the records that are both empty and not empty in it are none, or a few. */
   const CHECK = 'opened_atISEMPTY^opened_atISNOTEMPTY';
   const known = () => answer({ stats: { count: '0' } });
 
@@ -217,7 +217,7 @@ describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
     answer({ stats: { count: '51234' } });
     await expect(tool('snow_rpt_query_trend', { ...ask, date_field: 'opened_on' }))
       .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"opened_on"') });
-    expect(sent().map((s) => s.sysparm_query)).toEqual(['opened_onISEMPTY^opened_onISNOTEMPTY']);
+    expect(sent().map((s) => s.sysparm_query), 'and the count of the table, which is the proof').toEqual(['opened_onISEMPTY^opened_onISNOTEMPTY', undefined]);
   });
 
   // `glide.invalid_query.returns_no_rows` = true (rest-api-explorer/c_RESTAPI.md): a wrong name gives no rows, to the first question too. So months that are all

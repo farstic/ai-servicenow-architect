@@ -224,9 +224,9 @@ describe('ARC-09-C186 — the two security lists filter by what an instance stor
     });
 
     it('are not listed when the instance ignores the field: the list would be the whole table', async () => {
-      http.counts = { [CHECK]: 51234 };
+      http.counts = { [CHECK]: 51234, 'sn_vul_entry?': 51234 };
       await expect(list('vulnerabilities', { severity: '1' })).rejects.toMatchObject(refusal);
-      expect(http.calls).toEqual([CHECK]);
+      expect(http.calls).toEqual([CHECK, 'sn_vul_entry?']);
     });
 
     it('are not called none when the instance answers the field with no rows', async () => {

@@ -82,8 +82,9 @@ cmdb_ci.sys_class_name=cmdb_ci_linux_server
 An instance leaves out the part of a query that it cannot read, a wrong field name for one, and answers with the rest: the list is then
 longer than what was asked for, with no error. Where the property \`glide.invalid_query.returns_no_rows\` is set, it answers with no rows.
 So this server asks the instance about each name in a filter or a sort that came with the call: one that the table does not have is refused,
-with the names near it, and \`filter_not_checked\` in the answer names a part that could not be checked, such as a text search. Take the names
-from \`snow_disco_table_discover\`, not from the labels of a form.
+with the names near it, and \`filter_not_checked\` in the answer names a part that could not be checked, such as a text search. It asks whether
+the column can be filtered by at all; a rule that forbids only comparisons and sorting (a query_range ACL) is not seen. Take the names from
+\`snow_disco_table_discover\`, not from the labels of a form.
 
 ## Common Query Patterns
 \`\`\`

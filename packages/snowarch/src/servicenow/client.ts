@@ -186,6 +186,14 @@ export const MAX_PAGE = 1000;
 const NAMES_A_CALL = 6;
 const CHECK_LIMIT_MS = 5_000;
 
+/**
+ * Whether a count of the records that are empty and not empty in one field is that of the whole table, which it is when the instance left the
+ * name out. A few such records prove nothing: a page has one line for "is empty" and one for "is empty string" and does not say how they
+ * differ (`markdown/platform-user-interface/r_OpAvailableFiltersQueries.md`), so a record may be both. Nine tenths of the table, because
+ * records come and go between the two counts (ARC-09-C344).
+ */
+const isWhole = (both: number, all: number): boolean => both >= all * 0.9;
+
 /** Whether the columns that `snow_disco_table_discover` read have the name; one through a reference when those of its table were read too. */
 function inDictionary(table: string, name: string): boolean {
   const [first, ...rest] = name.split('.');
@@ -1097,12 +1105,13 @@ export class ServiceNowClient {
   /**
    * Refuses a field that the table does not have, before a figure is made with it. An instance ignores the part of a query
    * that it cannot read, a wrong field name for one, and answers with the rest
-   * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. No record is both
-   * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186). `advice` is for a
-   * tool that chose the name itself: its caller has none to check.
+   * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. Asked for the records
+   * that are both empty and not empty in one field, it finds none or a few, and all of them when it ignored the name
+   * (ARC-09-C186, C344). `advice` is for a tool that chose the name itself: its caller has none to check.
    */
   async checkField(table: string, field: string, advice = 'Check the name.'): Promise<void> {
-    if (await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`) > 0) {
+    const both = await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`);
+    if (both > 0 && isWhole(both, await this.countRecords(table))) {
       throw new ServiceNowError(`The instance ignored the field "${field}": the table "${table}" does not seem to have it, and the `
         + `answer would be made from the whole table. ${advice}`, 'INVALID_REQUEST');
     }
@@ -1150,10 +1159,15 @@ export class ServiceNowClient {
       return found;
     };
 
+    /** The records of the table, for a refusal only; null when they could not be counted. */
+    const ofTable = (): Promise<number | null> => this.countRecords(table, undefined, limit).catch(() => null);
+
     const both = await counts((name) => `${name}ISEMPTY^${name}ISNOTEMPTY`, now);
-    let wrong = now.filter((name) => both.get(name)! > 0);
-    let there = now.filter((name) => both.get(name) === 0);
-    let open = now.filter((name) => !both.has(name));
+    const some = now.filter((name) => both.get(name)! > 0);
+    const size = some.length === 0 ? 0 : await ofTable();
+    let wrong = size === null ? [] : some.filter((name) => isWhole(both.get(name)!, size));
+    let open = now.filter((name) => !both.has(name) || (size === null && some.includes(name)));
+    let there = now.filter((name) => !wrong.includes(name) && !open.includes(name));
     const noRows = nothing && wrong.length === 0 && there.length > 0;
     if (noRows) {
       const either = await counts((name) => `${name}ISEMPTY^OR${name}ISNOTEMPTY`, there);
@@ -1161,10 +1175,10 @@ export class ServiceNowClient {
       open = [...open, ...there.filter((name) => !either.has(name))];
       there = there.filter((name) => either.get(name)! > 0);
       // A table without records says nothing about its columns, and nothing is what the filter finds there.
-      const all = none.length === 0 ? 0 : await this.countRecords(table, undefined, limit).catch(() => null);
+      const held = none.length === 0 ? 0 : await ofTable();
       // On which side a record without the reference stands is on no page, so a name through a reference is not proven absent.
-      wrong = all ? none.filter((name) => !name.includes('.')) : [];
-      if (all !== 0) open = [...open, ...none.filter((name) => !wrong.includes(name))];
+      wrong = held ? none.filter((name) => !name.includes('.')) : [];
+      if (held !== 0) open = [...open, ...none.filter((name) => !wrong.includes(name))];
     }
     for (const name of there) this.filterNames.set(key(name), 'there');
     if (wrong.length > 0) {
