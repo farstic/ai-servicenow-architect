@@ -125,8 +125,10 @@ describe('ARC-09-C186 — snow_deploy_data_quality_analyze', () => {
   });
 
   it('refuses a field that the table does not have: the instance ignores the name and counts every record', async () => {
-    const whole = { 'incident?': 200, 'incident?categroyISEMPTY': 200, 'incident?categroyISEMPTY^categroyISNOTEMPTY': 200 };
-    http.counts = whole;
+    http.counts = {
+      'incident?': 200, 'incident?priorityISEMPTY^ORpriorityISNOTEMPTY': 200,
+      'incident?categroyISEMPTY': 200, 'incident?categroyISEMPTY^categroyISNOTEMPTY': 200,
+    };
     await expect(tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'priority,categroy' }))
       .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('"categroy"') });
   });
