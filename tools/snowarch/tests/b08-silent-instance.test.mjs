@@ -112,9 +112,9 @@ test('a web page in place of an answer, and silence behind a proxy: the same adv
   }
 });
 
-test('no remedy reaches the reader with a place in it that nobody filled', async (t) => {
+test('no remedy reaches the reader with a place in it that nobody filled, or that points at a message which is not there', async (t) => {
   const pointer = `Remedy: run ${spell.cli} instance test pdi: it says what is wrong and what to do.`;
-  for (const code of ['DNS_FAILURE', 'TLS_CA_UNTRUSTED']) {
+  for (const code of ['DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'NETWORK_ERROR']) {
     const r = await step(t, { labels: ['pdi'], probe: said('pdi', 'warn', 'unreachable', code) });
     assert.ok(r.lines.includes(pointer), `${code}: ${r.text}`);
     assert.doesNotMatch(r.text, /<[^<>]+>/, code);
