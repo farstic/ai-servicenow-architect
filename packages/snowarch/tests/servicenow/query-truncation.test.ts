@@ -69,12 +69,14 @@ describe('ARC-09-C125 — the answer says whether the read was cut', () => {
     expect(await query({ table: 'sys_choice', limit: 10 })).toMatchObject({ count: 7, limit: 10, total: 7, truncated: false });
   });
 
-  it('with no X-Total-Count, total is null and truncated means the limit was reached', async () => {
+  // ARC-09-C329: this was "the limit was reached". The limit comes before the access rules, so neither a full page nor a short one
+  // says anything about the end.
+  it('with no X-Total-Count, total is null, and so is truncated: nobody knows', async () => {
     answer(10, null);
-    expect(await query({ table: 'sys_choice', limit: 10 })).toMatchObject({ count: 10, total: null, truncated: true });
+    expect(await query({ table: 'sys_choice', limit: 10 })).toMatchObject({ count: 10, total: null, truncated: null });
     resetFetchMock(http); // the mock repeats its last answer rather than shifting it
     answer(4, null);
-    expect(await query({ table: 'sys_choice', limit: 10 })).toMatchObject({ count: 4, total: null, truncated: false });
+    expect(await query({ table: 'sys_choice', limit: 10 })).toMatchObject({ count: 4, total: null, truncated: null });
   });
 });
 
@@ -91,9 +93,10 @@ describe('ARC-09-C125 — the next page can be read', () => {
     expect(await query({ table: 'sys_choice', limit: 10, offset: 20 })).toMatchObject({ offset: 20, count: 3, truncated: false });
   });
 
-  it('with no total, a full page at an offset reached the limit', async () => {
+  it('with no total, a page at an offset is no end either, and names the next one', async () => {
     answer(10, null);
-    expect(await query({ table: 'sys_choice', limit: 10, offset: 10 })).toMatchObject({ offset: 10, count: 10, total: null, truncated: true });
+    expect(await query({ table: 'sys_choice', limit: 10, offset: 10 }))
+      .toMatchObject({ offset: 10, count: 10, total: null, truncated: null, next_offset: 20 });
   });
 });
 
@@ -119,13 +122,11 @@ describe('ARC-09-C125 — the description states the defaults the client uses', 
     expect(sent('sysparm_limit')).toBe(String(MAX_PAGE));
   });
 
-  it('offset says how to read the next page, and truncated what it means without a total', async () => {
+  // ARC-09-C329: it named offset + count, which reads rows twice when some are hidden; what it names now is held in tests/tools/lists.test.ts.
+  it('offset says how to read the next page', async () => {
     const { coreToolManifest } = await import('../../src/tools/core.js');
     const tool = coreToolManifest().find((t) => t.name === 'snow_core_records_query')!;
-    const props = (tool.inputSchema as any).properties;
-    expect(props.offset.description).toMatch(/offset \+ count/);
-    expect(props.offset.description).toMatch(/until `?truncated`? is false/);
-    expect(tool.description).toMatch(/reached the limit/);
+    expect((tool.inputSchema as any).properties.offset.description).toMatch(/To read the next page, repeat the call with offset set to/);
   });
 });
 

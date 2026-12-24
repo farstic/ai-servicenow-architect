@@ -47,7 +47,7 @@ interface Def { extends?: string; columns?: Row[] }
  * Table API returns a reference ({ link, value }); `sys_dictionary` answers `name=` and `nameIN`,
  * honours offset and limit and sorts by element then name.
  */
-function instance(tables: Record<string, Def>, opts: { hierarchyError?: Error } = {}) {
+function instance(tables: Record<string, Def>, opts: { hierarchyError?: Error; silent?: boolean } = {}) {
   const calls: Array<Record<string, any>> = [];
   const queryRecords = vi.fn(async (p: Record<string, any>) => {
     calls.push(p);
@@ -69,8 +69,9 @@ function instance(tables: Record<string, Def>, opts: { hierarchyError?: Error } 
       const rows: Row[] = names.flatMap((n) => (tables[n]?.columns ?? []).map((c) => ({ name: n, ...dictRow(), ...c })));
       rows.sort((a, b) => String(a.element).localeCompare(String(b.element)) || String(a.name).localeCompare(String(b.name)));
       const off = p.offset ?? 0;
-      const slice = rows.slice(off, off + (p.limit ?? 100));
-      return { count: slice.length, records: slice };
+      // The limit comes before the access rules, and the total counts every row (c_TableAPI.md:276, 463).
+      const slice = rows.slice(off, off + (p.limit ?? 100)).filter((r) => !r.hidden);
+      return { count: slice.length, records: slice, total: opts.silent ? null : rows.length };
     }
     // the record probe of the fallback path
     return { count: 0, records: [] };
@@ -269,11 +270,11 @@ describe('ARC-09-C98 (4) - more than 200 columns are read, and a table that cann
     for (const p of calls.filter((c) => c.table === 'sys_dictionary')) expect(String(p.orderBy)).toMatch(/element/);
   });
 
-  it('exactly 200 columns: the next page is asked for, and is empty', async () => {
+  it('exactly 200 columns, and the instance says that these are all: no empty page is asked for', async () => {
     const { client, calls } = instance({ big: { columns: wide(200) } });
     const r = await discover(client, 'big');
     expect(r.columns).toHaveLength(200);
-    expect(calls.filter((c) => c.table === 'sys_dictionary')).toHaveLength(2);
+    expect(calls.filter((c) => c.table === 'sys_dictionary')).toHaveLength(1);
   });
 
   it('199 columns is one page', async () => {
@@ -295,5 +296,39 @@ describe('ARC-09-C98 (4) - more than 200 columns are read, and a table that cann
     expect(r.cache_expires_in_minutes).toBeUndefined();
     queryRecords.mockClear();
     expect((await discover(client, 'endless')).source).toBe('instance');
+  });
+});
+
+/**
+ * ARC-09-C329 — a short page was taken for the last one. The instance applies the limit before its access rules, so one hidden
+ * row on the first page ended the walk: the later columns were missing, and the partial schema was cached for half an hour.
+ */
+describe('ARC-09-C329 - a page that comes short is not the end of the dictionary', () => {
+  const columns = (n: number, hidden: (i: number) => boolean): Row[] =>
+    Array.from({ length: n }, (_v, i) => dictRow({ element: `c${String(i).padStart(4, '0')}`, ...(hidden(i) ? { hidden: true } : {}) }));
+  const offsets = (calls: Array<Record<string, any>>): number[] => calls.filter((c) => c.table === 'sys_dictionary').map((c) => c.offset);
+
+  it('one hidden row on each page: every page is read, the missing ones are named, and nothing is cached', async () => {
+    const { client, calls } = instance({ big: { columns: columns(450, (i) => i % 200 === 7) } });
+    const r = await discover(client, 'big');
+    expect(offsets(calls)).toEqual([0, 200, 400]);
+    expect(r.columns).toHaveLength(447);
+    expect(r.note).toContain('The dictionary holds 450 rows for this table and 447 came: this account may not read some of them, so columns may be missing.');
+    expect(r.cache_expires_in_minutes).toBeUndefined();
+    expect((await discover(client, 'big')).source).toBe('instance');
+  });
+
+  it('a first page whose rows are all hidden is no table without a dictionary', async () => {
+    const { client, calls } = instance({ big: { columns: columns(250, (i) => i < 200) } });
+    const r = await discover(client, 'big');
+    expect(offsets(calls)).toEqual([0, 200]);
+    expect(r.columns).toHaveLength(50);
+    expect(r.note).toContain('250 rows for this table and 50 came');
+  });
+
+  it('an instance that does not say how many there are is asked until a page comes empty', async () => {
+    const { client, calls } = instance({ big: { columns: columns(210, (i) => i === 3) } }, { silent: true });
+    expect((await discover(client, 'big')).columns).toHaveLength(209);
+    expect(offsets(calls)).toEqual([0, 200, 400]);
   });
 });
