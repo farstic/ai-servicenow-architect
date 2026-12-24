@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import { delimiter, dirname, join } from 'node:path';
 
 import { FLAG_NAMES, type FlagName } from '../utils/permissions.js';
-import { npmSpelling } from '../cli/tty.js';
+import { npmSpelling } from '../utils/shell.js';
 import { classifyNetworkError } from './net-errors.js';
 
 /**
