@@ -163,6 +163,7 @@ describe('criterion 1 - a mutating call writes one line, and the payload is not 
         arguments: { table: 'incident', fields: { short_description: MARKER }, script: MARKER },
       });
       const keys = Object.keys(auditLines()[0]!);
+      expect(keys).toEqual(['ts', 'instance', 'environment', 'tool', 'gate', 'table', 'sysId', 'query', 'result', 'ms', 'source', 'licence']);
       for (const forbidden of ['fields', 'data', 'script', 'payload', 'record', 'body']) {
         expect(keys, forbidden).not.toContain(forbidden);
       }
@@ -245,6 +246,29 @@ describe('ruling 2 - sessionMutates tools are audited, with a note', () => {
       // Without that line, this second entry naming a different instance would be unexplained
       // - which is exactly why sessionMutates is audited.
       expect(lines[1]!.instance).toBe('other');
+    } finally { await client.close(); }
+  }, 40_000);
+
+  it('ARC-09-C342 - a write that arrives together with a switch: its line names the instance that it was sent to', async () => {
+    writeStore();
+    const { client } = await connect();
+    try {
+      // The error of each write says to which of the two it went: Node opens no connection to port 1 and calls it a bad port.
+      // Sent together and several times, because a pair can also arrive one after the other; the line has to be right in both cases.
+      const went: unknown[] = [];
+      for (const name of ['other', 'pdi', 'other', 'pdi', 'other', 'pdi']) {
+        const [, answer] = await Promise.all([
+          client.callTool({ name: 'snow_core_instance_switch', arguments: { name } }),
+          client.callTool({ name: 'snow_core_record_add', arguments: { table: 'incident', fields: { short_description: MARKER } } }),
+        ]);
+        went.push(JSON.stringify(answer).includes('bad port') ? 'pdi' : 'other');
+      }
+      expect(new Set(went).size).toBe(2);
+      const writes = auditLines().filter((l) => l.tool === 'snow_core_record_add');
+      expect(writes.map((l) => l.instance)).toEqual(went);
+      expect(writes.map((l) => l.environment)).toEqual(went.map((w) => (w === 'other' ? 'dev' : 'pdi')));
+      const switches = auditLines().filter((l) => l.tool === 'snow_core_instance_switch');
+      expect(switches.map((l) => `${l.instance}: ${l.note}`)).toEqual([0, 1, 2].flatMap(() => ['pdi: switch → other', 'other: switch → pdi']));
     } finally { await client.close(); }
   }, 40_000);
 });
@@ -359,6 +383,49 @@ describe('criterion 4 - no credential in the audit file or on stderr', () => {
       }
     } finally { await client.close(); }
   }, 60_000);
+});
+
+describe('ARC-09-C342 - what a playbook and a batch did is in the trail too', () => {
+  const add = { tool_name: 'snow_core_record_add', args_template: { table: 'incident', fields: { short_description: MARKER, x: '{{context.x}}' } }, on_error: 'continue' };
+
+  it('the lines of the steps and of the items, then the line of the call, and no payload in any of them', async () => {
+    writeStore('full');
+    const { client } = await connect();
+    try {
+      await client.callTool({ name: 'snow_orch_playbook_exec', arguments: {
+        playbook: { name: MARKER, description: MARKER, steps: [add, { tool_name: 'snow_scr_script_include_add', args_template: { name: MARKER, script: MARKER } }] },
+        context: { x: MARKER }, dry_run: false,
+      } });
+      await client.callTool({ name: 'snow_fluent_request_batch', arguments: { operations: [
+        { id: MARKER, method: 'POST', url: `/api/now/table/incident?sysparm_x=${MARKER}`, body: { short_description: MARKER } },
+        { id: 'read', method: 'GET', url: '/api/now/table/incident' },
+      ] } });
+      const lines = auditLines();
+      expect(lines.map((l) => [l.tool, l.calledBy, l.table, l.instance])).toEqual([
+        ['snow_core_record_add', 'snow_orch_playbook_exec', 'incident', 'pdi'],
+        ['snow_scr_script_include_add', 'snow_orch_playbook_exec', 'sys_script_include', 'pdi'],
+        ['snow_orch_playbook_exec', undefined, null, 'pdi'],
+        ['snow_fluent_request_batch', 'snow_fluent_request_batch', 'incident', 'pdi'],
+        ['snow_fluent_request_batch', undefined, null, 'pdi'],
+      ]);
+      // Nobody listens there: every write failed, and the playbook ran to its end.
+      expect(lines.map((l) => l.result === 'ok')).toEqual([false, false, true, false, false]);
+      for (const forbidden of [MARKER, FIXTURE_PASS, FIXTURE_USER, '127.0.0.1']) expect(auditText()).not.toContain(forbidden);
+    } finally { await client.close(); }
+  }, 40_000);
+
+  it('a dry run has one line, and it says so', async () => {
+    writeStore('full');
+    const { client } = await connect();
+    try {
+      const playbook = { steps: [{ ...add, args_template: { table: 'incident', fields: { short_description: MARKER } } }] };
+      await client.callTool({ name: 'snow_orch_playbook_exec', arguments: { playbook } });
+      await client.callTool({ name: 'snow_orch_playbook_exec', arguments: { playbook, dry_run: false } });
+      expect(auditLines().map((l) => [l.tool, l.dryRun])).toEqual([
+        ['snow_orch_playbook_exec', true], ['snow_core_record_add', undefined], ['snow_orch_playbook_exec', undefined],
+      ]);
+    } finally { await client.close(); }
+  }, 40_000);
 });
 
 describe('criterion 6 - SNOW_AUDIT_FILE=off', () => {
