@@ -16,7 +16,7 @@
  */
 import { FLAG_NAMES, PRESETS, applyDependencyRule, dependentsOf, expandPreset, matchPreset, requiresOf, } from '../utils/permissions.js';
 import { statusWords } from '../servicenow/probes.js';
-import { cliSpelling } from './tty.js';
+import { cliSpelling, npmSpelling } from './tty.js';
 /** Every line this screen prints fits here. A wrapped hint is indented under its annotation. */
 export const COLUMNS = 100;
 /** The short label a reader sees, derived from the flag key — never a second list to maintain. */
@@ -179,17 +179,16 @@ function annotationParts(status, hint, row) {
             // note WRAPS — the row's prefix is 24 columns and a recorded date leaves under 60 for the text —
             // and my first version put `npm i -g @servicenow/sdk` inside it, which folded as
             // `… until you run: npm` / `i -g @servicenow/sdk`: a command broken in half, on a line a reader
-            // selects and pastes. So it is returned separately and printed on its own aligned line, which is
-            // exactly what ARC-07-C26 did with the change-later asides one row earlier.
-            return { head: statusWords(status), tail: ` — ${recommendOff}`,
-                command: 'npm i -g @servicenow/sdk' };
+            // selects and pastes. So `annotationCommand` has it and it is printed on its own aligned line, which
+            // is exactly what ARC-07-C26 did with the change-later asides one row earlier.
+            return { head: statusWords(status), tail: ` — ${recommendOff}` };
         case 'skipped': return { head: 'skipped', tail: '' };
         case undefined: return { head: 'not run', tail: '' };
         default: return { head: String(status), tail: '' };
     }
 }
 /** The command that clears this probe result, if naming one helps — ARC-07-W16. One definition. */
-export const annotationCommand = (status) => annotationParts(status).command ?? null;
+export const annotationCommand = (status, npm) => (status === 'not installed' ? `${npm} i -g @servicenow/sdk` : null);
 export function annotate(status, hint, recordedAt = null, row) {
     const { head, tail } = annotationParts(status, hint, row);
     // `not run` is never qualified: there is no probe, so there is no date to name — a provenance on
@@ -302,6 +301,7 @@ export function renderReviewScreen(input) {
     const { label, environment, preset, flags, probes, hints, probesRecordedAt } = input;
     // The DEFAULT keeps production behaviour: a Windows user still sees `.\snowarch.cmd`.
     const cli = input.cli ?? cliSpelling();
+    const npm = input.npm ?? npmSpelling();
     // LOCKED, not "is production": an acknowledged raise is still production — the banner says so —
     // and what the acknowledgement changes is whether the boxes may be touched.
     const locked = environment === 'prod' && input.prodAcknowledged !== true;
@@ -343,7 +343,7 @@ export function renderReviewScreen(input) {
         const prefix = `  ${row}  ${box} ${name} `;
         lines.push(...wrapRow(prefix, note));
         // ...and the command, whole, on its own line under the note it belongs to.
-        const command = locked ? null : annotationCommand(probes?.[PROBE_FIELD[flag]]);
+        const command = locked ? null : annotationCommand(probes?.[PROBE_FIELD[flag]], npm);
         if (command)
             lines.push(`${' '.repeat(prefix.length)}${command}`);
     });

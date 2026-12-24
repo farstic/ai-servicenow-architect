@@ -19,8 +19,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { FLAG_NAMES } from '../utils/permissions.js';
+import { npmSpelling } from '../utils/shell.js';
 import { classifyNetworkError } from './net-errors.js';
 /**
  * The sentence every review screen prints ONCE, above the probe lines.
@@ -225,31 +226,38 @@ function sdkVersion(packageJson, read = readFileSync) {
  *
  * The spawn is injected, so CI never runs the real `npm root -g` — which would be a network-shaped
  * dependency in a unit test and slow on every cell.
+ *
+ * In the checkout the FOLDERS are looked in, where Node itself would look, and the package is not resolved (ARC-09-C311): the
+ * real one lists what may be imported from it, its package.json is not in the list, and to resolve that file therefore says
+ * "not found" about a package that is there.
  */
-export function checkFluent({ from = import.meta.url, runNpm = defaultNpmRoot, exists = existsSync, } = {}) {
-    try {
-        const resolved = createRequire(from).resolve('@servicenow/sdk/package.json');
-        return { installed: true, where: resolved, version: sdkVersion(resolved) };
+export function checkFluent({ from = import.meta.url, runNpm = npmRoot, exists = existsSync, } = {}) {
+    const inside = (root) => join(root, '@servicenow', 'sdk', 'package.json');
+    let found = (createRequire(from).resolve.paths('@servicenow/sdk') ?? []).map(inside).find((p) => exists(p));
+    if (!found) {
+        const root = runNpm();
+        if (root && exists(inside(root)))
+            found = inside(root);
     }
-    catch { /* not in the checkout; try the global root */ }
-    const root = runNpm();
-    if (!root)
-        return { installed: false };
-    const candidate = join(root, '@servicenow', 'sdk', 'package.json');
-    return exists(candidate)
-        ? { installed: true, where: candidate, version: sdkVersion(candidate) }
-        : { installed: false };
+    return found ? { installed: true, where: found, version: sdkVersion(found) } : { installed: false };
 }
-/** `npm root -g`, with a 5 s deadline, or null. Never throws: this is a hint, not a dependency. */
-function defaultNpmRoot() {
-    const npm = locate('npm');
+/**
+ * `npm root -g`, or null. Never throws. The 5 seconds are for the wizard and the doctor, where the answer is a hint. A tool that
+ * needs the SDK waits longer, because there a slow npm would be called a missing SDK.
+ *
+ * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
+ * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
+ */
+export function npmRoot(timeout = 5_000, { env = process.env, platform = process.platform, } = {}) {
+    const npm = locate('npm', env, platform);
     if (!npm)
         return null;
+    const shim = npm.toLowerCase().endsWith('.cmd');
+    const program = join(dirname(npm), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    const [file, ...first] = !shim ? [npm] : existsSync(program) ? [process.execPath, program] : ['cmd', '/c', npm];
     let result;
     try {
-        result = npm.toLowerCase().endsWith('.cmd')
-            ? spawnSync('cmd', ['/c', npm, 'root', '-g'], { encoding: 'utf8', timeout: 5_000 })
-            : spawnSync(npm, ['root', '-g'], { encoding: 'utf8', timeout: 5_000 });
+        result = spawnSync(file, [...first, 'root', '-g'], { encoding: 'utf8', timeout });
     }
     catch {
         return null;
@@ -258,9 +266,9 @@ function defaultNpmRoot() {
     return result.status === 0 && out !== '' ? out : null;
 }
 /** The absolute path of an executable on PATH, or null. Windows decides by PATHEXT. */
-function locate(name, env = process.env) {
+function locate(name, env, platform) {
     const path = env.PATH ?? env.Path ?? '';
-    const exts = process.platform === 'win32'
+    const exts = platform === 'win32'
         ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
         : [''];
     for (const dir of path.split(delimiter).filter(Boolean)) {
@@ -273,7 +281,7 @@ function locate(name, env = process.env) {
     return null;
 }
 /** One capability. Read-only, one request, and `skipped` is never inferred here. */
-export async function probeCapability(client, flag, { env = process.env, fluent = checkFluent, } = {}) {
+export async function probeCapability(client, flag, { env = process.env, platform = process.platform, fluent = checkFluent, } = {}) {
     const row = CAPABILITY_TABLE[flag];
     if (!row)
         return { flag, status: 'error', detail: `no probe defined for ${flag}` };
@@ -281,7 +289,7 @@ export async function probeCapability(client, flag, { env = process.env, fluent 
         const found = fluent();
         return found.installed
             ? { flag, status: 'ok', detail: '@servicenow/sdk found' }
-            : { flag, status: 'not installed', detail: '@servicenow/sdk not found — npm i -g @servicenow/sdk' };
+            : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform, env)} i -g @servicenow/sdk` };
     }
     try {
         const result = await client.queryRecords({

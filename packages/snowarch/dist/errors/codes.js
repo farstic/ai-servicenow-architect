@@ -347,9 +347,9 @@ export const ERROR_CODES = [
     },
     {
         code: 'FLUENT_NOT_INSTALLED',
-        meaning: "The ServiceNow SDK is not on `PATH`.",
-        remedy: "install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there",
-        command: "npm i -g @servicenow/sdk",
+        meaning: "The ServiceNow SDK was not found.",
+        remedy: "install it for your user",
+        command: "<npm> i -g @servicenow/sdk",
         showInRule: true,
     },
     {
@@ -528,7 +528,7 @@ export const ERROR_CODES = [
     },
 ];
 export const ERROR_CODE_NAMES = new Set(ERROR_CODES.map((e) => e.code));
-const fillLaunchers = (text, spell) => (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap) : text);
+const fillLaunchers = (text, spell) => (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm) : text);
 export function remedyFor(code, spell) {
     const entry = ERROR_CODES.find((e) => e.code === code);
     if (!entry)
