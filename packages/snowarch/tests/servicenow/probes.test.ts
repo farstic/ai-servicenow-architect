@@ -11,6 +11,7 @@ import {
   CAPABILITY_TABLE, HONESTY_NOTE, ROLE_MISSING_HINT, ROLES_UNREADABLE_HINT, ROPC_ERROR_TABLE,
   checkFluent, probeAll, probeAuth, probeCapability, toLastProbe,
 } from '../../src/servicenow/probes.js';
+import * as probes from '../../src/servicenow/probes.js';
 import { instanceSchema } from '../../src/store/schema.js';
 import { fakeRest, networkFailure } from '../helpers/fake-rest.js';
 import { trackTempDir } from '../helpers/server-child.js';
@@ -245,6 +246,16 @@ describe('probeCapability — criterion 4', () => {
       JSON.stringify({ name: '@servicenow/sdk', version: '0.0.0-fixture', exports: { './api': './dist/api/index.js' } }));
     const found = checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => null });
     expect(found).toEqual({ installed: true, where: join(sdk, 'package.json'), version: '0.0.0-fixture' });
+  });
+
+  it('ARC-09-C311 — on Windows the program behind npm.cmd is started by Node: cmd cuts a path with a parenthesis or an `&`', () => {
+    const dir = join(trackTempDir(mkdtempSync(join(tmpdir(), 'npm-'))), 'Program Files (x86) & more');
+    const bin = join(dir, 'node_modules', 'npm', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(dir, 'npm.cmd'), '@exit /b 1\r\n');
+    writeFileSync(join(bin, 'npm-cli.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
+    const root = (probes.npmRoot as (...all: unknown[]) => string | null)(5_000, { platform: 'win32', env: { PATH: dir, PATHEXT: '.cmd' } });
+    expect(root).toBe('["root","-g"]');
   });
 
   it('...and an npm that cannot be run at all is `not installed`, not a crash', async () => {
