@@ -184,8 +184,8 @@ function referenceOf(text: string, i: number, where: string): Reference {
 function checkReferences(value: unknown, i: number, where: string): void {
   if (typeof value === 'string') {
     for (const m of value.matchAll(BRACES)) referenceOf(m[1], i, where);
-    const rest = value.replace(BRACES, '');
-    if (rest.includes('{{')) notUnderstood(`"${rest.slice(rest.indexOf('{{'), rest.indexOf('{{') + 60)}"`, where);
+    const odd = value.includes('{{{') ? value.slice(value.indexOf('{{{')) : value.replace(BRACES, '');
+    if (odd.includes('{{')) notUnderstood(`"${odd.slice(odd.indexOf('{{'), odd.indexOf('{{') + 60)}"`, where);
   } else if (Array.isArray(value)) value.forEach((v, n) => checkReferences(v, i, `${where}[${n}]`));
   else if (isObject(value)) {
     for (const [key, v] of Object.entries(value)) {
