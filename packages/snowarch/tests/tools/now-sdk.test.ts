@@ -1,6 +1,6 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -328,11 +328,32 @@ describe('ARC-09-C330 — a new project', () => {
     expect(started).toEqual([]);
   });
 
+  const LEFT = 'The run left a part of a project in the folder; empty the folder before you try again.';
+
+  it('a run that was cut off says what it left; the next one is refused for that, and goes on in the emptied folder', async () => {
+    const again = () => call('snow_fluent_init', { ...FOUR, directory: folder }, sdk());
+    const start = async (_file: string, _args: string[], { cwd }: { cwd: string }) => {
+      project(cwd);
+      throw Object.assign(new Error('failed'), { stdout: '[now-sdk] Bootstrapping...\n', stderr: '', killed: true, code: null, signal: 'SIGTERM' });
+    };
+    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, machine(installed(NAMES), { start }));
+    expect(error.code).toBe('FLUENT_ERROR');
+    expect(error.message).toBe(`now-sdk error: it did not finish within 60 seconds\n[now-sdk] Bootstrapping...\n${LEFT}`);
+    await expect(again()).rejects.toThrow('The folder is not empty (package.json)');
+    expect(runs).toEqual([]);
+    // Nothing was deleted: that is for the user.
+    expect(readFileSync(join(folder, 'package.json'), 'utf8')).toBe('{}');
+    rmSync(join(folder, 'package.json'));
+    expect((await again()).action).toBe('project_initialized');
+    await expect(again(), 'a second one, after one that worked').rejects.toThrow('The folder is not empty (package.json)');
+    expect(runs).toHaveLength(1);
+  });
+
   // `init` of the SDK catches a refused name, writes it as an error and ends with exit code 0 (4.15.0, dist/command/init/index.js).
   const REFUSED = '[now-sdk] Bootstrapping a new ServiceNow application project with SDK 4.15.0...\n[now-sdk] ERROR: scopeName cannot end in an underscore';
   it.each([
     ['an error and no project', { stdout: `${REFUSED}\n`, stderr: '' }, false, `now-sdk error: ${REFUSED}`],
-    ['an error after a part of the project', { stdout: `${REFUSED}\n`, stderr: '' }, true, `now-sdk error: ${REFUSED}`],
+    ['an error after a part of the project', { stdout: `${REFUSED}\n`, stderr: '' }, true, `now-sdk error: ${REFUSED}\n${LEFT}`],
     ['no word and no project', { stdout: '', stderr: '' }, false, 'now-sdk error: it ended without an error and created no project'],
   ])('exit code 0 with %s is not a new project', async (_what, said, creates, message) => {
     const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk(said, creates));
