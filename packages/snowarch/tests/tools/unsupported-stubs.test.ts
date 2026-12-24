@@ -106,10 +106,13 @@ describe('they are still registered, and declared', () => {
 describe('ARC-09-C330 — snow_fluent_validate, a command that the ServiceNow SDK does not have', () => {
   const NAME = 'snow_fluent_validate';
 
-  it('refuses in one sentence that names the tool with the same errors, and asks neither the SDK nor the instance', async () => {
+  // Who asks for a check asks for no change, and FLUENT alone is enough for this tool, not for a build: so the way on is named with what it does and needs.
+  const WAY_ON = 'snow_fluent_build reports the errors; it writes into the project and needs WRITE_ENABLED.';
+
+  it('refuses with the tool that reports the errors, what that one writes and needs, and asks neither the SDK nor the instance', async () => {
     const r = await call(NAME, expandPreset('full'), 'full', { directory: 'apps/example' });
     expect(r.code).toBe('UNSUPPORTED_ON_THIS_INSTANCE');
-    expect(r.message).toBe('The ServiceNow SDK has no validate command; snow_fluent_build reports the same errors.');
+    expect(r.message).toBe(`The ServiceNow SDK has no validate command. ${WAY_ON}`);
     expect(r.sequence).toEqual([]);
   });
 
@@ -121,6 +124,6 @@ describe('ARC-09-C330 — snow_fluent_validate, a command that the ServiceNow SD
     const tool = collectToolCatalog().find((t) => t.name === NAME)!;
     expect(tool.unsupported).toBe(true);
     expect(tool.description).toContain('[Unsupported]');
-    expect(tool.description).toContain('snow_fluent_build');
+    expect(tool.description).toContain(WAY_ON);
   });
 });
