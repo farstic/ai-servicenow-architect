@@ -542,14 +542,22 @@ export async function dispatchFluentAction(
         throw new ServiceNowError(`The folder is not empty (${[...standing.slice(0, 3), ...(standing.length > 3 ? ['…'] : [])].join(', ')}), and init runs only in `
           + 'an empty one. Give the full path of an empty folder in `directory`. Nothing was started.', 'INVALID_REQUEST');
       }
-      // `--option=value`: a value that begins with a dash is not read as an option.
-      const result = await runNowSdk(['init', ...answers.map((a) => `--${a.option}=${a.value}`)], 60000, machine, { cwd: folder });
-      // A name that the SDK refuses is written as an error, with exit code 0 (@servicenow/sdk-cli 4.15.0, dist/command/init/index.js).
-      const said = written(result);
-      if (/^\[now-sdk\] ERROR:/m.test(said) || !existsSync(join(folder, 'package.json'))) {
-        throw new ServiceNowError(`now-sdk error: ${said || 'it ended without an error and created no project'}`, 'FLUENT_ERROR');
+      try {
+        // `--option=value`: a value that begins with a dash is not read as an option.
+        const result = await runNowSdk(['init', ...answers.map((a) => `--${a.option}=${a.value}`)], 60000, machine, { cwd: folder });
+        // A name that the SDK refuses is written as an error, with exit code 0 (@servicenow/sdk-cli 4.15.0, dist/command/init/index.js).
+        const said = written(result);
+        if (/^\[now-sdk\] ERROR:/m.test(said) || !existsSync(join(folder, 'package.json'))) {
+          throw new ServiceNowError(`now-sdk error: ${said || 'it ended without an error and created no project'}`, 'FLUENT_ERROR');
+        }
+        return { action: 'project_initialized', name: args.name, output: result.stdout, stderr: result.stderr || undefined };
+      } catch (error) {
+        // The folder was empty. What stands in it now would stop the next `init`, and deleting it is for the user.
+        if (error instanceof ServiceNowError && filesIn(folder).length > 0) {
+          throw new ServiceNowError(`${error.message}\nThe run left a part of a project in the folder; empty the folder before you try again.`, error.code);
+        }
+        throw error;
       }
-      return { action: 'project_initialized', name: args.name, output: result.stdout, stderr: result.stderr || undefined };
     }
 
     case 'snow_fluent_build': {
