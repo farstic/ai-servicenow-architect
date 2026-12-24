@@ -21,7 +21,7 @@ import { respond, resetFetchMock, snFetchMockModule, type SnFetchState } from '.
 import { useLicensedSession } from '../helpers/licensed-session.js';
 
 const http = vi.hoisted<SnFetchState>(() => ({ calls: [], queue: [] }));
-vi.mock('../../src/servicenow/http.js', async () => snFetchMockModule(http));
+vi.mock('../../src/servicenow/http.js', async () => snFetchMockModule(http, ['task.sys_class_name']));
 
 useLicensedSession();
 

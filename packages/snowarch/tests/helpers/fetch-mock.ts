@@ -36,10 +36,21 @@ export interface SnFetchState {
   queue: Queued[];
 }
 
-/** The module shape `src/servicenow/http.ts` exports, backed by `state`. */
-export function snFetchMockModule(state: SnFetchState): Record<string, unknown> {
+/** The count by which one name of a caller's filter is held against the instance (ARC-09-C344, `checkFilter` in client.ts). */
+const CHECK = /^(.+)ISEMPTY\^(OR)?\1ISNOTEMPTY$/;
+
+/**
+ * The module shape `src/servicenow/http.ts` exports, backed by `state`. `columns` are names that the instance has: it answers the check of
+ * such a name by itself, and the check is not among the calls, so that a case holds the requests of its own subject.
+ */
+export function snFetchMockModule(state: SnFetchState, columns: string[] = []): Record<string, unknown> {
   return {
     snFetch: async (url: string | URL, init: Record<string, unknown> = {}) => {
+      const [, name, or] = CHECK.exec(new URL(String(url)).searchParams.get('sysparm_query') ?? '') ?? [];
+      if (name && columns.includes(name)) {
+        const body = { result: { stats: { count: or ? '1' : '0' } } };
+        return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
+      }
       state.calls.push({ url: String(url), init });
       // The last entry REPEATS rather than running out: a retry test queues a failure then a
       // success, and a client that retried a third time would otherwise hit an empty queue and

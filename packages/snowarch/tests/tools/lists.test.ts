@@ -127,7 +127,7 @@ describe('ARC-09-C329 — a page says how many there are, and where to read on',
   it('names the query as it was sent, the sort included, so that the next page is a page of the same list', async () => {
     expect((await page(3, '3', { query: 'active=true', orderBy: '-opened_at' })).read_from)
       .toEqual({ table: 'incident', query: 'active=true^ORDERBYDESCopened_at' });
-    expect(sent().sysparm_query).toBe('active=true^ORDERBYDESCopened_at');
+    expect(asked()[0]).toBe('incident?active=true^ORDERBYDESCopened_at');
   });
 
   it('says it before the rows, which can be long', async () => {

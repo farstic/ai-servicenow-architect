@@ -215,10 +215,12 @@ describe('ARC-09-C186 — the two security lists filter by what an instance stor
 
     it('with numbers, and with a filter of the caller\'s own: the instance is asked for the two fields first', async () => {
       await list('vulnerabilities', { state: '2', severity: 1, query: 'summaryLIKEopenssl' });
-      expect(http.calls).toEqual(['sn_vul_entry?stateISEMPTY^stateISNOTEMPTY', CHECK, 'sn_vul_entry?state=2^severity=1^summaryLIKEopenssl']);
+      expect(http.calls).toEqual(['sn_vul_entry?stateISEMPTY^stateISNOTEMPTY', CHECK, 'sn_vul_entry?state=2^severity=1^summaryLIKEopenssl',
+        'sn_vul_entry?summaryISEMPTY^summaryISNOTEMPTY']);
       http.calls.length = 0;
       await list('vulnerabilities', { query: 'source_severity=5' });
-      expect(http.calls, 'nothing to ask about').toEqual(['sn_vul_entry?source_severity=5']);
+      expect(http.calls, 'only the name of the caller').toEqual(['sn_vul_entry?source_severity=5',
+        'sn_vul_entry?source_severityISEMPTY^source_severityISNOTEMPTY']);
     });
 
     it('are not listed when the instance ignores the field: the list would be the whole table', async () => {
