@@ -1,0 +1,125 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * ARC-09-C186 — a figure is the count of the records, not the length of a one-row page.
+ *
+ * Four tools asked the Table API for one row and reported the length of that answer, so each of their figures was 0 or 1
+ * and the quality score was 0% or 100%. A search over the syntax tree of the whole server found these four and no other
+ * among its 70 one-row queries. They now ask the Aggregate API (`countRecords`).
+ *
+ * The instance of this file answers by address, as a real one does: a one-row query with one row, a count with the count
+ * of that table and that query. Only a tool that asks for the count can be right.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useLicensedSession } from '../helpers/licensed-session.js';
+
+const http = vi.hoisted(() => ({
+  calls: [] as string[], counts: {} as Record<string, number>, refused: {} as Record<string, [number, string]>,
+}));
+vi.mock('../../src/servicenow/http.js', () => ({
+  snFetch: async (address: string | URL) => {
+    const url = new URL(String(address));
+    const asked = `${url.pathname.split('/').at(-1)}?${url.searchParams.get('sysparm_query') ?? ''}`;
+    http.calls.push(asked);
+    const no = http.refused[asked];
+    const body = no ? { error: { message: no[1] } }
+      : { result: url.pathname.startsWith('/api/now/table/') ? [{ sys_id: 'a'.repeat(32) }] : { stats: { count: String(http.counts[asked] ?? 0) } } };
+    return {
+      ok: !no, status: no?.[0] ?? 200, statusText: '', json: async () => body, text: async () => JSON.stringify(body),
+      headers: { get: () => null },
+    };
+  },
+  resetHttpDispatcher: () => {},
+  proxyConfigured: () => false,
+}));
+
+useLicensedSession();
+
+const DENIED: [number, string] = [403, 'Insufficient rights to query records'];
+const SIGN_IN: [number, string] = [401, 'User Not Authenticated'];
+
+/** A tool through the router, as a caller meets it. */
+async function tool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { instanceManager } = await import('../../src/servicenow/instances.js');
+  const { routeToolInvocation } = await import('../../src/tools/index.js');
+  return routeToolInvocation(instanceManager.getClient(), name, args) as Promise<Record<string, unknown>>;
+}
+
+beforeEach(() => {
+  process.env.SERVICENOW_INSTANCE_URL = 'https://dummy.service-now.com';
+  process.env.SERVICENOW_AUTH_METHOD = 'basic';
+  process.env.SERVICENOW_BASIC_USERNAME = 'd';
+  process.env.SERVICENOW_BASIC_PASSWORD = 'd';
+  process.env.LOG_LEVEL = 'error';
+  http.calls.length = 0; http.counts = {}; http.refused = {};
+  // The three tools with a period reckon it from now: 180 days back is 27 June, 30 days back is 24 November.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T12:00:00Z') });
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('ARC-09-C186 — snow_perf_record_counts_compare', () => {
+  it('counts each table, and says which one it may not read', async () => {
+    http.counts = { 'incident?active=true': 412, 'problem?active=true': 37 };
+    http.refused = { 'sn_hr_core_case?active=true': DENIED };
+    expect(await tool('snow_perf_record_counts_compare', { tables: ['incident', 'sn_hr_core_case', 'problem'], query: 'active=true' })).toEqual({
+      query: 'active=true',
+      table_counts: {
+        incident: { accessible: true, record_count: 412 },
+        sn_hr_core_case: { accessible: false, error: DENIED[1] },
+        problem: { accessible: true, record_count: 37 },
+      },
+    });
+  });
+
+  it('ends at a refused sign-in: one more for each table can lock the account', async () => {
+    http.refused = { 'incident?': SIGN_IN, 'problem?': SIGN_IN };
+    await expect(tool('snow_perf_record_counts_compare', { tables: ['incident', 'problem'] }))
+      .rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
+    expect(http.calls).toEqual(['incident?']);
+  });
+});
+
+describe('ARC-09-C186 — snow_deploy_data_quality_analyze', () => {
+  it('counts the records, the stale ones and the empty fields, and reckons the score from them', async () => {
+    http.counts = { 'incident?': 200, 'incident?sys_updated_on<2026-06-27 12:00:00': 50, 'incident?categoryISEMPTY': 12 };
+    expect(await tool('snow_deploy_data_quality_analyze', { table: 'incident', required_fields: 'category, priority' })).toEqual({
+      table: 'incident', total_records: 200, stale_records: 50, stale_threshold_days: 180,
+      completeness_issues: ['category: 12 empty records'], quality_score: '75%',
+    });
+  });
+
+  it('gives no half score when one of its counts fails', async () => {
+    http.counts = { 'incident?': 200 };
+    http.refused = { 'incident?sys_updated_on<2026-06-27 12:00:00': DENIED };
+    await expect(tool('snow_deploy_data_quality_analyze', { table: 'incident' })).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES' });
+  });
+});
+
+describe('ARC-09-C186 — snow_sec_security_dashboard_read', () => {
+  it('counts the incidents of each severity, the vulnerabilities and the resolved ones', async () => {
+    http.counts = {
+      'sn_si_incident?state!=closed^severity=1': 4, 'sn_si_incident?state!=closed^severity=2': 15, 'sn_si_incident?state!=closed^severity=3': 48,
+      'sn_vul_entry?state=open': 931, 'sn_si_incident?state=closed^sys_updated_on>=2026-11-24 12:00:00': 22,
+    };
+    expect(await tool('snow_sec_security_dashboard_read', {})).toEqual({
+      period_days: 30, open_incidents: { high: 4, medium: 15, low: 48 }, open_vulnerabilities: 931, resolved_incidents_period: 22,
+    });
+  });
+
+  it('ends with the error of a count that fails', async () => {
+    http.refused = { 'sn_vul_entry?state=open': DENIED };
+    await expect(tool('snow_sec_security_dashboard_read', {})).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES' });
+  });
+});
+
+describe('ARC-09-C186 — snow_mob_mobile_analytics_read', () => {
+  it('counts the sessions of the period', async () => {
+    http.counts = { 'sys_sg_mobile_session?sys_created_on>=2026-11-24 12:00:00': 3120 };
+    expect(await tool('snow_mob_mobile_analytics_read', {})).toMatchObject({ period_days: 30, total_sessions: 3120 });
+  });
+
+  it('ends with the error of a count that fails', async () => {
+    http.refused = { 'sys_sg_mobile_session?sys_created_on>=2026-11-24 12:00:00': DENIED };
+    await expect(tool('snow_mob_mobile_analytics_read', {})).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES' });
+  });
+});
