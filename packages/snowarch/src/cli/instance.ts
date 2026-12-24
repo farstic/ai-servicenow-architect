@@ -1735,6 +1735,8 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
     writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
     if (!quiet) {
       io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
+      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
+      if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail) io.write(`${all.auth.detail}\n`);
     }
   }
 
