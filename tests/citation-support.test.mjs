@@ -72,6 +72,17 @@ test('ARC-09-C291 — a name that no cited page prints is ELSEWHERE when the ind
   assert.equal(r.reasonBody, [LEAD, ELSEWHERE(`\`sysrule_assignment\` (${RULES})`), NOT_AGAIN, TAIL].join(' '));
 });
 
+test('ARC-09-C320 — a name the index holds only run together with its label is ELSEWHERE, not ABSENT: a page of the corpus prints it', () => {
+  const index = fakeIndex({ calculatorsn_si_severity_calculator: [THIRD], usn_created: [THIRD], sn_bom_claim: [RULES] });
+  const r = check(`The \`sn_si_severity_calculator\` table holds the rules ${cite(RULES)}.`, { index });
+  assert.deepEqual(items(r), [['sn_si_severity_calculator', 'elsewhere', RULES]]);
+  assert.equal(r.reasonBody, [LEAD, ELSEWHERE(`\`sn_si_severity_calculator\` (${RULES})`), NOT_AGAIN, TAIL].join(' '), 'the words of the ask are the ones it has for any other page');
+  assert.deepEqual(items(check(`The \`sn_created\` field ${cite(RULES)}.`, { index })), [['sn_created', 'absent', RULES]], 'a name of another system is no label');
+  assert.deepEqual(items(check(`The \`sn_si_severity_calculator\` table ${cite(THIRD)}.`, { index, norm: (p) => (p === THIRD ? normalisePage('Severity Calculatorsn\\_si\\_severity\\_calculator') : pageNorm(p)) })), [], 'the page that prints it so supports it');
+  // Which names are asked about does not change: a stem of indexed names is a family's shorthand and is still not asked about.
+  assert.deepEqual(items(check(`The \`sn_vul_qualys\` tables ${cite(RULES)}.`, { index: fakeIndex({ listsn_vul_qualys: [THIRD], sn_vul_qualys_ci: [THIRD] }) })), []);
+});
+
 test('ARC-09-C291 — a name that no page of the corpus prints is ABSENT, and says so in the ask', () => {
   const r = check(`The \`fso_claim_score\` field is computed ${cite(RULES)}.`);
   assert.deepEqual(items(r), [['fso_claim_score', 'absent', RULES]]);
