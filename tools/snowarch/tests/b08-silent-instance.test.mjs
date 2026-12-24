@@ -32,6 +32,8 @@ for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFI
 const spell = spellings();
 const NEVER = /did not answer in time/;
 const NO_ANSWER = 'WARN B08: "pdi" did not answer in time. The installation is complete.';
+const OR_PROXY = 'or the proxy did not connect';
+const ADVICE = `If it is a developer instance, open it in your browser and sign in, wait for its home page, then run ${spell.cli} instance test pdi.`;
 const NOT_STARTED = 'FAIL B08: the server did not finish starting within 165 s on this computer.';
 
 /** What the server package says of the instance it asked: the shapes are held in `packages/snowarch/tests/doctor/silent-instance.test.ts`. */
@@ -94,11 +96,32 @@ test('an instance that did not answer: a warning that says what to do, exit 0, a
   const r = await step(t, { labels: ['pdi'], probe: silent('pdi') });
   assert.equal(r.code, 0, r.text);
   assert.equal(r.status, 'warn');
-  assert.ok(r.lines.includes(`${NO_ANSWER} If it is a developer instance, open it in your browser and sign in, wait for its home page, `
-    + `then run ${spell.cli} instance test pdi.`), r.text);
+  assert.ok(r.lines.includes(`${NO_ANSWER} ${ADVICE}`), r.text);
   assert.ok(r.lines.includes('Still waiting for "pdi" to answer (a developer instance that was asleep needs a minute or two).'), r.text);
   assert.doesNotMatch(r.text, /FAIL|Remedy/);
   assert.deepEqual(r.signIns, ['doctor: pdi']);
+});
+
+test('a web page in place of an answer, and silence behind a proxy: the same advice, and the proxy is named', async (t) => {
+  for (const [code, line] of [['INSTANCE_SENT_WEB_PAGE', NO_ANSWER], ['PROXY_UNREACHABLE', NO_ANSWER.replace('in time.', `in time, ${OR_PROXY}.`)]]) {
+    const r = await step(t, { labels: ['pdi'], probe: said('pdi', 'warn', 'unreachable', code) });
+    assert.deepEqual([r.code, r.status], [0, 'warn'], `${code}: ${r.text}`);
+    assert.ok(r.lines.includes(`${line} ${ADVICE}`), `${code}: ${r.text}`);
+    assert.doesNotMatch(r.text, /FAIL|Remedy/, code);
+    assert.deepEqual(r.signIns, ['doctor: pdi'], code);
+  }
+});
+
+test('no remedy reaches the reader with a place in it that nobody filled', async (t) => {
+  const pointer = `Remedy: run ${spell.cli} instance test pdi: it says what is wrong and what to do.`;
+  for (const code of ['DNS_FAILURE', 'TLS_CA_UNTRUSTED']) {
+    const r = await step(t, { labels: ['pdi'], probe: said('pdi', 'warn', 'unreachable', code) });
+    assert.ok(r.lines.includes(pointer), `${code}: ${r.text}`);
+    assert.doesNotMatch(r.text, /<[^<>]+>/, code);
+  }
+  const refused = await step(t, { labels: ['pdi'], probe: said('pdi', 'fail', 'auth failed', 'AUTHENTICATION_FAILED') });
+  assert.match(refused.text, /^Remedy: .*instance test pdi and, if it fails, .* instance set-credentials pdi\b/m);
+  assert.doesNotMatch(refused.text, /<[^<>]+>/);
 });
 
 test('two instances: the one that did not answer is not asked again, the other one is asked once', async (t) => {
@@ -119,7 +142,7 @@ test('every other warning is printed in its own words, and none of them says tha
     ['a missing role', said('pdi', 'warn', 'role missing', 'INSUFFICIENT_PRIVILEGES'), /^Remedy: The credentials are valid but the account lacks a role/m, 2],
     ['an HTTP error', said('pdi', 'warn', 'error', 'REQUEST_FAILED'), /^Remedy: ./m, 2],
     ['a refused connection', said('pdi', 'warn', 'unreachable', 'CONNECTION_REFUSED'), /^Remedy: `pdi` refused the connection/m, 1],
-    ['a name that does not resolve', said('pdi', 'warn', 'unreachable', 'DNS_FAILURE'), /^Remedy: .*does not resolve/m, 1],
+    ['a name that does not resolve', said('pdi', 'warn', 'unreachable', 'DNS_FAILURE'), /^Remedy: run .* instance test pdi/m, 1],
     ['one capability that failed', said('pdi', 'warn', 'ok', null, { detail: 'pdi: auth ok · atf unreachable' }), null, 2],
   ];
   for (const [what, probe, remedy, signIns] of cases) {
@@ -180,8 +203,10 @@ test('the install guides and their pages explain both messages, under the one th
     const old = lines.findIndex((line) => line.startsWith('| `FAIL B08: timed out after 15 s`'));
     assert.ok(old > 0, `${md} lost the message of the versions that are in use`);
     assert.ok(lines[old + 1].startsWith(`| \`${NO_ANSWER}\` |`), `${md}: ${lines[old + 1]}`);
+    assert.ok(lines[old + 1].includes(OR_PROXY), `${md} does not say what the message means behind a proxy`);
     assert.ok(lines[old + 2].startsWith(`| \`${NOT_STARTED}\` |`), `${md}: ${lines[old + 2]}`);
     const html = read(page);
+    assert.equal(html.split(OR_PROXY).length - 1, 1, `${page} does not say what the message means behind a proxy`);
     const [, block] = /"step-6": \[([^\]]*)\]/.exec(html);
     const ids = JSON.parse(`[${block}]`);
     assert.deepEqual(ids.slice(ids.indexOf('b08-timeout'), ids.indexOf('b08-timeout') + 3), ['b08-timeout', 'b08-no-answer', 'b08-start'], page);

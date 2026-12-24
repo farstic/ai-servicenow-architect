@@ -14,7 +14,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
 import { snFetch } from './http.js';
-import { classifyNetworkError } from './net-errors.js';
+import { classifyNetworkError, fillRemedy, isAbort } from './net-errors.js';
 
 /** The host, for a message; the raw value when it cannot be parsed — this never throws. */
 const hostOfUrl = (url: string): string => { try { return new URL(url).host; } catch { return url; } };
@@ -25,7 +25,22 @@ import { currentInstanceOrNull } from './context.js';
  * answer. `INSUFFICIENT_PRIVILEGES` (a 403) is an access decision, not a fault (ARC-09-C99).
  */
 const NOT_RETRIED: readonly string[] = ['AUTHENTICATION_FAILED', 'INVALID_REQUEST', 'NOT_FOUND', 'INSUFFICIENT_PRIVILEGES',
-  'INSTANCE_REFUSED'];
+  'INSTANCE_REFUSED', 'INSTANCE_SENT_WEB_PAGE'];
+
+/**
+ * ARC-09-C322 — a page for a browser in place of an answer: what an instance sends while it is asleep
+ * (`markdown/intelligent-experiences/troubleshoot-arc.md`, "returned a web page instead of a response"). It used to reach the
+ * caller as if it were the data.
+ */
+const isWebPage = (contentType: string | null | undefined, body: string): boolean =>
+  /text\/html/i.test(contentType ?? '') || /<html[\s>]/i.test(body.slice(0, 2_000));
+
+/** The error for such a page. After a request that changes something the caller has to look first: the page does not say whether it was done. */
+function webPageError(status: number, instanceUrl: string, method = 'GET'): ServiceNowError {
+  const look = method === 'GET' ? '' : ' Read the record before you send this again: the page does not say whether it was done.';
+  return new ServiceNowError(`The instance answered with a web page and not with data (HTTP ${status}) — `
+    + `${fillRemedy('INSTANCE_SENT_WEB_PAGE', { host: hostOfUrl(instanceUrl) })}.${look}`, 'INSTANCE_SENT_WEB_PAGE');
+}
 
 /**
  * ARC-09-C182 — what refused a 403, read from its text (the message and the detail). The ACL wording is an access
@@ -246,13 +261,17 @@ export class ServiceNowClient {
       });
 
       if (!response.ok) {
-        throw new ServiceNowError(
-          `OAuth authentication failed: ${response.status} ${response.statusText}`,
-          'AUTHENTICATION_FAILED'
-        );
+        // ARC-09-C322 — three statuses refuse the sign-in. Any other one says nothing about the credentials, and read as a refusal it ended an
+        // installation in a failure and sent the user to change a password that works.
+        const code = [400, 401, 403].includes(response.status) ? 'AUTHENTICATION_FAILED'
+          : [429, 503].includes(response.status) ? 'RATE_LIMITED' : 'REQUEST_FAILED';
+        throw new ServiceNowError(`OAuth authentication failed: ${response.status} ${response.statusText}`, code, { status: response.status });
       }
 
-      const tokenData = await response.json() as OAuthTokenResponse;
+      const answer = await response.text();
+      let tokenData: OAuthTokenResponse;
+      try { tokenData = JSON.parse(answer) as OAuthTokenResponse; } catch { throw webPageError(response.status, this.baseUrl); }
+      if (!tokenData?.access_token) throw new ServiceNowError('OAuth authentication failed: the answer holds no access token', 'AUTHENTICATION_FAILED');
       this.accessToken = tokenData.access_token;
       // Set expiry to 90% of actual expiry time for safety margin
       this.tokenExpiry = Date.now() + (tokenData.expires_in * 1000 * 0.9);
@@ -262,12 +281,10 @@ export class ServiceNowClient {
       if (error instanceof ServiceNowError) {
         throw error;
       }
-      const message = `OAuth authentication error: ${error instanceof Error ? error.message : 'Unknown error'}`;
-      // ARC-09-C322 — a request that got no answer says nothing about the credentials, so it keeps the network's code: with `AUTHENTICATION_FAILED` the
-      // user was sent to change a password that works. What the classifier has no name for stays as it was.
+      // ARC-09-C322 — a request that got no answer says nothing about the credentials either, so it keeps the network's code.
       const diagnosis = classifyNetworkError(error, process.env, { host: hostOfUrl(this.baseUrl) });
-      if (diagnosis.code !== 'NETWORK_ERROR') throw new ServiceNowError(`${message} — ${diagnosis.remedy}`, diagnosis.code);
-      throw new ServiceNowError(message, 'AUTHENTICATION_FAILED');
+      throw new ServiceNowError(`OAuth authentication error: ${error instanceof Error ? error.message : 'Unknown error'} — ${diagnosis.remedy}`,
+        diagnosis.code);
     } finally {
       clearTimeout(timeout);
     }
@@ -339,37 +356,41 @@ export class ServiceNowClient {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       let retryAfterMs: number | undefined; // set from a 429/503 Retry-After header
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
-
         const extraHeaders: Record<string, string> = {};
         const impersonateHeader = this.getImpersonateHeader();
         if (impersonateHeader) {
           extraHeaders['X-Sn-Impersonate'] = impersonateHeader;
         }
 
-        const response = await snFetch(url, {
-          ...options,
-          signal: controller.signal,
-          headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-            'Authorization': this.getAuthHeader(),
-            ...extraHeaders,
-            ...options.headers,
-          },
-        });
-
-        clearTimeout(timeout);
+        // ARC-09-C322 — one limit for the whole answer, its body too: an instance that sends its headers and then nothing is silent as well.
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+        let response: Awaited<ReturnType<typeof snFetch>>;
+        let body = '';
+        try {
+          response = await snFetch(url, {
+            ...options,
+            signal: controller.signal,
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': this.getAuthHeader(),
+              ...extraHeaders,
+              ...options.headers,
+            },
+          });
+          if (response.status !== 204) body = await response.text();
+        } finally {
+          clearTimeout(timeout);
+        }
 
         // Handle HTTP errors
         if (!response.ok) {
-          const errorText = await response.text();
           let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
           let errorDetail: string | undefined;
 
           try {
-            const errorJson = JSON.parse(errorText);
+            const errorJson = JSON.parse(body);
             if (errorJson.error?.message) {
               errorMessage = errorJson.error.message;
             }
@@ -379,8 +400,8 @@ export class ServiceNowClient {
             }
           } catch {
             // Not JSON (a gateway's page, say): its own text, shortened, after the status line.
-            const body = errorText.replace(/\s+/g, ' ').trim();
-            if (body) errorMessage = `${errorMessage}: ${body.slice(0, NON_JSON_BODY_SHOWN)}`;
+            const text = body.replace(/\s+/g, ' ').trim();
+            if (text) errorMessage = `${errorMessage}: ${text.slice(0, NON_JSON_BODY_SHOWN)}`;
           }
           // ARC-09-C176 — the detail is where a refusal says what refused it (an ACL, a Business Rule, a
           // scope), so it is part of the message the caller reads, not only of `details`.
@@ -423,10 +444,10 @@ export class ServiceNowClient {
         // whose second DELETE then 404s — making a successful delete report NOT_FOUND.
         // ARC-09-C125: a caller that needs a header of a successful answer (X-Total-Count) reads it here.
         onResponse?.(response);
-        if (response.status === 204) return undefined as T;
-        const body = await response.text();
         if (!body) return undefined as T;
-        try { return JSON.parse(body) as T; } catch { return body as unknown as T; }
+        try { return JSON.parse(body) as T; } catch { /* a page, or a text that its caller expects */ }
+        if (isWebPage(response.headers?.get?.('content-type'), body)) throw webPageError(response.status, this.baseUrl, options.method);
+        return body as unknown as T;
 
       } catch (error) {
         lastError = error instanceof Error ? error : new Error('Unknown error');
@@ -463,12 +484,14 @@ export class ServiceNowClient {
     // reach for first (their credentials) is the one that is fine.
     if (lastError) {
       const cause = (lastError as Error & { cause?: Error }).cause;
-      if (cause) {
+      // ARC-09-C322 — an abort is this client's own limit and carries no cause: the instance took the connection and did not answer. It ended as an
+      // error without a name.
+      if (cause || isAbort(lastError)) {
         // The host is passed, so the server-facing message names the instance the request was
         // for rather than the registry's `<host>` placeholder.
         const diagnosis = classifyNetworkError(lastError, process.env, { host: hostOfUrl(this.baseUrl) });
         throw new ServiceNowError(
-          `Failed to query records: ${cause.message} — ${diagnosis.remedy}`,
+          `Failed to query records: ${(cause ?? lastError).message} — ${diagnosis.remedy}`,
           diagnosis.code,
         );
       }

@@ -129,8 +129,8 @@ test('the sentence for a refused or silent instance names the instance, and no o
   const spell = spellings();
   const remedy = (code, label = 'pdi') => runner.applyContractRemedy({ id: 'SV-04', status: 'warn', detail: 'x', code, data: { label } }, contract, spell).remedy;
 
-  for (const code of ['CONNECTION_REFUSED', 'CONNECTION_TIMEOUT']) {
-    assert.match(remedy(code), /`pdi`/, code);
+  for (const code of ['CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE']) {
+    assert.match(remedy(code) ?? '', /`pdi`/, code);
     assert.doesNotMatch(remedy(code), /<host>/, code);
     // The registry's own words stay: they are in a rule that every session loads.
     const entry = contract.errorCodes.find((e) => e.code === code);

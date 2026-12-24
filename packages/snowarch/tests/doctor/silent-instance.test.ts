@@ -7,7 +7,7 @@
  * package needs longer than that for a start and one unanswered request, and an instance that is silent is a warning, not a broken installation. Two things
  * are held here, against the real client with the network and the programs replaced:
  *
- *   - what SV-04 says of an instance: silence is `CONNECTION_TIMEOUT`, and nothing else is;
+ *   - what SV-04 says of an instance: silence is `CONNECTION_TIMEOUT`, a web page is `INSTANCE_SENT_WEB_PAGE`, and nothing else is either;
  *   - what the engine's last stop is made of: each part of `SERVER_PARTS_MS` is measured, not repeated.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ import { trackTempDir } from '../helpers/server-child.js';
 interface Program { file: string; args: string[]; timeout: number | undefined }
 const net = vi.hoisted(() => ({
   calls: [] as string[],
-  answer: (() => new Promise(() => {})) as (url: string) => Promise<unknown>,
+  answer: (() => new Promise(() => {})) as (url: string, signal?: AbortSignal | null) => Promise<unknown>,
 }));
 const programs = vi.hoisted(() => ({ calls: [] as Program[], run: (() => ({ status: 1 })) as (p: Program) => Record<string, unknown> }));
 
@@ -36,7 +36,7 @@ vi.mock('../../src/servicenow/http.js', () => ({
   snFetch: (url: string | URL, init: RequestInit = {}) => new Promise((resolve, reject) => {
     net.calls.push(String(url));
     init.signal?.addEventListener('abort', () => reject(init.signal!.reason));
-    net.answer(String(url)).then(resolve, reject);
+    net.answer(String(url), init.signal).then(resolve, reject);
   }),
   resetHttpDispatcher: () => {},
   proxyConfigured: () => false,
@@ -55,6 +55,17 @@ const ok = (body: unknown) => ({ ok: true, status: 200, statusText: 'OK', header
 const refused = (status: number, message: string) => ({
   ok: false, status, statusText: message, headers: new Headers(), text: async () => JSON.stringify({ error: { message } }),
 });
+/** A page for a browser with the status of a success, as an instance that is asleep sends one (intelligent-experiences/troubleshoot-arc.md). */
+const PAGE = '<!DOCTYPE html>\n<html><head><title>Instance</title></head><body>Your instance is currently offline</body></html>';
+const page = () => ({
+  ok: true, status: 200, statusText: 'OK', headers: new Headers({ 'content-type': 'text/html;charset=UTF-8' }),
+  text: async () => PAGE, json: async () => JSON.parse(PAGE),
+});
+/** Headers at once, and a body that never comes: reading it ends when the client gives up. */
+const stalled = (signal?: AbortSignal | null) => {
+  const body = () => new Promise<never>((_, reject) => { signal?.addEventListener('abort', () => reject(signal.reason)); });
+  return { ok: true, status: 200, statusText: 'OK', headers: new Headers(), text: body, json: body };
+};
 /** What `fetch` throws: a `TypeError` with the system's reason one level down. */
 const unreachable = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`${code} the host`), { code }) });
 const records = (url: string) => ok(url.includes('oauth_token.do') ? { access_token: 'a-token', expires_in: 1800 } : { result: [{ sys_id: '0'.repeat(32) }] });
@@ -129,6 +140,28 @@ describe('ARC-09-C322 — what SV-04 says of an instance', () => {
       expect(net.calls).toHaveLength(1);
     });
 
+    it(`headers without a body are silence as well (${name})`, async () => {
+      configure({ pdi: entry('dev12345', { auth }) });
+      net.answer = async (_url, signal) => stalled(signal);
+      const r = await probe();
+      expect({ status: r.status, code: r.code, auth: r.data?.auth }).toEqual({ status: 'warn', code: 'CONNECTION_TIMEOUT', auth: 'unreachable' });
+    });
+
+    it(`with a proxy, silence may be the proxy's (${name})`, async () => {
+      process.env.HTTPS_PROXY = 'http://proxy.example:8080';
+      configure({ pdi: entry('dev12345', { auth }) });
+      const r = await probe();
+      expect({ status: r.status, code: r.code, auth: r.data?.auth }).toEqual({ status: 'warn', code: 'PROXY_UNREACHABLE', auth: 'unreachable' });
+    });
+
+    it(`a web page in place of an answer is an instance that is not there yet, after one request (${name})`, async () => {
+      configure({ pdi: entry('dev12345', { auth }) });
+      net.answer = async () => page();
+      const r = await probe();
+      expect({ status: r.status, code: r.code, auth: r.data?.auth }).toEqual({ status: 'warn', code: 'INSTANCE_SENT_WEB_PAGE', auth: 'unreachable' });
+      expect(net.calls).toHaveLength(1);
+    });
+
     for (const [what, answer, code] of [
       ['a refused connection', () => Promise.reject(unreachable('ECONNREFUSED')), 'CONNECTION_REFUSED'],
       ['a name that does not resolve', () => Promise.reject(unreachable('ENOTFOUND')), 'DNS_FAILURE'],
@@ -150,6 +183,27 @@ describe('ARC-09-C322 — what SV-04 says of an instance', () => {
       const r = await probe();
       expect({ status: r.status, code: r.code }).toEqual({ status: 'fail', code: 'AUTHENTICATION_FAILED' });
     }
+  });
+
+  it('OAuth: only 400, 401 and 403 refuse the sign-in; any other status is a warning with that status', async () => {
+    configure({ pdi: entry('dev12345', { auth: oauth }) });
+    const seen: Record<number, unknown> = {};
+    for (const status of [400, 401, 403, 404, 429, 500, 502, 503]) {
+      net.answer = async () => refused(status, `Status ${status}`);
+      const r = await probe();
+      seen[status] = [r.status, r.code, r.detail];
+    }
+    const no = ['fail', 'AUTHENTICATION_FAILED', 'pdi: auth auth failed'];
+    const other = (status: number, code = 'REQUEST_FAILED') => ['warn', code, `pdi: auth error (the instance answered ${status})`];
+    expect(seen).toEqual({
+      400: no, 401: no, 403: no, 404: other(404), 429: other(429, 'RATE_LIMITED'), 500: other(500), 502: other(502), 503: other(503, 'RATE_LIMITED'),
+    });
+  });
+
+  it('OAuth: a failure of the network without a name of its own is not a refused sign-in', async () => {
+    configure({ pdi: entry('dev12345', { auth: oauth }) });
+    net.answer = () => Promise.reject(unreachable('ECONNRESET'));
+    expect(await probe()).toMatchObject({ status: 'warn', code: 'NETWORK_ERROR', data: { auth: 'unreachable' } });
   });
 
   it('a missing role, an HTTP error and one capability that failed are warnings of their own, never silence', async () => {
