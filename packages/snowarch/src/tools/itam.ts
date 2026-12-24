@@ -12,6 +12,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function itamToolManifest(): ToolDefinition[] {
@@ -194,7 +195,7 @@ export async function dispatchItamAction(
         limit: args.limit || 25,
         fields: 'sys_id,display_name,asset_tag,serial_number,install_status,assigned_to,location,cost,purchase_date,sys_updated_on',
       });
-      return { count: resp.count, assets: resp.records };
+      return listAnswer(resp, 'assets');
     }
 
     case 'snow_itam_asset_read': {
@@ -237,7 +238,7 @@ export async function dispatchItamAction(
         limit: args.limit || 25,
         fields: 'sys_id,display_name,license_count,license_available,license_inuse,cost,product,vendor,expiry_date,sys_updated_on',
       });
-      return { count: resp.count, licenses: resp.records };
+      return listAnswer(resp, 'licenses');
     }
 
     case 'snow_itam_license_compliance_read': {
@@ -257,7 +258,7 @@ export async function dispatchItamAction(
         compliance: Number(r.license_inuse) <= Number(r.license_count) ? 'compliant' : 'over-licensed',
         expires: r.expiry_date,
       }));
-      return { count: resp.count, compliance_report: summary };
+      return listAnswer({ ...resp, records: summary }, 'compliance_report');
     }
 
     case 'snow_itam_asset_contracts_index': {
@@ -269,7 +270,7 @@ export async function dispatchItamAction(
         limit: args.limit || 25,
         fields: 'sys_id,number,short_description,vendor,start_date,end_date,cost,active,sys_updated_on',
       });
-      return { count: resp.count, contracts: resp.records };
+      return listAnswer(resp, 'contracts');
     }
 
     case 'snow_itam_asset_lifecycle_track': {
@@ -324,13 +325,12 @@ export async function dispatchItamAction(
       });
       const underutilized = recommendations.filter((r: any) => r.recommendation.startsWith('underutilized'));
       const overAllocated = recommendations.filter((r: any) => r.recommendation.startsWith('over-allocated'));
-      return {
+      return listAnswer({ ...resp, records: recommendations }, 'recommendations', {
         total_licenses: resp.count,
         threshold_pct: threshold,
         underutilized_count: underutilized.length,
         over_allocated_count: overAllocated.length,
-        recommendations,
-      };
+      });
     }
 
     default:

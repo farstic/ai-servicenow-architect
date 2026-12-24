@@ -19,6 +19,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { cliSpelling } from '../cli/tty.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 
 export function updateSetToolManifest(): ToolDefinition[] {
   return [
@@ -208,6 +209,7 @@ export async function dispatchUpdateSetAction(
         preference_sys_id: pref ? String(pref.sys_id) : null,
         in_progress_update_sets: inProgress.records,
         in_progress_count: inProgress.count,
+        in_progress_read: pageOf(inProgress),
       };
     }
 
@@ -221,7 +223,7 @@ export async function dispatchUpdateSetAction(
         limit: args.limit || 25,
         fields: 'sys_id,name,state,description,release,sys_updated_on,sys_updated_by',
       });
-      return { count: resp.count, update_sets: resp.records };
+      return listAnswer(resp, 'update_sets');
     }
 
     case 'snow_us_update_set_add': {
@@ -263,17 +265,14 @@ export async function dispatchUpdateSetAction(
         fields: 'sys_id,name,type,action,payload,sys_updated_on',
       });
       const updateSet = await client.getRecord('sys_update_set', args.sys_id);
-      return {
-        update_set: updateSet,
-        change_count: resp.count,
-        changes: resp.records.map((r: any) => ({
-          sys_id: r.sys_id,
-          name: r.name,
-          type: r.type,
-          action: r.action,
-          updated: r.sys_updated_on,
-        })),
-      };
+      const changes = resp.records.map((r: any) => ({
+        sys_id: r.sys_id,
+        name: r.name,
+        type: r.type,
+        action: r.action,
+        updated: r.sys_updated_on,
+      }));
+      return listAnswer({ ...resp, records: changes }, 'changes', { update_set: updateSet, change_count: resp.count });
     }
 
     case 'snow_us_update_set_export': {
@@ -288,13 +287,13 @@ export async function dispatchUpdateSetAction(
         limit: 500,
         fields: 'sys_id,name,type,action,payload',
       });
-      return {
+      const changes = xmlRecords.records.map((r: any) => ({ name: r.name, type: r.type, action: r.action }));
+      return listAnswer({ ...xmlRecords, records: changes }, 'changes_summary', {
         update_set_name: (updateSet as any).name,
         sys_id: args.sys_id,
         change_count: xmlRecords.count,
         note: 'Use the ServiceNow Update Set XML Export UI (/sys_update_set.do) to download the actual XML file for import into another instance.',
-        changes_summary: xmlRecords.records.map((r: any) => ({ name: r.name, type: r.type, action: r.action })),
-      };
+      });
     }
 
     case 'snow_us_capture_target_set': {

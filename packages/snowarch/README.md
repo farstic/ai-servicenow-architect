@@ -438,9 +438,27 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 
 A tool result is capped so one call cannot flood a conversation: the client's
 `_meta["anthropic/maxResultSizeChars"]` if it sends one, else `SNOW_MAX_RESULT_CHARS`, else 100,000
-characters. A records-shaped result drops whole records from the end and gains
-`{ "truncated": true, "returned": …, "total_fetched": …, "hint": … }`; anything else is cut with a
-marker. A result under the cap is untouched and gains **no** `truncated` key.
+characters. A result with a list drops whole records from the end of its longest one and gains
+`{ "truncated": true, "returned": …, "total_fetched": …, "hint": … }`; its `count`, `next_offset` and
+`summary` are then those of the records that are left. Anything else is cut with a marker. A result
+under the cap is untouched.
+
+## Lists
+
+Every list says how many there are, not only how many came:
+
+| Key | What it says |
+|---|---|
+| `count` | the rows in this answer |
+| `total` | how many the query matches; `null` when the instance does not say |
+| `truncated` | more match beyond this page; `null` when the instance does not say how many there are |
+| `next_offset` | where the next page begins; absent at the end of the list |
+| `rows_left_out` | fewer rows came than the instance counts, so this account may not read some of them |
+| `read_from` | the table and the encoded query that were sent |
+| `summary` | all of this in one sentence |
+
+To read on, call `snow_core_records_query` with that table and query and with `offset` set to `next_offset`. A figure that a tool
+makes from rows carries the same keys under `rows_read`.
 
 ---
 

@@ -60,7 +60,7 @@ describe('the catalogue does not change when a table is discovered', () => {
     expect(before.filter((n) => n.startsWith('dynamic_'))).toEqual([]);
 
     (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-      .mockResolvedValue({ count: 1, records: [dictRow()] });
+      .mockResolvedValue({ count: 1, total: 1, records: [dictRow()] });
     await dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'incident' });
 
     // Identical, name for name and in order — not merely "the same length".
@@ -89,6 +89,7 @@ describe('dispatchDiscoveryAction', () => {
     // of that criterion is satisfied by the same shape the live half would produce.
     (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
       count: 4,
+      total: 4,
       records: [
         dictRow(),
         dictRow({ element: 'number', column_label: 'Number', max_length: '40', mandatory: 'false' }),
@@ -124,7 +125,7 @@ describe('dispatchDiscoveryAction', () => {
 
   it('nothing in the response mints or names a tool', async () => {
     (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-      .mockResolvedValue({ count: 1, records: [dictRow()] });
+      .mockResolvedValue({ count: 1, total: 1, records: [dictRow()] });
     const r = await dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'incident' });
     expect(JSON.stringify(r)).not.toContain('dynamic_');
     expect(r.available_tools).toBeUndefined();
@@ -134,7 +135,7 @@ describe('dispatchDiscoveryAction', () => {
 
   it('a second call is served from cache without touching the instance', async () => {
     (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-      .mockResolvedValue({ count: 1, records: [dictRow()] });
+      .mockResolvedValue({ count: 1, total: 1, records: [dictRow()] });
     const first = await dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'incident' });
     (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockClear();
 

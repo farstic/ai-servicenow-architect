@@ -26,6 +26,7 @@ import type { ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { assertMandatory } from '../servicenow/stored-values.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
+import { pageOf } from '../utils/list-page.js';
 import { plain, write, type Progress } from './atf-author.js';
 import type { ToolDefinition } from './types.js';
 
@@ -427,9 +428,10 @@ async function indexAgents(client: ServiceNowClient, args: Row): Promise<Row> {
   const activeOf = new Map(configs.map((c) => [plain(c.agent), plain(c.active)]));
   let agents = resp.records.map((r) => ({ ...r, active: activeOf.get(plain(r.sys_id)) ?? 'unknown' }));
   if (args.active !== undefined) agents = agents.filter((a) => a.active === String(args.active));
-  return {
-    count: agents.length, total: resp.total ?? null, truncated: resp.count >= limit, agents,
-  };
+  const page = pageOf(resp);
+  // The filter is applied to the rows that were read, so the page keeps its own number in the sentence.
+  const summary = args.active === undefined ? page.summary : `${agents.length} of the rows read have active=${args.active}. ${page.summary}`;
+  return { ...page, count: agents.length, summary, agents };
 }
 
 async function readAgent(client: ServiceNowClient, args: Row): Promise<Row> {
@@ -438,18 +440,20 @@ async function readAgent(client: ServiceNowClient, args: Row): Promise<Row> {
   const agent = await client.getRecord(AGENT, sysId);
   if (!plain(agent?.sys_id)) throw new ServiceNowError(`${sysId} is not a ${AGENT} record on this instance`, 'NOT_FOUND');
   const config = await first(client, CONFIG, `agent=${sysId}`);
-  const versions = (await client.queryRecords({ table: VERSION, query: `target_id=${sysId}`, limit: 20,
-    fields: 'sys_id,version_name,version_number,state,active,sys_created_on' })).records;
-  const links = (await client.queryRecords({ table: LINK, query: `agent=${sysId}`, limit: 50,
-    fields: 'sys_id,name,tool,execution_mode,active,display_output' })).records;
+  const versions = await client.queryRecords({ table: VERSION, query: `target_id=${sysId}`, limit: 20,
+    fields: 'sys_id,version_name,version_number,state,active,sys_created_on' });
+  const linked = await client.queryRecords({ table: LINK, query: `agent=${sysId}`, limit: 50,
+    fields: 'sys_id,name,tool,execution_mode,active,display_output' });
+  const links = linked.records;
   const toolIds = [...new Set(links.map((l) => plain(l.tool)).filter((v): v is string => Boolean(v)))];
   const tools = toolIds.length === 0 ? [] : (await client.queryRecords({ table: TOOL, query: `sys_idIN${toolIds.join(',')}`,
     fields: 'sys_id,name,type,target_document_table', limit: toolIds.length })).records;
   const toolOf = new Map(tools.map((t) => [plain(t.sys_id), t]));
   const route = agentRoute(sysId);
   return {
-    agent, config, active: config ? (plain(config.active) ?? 'unknown') : 'unknown', versions,
-    tool_links: links.map((l) => ({ ...l, tool_record: toolOf.get(plain(l.tool)) ?? null })),
+    agent, config, active: config ? (plain(config.active) ?? 'unknown') : 'unknown',
+    versions_read: pageOf(versions), versions: versions.records,
+    tool_links_read: pageOf(linked), tool_links: links.map((l) => ({ ...l, tool_record: toolOf.get(plain(l.tool)) ?? null })),
     access_rules: accessNotRead(route), studio_route: route, studio_route_note: ROUTE_NOTE,
   };
 }

@@ -66,7 +66,7 @@ describe('ARC-09-C229 — snow_cat_active_slas_index asks for the Task SLAs stil
     answer([SLA]);
     const r = await tool('snow_cat_active_slas_index', {});
     expect(lastRequest()).toEqual({ table: 'task_sla', query: 'stageINin_progress,paused' });
-    expect(r).toEqual({ count: 1, slas: [SLA] });
+    expect(r).toMatchObject({ count: 1, slas: [SLA] });
   });
 
   it('a caller\'s filter goes in front of the stages, joined with ^', async () => {

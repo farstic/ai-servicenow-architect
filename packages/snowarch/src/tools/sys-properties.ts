@@ -12,6 +12,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function sysPropertiesToolManifest(): ToolDefinition[] {
@@ -253,7 +254,7 @@ export async function dispatchSysPropertiesAction(
         limit: args.limit || 50,
         fields: 'sys_id,name,value,description,type,category,sys_updated_on',
       });
-      return { count: resp.count, properties: resp.records };
+      return listAnswer(resp, 'properties');
     }
 
     case 'snow_cfg_system_property_remove': {
@@ -275,7 +276,7 @@ export async function dispatchSysPropertiesAction(
         limit: args.limit || 20,
         fields: 'sys_id,name,value,description,type,category',
       });
-      return { count: resp.count, results: resp.records };
+      return listAnswer(resp, 'results');
     }
 
     case 'snow_cfg_get_properties_bulk': {
@@ -295,7 +296,7 @@ export async function dispatchSysPropertiesAction(
       }
       // Mark requested names that were not found
       const notFound = args.names.filter((n: string) => !(n in result));
-      return { properties: result, not_found: notFound, found_count: resp.count };
+      return { properties: result, not_found: notFound, found_count: resp.count, rows_read: pageOf(resp) };
     }
 
     case 'snow_cfg_set_properties_bulk': {
@@ -332,7 +333,7 @@ export async function dispatchSysPropertiesAction(
       for (const rec of resp.records) {
         exported[String(rec.name)] = String(rec.value ?? '');
       }
-      return { count: resp.count, properties: exported };
+      return { ...pageOf(resp), properties: exported };
     }
 
     case 'snow_cfg_properties_import': {
@@ -382,7 +383,7 @@ export async function dispatchSysPropertiesAction(
       const categories = Object.entries(counts)
         .sort((a, b) => b[1] - a[1])
         .map(([category, count]) => ({ category, count }));
-      return { total_categories: categories.length, categories };
+      return { total_categories: categories.length, rows_read: pageOf(resp), categories };
     }
 
     case 'snow_cfg_property_history_read': {
@@ -393,7 +394,7 @@ export async function dispatchSysPropertiesAction(
         limit: args.limit || 20,
         fields: 'sys_created_on,sys_created_by,oldvalue,newvalue,reason',
       });
-      return { name: args.name, count: resp.count, history: resp.records };
+      return listAnswer(resp, 'history', { name: args.name });
     }
 
     default:

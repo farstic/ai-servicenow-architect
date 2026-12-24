@@ -7,6 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function changeToolManifest(): ToolDefinition[] {
@@ -181,7 +182,7 @@ export async function dispatchChangeAction(
       let query = args.query || '';
       if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
       const resp = await client.queryRecords({ table: 'change_request', query: query || undefined, limit: args.limit || 10 });
-      return { count: resp.count, records: resp.records };
+      return listAnswer(resp, 'records');
     }
     case 'snow_chg_change_for_approval_submit': {
       requireWrite();

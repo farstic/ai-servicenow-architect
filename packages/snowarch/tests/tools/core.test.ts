@@ -46,7 +46,7 @@ describe('dispatchCoreAction – query_records', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('returns records with summary', async () => {
-    (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 2, records: [{ sys_id: 'a' }, { sys_id: 'b' }] });
+    (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 2, summary: 'Found 2 record(s) in "incident"', records: [{ sys_id: 'a' }, { sys_id: 'b' }] });
     const result = await dispatchCoreAction(mockClient, 'snow_core_records_query', { table: 'incident' });
     expect(result.count).toBe(2);
     expect(result.summary).toContain('2 record');

@@ -13,6 +13,7 @@ import type {
 import { ServiceNowError } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
+import { describePage, listAnswer } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { classifyNetworkError } from './net-errors.js';
 
@@ -587,12 +588,11 @@ export class ServiceNowClient {
         url, {}, params.retries, (r) => { totalHeader = r.headers?.get?.('x-total-count') ?? null; });
       const total = totalHeader !== null && /^\d+$/.test(String(totalHeader).trim()) ? Number(totalHeader) : null;
 
+      // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
       return {
-        count: response.result.length,
+        ...describePage({ count: response.result.length, total, limit, offset: params.offset ?? 0, table: params.table,
+          query: queryParams.get('sysparm_query') }),
         records: response.result,
-        limit,
-        offset: params.offset ?? 0,
-        total,
       };
     } catch (error) {
       if (error instanceof ServiceNowError) {
@@ -606,46 +606,13 @@ export class ServiceNowClient {
   }
 
   /**
-   * Get table schema/structure
+   * Get table schema/structure: the names that one record of the table carries, a reference by its value.
    */
   async getTableSchema(tableName: string): Promise<any> {
-    await this.authenticate();
-
-    const url = `${this.baseUrl}/api/now/table/${tableName}?sysparm_exclude_reference_link=true&sysparm_limit=1`;
-
     logger.info(`Getting schema for table: ${tableName}`);
-
-    try {
-      // Get table structure by querying with limit=1
-      const response = await this.request<ServiceNowApiResponse<any[]>>(url);
-
-      // Extract field names and types from the result
-      if (response.result && response.result.length > 0) {
-        const sample = response.result[0];
-        const columns = Object.keys(sample).map(key => ({
-          element: key,
-          value_sample: sample[key],
-        }));
-
-        return {
-          table: tableName,
-          columns,
-        };
-      }
-
-      return {
-        table: tableName,
-        columns: [],
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to get table schema: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    const { records: [sample = {}] } = await this.queryRecords({ table: tableName, limit: 1 });
+    const plain = (value: unknown): unknown => (value !== null && typeof value === 'object' && 'value' in value ? value.value : value);
+    return { table: tableName, columns: Object.entries(sample).map(([element, value]) => ({ element, value_sample: plain(value) })) };
   }
 
   /**
@@ -713,104 +680,41 @@ export class ServiceNowClient {
     }
   }
 
+  /** The one record that a user or a group is found by. */
+  private async findOne(table: string, query: string, notFound: string): Promise<ServiceNowRecord> {
+    const { records: [record] } = await this.queryRecords({ table, query, limit: 1 });
+    if (!record) throw new ServiceNowError(notFound, 'NOT_FOUND');
+    return record;
+  }
+
   /**
    * Get user details by email or username
    */
   async getUser(userIdentifier: string): Promise<ServiceNowRecord> {
-    await this.authenticate();
-
     // Try user_name, email, or sys_id
     if (/^[0-9a-f]{32}$/i.test(userIdentifier)) {
       return await this.getRecord('sys_user', userIdentifier);
     }
-    const query = `user_name=${userIdentifier}^ORemail=${userIdentifier}`;
-    const url = `${this.baseUrl}/api/now/table/sys_user?sysparm_query=${query}&sysparm_limit=1`;
-
     logger.info(`Looking up user: ${userIdentifier}`);
-
-    try {
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(url);
-
-      if (response.result.length === 0) {
-        throw new ServiceNowError(`User not found: ${userIdentifier}`, 'NOT_FOUND');
-      }
-
-      return response.result[0];
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to get user: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    return this.findOne('sys_user', `user_name=${userIdentifier}^ORemail=${userIdentifier}`, `User not found: ${userIdentifier}`);
   }
 
   /**
    * Get group details by name or sys_id
    */
   async getGroup(groupIdentifier: string): Promise<ServiceNowRecord> {
-    await this.authenticate();
-
     // Check if it's a sys_id (32 hex chars) or name
     const isSysId = /^[0-9a-f]{32}$/i.test(groupIdentifier);
-    const query = isSysId ? `sys_id=${groupIdentifier}` : `name=${groupIdentifier}`;
-    const url = `${this.baseUrl}/api/now/table/sys_user_group?sysparm_query=${query}&sysparm_limit=1`;
-
     logger.info(`Looking up group: ${groupIdentifier}`);
-
-    try {
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(url);
-
-      if (response.result.length === 0) {
-        throw new ServiceNowError(`Group not found: ${groupIdentifier}`, 'NOT_FOUND');
-      }
-
-      return response.result[0];
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to get group: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    return this.findOne('sys_user_group', `${isSysId ? 'sys_id' : 'name'}=${groupIdentifier}`, `Group not found: ${groupIdentifier}`);
   }
 
   /**
    * Search CMDB configuration items
    */
   async searchCmdbCi(query?: string, limit: number = 10): Promise<QueryRecordsResponse> {
-    await this.authenticate();
-
-    const queryParams = new URLSearchParams();
-    if (query) {
-      queryParams.set('sysparm_query', query);
-    }
-    queryParams.set('sysparm_limit', Math.min(limit, 100).toString());
-
-    const url = `${this.baseUrl}/api/now/table/cmdb_ci?${queryParams.toString()}`;
-
     logger.info('Searching CMDB CIs');
-
-    try {
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(url);
-
-      return {
-        count: response.result.length,
-        records: response.result,
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to search CMDB CIs: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    return this.queryRecords({ table: 'cmdb_ci', query, limit: Math.min(limit, 100) });
   }
 
   /**
@@ -820,212 +724,81 @@ export class ServiceNowClient {
     return this.getRecord('cmdb_ci', ciSysId, fields);
   }
 
+  // ARC-09-C329: these four lists were asked for without a limit, so the instance sent up to 10,000 rows
+  // (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_limit) and nothing said that there were more. A page of theirs is as
+  // large as a page can be, and names the next one.
+
   /**
    * List relationships for a CI
    */
   async listRelationships(ciSysId: string): Promise<any> {
-    await this.authenticate();
-
-    const query = `parent=${ciSysId}^ORchild=${ciSysId}`;
-    const url = `${this.baseUrl}/api/now/table/cmdb_rel_ci?sysparm_query=${query}`;
-
     logger.info(`Listing relationships for CI: ${ciSysId}`);
-
-    try {
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(url);
-
-      return {
-        count: response.result.length,
-        relationships: response.result,
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to list relationships: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    return listAnswer(await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${ciSysId}^ORchild=${ciSysId}`, limit: MAX_PAGE }),
+      'relationships');
   }
 
   /**
    * List discovery schedules
    */
   async listDiscoverySchedules(activeOnly: boolean = false): Promise<any> {
-    await this.authenticate();
-
-    const query = activeOnly ? 'active=true' : '';
-    const url = `${this.baseUrl}/api/now/table/discovery_schedule${query ? '?sysparm_query=' + query : ''}`;
-
     logger.info('Listing discovery schedules');
-
-    try {
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(url);
-
-      return {
-        count: response.result.length,
-        schedules: response.result,
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to list discovery schedules: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    return listAnswer(await this.queryRecords({ table: 'discovery_schedule', query: activeOnly ? 'active=true' : undefined, limit: MAX_PAGE }),
+      'schedules');
   }
 
   /**
    * List MID servers
    */
   async listMidServers(activeOnly: boolean = false): Promise<any> {
-    await this.authenticate();
-
-    const query = activeOnly ? 'status=Up' : '';
-    const url = `${this.baseUrl}/api/now/table/ecc_agent${query ? '?sysparm_query=' + query : ''}`;
-
     logger.info('Listing MID servers');
-
-    try {
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(url);
-
-      return {
-        count: response.result.length,
-        mid_servers: response.result,
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to list MID servers: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    return listAnswer(await this.queryRecords({ table: 'ecc_agent', query: activeOnly ? 'status=Up' : undefined, limit: MAX_PAGE }),
+      'mid_servers');
   }
 
   /**
    * List active events
    */
   async listActiveEvents(query?: string, limit: number = 10): Promise<QueryRecordsResponse> {
-    await this.authenticate();
-
-    const queryParams = new URLSearchParams();
-    if (query) {
-      queryParams.set('sysparm_query', query);
-    }
-    queryParams.set('sysparm_limit', limit.toString());
-
-    const url = `${this.baseUrl}/api/now/table/em_event?${queryParams.toString()}`;
-
     logger.info('Listing active events');
-
-    try {
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(url);
-
-      return {
-        count: response.result.length,
-        records: response.result,
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to list events: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    return this.queryRecords({ table: 'em_event', query, limit });
   }
 
   /**
-   * Get CMDB health dashboard metrics
+   * Get CMDB health dashboard metrics: counts of the instance, never of the rows of a page (ARC-09-C329).
    */
   async cmdbHealthDashboard(): Promise<any> {
-    await this.authenticate();
-
     logger.info('Getting CMDB health metrics');
-
-    try {
-      // Get server metrics
-      const serversUrl = `${this.baseUrl}/api/now/table/cmdb_ci_server?sysparm_fields=sys_id,ip_address,os,serial_number`;
-      const serversResponse = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(serversUrl);
-
-      const servers = serversResponse.result;
-      const serversWithIp = servers.filter(s => s.ip_address).length;
-      const serversWithOs = servers.filter(s => s.os).length;
-      const serversWithSerial = servers.filter(s => s.serial_number).length;
-
-      // Get network device metrics
-      const networkUrl = `${this.baseUrl}/api/now/table/cmdb_ci_network_adapter?sysparm_fields=sys_id,ip_address,mac_address&sysparm_limit=100`;
-      const networkResponse = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(networkUrl);
-
-      const network = networkResponse.result;
-      const networkWithIp = network.filter(n => n.ip_address).length;
-      const networkWithMac = network.filter(n => n.mac_address).length;
-
-      return {
-        server_metrics: {
-          total: servers.length,
-          with_ip: serversWithIp,
-          with_os: serversWithOs,
-          with_serial: serversWithSerial,
-          ip_completeness: servers.length > 0 ? ((serversWithIp / servers.length) * 100).toFixed(2) : '0',
-          os_completeness: servers.length > 0 ? ((serversWithOs / servers.length) * 100).toFixed(2) : '0',
-        },
-        network_metrics: {
-          total: network.length,
-          with_ip: networkWithIp,
-          with_mac: networkWithMac,
-          ip_completeness: network.length > 0 ? ((networkWithIp / network.length) * 100).toFixed(2) : '0',
-          mac_completeness: network.length > 0 ? ((networkWithMac / network.length) * 100).toFixed(2) : '0',
-        },
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to get CMDB health: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    // One after the other, so that a refused sign-in is met once; the counts by field follow together.
+    const servers = await this.countRecords('cmdb_ci_server');
+    const adapters = await this.countRecords('cmdb_ci_network_adapter');
+    const having = async (field: string, table: string, all: number): Promise<number> =>
+      (all === 0 ? 0 : this.countRecords(table, `${field}ISNOTEMPTY`));
+    const [ip, os, serial, adapterIp, mac] = await Promise.all([
+      ...['ip_address', 'os', 'serial_number'].map((field) => having(field, 'cmdb_ci_server', servers)),
+      ...['ip_address', 'mac_address'].map((field) => having(field, 'cmdb_ci_network_adapter', adapters)),
+    ]) as [number, number, number, number, number];
+    const share = (part: number, all: number): string => (all > 0 ? ((part / all) * 100).toFixed(2) : '0');
+    return {
+      server_metrics: {
+        total: servers, with_ip: ip, with_os: os, with_serial: serial,
+        ip_completeness: share(ip, servers), os_completeness: share(os, servers), read_from: { table: 'cmdb_ci_server', query: null },
+      },
+      network_metrics: {
+        total: adapters, with_ip: adapterIp, with_mac: mac,
+        ip_completeness: share(adapterIp, adapters), mac_completeness: share(mac, adapters),
+        read_from: { table: 'cmdb_ci_network_adapter', query: null },
+      },
+    };
   }
 
   /**
    * Get service mapping summary
    */
   async serviceMappingSummary(serviceSysId: string): Promise<any> {
-    await this.authenticate();
-
     logger.info(`Getting service mapping summary for: ${serviceSysId}`);
-
-    try {
-      // Get service details
-      const serviceUrl = `${this.baseUrl}/api/now/table/cmdb_ci_service/${serviceSysId}`;
-      const serviceResponse = await this.request<ServiceNowApiResponse<ServiceNowRecord>>(serviceUrl);
-
-      // Get related CIs
-      const relatedUrl = `${this.baseUrl}/api/now/table/cmdb_rel_ci?sysparm_query=parent=${serviceSysId}^ORchild=${serviceSysId}`;
-      const relatedResponse = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(relatedUrl);
-
-      return {
-        service: serviceResponse.result,
-        related_cis_count: relatedResponse.result.length,
-        related_cis: relatedResponse.result,
-      };
-    } catch (error) {
-      if (error instanceof ServiceNowError) {
-        throw error;
-      }
-      throw new ServiceNowError(
-        `Failed to get service mapping: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'QUERY_FAILED'
-      );
-    }
+    const service = await this.getRecord('cmdb_ci_service', serviceSysId);
+    const related = await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${serviceSysId}^ORchild=${serviceSysId}`, limit: MAX_PAGE });
+    return listAnswer(related, 'related_cis', { service, related_cis_count: related.count });
   }
 
   /**

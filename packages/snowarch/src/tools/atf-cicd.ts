@@ -28,6 +28,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { CicdResult, ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { pageOf } from '../utils/list-page.js';
 
 export const CICD_PAGE = 'vendor/ServiceNowDocs/markdown/api-reference/rest-apis/cicd-api.md';
 const SPOKE_PAGE = 'vendor/ServiceNowDocs/markdown/integrate-applications/integration-hub/cicd-spoke.md';
@@ -295,9 +296,9 @@ const IDS_PER_QUERY = 100;
 /**
  * The tests a suite holds, read from its `sys_atf_test_suite_test` rows (ARC-09-C113), in the order the
  * rows came and each test once. A row counts only when the suite it carries IS this suite — the guard
- * `suitesHolding` has, for the same reason. `capped` says the read stopped at SUITE_ROWS rows.
+ * `suitesHolding` has, for the same reason. `page` says whether the read stopped at SUITE_ROWS rows.
  */
-export async function testsOfSuite(client: ServiceNowClient, suite: string): Promise<{ tests: string[]; capped: boolean }> {
+export async function testsOfSuite(client: ServiceNowClient, suite: string): Promise<{ tests: string[]; page: ReturnType<typeof pageOf> }> {
   const resp = await client.queryRecords({
     table: 'sys_atf_test_suite_test', query: `test_suite=${suite}`, fields: 'test,test_suite', limit: SUITE_ROWS,
   });
@@ -305,7 +306,7 @@ export async function testsOfSuite(client: ServiceNowClient, suite: string): Pro
     .filter((row) => refValue(row.test_suite) === suite)
     .map((row) => refValue(row.test))
     .filter((t): t is string => typeof t === 'string' && t !== '');
-  return { tests: [...new Set(tests)], capped: resp.records.length >= SUITE_ROWS };
+  return { tests: [...new Set(tests)], page: pageOf(resp) };
 }
 
 /**
@@ -319,10 +320,10 @@ export async function testsOfSuite(client: ServiceNowClient, suite: string): Pro
  * nothing; it never falls back to every test.
  */
 export async function listSuiteTests(client: ServiceNowClient, suite: string, activeOnly: boolean, limit: number):
-Promise<{ count: number; tests: ServiceNowRecord[]; summary: string }> {
-  const { tests: ids, capped } = await testsOfSuite(client, suite);
+Promise<{ count: number; suite_tests_read: ReturnType<typeof pageOf>; tests: ServiceNowRecord[]; summary: string }> {
+  const { tests: ids, page } = await testsOfSuite(client, suite);
   if (ids.length === 0) {
-    return { count: 0, tests: [], summary: `Test suite ${suite} holds no tests: no sys_atf_test_suite_test row names it.` };
+    return { count: 0, suite_tests_read: page, tests: [], summary: `Test suite ${suite} holds no tests: no sys_atf_test_suite_test row names it.` };
   }
   const tests: ServiceNowRecord[] = [];
   for (let i = 0; i < ids.length && tests.length < limit; i += IDS_PER_QUERY) {
@@ -333,8 +334,9 @@ Promise<{ count: number; tests: ServiceNowRecord[]; summary: string }> {
   }
   return {
     count: tests.length,
+    suite_tests_read: page,
     tests,
-    summary: `Test suite ${suite} holds ${ids.length} test(s)${capped ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
+    summary: `Test suite ${suite} holds ${ids.length} test(s)${page.truncated ?? page.count >= SUITE_ROWS ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
       + `its sys_atf_test_suite_test rows; ${tests.length} listed${activeOnly ? ', active only' : ''}`
       + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.`,
   };

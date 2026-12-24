@@ -8,6 +8,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 const TABLE_PREFIX = process.env.AGILE_TABLE_PREFIX || 'rm_';
@@ -178,7 +179,7 @@ export async function dispatchAgileAction(
       if (args.sprint) query = `sprint=${args.sprint}`;
       if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
       const resp = await client.queryRecords({ table: storyTable, query: query || undefined, limit: args.limit || 20, fields: 'sys_id,number,short_description,state,story_points,sprint,epic,assigned_to' });
-      return { count: resp.count, stories: resp.records };
+      return listAnswer(resp, 'stories');
     }
     case 'snow_agile_epic_add': {
       requireWrite();
@@ -196,7 +197,7 @@ export async function dispatchAgileAction(
       if (args.project) query = `project=${args.project}`;
       if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
       const resp = await client.queryRecords({ table: epicTable, query: query || undefined, limit: args.limit || 20 });
-      return { count: resp.count, epics: resp.records };
+      return listAnswer(resp, 'epics');
     }
     case 'snow_agile_scrum_task_add': {
       requireWrite();
@@ -217,7 +218,7 @@ export async function dispatchAgileAction(
       if (args.story_sys_id) query = `story=${args.story_sys_id}`;
       if (args.assigned_to) query = query ? `${query}^assigned_to.user_name=${args.assigned_to}` : `assigned_to.user_name=${args.assigned_to}`;
       const resp = await client.queryRecords({ table: scrumTaskTable, query: query || undefined, limit: args.limit || 20 });
-      return { count: resp.count, scrum_tasks: resp.records };
+      return listAnswer(resp, 'scrum_tasks');
     }
     default:
       return null;

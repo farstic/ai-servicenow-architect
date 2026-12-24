@@ -9,6 +9,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
 import { beginStep, type CutValueWarning } from '../servicenow/stored-values.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 interface PlaybookStep {
@@ -406,7 +407,7 @@ export async function dispatchOrchestrationAction(
         limit,
         fields: 'sys_id,name,description,active,sys_updated_on',
       });
-      return { count: resp.count, playbooks: resp.records };
+      return listAnswer(resp, 'playbooks');
     }
 
     default:

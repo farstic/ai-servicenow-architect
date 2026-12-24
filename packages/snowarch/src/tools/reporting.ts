@@ -10,6 +10,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
+import { listAnswer } from '../utils/list-page.js';
 
 /** The groups an aggregate answers with when the caller gives no limit. */
 const DEFAULT_GROUPS = 20;
@@ -318,7 +319,7 @@ export async function dispatchReportingAction(
       if (args.search) query = `nameLIKE${args.search}`;
       if (args.category) query = query ? `${query}^categoryLIKE${args.category}` : `categoryLIKE${args.category}`;
       const resp = await client.queryRecords({ table: 'sys_report', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,title,table,type,category,sys_updated_on,user' });
-      return { count: resp.count, reports: resp.records };
+      return listAnswer(resp, 'reports');
     }
     case 'snow_rpt_report_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
@@ -384,17 +385,17 @@ export async function dispatchReportingAction(
     case 'snow_rpt_report_data_export': {
       if (!args.table) throw new ServiceNowError('table is required', 'INVALID_REQUEST');
       const resp = await client.queryRecords({ table: args.table, query: args.query, fields: args.fields, limit: Math.min(args.limit || 100, 1000) });
-      return { table: args.table, count: resp.count, records: resp.records, exported_at: new Date().toISOString() };
+      return listAnswer(resp, 'records', { table: args.table, exported_at: new Date().toISOString() });
     }
     case 'snow_rpt_sys_log_read': {
       const resp = await client.queryRecords({ table: 'syslog', query: args.query || undefined, limit: args.limit || 20, orderBy: '-sys_created_on' });
-      return { count: resp.count, entries: resp.records };
+      return listAnswer(resp, 'entries');
     }
     case 'snow_rpt_scheduled_jobs_index': {
       let query = args.active !== false ? 'active=true' : '';
       if (args.query) query = query ? `${query}^${args.query}` : args.query;
       const resp = await client.queryRecords({ table: 'sysauto', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
-      return { count: resp.count, jobs: resp.records };
+      return listAnswer(resp, 'jobs');
     }
     case 'snow_rpt_scheduled_job_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
@@ -468,7 +469,7 @@ export async function dispatchReportingAction(
         orderBy: '-sys_created_on',
         fields: 'sys_id,sysauto,status,run_time,error_message,sys_created_on',
       });
-      return { count: resp.count, history: resp.records };
+      return listAnswer(resp, 'history');
     }
     case 'snow_rpt_scheduled_report_add': {
       requireWrite();

@@ -9,6 +9,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function scriptToolManifest(): ToolDefinition[] {
@@ -512,7 +513,7 @@ export async function dispatchScriptAction(
       if (args.active !== undefined) query = `active=${args.active}`;
       if (args.table) query = query ? `${query}^collection=${args.table}` : `collection=${args.table}`;
       const resp = await client.queryRecords({ table: 'sys_script', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,collection,when,active,order,sys_updated_on' });
-      return { count: resp.count, business_rules: resp.records, note: 'ServiceNow supports ES2021 (async/await, ?., ??) in script bodies' };
+      return listAnswer(resp, 'business_rules', { note: 'ServiceNow supports ES2021 (async/await, ?., ??) in script bodies' });
     }
     case 'snow_scr_business_rule_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
@@ -614,7 +615,7 @@ export async function dispatchScriptAction(
       if (args.active !== undefined) query = `active=${args.active}`;
       if (args.query) query = query ? `${query}^${args.query}` : args.query;
       const resp = await client.queryRecords({ table: 'sys_script_include', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,api_name,active,access,sys_updated_on' });
-      return { count: resp.count, script_includes: resp.records };
+      return listAnswer(resp, 'script_includes');
     }
     case 'snow_scr_script_include_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
@@ -643,7 +644,7 @@ export async function dispatchScriptAction(
       if (args.table) query = query ? `${query}^table=${args.table}` : `table=${args.table}`;
       if (args.type) query = query ? `${query}^type=${args.type}` : `type=${args.type}`;
       const resp = await client.queryRecords({ table: 'sys_script_client', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,table,type,active,sys_updated_on' });
-      return { count: resp.count, client_scripts: resp.records };
+      return listAnswer(resp, 'client_scripts');
     }
     case 'snow_scr_client_script_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
@@ -653,7 +654,7 @@ export async function dispatchScriptAction(
       let query = '';
       if (args.state) query = `state=${args.state}`;
       const resp = await client.queryRecords({ table: 'sys_update_set', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,state,description,application,sys_updated_on' });
-      return { count: resp.count, changesets: resp.records, note: 'Latest ReleaseOps provides automated deployment pipelines for changesets' };
+      return listAnswer(resp, 'changesets', { note: 'Latest ReleaseOps provides automated deployment pipelines for changesets' });
     }
     case 'snow_scr_changeset_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
@@ -710,7 +711,7 @@ export async function dispatchScriptAction(
         limit: args.limit || 25,
         fields: 'sys_id,short_description,model_table,active,conditions,sys_updated_on',
       });
-      return { count: resp.count, ui_policies: resp.records };
+      return listAnswer(resp, 'ui_policies');
     }
     case 'snow_scr_ui_policy_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
@@ -743,7 +744,7 @@ export async function dispatchScriptAction(
         limit: args.limit || 25,
         fields: 'sys_id,name,table,action_type,active,form_button,list_button,sys_updated_on',
       });
-      return { count: resp.count, ui_actions: resp.records };
+      return listAnswer(resp, 'ui_actions');
     }
     case 'snow_scr_ui_action_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
@@ -785,7 +786,7 @@ export async function dispatchScriptAction(
         limit: args.limit || 25,
         fields: 'sys_id,name,type,operation,active,admin_overrides,sys_updated_on',
       });
-      return { count: resp.count, acls: resp.records };
+      return listAnswer(resp, 'acls');
     }
     case 'snow_scr_acl_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');

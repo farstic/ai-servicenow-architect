@@ -7,6 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function userToolManifest(): ToolDefinition[] {
@@ -142,7 +143,7 @@ export async function dispatchUserAction(
   switch (name) {
     case 'snow_usr_users_index': {
       const resp = await client.queryRecords({ table: 'sys_user', query: args.query || 'active=true', limit: args.limit || 20, fields: 'sys_id,user_name,email,first_name,last_name,title,department,active' });
-      return { count: resp.count, users: resp.records };
+      return listAnswer(resp, 'users');
     }
     case 'snow_usr_user_add': {
       requireWrite();
@@ -159,7 +160,7 @@ export async function dispatchUserAction(
     }
     case 'snow_usr_groups_index': {
       const resp = await client.queryRecords({ table: 'sys_user_group', query: args.query || 'active=true', limit: args.limit || 20, fields: 'sys_id,name,description,manager,active' });
-      return { count: resp.count, groups: resp.records };
+      return listAnswer(resp, 'groups');
     }
     case 'snow_usr_group_add': {
       requireWrite();

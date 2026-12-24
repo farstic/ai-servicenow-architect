@@ -121,12 +121,17 @@ async function tableChain(client: ServiceNowClient, table: string): Promise<Chai
   return { tables, problem: `the hierarchy is deeper than ${MAX_DEPTH} levels` };
 }
 
-/** Every dictionary row of the chain, page by page, in a stable order so an offset cannot skip or repeat. */
-async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promise<{ rows: Array<Record<string, any>>; capped: boolean }> {
+/**
+ * Every dictionary row of the chain, page by page, in a stable order so an offset cannot skip or repeat, and what is missing when it
+ * is not every one. ARC-09-C329: a short page was taken for the last one, but the instance applies the limit before its access rules
+ * (`markdown/api-reference/rest-apis/c_TableAPI.md:276`), so a page with one hidden column ended the walk. The end is where the
+ * instance's own total is; without a total it is the first empty page.
+ */
+async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promise<{ rows: Array<Record<string, any>>; gap?: string }> {
   const where = tables.length === 1 ? `name=${tables[0]}` : `nameIN${tables.join(',')}`;
   const rows: Array<Record<string, any>> = [];
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await client.queryRecords({
+    const { records, total } = await client.queryRecords({
       table: 'sys_dictionary',
       query: `${where}^elementISNOTEMPTY^internal_type!=collection`,
       fields: 'name,element,internal_type,column_label,max_length,mandatory,reference,read_only,default_value',
@@ -134,10 +139,15 @@ async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promi
       offset: page * PAGE,
       orderBy: 'element,name',
     });
-    rows.push(...(res.records as Array<Record<string, any>>));
-    if (res.records.length < PAGE) return { rows, capped: false };
+    rows.push(...(records as Array<Record<string, any>>));
+    if (typeof total !== 'number') {
+      if (records.length === 0) return { rows };
+    } else if ((page + 1) * PAGE >= total) {
+      return rows.length >= total ? { rows } : { rows, gap: `The dictionary holds ${total} rows for this table and ${rows.length} came: `
+        + 'this account may not read some of them, so columns may be missing.' };
+    }
   }
-  return { rows, capped: true };
+  return { rows, gap: `Stopped after ${MAX_PAGES * PAGE} dictionary rows; the table may have more columns.` };
 }
 
 export async function dispatchDiscoveryAction(
@@ -174,14 +184,14 @@ export async function dispatchDiscoveryAction(
   }
 
   const chain = await tableChain(client, table);
-  const { rows, capped } = await dictionaryRows(client, chain.tables);
+  const { rows, gap } = await dictionaryRows(client, chain.tables);
 
   // What makes this result less than the whole schema. Such a result is returned with the reason and
   // NOT cached: half an hour of a partial answer standing in for the real one is worse than a
   // second request.
   const gaps: string[] = [];
   if (chain.problem) gaps.push(`Inherited columns are not included: ${chain.problem}.`);
-  if (capped) gaps.push(`Stopped after ${MAX_PAGES * PAGE} dictionary rows; the table may have more columns.`);
+  if (gap) gaps.push(gap);
 
   if (rows.length === 0) {
     // sys_dictionary can be empty for a table the account can read rows of but not the

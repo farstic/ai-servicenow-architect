@@ -9,6 +9,7 @@ import type { ErrorCodeName } from '../errors/codes.js';
 import { validateQuery, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 /** The refusals that are about the table that was asked for, and not about the instance or the connection. */
@@ -340,6 +341,7 @@ export async function dispatchPerformanceAction(
         previous_value: prevScore?.value ?? 'N/A',
         trend,
         last_collected: latestScore?.date ?? latestScore?.sys_created_on ?? 'unknown',
+        rows_read: pageOf(scores),
         scores: args.include_scores ? scores.records : undefined,
       };
     }
@@ -447,6 +449,7 @@ export async function dispatchPerformanceAction(
       return {
         table: args.table,
         sample_size: totalRecords,
+        rows_read: pageOf(resp),
         query: args.query || 'all records',
         field_completeness: completeness,
         note: totalRecords < sampleSize

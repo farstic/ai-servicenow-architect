@@ -28,6 +28,7 @@ vi.mock('../../src/servicenow/http.js', () => ({
     const [, kind, table, sysId] = /^\/api\/now\/(table|stats)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
     const asked = `${table}?${url.searchParams.get('sysparm_query') ?? ''}`;
     const row = (i: number): Record<string, unknown> => ({ sys_id: String(i).padStart(32, 'a'), name: `n${i}`, state: 'in progress',
+      agent: String(i).padStart(32, 'a'), active: 'true',
       assigned_to: url.searchParams.get('sysparm_exclude_reference_link') === 'true' ? 'b'.repeat(32)
         : { link: 'https://dummy.service-now.com/api/now/table/sys_user/x', value: 'b'.repeat(32) } });
     const list = kind === 'table' && sysId === undefined;
@@ -87,8 +88,9 @@ beforeEach(() => {
 describe('ARC-09-C329 — a page says how many there are, and where to read on', () => {
   const page = async (rows: number, total: string | null, args: Record<string, unknown> = {}): Promise<Record<string, any>> => {
     http.rows = rows; http.total = total;
-    const { records: _, ...rest } = await tool('snow_core_records_query', { table: 'incident', limit: 10, ...args });
-    return rest;
+    const answer = await tool('snow_core_records_query', { table: 'incident', limit: 10, ...args });
+    delete answer.records;
+    return answer;
   };
   const read_from = { table: 'incident', query: null };
 
@@ -167,7 +169,8 @@ describe('ARC-09-C329 — every list answers so', () => {
   const pagesIn = (answer: Record<string, any>): Array<Record<string, any>> =>
     [answer, ...Object.entries(answer).filter(([k]) => k.endsWith('_read')).map(([, v]) => v)].filter((p) => p?.read_from);
 
-  it('3 rows came of 500: 500, cut, and where to read on, in every tool that asks for a list', async () => {
+  it('3 rows came of 5,000: 5,000, cut, and where to read on, in every tool that asks for a list', async () => {
+    http.total = '5000';
     const { collectToolCatalog } = await import('../../src/tools/index.js');
     const silent = new Set<string>();
     const lists = new Set<string>();
@@ -183,9 +186,10 @@ describe('ARC-09-C329 — every list answers so', () => {
         if (LEFT_OUT[t.name]) continue;
         const pages = pagesIn(answer);
         for (const { pathname, searchParams } of reads) {
-          const [table, limit] = [pathname.split('/').at(-1), Number(searchParams.get('sysparm_limit'))];
+          const table = pathname.split('/').at(-1);
+          const [limit, offset] = ['limit', 'offset'].map((k) => Number(searchParams.get(`sysparm_${k}`)));
           const said = pages.find((p) => p.read_from.table === table);
-          const right = said?.count === Math.min(3, limit) && said.total === 500 && said.truncated === true && said.next_offset === limit
+          const right = said?.count === Math.min(3, limit) && said.total === 5000 && said.truncated === true && said.next_offset === offset + limit
             && said.read_from.query?.replace('<user>', 'the.account') === (searchParams.get('sysparm_query') ?? undefined);
           if (!right) silent.add(`${t.name}: ${table}`);
         }
@@ -222,11 +226,13 @@ describe('ARC-09-C329 — every list answers so', () => {
     expect(JSON.stringify(answer)).not.toContain('the.account');
   });
 
-  it('the agents of one kind: what was asked of the instance, and how many of these rows are active', async () => {
+  it('the agents: a page as long as the limit is no cut list, and the filter on its rows leaves the page its own number', async () => {
     http.rows = 25; http.total = '25';
     const answer = await tool('snow_ai_ai_agents_index', { limit: 25 });
-    expect(answer).toMatchObject({ count: 25, total: 25, truncated: false });
+    expect(answer).toMatchObject({ count: 25, total: 25, truncated: false, summary: 'Found 25 record(s) in "sn_aia_agent"' });
     expect(answer).not.toHaveProperty('next_offset');
+    expect(await tool('snow_ai_ai_agents_index', { limit: 25, active: false })).toMatchObject({ count: 0, total: 25, truncated: false, agents: [],
+      summary: '0 of the rows read have active=false. Found 25 record(s) in "sn_aia_agent"' });
   });
 });
 
@@ -239,18 +245,20 @@ describe('ARC-09-C329 — the ten methods that asked with an address of their ow
     ['snow_core_cmdb_ci_query', { query: 'name=a&b', limit: 7 }, 'records', 'cmdb_ci', 'name=a&b', 7],
     ['snow_core_active_events_index', { limit: 7 }, 'records', 'em_event', null, 7],
   ])('%s: asks for so many, and says how many there are', async (name, args, key, table, query, limit) => {
+    http.total = '2500';
     const answer = await tool(name, args);
     expect([http.calls.length, http.calls[0]!.pathname, sent().sysparm_limit, sent().sysparm_query ?? null])
       .toEqual([1, `/api/now/table/${table}`, String(limit), query]);
-    expect(answer).toMatchObject({ count: 3, total: 500, truncated: true, next_offset: limit, read_from: { table, query } });
+    expect(answer).toMatchObject({ count: 3, total: 2500, truncated: true, next_offset: limit, read_from: { table, query } });
     expect(answer[key]).toHaveLength(3);
   });
 
-  it('the CIs behind a service: 3 of 500, under the names that the tool always had', async () => {
+  it('the CIs behind a service: 3 of 2,500, under the names that the tool always had', async () => {
+    http.total = '2500';
     const answer = await tool('snow_core_service_mapping_summary_read', { service_sys_id: ID });
     expect(asked()).toEqual([`${ID}?`, `cmdb_rel_ci?parent=${ID}^ORchild=${ID}`]);
     expect(sent().sysparm_limit).toBe('1000');
-    expect(answer).toMatchObject({ service: { name: 'n0' }, related_cis_count: 3, total: 500, truncated: true, next_offset: 1000 });
+    expect(answer).toMatchObject({ service: { name: 'n0' }, related_cis_count: 3, total: 2500, truncated: true, next_offset: 1000 });
     expect(answer.related_cis).toHaveLength(3);
   });
 

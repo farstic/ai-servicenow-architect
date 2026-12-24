@@ -13,6 +13,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function mlToolManifest(): ToolDefinition[] {
@@ -217,6 +218,7 @@ export async function dispatchMlAction(
       const highRisk = resp.records.filter((r: any) => r.risk === 'high' || r.risk === '1').length;
       return {
         prediction_method: 'historical_analysis',
+        rows_read: pageOf(resp),
         total_similar_changes: total,
         high_risk_rate: total > 0 ? `${Math.round((highRisk / total) * 100)}%` : 'N/A',
         predicted_risk: highRisk / total > 0.3 ? 'high' : highRisk / total > 0.1 ? 'moderate' : 'low',
@@ -234,7 +236,7 @@ export async function dispatchMlAction(
       const stdDev = Math.sqrt(variance);
       const threshold = args.threshold || 2;
       const anomalies = resp.records.filter((r: any) => Math.abs((parseFloat(r[args.field]) || 0) - mean) > threshold * stdDev);
-      return { period_days: days, total_records: resp.count, mean: Math.round(mean * 100) / 100, std_dev: Math.round(stdDev * 100) / 100, threshold_sigma: threshold, anomaly_count: anomalies.length, anomalies: anomalies.slice(0, 20) };
+      return { period_days: days, rows_read: pageOf(resp), total_records: resp.count, mean: Math.round(mean * 100) / 100, std_dev: Math.round(stdDev * 100) / 100, threshold_sigma: threshold, anomaly_count: anomalies.length, anomalies: anomalies.slice(0, 20) };
     }
 
     case 'snow_ml_incidents_forecast': {
@@ -246,7 +248,7 @@ export async function dispatchMlAction(
       if (args.priority) query += `^priority=${args.priority}`;
       const resp = await client.queryRecords({ table: 'incident', query, limit: 5000, fields: 'sys_created_on' });
       const dailyRate = resp.count / lookback;
-      return { historical_period_days: lookback, total_incidents: resp.count, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) } };
+      return { historical_period_days: lookback, rows_read: pageOf(resp), total_incidents: resp.count, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) } };
     }
 
     case 'snow_ml_incident_classifier_train': {
@@ -288,7 +290,7 @@ export async function dispatchMlAction(
       const days = args.days || 90;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       const runs = await client.queryRecords({ table: 'ml_solution_version', query: `solution=${args.model_sys_id}^sys_created_on>=${since}`, limit: 50, fields: 'sys_id,version,accuracy,training_status,sys_created_on' });
-      return { model_sys_id: args.model_sys_id, period_days: days, training_runs: runs.records };
+      return listAnswer(runs, 'training_runs', { model_sys_id: args.model_sys_id, period_days: days });
     }
 
     case 'snow_ml_virtual_agent_nlu_exec': {
@@ -299,7 +301,7 @@ export async function dispatchMlAction(
       const conversations = await client.queryRecords({ table: 'sys_cs_conversation', query, limit: 500, fields: 'state,topic,sys_created_on' });
       const total = conversations.count;
       const completed = conversations.records.filter((r: any) => r.state === 'completed' || r.state === 'resolved').length;
-      return { period_days: days, total_conversations: total, completed, completion_rate: total > 0 ? `${Math.round((completed / total) * 100)}%` : 'N/A' };
+      return { period_days: days, rows_read: pageOf(conversations), total_conversations: total, completed, completion_rate: total > 0 ? `${Math.round((completed / total) * 100)}%` : 'N/A' };
     }
 
     case 'snow_ml_process_optimization_read': {
@@ -310,7 +312,7 @@ export async function dispatchMlAction(
       const durations = resp.records.map((r: any) => { const c = new Date(r.sys_created_on).getTime(); const re = new Date(r.resolved_at).getTime(); return (re - c) / 3600000; }).filter((d: number) => d > 0);
       const avgDuration = durations.length > 0 ? durations.reduce((a: number, b: number) => a + b, 0) / durations.length : 0;
       const avgReassign = resp.records.reduce((sum: number, r: any) => sum + (parseInt(r.reassignment_count) || 0), 0) / (resp.count || 1);
-      return { table: args.table, period_days: days, resolved_records: resp.count, avg_resolution_hours: Math.round(avgDuration * 10) / 10, avg_reassignments: Math.round(avgReassign * 10) / 10, bottleneck_indicator: avgReassign > 2 ? 'HIGH' : avgReassign > 1 ? 'MODERATE' : 'LOW' };
+      return { table: args.table, period_days: days, rows_read: pageOf(resp), resolved_records: resp.count, avg_resolution_hours: Math.round(avgDuration * 10) / 10, avg_reassignments: Math.round(avgReassign * 10) / 10, bottleneck_indicator: avgReassign > 2 ? 'HIGH' : avgReassign > 1 ? 'MODERATE' : 'LOW' };
     }
 
     case 'snow_ml_similar_incidents_query': {
@@ -364,6 +366,7 @@ export async function dispatchMlAction(
       return {
         source_description: description,
         keywords_used: topKeywords,
+        rows_read: pageOf(resp),
         total_candidates: resp.count,
         similar_incidents: ranked,
       };
@@ -430,6 +433,7 @@ export async function dispatchMlAction(
         table,
         input: shortDesc,
         keywords_extracted: inputKeywords.slice(0, 10),
+        rows_read: pageOf(resp),
         total_resolved_analysed: resp.count,
         suggested_category: topCategory ? topCategory.category : 'unknown',
         confidence: topCategory ? (topCategory.score > 10 ? 'high' : topCategory.score > 3 ? 'medium' : 'low') : 'none',

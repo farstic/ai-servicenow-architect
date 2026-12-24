@@ -7,6 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { hideName, listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function taskToolManifest(): ToolDefinition[] {
@@ -95,7 +96,7 @@ export async function dispatchTaskAction(
       let query = 'active=true^state!=3';
       if (username) query += `^assigned_to.user_name=${username}`;
       const resp = await client.queryRecords({ table: 'task', query, limit: args.limit || 10, orderBy: '-sys_updated_on' });
-      return { count: resp.count, tasks: resp.records };
+      return listAnswer(hideName(resp, username), 'tasks');
     }
     case 'snow_tsk_task_complete': {
       requireWrite();

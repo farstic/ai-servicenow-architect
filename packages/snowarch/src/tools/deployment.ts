@@ -14,6 +14,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function deploymentToolManifest(): ToolDefinition[] {
@@ -107,7 +108,7 @@ export async function dispatchDeploymentAction(
       let query = `nameLIKE${args.name}`;
       if (args.scope) query += `^sys_scope.name=${args.scope}`;
       const resp = await client.queryRecords({ table, query, limit: args.limit || 25, fields: 'sys_id,name,sys_class_name,sys_scope,active,sys_updated_on' });
-      return { count: resp.count, artifacts: resp.records };
+      return listAnswer(resp, 'artifacts');
     }
 
     case 'snow_deploy_artifact_validate': {
@@ -140,7 +141,7 @@ export async function dispatchDeploymentAction(
       if (args.update_set_sys_id) {
         const us = await client.getRecord('sys_update_set', args.update_set_sys_id);
         const changes = await client.queryRecords({ table: 'sys_update_xml', query: `update_set=${args.update_set_sys_id}`, limit: 500, fields: 'sys_id,name,type,action' });
-        return { update_set: us.name, state: us.state, total_changes: changes.count, changes_summary: changes.records.slice(0, 20), validation: us.state === 'complete' ? 'READY' : 'NOT_COMPLETE' };
+        return { update_set: us.name, state: us.state, total_changes: changes.count, rows_read: pageOf(changes), changes_summary: changes.records.slice(0, 20), validation: us.state === 'complete' ? 'READY' : 'NOT_COMPLETE' };
       }
       const app = await client.getRecord('sys_app', args.app_sys_id);
       return { app: app.name, version: app.version, scope: app.scope, validation: 'OK' };
@@ -157,7 +158,7 @@ export async function dispatchDeploymentAction(
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       const resp = await client.queryRecords({ table: 'sys_update_set', query: `state=complete^sys_updated_on>=${since}`, limit: args.limit || 50, fields: 'sys_id,name,state,application,sys_created_by,sys_updated_on' });
-      return { period_days: days, count: resp.count, deployments: resp.records };
+      return listAnswer(resp, 'deployments', { period_days: days });
     }
 
     case 'snow_deploy_solution_package_add': {

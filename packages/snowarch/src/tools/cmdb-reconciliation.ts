@@ -7,6 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireCmdbWrite } from '../utils/permissions.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function cmdbReconciliationToolManifest(): ToolDefinition[] {
@@ -141,6 +142,7 @@ export async function dispatchCmdbReconciliationAction(
         ci_class: ciClass,
         match_fields: matchFields,
         scanned: resp.records.length,
+        rows_read: pageOf(resp),
         duplicate_groups: duplicates.length,
         duplicates,
       };
@@ -175,6 +177,7 @@ export async function dispatchCmdbReconciliationAction(
       return {
         ci_class: ciClass,
         scanned: ciResp.records.length,
+        rows_read: pageOf(ciResp),
         orphan_count: orphans.length,
         orphans,
       };
@@ -194,12 +197,7 @@ export async function dispatchCmdbReconciliationAction(
         fields: 'sys_id,name,sys_class_name,operational_status,sys_updated_on,discovery_source',
       });
 
-      return {
-        ci_class: ciClass,
-        days_threshold: daysThreshold,
-        stale_count: resp.count,
-        stale_cis: resp.records,
-      };
+      return listAnswer(resp, 'stale_cis', { ci_class: ciClass, days_threshold: daysThreshold, stale_count: resp.count });
     }
 
     case 'snow_cmdb_reconcile': {

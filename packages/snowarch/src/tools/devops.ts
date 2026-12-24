@@ -13,6 +13,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function devopsToolManifest(): ToolDefinition[] {
@@ -141,7 +142,7 @@ export async function dispatchDevopsAction(
         limit: args.limit || 25,
         fields: 'sys_id,name,active,type,description,sys_updated_on',
       });
-      return { count: resp.count, pipelines: resp.records };
+      return listAnswer(resp, 'pipelines');
     }
 
     case 'snow_devops_devops_pipeline_read': {
@@ -161,7 +162,7 @@ export async function dispatchDevopsAction(
         limit: args.limit || 25,
         fields: 'sys_id,name,pipeline,stage,status,artifact_name,artifact_version,sys_created_on,sys_updated_on',
       });
-      return { count: resp.count, deployments: resp.records };
+      return listAnswer(resp, 'deployments');
     }
 
     case 'snow_devops_deployment_read': {
@@ -220,6 +221,7 @@ export async function dispatchDevopsAction(
       const failed = resp.records.filter((r: any) => r.status === 'failed').length;
       return {
         period_days: days,
+        rows_read: pageOf(resp),
         total_deployments: total,
         successful: success,
         failed,

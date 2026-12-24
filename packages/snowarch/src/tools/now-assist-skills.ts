@@ -8,6 +8,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function nowAssistSkillsToolManifest(): ToolDefinition[] {
@@ -123,7 +124,7 @@ export async function dispatchNowAssistSkillsAction(
         limit: args.limit || 25,
         fields: 'sys_id,name,description,active,model,sys_updated_on',
       });
-      return { count: resp.count, skills: resp.records };
+      return listAnswer(resp, 'skills');
     }
 
     case 'snow_nas_now_assist_skill_read': {

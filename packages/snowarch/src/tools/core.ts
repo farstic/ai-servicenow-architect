@@ -70,10 +70,12 @@ export function coreToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_core_records_query',
-      description: 'Query ServiceNow records with filtering, field selection, pagination, and sorting. The answer '
-        + 'says whether the read was cut: count is this page\'s length, total the records the query matches '
-        + '(X-Total-Count, null when the instance does not send it), and truncated is true when more remain past '
-        + 'this page. With no total, truncated means the page reached the limit, not that the list is proven cut.',
+      description: 'Query ServiceNow records with filtering, field selection, pagination, and sorting. The answer says whether there is '
+        + 'more, as the answer of every other list does: count is the rows in this answer, total how many the query matches, truncated is '
+        + 'true when more remain past this page, and next_offset is where to read on. total and truncated are null when the instance does '
+        + 'not say how many there are: a short page is then no proof of the end, so read on until one comes empty. rows_left_out is true '
+        + 'when fewer rows came than the instance counts: this account may not read some of them. read_from is the table and the query '
+        + 'that were sent.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -81,7 +83,7 @@ export function coreToolManifest(): ToolDefinition[] {
           query: { type: 'string', description: 'Encoded query string (e.g., "active=true^priority=1")' },
           fields: { type: 'string', description: 'Comma-separated fields to return' },
           limit: { type: 'number', description: `Max records (default: the instance's maxRecords, ${DEFAULT_MAX_RECORDS} unless the store sets one; max ${MAX_PAGE})` },
-          offset: { type: 'number', description: 'Records to skip before the first one returned (default 0). To read the next page of a truncated answer, repeat the call with offset set to this answer\'s offset + count, until truncated is false.' },
+          offset: { type: 'number', description: 'Records to skip before the first one returned (default 0). To read the next page, repeat the call with offset set to this answer\'s next_offset, until the answer has none.' },
           orderBy: { type: 'string', description: 'Field to sort by. Prefix with "-" for descending' },
           display_value: DISPLAY_VALUE,
         },
@@ -450,22 +452,10 @@ export async function dispatchCoreAction(
       const params = args as QueryRecordsParams;
       if (!params.table) throw new ServiceNowError('Table name is required', 'INVALID_REQUEST');
       const displayValue = displayValueOf(args.display_value);
-      const response = await client.queryRecords({ ...params, displayValue });
-      // ARC-09-C125 — whether the read was cut, per page. With a total, more remain past this page; without one,
-      // the page filled its limit, which is all a caller can know: "reached the limit", not "proven cut".
-      const offset = response.offset ?? params.offset ?? 0;
-      const limit = response.limit ?? params.limit ?? null;
-      const total = response.total ?? null;
-      const truncated = total !== null ? offset + response.count < total : limit !== null && response.count >= limit;
-      const next = offset + response.count;
-      const more = !truncated ? ''
-        : total !== null ? `; ${total - next} more match: read on with offset ${next}`
-          : `; the page reached its limit of ${limit}: read on with offset ${next}`;
+      const { records, ...page } = await client.queryRecords({ ...params, displayValue });
       // ARC-09-C178: a field no returned record carries is named; an empty page says nothing about the fields.
-      const absent = response.records.length === 0 ? [] : notReturned(params.fields, response.records);
-      return { count: response.count, records: response.records, limit, offset, total, truncated,
-        ...(absent.length > 0 ? { fields_not_returned: absent } : {}),
-        summary: `Found ${response.count} record(s) in "${params.table}"${more}` };
+      const absent = records.length === 0 ? [] : notReturned(params.fields, records);
+      return { ...page, ...(absent.length > 0 ? { fields_not_returned: absent } : {}), records };
     }
     case 'snow_core_table_schema_read':
       if (!args.table) throw new ServiceNowError('Table name is required', 'INVALID_REQUEST');

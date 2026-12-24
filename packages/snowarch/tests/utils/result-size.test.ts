@@ -185,7 +185,7 @@ describe('anything else is cut as text', () => {
 
 describe('ARC-09-C329 — what is left of a list after the cut describes itself', () => {
   const READ_ON = '(snow_core_records_query, table and query as in read_from)';
-  const page = (n: number, over: Record<string, unknown> = {}, key = 'records') => ({
+  const page = (n: number, over: Record<string, unknown> = {}, key = 'records'): Record<string, any> => ({
     count: n, total: 500, limit: n, offset: 0, truncated: true, next_offset: n, read_from: { table: 'incident', query: 'active=true' },
     summary: `Found ${n} record(s) in "incident"; ${500 - n} more match: read on with offset ${n} ${READ_ON}`, ...over, [key]: records(n).records });
   const cut = (result: unknown, cap = 4000) => {
@@ -210,8 +210,7 @@ describe('ARC-09-C329 — what is left of a list after the cut describes itself'
   });
 
   it('a list that had come whole is whole no more, and says so', () => {
-    const { next_offset: _, ...whole } = page(100, { total: 100, truncated: false, summary: 'Found 100 record(s) in "incident"' });
-    const r = cut(whole);
+    const r = cut(page(100, { total: 100, truncated: false, next_offset: undefined, summary: 'Found 100 record(s) in "incident"' }));
     expect(r).toMatchObject({ count: r.records.length, truncated: true, next_offset: r.records.length });
     expect(r.summary).toContain(`${100 - r.records.length} more match`);
   });
@@ -233,7 +232,8 @@ describe('ARC-09-C329 — what is left of a list after the cut describes itself'
   });
 
   it('the longest list is cut; a short one beside it stays whole, and so does the page that a figure was made from', () => {
-    const { records: _, ...rows_read } = page(100);
+    const rows_read = page(100, {}, 'rows');
+    delete rows_read.rows;
     const r = cut({ match_fields: ['name', 'serial_number'], scanned: 100, duplicates: records(100).records, rows_read });
     expect(r).toMatchObject({ match_fields: ['name', 'serial_number'], scanned: 100, truncated: true, returned: r.duplicates.length,
       total_fetched: 100, rows_read: { count: 100, next_offset: 100 } });

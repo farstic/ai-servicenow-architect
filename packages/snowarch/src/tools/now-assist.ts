@@ -16,6 +16,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function nowAssistToolManifest(): ToolDefinition[] {
@@ -234,7 +235,7 @@ export async function dispatchNowAssistAction(
       if (args.active !== false) query = 'active=true';
       if (args.category) query = query ? `${query}^category.title=${args.category}` : `category.title=${args.category}`;
       const resp = await client.queryRecords({ table: 'sys_cs_topic', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,active,category,description' });
-      return { count: resp.count, topics: resp.records, note: 'ServiceNow VA supports streaming responses and Google Chat v2.0' };
+      return listAnswer(resp, 'topics', { note: 'ServiceNow VA supports streaming responses and Google Chat v2.0' });
     }
     case 'snow_na_agentic_playbook_trigger': {
       if (!args.playbook_sys_id) throw new ServiceNowError('playbook_sys_id is required', 'INVALID_REQUEST');
@@ -260,7 +261,7 @@ export async function dispatchNowAssistAction(
     }
     case 'snow_na_pi_models_read': {
       const resp = await client.queryRecords({ table: 'ml_solution', query: 'active=true', limit: 20, fields: 'sys_id,name,table_name,type,active,sys_updated_on' });
-      return { count: resp.count, models: resp.records, note: 'Predictive Intelligence supports LightGBM, Feed Forward Neural Net, and XGBoost' };
+      return listAnswer(resp, 'models', { note: 'Predictive Intelligence supports LightGBM, Feed Forward Neural Net, and XGBoost' });
     }
     default:
       return null;

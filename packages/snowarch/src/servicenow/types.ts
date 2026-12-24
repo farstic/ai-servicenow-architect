@@ -69,6 +69,16 @@ export interface QueryRecordsResponse {
   offset?: number;
   /** ARC-09-C125: X-Total-Count, the records the query matches; null when the instance does not send it. */
   total?: number | null;
+  /** ARC-09-C329: whether more match beyond this page; null without a total, because a short page is not the last one. */
+  truncated?: boolean | null;
+  /** ARC-09-C329: where the next page begins, `offset + limit`; absent at the end of the list. */
+  next_offset?: number;
+  /** ARC-09-C329: fewer rows came than the instance counts, so this account may not read some of them. */
+  rows_left_out?: true;
+  /** ARC-09-C329: the table and the encoded query that were sent, the sort included; null when no query was. */
+  read_from?: { table: string; query: string | null };
+  /** ARC-09-C329: all of this in one sentence. */
+  summary?: string;
 }
 
 export interface ServiceNowRecord {

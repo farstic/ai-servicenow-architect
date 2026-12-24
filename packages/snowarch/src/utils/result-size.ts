@@ -17,6 +17,8 @@
  * with except notice the marker.
  */
 
+import { cutPage, isPageOf, type ListPage } from './list-page.js';
+
 /** Used when neither the request `_meta` nor `SNOW_MAX_RESULT_CHARS` says otherwise. */
 export const DEFAULT_MAX_RESULT_CHARS = 100_000;
 
@@ -67,11 +69,15 @@ export function resolveCap(meta?: unknown, env: NodeJS.ProcessEnv = process.env)
   return DEFAULT_MAX_RESULT_CHARS;
 }
 
-/** An object carrying an array under `records` — the shape every query tool returns. */
-function recordsOf(result: unknown): unknown[] | null {
+/**
+ * The longest list of an answer, and the name it stands under. ARC-09-C329: this was `records` alone, so a list that its tool calls
+ * `stories` or `columns` was cut as text, in the middle of a row.
+ */
+function longestList(result: unknown): { key: string; rows: unknown[] } | null {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
-  const records = (result as { records?: unknown }).records;
-  return Array.isArray(records) ? records : null;
+  const lists = Object.entries(result).filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]) && entry[1].length > 0)
+    .map(([key, rows]) => ({ key, rows, size: serialise(rows).length }));
+  return lists.reduce<typeof lists[number] | null>((longest, list) => (longest && longest.size >= list.size ? longest : list), null);
 }
 
 const serialise = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
@@ -94,38 +100,38 @@ export function capResult(result: unknown, cap: number): CappedResult {
   const full = serialise(result);
   if (full.length <= cap) return { text: full, truncated: false, strategy: null };
 
-  const records = recordsOf(result);
-  if (records) {
-    const total = records.length;
+  const list = longestList(result);
+  if (list) {
+    const { key, rows } = list;
+    const rest = Object.fromEntries(Object.entries(result as object).filter(([name]) => name !== key));
+    const page = isPageOf(rest, rows) ? rest as unknown as ListPage : null;
     // Drop from the END and re-serialise, because the envelope below is itself part of the
     // budget: computing a record count from the oversized text and slicing to it produces
     // something over the cap once `truncated`, `returned`, `total_fetched` and `hint` are
     // added. Binary search rather than a linear walk — a 50k-record result would otherwise
     // serialise 50k times.
-    const envelope = (kept: unknown[]): string => serialise({
-      ...(result as Record<string, unknown>),
-      records: kept,
-      truncated: true,
-      returned: kept.length,
-      total_fetched: total,
+    // ARC-09-C329: an answer that describes its page describes the rows that are left, and the next page begins after them. The
+    // rows stand last: what a reader has to know about them comes first.
+    const envelope = (kept: number): string => serialise({
+      ...(page ? cutPage(page, kept) : { ...rest, truncated: true }),
+      returned: kept,
+      total_fetched: rows.length,
       hint: 'Narrow the query or lower `limit`; the dropped records were taken from the end.',
+      [key]: rows.slice(0, kept),
     });
 
-    let lo = 0;
-    let hi = total - 1;      // the full set is already known not to fit
-    let best = envelope([]);
+    let lo = 1;               // with no row left the answer would read as "none", and the next page would be this one again
+    let hi = rows.length - 1; // the full set is already known not to fit
+    let best: string | null = null;
     while (lo <= hi) {
       const mid = Math.floor((lo + hi) / 2);
-      const candidate = envelope(records.slice(0, mid));
+      const candidate = envelope(mid);
       if (candidate.length <= cap) { best = candidate; lo = mid + 1; }
       else hi = mid - 1;
     }
-    // Even zero records plus the envelope can exceed a very small cap. Falling through to the
-    // text cut keeps the one promise this function makes — never over the cap — rather than
-    // returning a "valid JSON" result that breaks it.
-    if (best.length <= cap) {
-      return { text: best, truncated: true, strategy: 'records' };
-    }
+    // Not even one row fits: the text cut below keeps the one promise this function makes — never
+    // over the cap — and shows the beginning of that row.
+    if (best !== null) return { text: best, truncated: true, strategy: 'records' };
   }
 
   return { text: cutText(full, cap), truncated: true, strategy: 'chars' };

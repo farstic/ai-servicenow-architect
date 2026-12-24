@@ -16,6 +16,7 @@ import { promisify } from 'util';
 import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 const execFileAsync = promisify(execFileCb);
@@ -330,6 +331,8 @@ export async function dispatchFluentAction(
         orderBy,
       });
 
+      const answer = listAnswer(result, 'records', { type: 'select', table, query: query || null, fields: args.select || 'all' });
+
       // Apply display value if requested
       if (args.displayValue) {
         // Re-query with display_value parameter
@@ -349,24 +352,10 @@ export async function dispatchFluentAction(
 
         // Use queryRecords with display_value — need to pass through display_value parameter
         // For now, return raw values with a note
-        return {
-          type: 'select',
-          table,
-          count: result.count,
-          records: result.records,
-          query: query || null,
-          fields: args.select || 'all',
-        };
+        return answer;
       }
 
-      return {
-        type: 'select',
-        table,
-        count: result.count,
-        records: result.records,
-        query: query || null,
-        fields: args.select || 'all',
-      };
+      return answer;
     }
 
     case 'snow_fluent_request_batch': {

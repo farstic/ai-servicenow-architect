@@ -7,6 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function knowledgeToolManifest(): ToolDefinition[] {
@@ -123,14 +124,14 @@ export async function dispatchKnowledgeAction(
   switch (name) {
     case 'snow_kb_knowledge_bases_index': {
       const resp = await client.queryRecords({ table: 'kb_knowledge_base', query: 'active=true', limit: args.limit || 20, fields: 'sys_id,title,description,owner,workflow_state' });
-      return { count: resp.count, knowledge_bases: resp.records };
+      return listAnswer(resp, 'knowledge_bases');
     }
     case 'snow_kb_knowledge_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
       let query = `short_descriptionLIKE${args.query}^ORtextLIKE${args.query}^workflow_state=published`;
       if (args.knowledge_base) query += `^kb_knowledge_base.title=${args.knowledge_base}^ORkb_knowledge_base=${args.knowledge_base}`;
       const resp = await client.queryRecords({ table: 'kb_knowledge', query, limit: args.limit || 10, fields: 'sys_id,number,short_description,workflow_state,kb_knowledge_base,view_count' });
-      return { count: resp.count, articles: resp.records };
+      return listAnswer(resp, 'articles');
     }
     case 'snow_kb_knowledge_article_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');

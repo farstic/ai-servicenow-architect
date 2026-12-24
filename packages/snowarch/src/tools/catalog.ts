@@ -7,6 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { hideName, listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function catalogToolManifest(): ToolDefinition[] {
@@ -276,12 +277,12 @@ export async function dispatchCatalogAction(
       let query = 'active=true';
       if (args.category) query += `^category.title=${args.category}^ORcategory=${args.category}`;
       const resp = await client.queryRecords({ table: 'sc_cat_item', query, limit: args.limit || 20, fields: 'sys_id,name,short_description,category,price' });
-      return { count: resp.count, catalog_items: resp.records };
+      return listAnswer(resp, 'catalog_items');
     }
     case 'snow_cat_catalog_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
       const resp = await client.queryRecords({ table: 'sc_cat_item', query: `nameLIKE${args.query}^ORshort_descriptionLIKE${args.query}^active=true`, limit: args.limit || 10 });
-      return { count: resp.count, catalog_items: resp.records };
+      return listAnswer(resp, 'catalog_items');
     }
     case 'snow_cat_catalog_item_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
@@ -355,13 +356,13 @@ export async function dispatchCatalogAction(
       let query = `state=${state}`;
       if (username) query += `^approver.user_name=${username}`;
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query, limit: 20, fields: 'sys_id,state,approver,sysapproval,comments,sys_updated_on' });
-      return { count: resp.count, approvals: resp.records };
+      return listAnswer(hideName(resp, username), 'approvals');
     }
     case 'snow_cat_approvals_index': {
       let query = args.query || '';
       if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query: query || undefined, limit: args.limit || 10 });
-      return { count: resp.count, approvals: resp.records };
+      return listAnswer(resp, 'approvals');
     }
     case 'snow_cat_request_approve': {
       requireWrite();
@@ -380,14 +381,14 @@ export async function dispatchCatalogAction(
     case 'snow_cat_sla_details_read': {
       if (!args.task_sys_id) throw new ServiceNowError('task_sys_id is required', 'INVALID_REQUEST');
       const resp = await client.queryRecords({ table: 'task_sla', query: `task=${args.task_sys_id}`, fields: 'sys_id,sla,stage,has_breached,percentage,pause_time,business_time_left,sys_updated_on' });
-      return { count: resp.count, slas: resp.records };
+      return listAnswer(resp, 'slas');
     }
     case 'snow_cat_active_slas_index': {
       // ARC-09-C229: the two stages an active SLA is in, breached or not; the stored values are PN-25's.
       let query = 'stageINin_progress,paused';
       if (args.query) query = `${args.query}^${query}`;
       const resp = await client.queryRecords({ table: 'task_sla', query, limit: args.limit || 10 });
-      return { count: resp.count, slas: resp.records };
+      return listAnswer(resp, 'slas');
     }
     case 'snow_cat_catalog_variable_add': {
       requireWrite();

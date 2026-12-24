@@ -15,6 +15,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function vaToolManifest(): ToolDefinition[] {
@@ -167,7 +168,7 @@ export async function dispatchVaAction(
         limit: args.limit || 50,
         fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on',
       });
-      return { count: resp.count, topics: resp.records };
+      return listAnswer(resp, 'topics');
     }
 
     case 'snow_va_va_conversation_read': {
@@ -178,7 +179,7 @@ export async function dispatchVaAction(
         limit: args.limit || 50,
         fields: 'sys_id,message,speaker,sys_created_on',
       });
-      return { conversation_id: args.conversation_id, message_count: resp.count, messages: resp.records };
+      return listAnswer(resp, 'messages', { conversation_id: args.conversation_id, message_count: resp.count });
     }
 
     case 'snow_va_va_conversations_index': {
@@ -191,7 +192,7 @@ export async function dispatchVaAction(
         limit: args.limit || 25,
         fields: 'sys_id,topic,user,state,sys_created_on,sys_updated_on',
       });
-      return { count: resp.count, conversations: resp.records };
+      return listAnswer(resp, 'conversations');
     }
 
     case 'snow_va_va_categories_index': {
@@ -200,7 +201,7 @@ export async function dispatchVaAction(
         limit: args.limit || 25,
         fields: 'sys_id,title,active,description,order',
       });
-      return { count: resp.count, categories: resp.records };
+      return listAnswer(resp, 'categories');
     }
 
     default:

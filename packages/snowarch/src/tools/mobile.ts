@@ -10,6 +10,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function mobileToolManifest(): ToolDefinition[] {
@@ -95,7 +96,7 @@ export async function dispatchMobileAction(
   switch (name) {
     case 'snow_mob_mobile_app_configs_index': {
       const resp = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: args.active !== false ? 'active=true' : undefined, limit: args.limit || 25, fields: 'sys_id,name,description,active,sys_updated_on' });
-      return { count: resp.count, configs: resp.records };
+      return listAnswer(resp, 'configs');
     }
     case 'snow_mob_mobile_app_config_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
@@ -109,7 +110,7 @@ export async function dispatchMobileAction(
     }
     case 'snow_mob_mobile_applets_index': {
       const resp = await client.queryRecords({ table: 'sys_sg_mobile_applet', query: args.app_config ? `app_config=${args.app_config}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,icon,app_config,order,sys_updated_on' });
-      return { count: resp.count, applets: resp.records };
+      return listAnswer(resp, 'applets');
     }
     case 'snow_mob_mobile_applet_add': {
       requireWrite();
@@ -119,7 +120,7 @@ export async function dispatchMobileAction(
     }
     case 'snow_mob_mobile_layouts_index': {
       const resp = await client.queryRecords({ table: 'sys_sg_mobile_layout', limit: args.limit || 25, fields: 'sys_id,name,table,type,sys_updated_on' });
-      return { count: resp.count, layouts: resp.records };
+      return listAnswer(resp, 'layouts');
     }
     case 'snow_mob_mobile_layout_add': {
       requireWrite();
@@ -144,7 +145,7 @@ export async function dispatchMobileAction(
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       const sessions = await client.countRecords('sys_sg_mobile_session', `sys_created_on>=${since}`);
       const configs = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: 'active=true', limit: 100, fields: 'sys_id,name' });
-      return { period_days: days, total_sessions: sessions, active_apps: configs.count, apps: configs.records };
+      return listAnswer(configs, 'apps', { period_days: days, total_sessions: sessions, active_apps: configs.count });
     }
     default:
       return null;
