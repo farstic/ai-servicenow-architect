@@ -366,6 +366,7 @@ export async function dispatchReportingAction(
         // An error ends the call: a month that could not be read is not a month without records (ARC-09-C186).
         results.push({ period: name(m), data: await client.runAggregateQuery(args.table, { groupBy: args.group_by, query }) });
       }
+      if (results.every(({ data }) => Array.isArray(data) && data.length === 0)) await client.confirmNothing(args.table, args.date_field);
       return { table: args.table, date_field: args.date_field, group_by: args.group_by, periods: results };
     }
     case 'snow_rpt_performance_analytics_read': {

@@ -208,6 +208,7 @@ export async function dispatchDeploymentAction(
           await client.checkField(args.table, field);
           const empty = await client.countRecords(args.table, `${field}ISEMPTY`);
           if (empty > 0) issues.push(`${field}: ${empty} empty records`);
+          else if (total > 0) await client.confirmNothing(args.table, field);
         }
       }
       return { table: args.table, total_records: total, stale_records: stale, stale_threshold_days: daysStale, completeness_issues: issues, quality_score: total > 0 ? `${Math.round(((total - stale) / total) * 100)}%` : 'N/A' };

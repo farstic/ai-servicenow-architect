@@ -1307,6 +1307,18 @@ export class ServiceNowClient {
   }
 
   /**
+   * The other half of `checkField`, for an answer that came out as nothing. With `glide.invalid_query.returns_no_rows` an instance answers a query that
+   * it cannot read with no rows (the same page), so a wrong name gives 0 to `checkField` too, and to the figure. In a field that the table has, every
+   * record is empty or not empty: none of them, while the table holds records, says that the name was refused.
+   */
+  async confirmNothing(table: string, field: string): Promise<void> {
+    if (await this.countRecords(table, `${field}ISEMPTY^OR${field}ISNOTEMPTY`) === 0 && await this.countRecords(table) > 0) {
+      throw new ServiceNowError(`The instance finds nothing with the field "${field}": the table "${table}" holds records and does not seem to have it. `
+        + 'Check the name.', 'INVALID_REQUEST');
+    }
+  }
+
+  /**
    * Natural language search (simplified implementation)
    */
   async naturalLanguageSearch(query: string, limit: number = 10): Promise<any> {
