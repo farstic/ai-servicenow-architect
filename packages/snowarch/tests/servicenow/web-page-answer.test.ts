@@ -65,3 +65,24 @@ describe('ARC-09-C322 — a web page in place of an answer', () => {
     expect((await client().queryRecords({ table: 'sys_ui_page', limit: 1 })).records).toEqual([{ sys_id: ID, html: PAGE }]);
   });
 });
+
+describe('ARC-09-C322 — the answer to an OAuth sign-in that is no JSON', () => {
+  const signIn = () => new ServiceNowClient({
+    instanceUrl: 'https://test.service-now.com', authMethod: 'oauth', maxRetries: 3, retryDelayMs: 0,
+    oauth: { clientId: 'c', clientSecret: ['c', 's'].join(''), username: 'u', password: ['p', 'w'].join('') },
+  }).queryRecords({ table: 'incident', limit: 1 });
+
+  it.each([['by its first words', PAGE, undefined], ['by its content type', 'offline', 'text/html']])('a web page is one, known %s', async (_what, body, type) => {
+    respond(http, answer(body, type));
+    expect((await failure(signIn())).code).toBe('INSTANCE_SENT_WEB_PAGE');
+    expect(http.calls).toHaveLength(1);
+  });
+
+  it.each([['nothing at all', ''], ['plain text', 'The service is starting']])('%s is no web page, and nobody is sent to a browser for it', async (_what, body) => {
+    respond(http, answer(body, 'text/plain'));
+    const error = await failure(signIn());
+    expect(error.code).toBe('REQUEST_FAILED');
+    expect(error.message).toBe('OAuth authentication failed: the answer to the sign-in was no JSON (HTTP 200)');
+    expect(http.calls).toHaveLength(1);
+  });
+});
