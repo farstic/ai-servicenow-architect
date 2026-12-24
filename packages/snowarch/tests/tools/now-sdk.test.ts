@@ -203,6 +203,13 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
     expect(error.message).toBe(message);
   });
 
+  it('the description of build says whose SDK runs, and that it writes into the project', () => {
+    // `--skipClean` and `--frozenKeys` are false by default: the output folder is emptied, and keys.ts is a source file (servicenow-sdk-cli-commands.md).
+    const { description } = fluentToolManifest().find((t) => t.name === 'snow_fluent_build')!;
+    expect(description).toContain('the ServiceNow SDK that the project has, or of the one installed for the user');
+    expect(description).toContain('Writes into the project: it empties and fills the output folder, and can change src/fluent/generated/keys.ts.');
+  });
+
   it('no description tells the model that npx runs', () => {
     expect(fluentToolManifest().filter((t) => /npx/.test(t.description)).map((t) => t.name)).toEqual([]);
   });
