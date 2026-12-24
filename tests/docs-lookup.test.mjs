@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
 import { buildNamesIndex, writeNamesIndex } from '../tools/snowarch/lib/docs/names-index-build.mjs';
-import { loadNamesIndex } from '../tools/snowarch/lib/docs/names-index.mjs';
+import { NAMES_INDEX_VERSION, loadNamesIndex } from '../tools/snowarch/lib/docs/names-index.mjs';
 import { LOOKUP_EXIT, STATUS, classify, formatLookup, lookupTerms, runLookup } from '../tools/snowarch/lib/docs/lookup.mjs';
 import { contentWords, labelPairsOf, normalisePhrase, parseSynonyms, singular, titleOf, wordsOf } from '../tools/snowarch/lib/docs/label-rules.mjs';
 import { corpusNamesDir } from '../tools/snowarch/lib/local-paths.mjs';
@@ -297,6 +297,57 @@ test('ARC-09-C268 — a title is the front matter\'s, else the first heading, on
   assert.equal(titleOf('no title at all'), '');
 });
 
+// ---- ARC-09-C319: the API reference puts one sentence for every method into `description:`, so its headers are 4,000 to 10,400 characters long
+/** A page as the corpus prints the API reference: a header of `size` characters that begins with the title, then the heading, which is not written quite the same. */
+const longPage = (size, { title = 'title: GlideRecord - Global', heading = '# GlideRecord- Global', eol = '\n' } = {}) => {
+  const open = ['---', title, 'description: '].join(eol);
+  const close = ['', 'locale: en-US', '---', '', heading, '', 'Body', ''].join(eol);
+  const sentence = 'Adds a filter to return records.';
+  const room = size - open.length - `${eol}locale: en-US`.length;
+  return open + sentence.repeat(Math.ceil(room / sentence.length)).slice(0, room) + close;
+};
+
+test('ARC-09-C319 — the title of a page whose header is long, with either line end', () => {
+  for (const eol of ['\n', '\r\n']) {
+    for (const size of [1300, 6000, 10_400, 60_000]) {
+      const page = longPage(size, { eol });
+      assert.equal(page.indexOf(`${eol}---`), size, 'the page is built as this case says');
+      assert.equal(titleOf(page), 'GlideRecord - Global', `a header of ${size} characters, ${JSON.stringify(eol)}`);
+    }
+  }
+});
+
+test('ARC-09-C319 — without a title in the header it is the first heading below the header, however far down', () => {
+  assert.equal(titleOf(longPage(6000, { title: 'product: API Reference' })), 'GlideRecord- Global');
+  assert.equal(titleOf(`---\nproduct: ITSM\n---\n\n${'A line of the body.\n'.repeat(500)}# Far down\n`), 'Far down', 'a heading 10,000 characters down');
+  assert.equal(titleOf('---\n# a remark in the header\nproduct: ITSM\n---\n\n# The heading\n'), 'The heading', 'a line of the header is no heading');
+  assert.equal(titleOf('---\ntitle:\nlocale: en-US\n---\n\n# The heading\n'), 'The heading', 'an empty title does not take the line below it');
+});
+
+test('ARC-09-C319 — a header that does not close, or not within 64 KB, is no header: the heading is the title; without one there is none', () => {
+  assert.equal(titleOf(`---\ntitle: Never closed\n${'A line of text.\n'.repeat(400)}# The heading\n`), 'The heading');
+  assert.equal(titleOf(longPage(70_000)), 'GlideRecord- Global');
+  assert.equal(titleOf(longPage(6000, { title: 'product: API Reference', heading: 'No heading' })), '');
+  assert.equal(titleOf(`---\ntitle: Never closed\n${'A line of text.\n'.repeat(10_000)}`), '');
+  assert.equal(titleOf(''), '', 'the corpus has pages of no characters');
+});
+
+test('ARC-09-C319 — one very long line costs no time', () => {
+  const t0 = performance.now();
+  for (const line of [`# x${' '.repeat(60_000)}y`, `#${' '.repeat(60_000)}`, `# ${'a '.repeat(30_000)}`]) titleOf(`${line}\n`);
+  for (const line of [`title: x${' '.repeat(60_000)}y`, `title:${' '.repeat(60_000)}`, `description: ${'a '.repeat(30_000)}`]) titleOf(`---\n${line}\n---\n`);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 1000, `${ms.toFixed(0)} ms for six pages`);
+});
+
+test('ARC-09-C319 — the lookup finds a class by its name when the page of the class has a long header', (t) => {
+  const page = 'markdown/api-reference/server-api-reference/c_GlideDateTimeAPI.md';
+  const w = world(t, { files: { ...FILES, [page]: longPage(7881, { title: 'title: GlideDateTime - Global', heading: '# GlideDateTime- Global' }) } });
+  const r = run(w, ['GlideDateTime']);
+  assert.equal(r.code, LOOKUP_EXIT.ok, r.out.join('\n'));
+  assert.ok(r.out.includes(`  ${page}: GlideDateTime - Global`), r.out.join('\n'));
+});
+
 test('ARC-09-C268 — the synonym page: each term of a group reaches the others', () => {
   const g = parseSynonyms(FILES['markdown/vocabulary/sn-docs-synonym-terms-enus.md']);
   assert.deepEqual([...g.get('ritm')].sort(), ['req item', 'requested item']);
@@ -323,7 +374,7 @@ test('ARC-09-C268 — the index holds the label pairs and the titles, and an ind
   assert.deepEqual(idx.labelNames('requested item').map((p) => [p.name, p.count]), [['sc_req_item', 2]]);
   assert.deepEqual(idx.labelsOfName('sc_req_item').map((p) => p.key), ['requested item']);
   assert.ok(idx.titles().includes('Requested Item table'));
-  assert.equal(idx.meta.v, 2);
+  assert.equal(idx.meta.v, NAMES_INDEX_VERSION);
   assert.ok(Number.isInteger(idx.meta.labels) && idx.meta.labels > 0);
   // a build that lacks a file is not an index
   for (const f of ['labels.tsv', 'titles.txt']) {
