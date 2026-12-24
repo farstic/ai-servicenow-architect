@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ServiceNowClient } from '../../src/servicenow/client.js';
@@ -225,6 +225,18 @@ describe('ARC-09-C330 — a new project', () => {
     const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk(said, creates));
     expect(error.code).toBe('FLUENT_ERROR');
     expect(error.message).toBe(message);
+  });
+
+  // The SDK writes full paths, and a tool's error is kept in the session's file: the folder of the account is shortened wherever it stands.
+  it('the lines of the SDK stand in the error without the folder of the user\'s account', async () => {
+    vi.stubEnv('HOME', prefix);
+    vi.stubEnv('USERPROFILE', prefix);
+    const at = join(folder, 'now.config.json');
+    const beside = `${prefix}-other${sep}x`;
+    const said = `[now-sdk] ERROR: ${at} cannot be written, nor ${at}; ${beside} is another folder`;
+    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk({ stdout: said, stderr: '' }, false));
+    expect(error.message).toBe(`now-sdk error: [now-sdk] ERROR: ${['~', 'new app', 'now.config.json'].join(sep)} cannot be written, nor `
+      + `${['~', 'new app', 'now.config.json'].join(sep)}; ${beside} is another folder`);
   });
 
   it('a warning of the SDK is no error, and reaches the answer', async () => {
