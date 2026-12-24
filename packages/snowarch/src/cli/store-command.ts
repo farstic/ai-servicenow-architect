@@ -15,8 +15,8 @@
  * Composition like `instance-command.ts`: every path RETURNS a code and only the CLI entry turns
  * one into `process.exit`, so the whole surface is testable twice in one process.
  */
-import { realpathSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import { cliSpelling, needCli, promptLine } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
@@ -26,6 +26,7 @@ import {
   accessClause, errnoName, maskPath, pathToGiveBack, projectStorePath, realStorePath, resolveStorePath, standsAt, type StoreCandidate, type StoreResolution,
 } from '../store/paths.js';
 import { storeRefusalLine2 } from '../store/refusal.js';
+import { parseStore } from '../store/schema.js';
 import { STORE_SUB_COMMANDS, storeSubCommandLines, storeSubCommandList,
   type StoreSubCommand } from './help-tables.js';
 import {
@@ -201,9 +202,19 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
 const lookedAt = (res: StoreResolution): StoreCandidate[] =>
   (res.path === null ? res.candidates : res.candidates.slice(0, res.candidates.findIndex((c) => c.path === res.path) + 1));
 
-/** The backups of the store at each of these places, with the place. A folder that cannot be read is told to `unread`, and does not hide the others. */
-const backupsBeside = (places: readonly StoreCandidate[], unread: (dir: string, e: unknown) => void = () => {}) =>
-  places.filter((c) => standsAt(dirname(c.path)).state !== 'missing').flatMap(({ path: place }) => storeFiles(place).flatMap((file) => {
+/** A folder as the system spells it, or null when it is not there: one folder can have several names. */
+const realFolder = (dir: string): string | null => { try { return realpathSync.native(dir); } catch { return null; } };
+
+/**
+ * The backups of the store at each of these places, with the place. A folder that cannot be read is told to `unread`, and does not hide the others. Two
+ * places can be one folder, when `.local` is a link to the folder of the global store: it is read once, under its first name.
+ */
+function backupsBeside(places: readonly StoreCandidate[], unread: (dir: string, e: unknown) => void = () => {}) {
+  const seen = new Set<string>();
+  return places.filter((c) => standsAt(dirname(c.path)).state !== 'missing').flatMap(({ path: place }) => storeFiles(place).flatMap((file) => {
+    const itself = join(realFolder(dirname(file)) ?? dirname(file), basename(file));
+    if (seen.has(itself)) return [];
+    seen.add(itself);
     try {
       return listBackups(file).map((b) => ({ ...b, place }));
     } catch (e) {
@@ -211,12 +222,23 @@ const backupsBeside = (places: readonly StoreCandidate[], unread: (dir: string, 
       return [];
     }
   }));
+}
 
-/** Does a store stand here that a reader could still use? One at the wrong mode, or of another schema, is there and is whole. */
-const canBeRead = (path: string): boolean => {
+/** Is a store with this error of the loader one that holds nothing a reader could use? One of another schema is there and is whole. */
+const isDamaged = (code: string): boolean => ['STORE_NOT_FOUND', 'STORE_UNREADABLE', 'STORE_SCHEMA_INVALID'].includes(code);
+
+/** Does a store stand here that a reader could still use? One at the wrong mode is, when its content is whole: the loader asks for the mode first and stops. */
+function canBeRead(path: string): boolean {
   const loaded = loadStore(path);
-  return 'store' in loaded || !['STORE_NOT_FOUND', 'STORE_UNREADABLE', 'STORE_SCHEMA_INVALID'].includes(loaded.error.code);
-};
+  if ('store' in loaded) return true;
+  if (loaded.error.code !== 'STORE_PERMISSIONS_TOO_OPEN') return !isDamaged(loaded.error.code);
+  try {
+    const inside = parseStore(JSON.parse(readFileSync(path, 'utf8')));
+    return 'store' in inside || !isDamaged(inside.error.code);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The backups, newest first: beside the store, and beside each place where one was looked for before it was found. A store that is gone is the
@@ -260,14 +282,6 @@ function namedBackup(given: string): { file: string } | { several: string[] } {
   return same.length > 1 ? { several: same.map((b) => pathToGiveBack(b.path)) } : { file: same[0]?.path ?? given };
 }
 
-/** Are these two the same folder, however each is spelled? No, when one of them is not there. */
-function sameFolder(a: string, b: string): boolean {
-  try {
-    return realpathSync.native(a) === realpathSync.native(b);
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Where `store restore` puts a file (ARC-09-C323): BACK BESIDE ITSELF when it lies by a place that was looked at and has nothing at it; else over
@@ -276,7 +290,8 @@ function sameFolder(a: string, b: string): boolean {
  */
 function restoreTarget(file: string): string {
   const res = resolveStorePath();
-  const beside = lookedAt(res).find((c) => !c.exists && c.unreachable === undefined && sameFolder(dirname(file), dirname(c.path)));
+  const folder = realFolder(dirname(file));
+  const beside = lookedAt(res).find((c) => !c.exists && c.unreachable === undefined && folder !== null && folder === realFolder(dirname(c.path)));
   return beside?.path ?? res.path ?? projectStorePath();
 }
 
