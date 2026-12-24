@@ -246,6 +246,13 @@ describe('ARC-09-C330 — a new project', () => {
     expect(runs).toEqual([]);
   });
 
+  it('a question that the SDK asks all the same meets an end of the input, not a wait until the time is over', async () => {
+    // It ends itself after 3 seconds, so that a run without the repair is red at once and leaves nothing behind.
+    install(globalRoot(), NAMES, "process.stdin.on('end', () => process.exit(4)).resume();\nsetTimeout(() => process.exit(9), 3000);\n");
+    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, undefined);
+    expect(error.message).toBe('now-sdk error: it ended with exit code 4');
+  });
+
   it('without the SDK it says how to install it', async () => {
     const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, machine({ installed: false }));
     expect(error.code).toBe('FLUENT_NOT_INSTALLED');
@@ -265,15 +272,30 @@ describe('ARC-09-C330 — a new project', () => {
   });
 
   // The SDK writes full paths, and a tool's error is kept in the session's file: the folder of the account is shortened wherever it stands.
-  it('the lines of the SDK stand in the error without the folder of the user\'s account', async () => {
-    vi.stubEnv('HOME', prefix);
-    vi.stubEnv('USERPROFILE', prefix);
-    const at = join(folder, 'now.config.json');
-    const beside = `${prefix}-other${sep}x`;
-    const said = `[now-sdk] ERROR: ${at} cannot be written, nor ${at}; ${beside} is another folder`;
-    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk({ stdout: said, stderr: '' }, false));
-    expect(error.message).toBe(`now-sdk error: [now-sdk] ERROR: ${['~', 'new app', 'now.config.json'].join(sep)} cannot be written, nor `
-      + `${['~', 'new app', 'now.config.json'].join(sep)}; ${beside} is another folder`);
+  // A made-up home: on Windows the temporary folder lies in the real one, which is shortened too. The cases of the mask itself are in paths.test.ts.
+  it('the lines of the SDK stand in the error without the folder of the user\'s account, and in the answer as they are', async () => {
+    const home = process.platform === 'win32' ? 'C:\\Users\\example' : '/home/example';
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    const said = (at: string) => `[now-sdk] ERROR: ${[at, 'new app', 'now.config.json'].join(sep)} cannot be written`;
+    const error = await refusal('snow_fluent_init', { ...FOUR, directory: folder }, sdk({ stdout: said(home), stderr: '' }, false));
+    expect(error.message).toBe(`now-sdk error: ${said('~')}`);
+    const start = async () => ({ stdout: said(home), stderr: '' });
+    expect((await call('snow_fluent_build', { directory: folder }, machine(installed(NAMES), { start }))).output).toBe(said(home));
+  });
+
+  it('a proxy address with a password stands in no error and in no answer', async () => {
+    const line = (user: string) => `[now-sdk] connect ECONNREFUSED http://${user}@proxy.example:8080/ and https://docs.example/a@b\n`;
+    const [said, masked] = [line(['someone', 'secret'].join(':')), line('***')];
+    const fails = async () => { throw Object.assign(new Error('failed'), { stdout: said, stderr: said, code: 1 }); };
+    const error = await refusal('snow_fluent_build', { directory: folder }, machine(installed(NAMES), { start: fails }));
+    expect(error.message).toBe(`now-sdk error: ${masked}${masked.trim()}`);
+    const works = async () => ({ stdout: said, stderr: said });
+    for (const [tool, args] of [['snow_fluent_explain', { topic: 'tables' }], ['snow_fluent_build', {}]] as const) {
+      expect(await call(tool, args, machine(installed(NAMES), { start: works })), tool).toMatchObject({ output: masked, stderr: masked });
+    }
+    const made = await call('snow_fluent_init', { ...FOUR, directory: folder }, sdk({ stdout: said, stderr: said }));
+    expect(made).toMatchObject({ output: masked, stderr: masked });
   });
 
   it('a warning of the SDK is no error, and reaches the answer', async () => {
@@ -282,8 +304,9 @@ describe('ARC-09-C330 — a new project', () => {
     expect(result).toMatchObject({ action: 'project_initialized', output: stdout });
   });
 
-  it('the model is told that all four are needed, and which templates there are', () => {
-    const { inputSchema } = fluentToolManifest().find((t) => t.name === 'snow_fluent_init')!;
+  it('the model is told that the application is a scoped one, that all four are needed, and which templates there are', () => {
+    const { description, inputSchema } = fluentToolManifest().find((t) => t.name === 'snow_fluent_init')!;
+    expect(description).toMatch(/scoped application/);
     expect(inputSchema.required).toEqual(['name', 'package_name', 'scope_name', 'template']);
     expect((inputSchema.properties as Record<string, { enum?: string[] }>).template!.enum)
       .toEqual(['base', 'javascript.basic', 'javascript.react', 'typescript.basic', 'typescript.react']);
