@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { delimiter, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +13,7 @@ import { maskPathForShell } from '../../src/store/paths.js';
 import { dispatchFluentAction, fluentToolManifest, thisMachine } from '../../src/tools/fluent.js';
 import { withPreset } from '../helpers/preset.js';
 import { trackTempDir } from '../helpers/server-child.js';
+import { slowNpm } from '../helpers/slow-npm.js';
 
 withPreset('full');
 
@@ -84,6 +85,17 @@ describe('ARC-09-C311 — a package installed for the user is found by npm and s
     const topic = 'tables & fields | "quoted" %PATH% $HOME ^ (all)';
     const { output } = await call('snow_fluent_explain', { topic });
     expect(JSON.parse(output)).toEqual(['explain', topic]);
+  });
+});
+
+describe('ARC-09-C330 — an npm that does not answer in time is not a missing SDK', () => {
+  it('the tool says that it is not known, and the install command is for an SDK that really is missing', async () => {
+    vi.stubEnv('PATH', `${slowNpm(join(prefix, 'slow'))}${delimiter}${process.env.PATH ?? ''}`);
+    const limited = (thisMachine as (npmLimit?: number) => ReturnType<typeof thisMachine>)(300);
+    const error = await refusal('snow_fluent_explain', { topic: 'tables' }, { ...limited, npm: 'npm.cmd' });
+    expect(error.message).toBe('npm did not say within 0.3 seconds where its global programs are, so it is not known whether the ServiceNow SDK is installed. '
+      + 'Try once more. Only if it really is missing, install it for your user: npm.cmd i -g @servicenow/sdk');
+    expect(error.code).toBe('FLUENT_NOT_INSTALLED');
   });
 });
 
@@ -163,7 +175,8 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
 
   it('no text about a missing SDK sends a reader to PATH: the SDK is looked for in folders, the checkout\'s among them', () => {
     const entry = ERROR_CODES.find((e) => e.code === 'FLUENT_NOT_INSTALLED')!;
-    expect(`${entry.meaning} ${entry.remedy}`).toBe('The ServiceNow SDK was not found. install it for your user');
+    // Both cases of the code since ARC-09-C330.
+    expect(`${entry.meaning} ${entry.remedy}`).toBe('The ServiceNow SDK was not found, or npm did not say in time where its global programs are. install it for your user');
     const page = readFileSync(resolve(fileURLToPath(import.meta.url), '../../../../../docs/MODES-AND-PRESETS.md'), 'utf8').replace(/\s+/g, ' ');
     expect(page).toContain('installed for your user (`npm i -g @servicenow/sdk`');
     expect(page).not.toMatch(/`@servicenow\/sdk` on `PATH`|the doctor checks `PATH`|does not count/);

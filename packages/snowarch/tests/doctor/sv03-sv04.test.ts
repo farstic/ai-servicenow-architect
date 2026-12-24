@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, readFileSync 
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { runServerDoctor } from '../../src/doctor/index.js';
 import { ALL_CHECKS } from '../../src/doctor/checks.js';
@@ -12,10 +13,11 @@ import { stubProbesFor } from '../../src/doctor/types.js';
 import { instanceManager } from '../../src/servicenow/instances.js';
 import { makeProbes, describeProbes, statusOf } from '../../src/doctor/probes-binding.js';
 import { logger } from '../../src/utils/logging.js';
-import { ROPC_ERROR_TABLE } from '../../src/servicenow/probes.js';
+import { checkFluent, npmRoot, ROPC_ERROR_TABLE } from '../../src/servicenow/probes.js';
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
 import { remedyFor } from '../../src/errors/codes.js';
 import { trackTempDir } from '../helpers/server-child.js';
+import { slowNpm } from '../helpers/slow-npm.js';
 
 /**
  * ARC-08-S04 — SV-03's new branches and SV-04's probe binding, in process.
@@ -198,6 +200,20 @@ describe('SV-03 — the flag matrix', () => {
     expect(noVersion.detail).toContain('SDK present');
     expect(noVersion.detail).not.toMatch(/9\.9\.9/);
     expect(present.detail).not.toContain('FLUENT_NOT_INSTALLED');
+  });
+
+  it('ARC-09-C330 — an npm that does not answer in time: it is not known, and not "not installed"', async () => {
+    const write = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;
+    const fluent = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
+    writeStore({ pdi: entry({ preset: 'custom', flags: { ...allFlags('false'), [write]: 'true', [fluent]: 'true' } }) });
+    const env = { PATH: slowNpm(join(home, 'slow')), PATHEXT: '.CMD' };
+    const sv03 = await runCheck('SV-03', {
+      fluent: () => checkFluent({ from: pathToFileURL(join(home, 'consumer.js')).href, runNpm: () => npmRoot(300, { env }) }),
+    });
+    expect(sv03.detail).toContain('FLUENT_NOT_INSTALLED — FLUENT_ENABLED is on; npm did not say within 0.3 seconds where its global programs are, '
+      + 'so it is not known whether the ServiceNow SDK is installed. Run the doctor once more');
+    expect(sv03.detail).not.toContain('is not installed for your user');
+    expect(sv03.status).toBe('warn');
   });
 
   it('does not ask about the SDK when the entry does not use it', async () => {

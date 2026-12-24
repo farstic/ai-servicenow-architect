@@ -12,9 +12,11 @@ import {
   checkFluent, probeAll, probeAuth, probeCapability, toLastProbe,
 } from '../../src/servicenow/probes.js';
 import * as probes from '../../src/servicenow/probes.js';
+import { annotate, annotationCommand } from '../../src/cli/preset-ui.js';
 import { instanceSchema } from '../../src/store/schema.js';
 import { fakeRest, networkFailure } from '../helpers/fake-rest.js';
 import { trackTempDir } from '../helpers/server-child.js';
+import { slowNpm } from '../helpers/slow-npm.js';
 
 /**
  * ARC-07-S03 — the probes, and the requests they must not make.
@@ -276,6 +278,19 @@ describe('probeCapability — criterion 4', () => {
     const r = await probeCapability(fakeRest({}), 'FLUENT_ENABLED',
       { fluent: () => ({ installed: false }) });
     expect(r.status).toBe('not installed');
+  });
+
+  it('ARC-09-C330 — an npm that does not answer in time: it is not known, no advice to turn the flag off and no install command', async () => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'npm-')));
+    const env = { PATH: slowNpm(dir), PATHEXT: '.CMD' };
+    const { status, detail } = await probeCapability(fakeRest({}), 'FLUENT_ENABLED', {
+      fluent: () => checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => probes.npmRoot(300, { env }) }),
+    });
+    expect(detail).toBe('npm did not say within 0.3 seconds where its global programs are, so it is not known whether the ServiceNow SDK is installed');
+    // What the wizard prints is made from the status alone, which the store keeps; its probe has the usual five seconds.
+    expect(probes.probeFieldText('fluent', status)).toBe('fluent: npm did not answer within 5 seconds');
+    expect(annotate(status, undefined, null, 6)).toBe('probe: npm did not answer within 5 seconds — it is not known whether the ServiceNow SDK is installed');
+    expect(annotationCommand(status, 'npm')).toBeNull();
   });
 
   it('ARC-09-C311 — the command that installs the SDK is npm.cmd in a Windows shell, and npm elsewhere', async () => {
