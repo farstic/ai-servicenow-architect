@@ -106,7 +106,7 @@ const WORDS = {
   detailFile: (p) => `STORE_UNREADABLE — ${REL} ${p.reason === 'cannot-read' ? 'cannot be read' : 'cannot be read as JSON'}, so the instance file was not used and nothing was changed`,
   // ARC-09-C316 (the architect's words of 2026-12-19): a store that is not JSON and a store this account cannot read are two problems, with two remedies.
   // The clauses end in how to run the step again, and have no full stop.
-  notJson: `if ${CLI} store backups lists a backup, run ${CLI} store restore with its file name (only ${CLI} store migrate writes backups, so there may be none) and run ${CLI} mode live again; if it lists none, move the file aside, which starts an empty store, and run ${CLI} mode live again`,
+  notJson: `if ${CLI} store backups lists a backup, run ${CLI} store restore with its file name (only ${CLI} store migrate and store restore write backups, so there may be none) and run ${CLI} mode live again; if it lists none, move the file aside, which starts an empty store, and run ${CLI} mode live again`,
   cannotRead: `give this account read access: run chmod 600 ${REL} (from the checkout) as the account that owns the file, or ask that account or an administrator to change the owner or the mode, then run ${CLI} mode live again; a backup is not the fix`,
   cannotReadWindows: `give this account read access to the file, or ask the account that owns it or an administrator to do so, then run ${CLI} mode live again; a backup is not the fix`,
   cannotReadOther: (errno) => `the system could not read it (${errno}), so it is not a permissions problem: look at what is at that path, move it aside, which starts an empty store, and run ${CLI} mode live again`,

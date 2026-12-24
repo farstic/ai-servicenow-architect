@@ -9,8 +9,8 @@
  * second, and the schema errors said only "left as it is". The words here are the architect's (2026-12-19), written out in
  * `helpers/refusal-words.ts` and not derived from the function under test.
  *
- * What the product offers is the whole basis of a remedy, so each one is held to it: `store migrate` is the only thing that writes a backup
- * (`instances.json.bak-<stamp>`), so "restore a backup" is conditional on one being listed; `chmod 600` is the product's own permission
+ * What the product offers is the whole basis of a remedy, so each one is held to it: `store migrate` and `store restore` are the only things that write a
+ * backup (`instances.json.bak-<stamp>`), so "restore a backup" is conditional on one being listed; `chmod 600` is the product's own permission
  * command and is never printed on Windows, which has none; and a read that failed for a reason that is not permissions (a folder at the
  * path, a link that points nowhere) is not given a chmod, which would do harm.
  */
@@ -31,7 +31,7 @@ const line2 = (error: StoreRefusalInput, nothing: Nothing = 'Nothing saved', pla
 const NOTHINGS: readonly Nothing[] = ['Nothing saved', 'Nothing imported', 'Nothing changed', 'Nothing listed'];
 
 describe('ARC-09-C316 — the second line of a store refusal, class by class', () => {
-  it('STORE_UNREADABLE, not JSON: restore a backup only if one is listed (only store migrate writes them), else move the file aside and add the instances again', () => {
+  it('STORE_UNREADABLE, not JSON: restore a backup only if one is listed (only store migrate and store restore write them), else move the file aside and add the instances again', () => {
     for (const n of NOTHINGS) {
       expect(line2({ code: 'STORE_UNREADABLE', reason: 'not-json' }, n)).toBe(W.notJson(n));
       expect(line2({ code: 'STORE_UNREADABLE', reason: 'not-json' }, n, 'win32')).toBe(W.notJson(n));

@@ -251,7 +251,7 @@ describe('restore', () => {
     write({ ...storeAt(CURRENT_SCHEMA_VERSION), defaultInstance: 'other' });
 
     expect(await runStoreRestore([bak, '--yes'], io())).toBe(0);
-    expect(said()).toContain('the current store is REPLACED');
+    expect(said()).toContain('the current store is kept beside it, as instances.json.bak-<time>');   // ARC-09-C323
     expect(said()).toContain(`restored schema v${CURRENT_SCHEMA_VERSION}`);
     expect(JSON.parse(readFileSync(store, 'utf8')).defaultInstance).toBe('pdi');
     // The prompt was never reached, so the scripted answer is still sitting there.

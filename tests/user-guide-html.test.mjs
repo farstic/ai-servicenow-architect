@@ -37,6 +37,7 @@ const fold = (s) => s.replace(/\s+/g, ' ').trim();
 // The launchers the page types are the product's own spelling of them, never a copy kept here.
 const { cliSpelling } = await import(href('packages/snowarch/dist/cli/tty.js'));
 const { defaultChanged } = await import(href('packages/snowarch/dist/cli/instance.js'));
+const storeCommand = await import(href('packages/snowarch/dist/cli/store-command.js'));
 const { renderVersion } = await import(href('tools/snowarch/lib/version-info.mjs'));
 const { collectRoster, REFERENCE_SKILLS } = await import(href('tools/snowarch/lib/roster.mjs'));
 const { namesEngineering } = await import(href('scripts/lib/distribution.mjs'));
@@ -829,4 +830,25 @@ test('ARC-09-C308 — the screen for set-default is the sentence the product pri
   for (const gone of [/picks it up after/i, /Its sentence about the running server is not right/i, /will start unconfigured until you choose a new default/i, /it adds that the connection will start unconfigured/i]) {
     assert.doesNotMatch(pageText, gone, `a sentence that says what the product no longer says is back: ${gone}`);
   }
+});
+
+// ── ARC-09-C323: a restore keeps what it replaces ─────────────────────────────────────────────────────────────────────────────────────────────
+// The page told the reader to make a copy first, because `store restore` kept none; not to delete a damaged store, because the command needed one in its
+// place; and that any other JSON file would replace the store just the same. None of the three is so any more. The screen is the product's own sentences.
+test('ARC-09-C323 — the page says that a restore keeps the store it replaces, and its screen is what the product prints', () => {
+  for (const gone of [/keeps no copy of the current one/i, /make your own copy first/i, /the command needs a store in its place/i, /any other JSON file would replace your store/i,
+    /written only by store migrate/i, /the current store is REPLACED/, /Backups written by store migrate ?;/i]) {
+    assert.doesNotMatch(pageText, gone, `a sentence that says what the product no longer does is back: ${gone}`);
+  }
+  const says = (re, where) => assert.match(pageText, re, `the page does not say, ${where}`);
+  says(/the store's backups are written by store migrate and store restore ?, before they change the store\./, 'at the head of "Backing up and restoring", which commands write a backup');
+  says(/It first keeps the current one beside it, as instances\.json\.bak-<time> ?, and replaces nothing when it cannot\. That copy holds your passwords: delete it when you no longer need it\./,
+    'under "Restore a copy or a backup", that the current store is kept, and what the copy holds');
+  says(/a file that is no store is refused\. When the store is gone, the command puts the file back and has nothing to keep\./, 'in the same place, what is refused, and what happens when nothing stands there');
+  says(/When the store itself is gone, it lists the backups that lie beside its place\./, 'under "List the backups", what it lists then');
+  says(/Backups written by store migrate and store restore ?; never deleted automatically; they hold the same passwords\./, 'in "What lives where", who writes them');
+  assert.equal(typeof storeCommand.restorePlan, 'function', 'the server package has no `restorePlan`');
+  assert.equal(data.terminals['store-restore'],
+    `${storeCommand.restorePlan('<file>', '<n>', '<store path>', true)}Proceed? [Y/n]\n${storeCommand.restoreDone(1, '<file>', '<store path>.bak-<time>')}`.trimEnd(),
+    'the page\'s screen is not what `store restore` prints');
 });
