@@ -17,7 +17,7 @@ import { checkFluent, npmRoot, ROPC_ERROR_TABLE } from '../../src/servicenow/pro
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
 import { remedyFor } from '../../src/errors/codes.js';
 import { trackTempDir } from '../helpers/server-child.js';
-import { slowNpm } from '../helpers/slow-npm.js';
+import { npmThat } from '../helpers/made-up-npm.js';
 
 /**
  * ARC-08-S04 — SV-03's new branches and SV-04's probe binding, in process.
@@ -206,7 +206,7 @@ describe('SV-03 — the flag matrix', () => {
     const write = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;
     const fluent = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
     writeStore({ pdi: entry({ preset: 'custom', flags: { ...allFlags('false'), [write]: 'true', [fluent]: 'true' } }) });
-    const env = { PATH: slowNpm(join(home, 'slow')), PATHEXT: '.CMD' };
+    const env = { PATH: npmThat('sleeps', join(home, 'slow')), PATHEXT: '.CMD' };
     const sv03 = await runCheck('SV-03', {
       fluent: () => checkFluent({ from: pathToFileURL(join(home, 'consumer.js')).href, runNpm: () => npmRoot(300, { env }) }),
     });

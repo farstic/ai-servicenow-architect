@@ -13,7 +13,7 @@ import { maskPathForShell } from '../../src/store/paths.js';
 import { dispatchFluentAction, fluentToolManifest, thisMachine } from '../../src/tools/fluent.js';
 import { withPreset } from '../helpers/preset.js';
 import { trackTempDir } from '../helpers/server-child.js';
-import { slowNpm } from '../helpers/slow-npm.js';
+import { npmThat } from '../helpers/made-up-npm.js';
 
 withPreset('full');
 
@@ -90,7 +90,7 @@ describe('ARC-09-C311 — a package installed for the user is found by npm and s
 
 describe('ARC-09-C330 — an npm that does not answer in time is not a missing SDK', () => {
   it('the tool says that it is not known, and the install command is for an SDK that really is missing', async () => {
-    vi.stubEnv('PATH', `${slowNpm(join(prefix, 'slow'))}${delimiter}${process.env.PATH ?? ''}`);
+    vi.stubEnv('PATH', `${npmThat('sleeps', join(prefix, 'slow'))}${delimiter}${process.env.PATH ?? ''}`);
     const limited = (thisMachine as (npmLimit?: number) => ReturnType<typeof thisMachine>)(300);
     const error = await refusal('snow_fluent_explain', { topic: 'tables' }, { ...limited, npm: 'npm.cmd' });
     expect(error.message).toBe('npm did not say within 0.3 seconds where its global programs are, so it is not known whether the ServiceNow SDK is installed. '
