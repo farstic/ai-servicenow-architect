@@ -19,6 +19,10 @@ const mockClient = {
   callNowAssist: vi.fn(),
   batchRequest: vi.fn(),
   executeScript: vi.fn(),
+  // The class has a column `active` (ARC-09-C349: a class without one is not filtered by it).
+  checkField: vi.fn(),
+  confirmNothing: vi.fn(),
+  runAggregateQuery: vi.fn(),
 } as unknown as ServiceNowClient;
 
 describe('cmdbReconciliationToolManifest', () => {
@@ -104,19 +108,17 @@ describe('dispatchCmdbReconciliationAction', () => {
 
   describe('snow_cmdb_orphans_query', () => {
     it('finds CIs with no relationships', async () => {
-      // First call: get CIs
-      (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-        .mockResolvedValueOnce({
-          count: 2,
-          records: [
-            { sys_id: 'ci1', name: 'Orphan Server', sys_class_name: 'cmdb_ci_server', operational_status: '1' },
-            { sys_id: 'ci2', name: 'Connected Server', sys_class_name: 'cmdb_ci_server', operational_status: '1' },
-          ],
-        })
-        // Second call: relationship check for ci1 — no relationships
-        .mockResolvedValueOnce({ count: 0, records: [] })
-        // Third call: relationship check for ci2 — has relationships
-        .mockResolvedValueOnce({ count: 1, records: [{ sys_id: 'rel1' }] });
+      (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        count: 2, total: 2, truncated: false,
+        records: [
+          { sys_id: 'ci1', name: 'Orphan Server', sys_class_name: 'cmdb_ci_server', operational_status: '1' },
+          { sys_id: 'ci2', name: 'Connected Server', sys_class_name: 'cmdb_ci_server', operational_status: '1' },
+        ],
+      });
+      // The relationships of both, in groups: ci2 is a child in one, and nobody is a parent.
+      (mockClient.runAggregateQuery as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ stats: { count: '1' }, groupby_fields: [{ field: 'child', value: 'ci2' }] }]);
 
       const result = await dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_orphans_query', {});
 
@@ -126,9 +128,9 @@ describe('dispatchCmdbReconciliationAction', () => {
       expect(result.scanned).toBe(2);
     });
 
-    it('uses custom CI class and limit', async () => {
+    it('uses custom CI class', async () => {
       (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-        .mockResolvedValueOnce({ count: 0, records: [] });
+        .mockResolvedValueOnce({ count: 0, total: 0, truncated: false, records: [] });
 
       await dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_orphans_query', {
         ci_class: 'cmdb_ci_linux_server',
@@ -136,10 +138,7 @@ describe('dispatchCmdbReconciliationAction', () => {
       });
 
       expect(mockClient.queryRecords).toHaveBeenCalledWith(
-        expect.objectContaining({
-          table: 'cmdb_ci_linux_server',
-          limit: 10,
-        })
+        expect.objectContaining({ table: 'cmdb_ci_linux_server' })
       );
     });
   });

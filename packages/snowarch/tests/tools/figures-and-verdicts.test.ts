@@ -38,7 +38,7 @@ beforeEach(() => {
   process.env.LOG_LEVEL = 'error';
   client = new ServiceNowClient({ instanceUrl: 'https://dummy.service-now.com', authMethod: 'basic',
     basic: { username: 'the.account', password: 'd' }, maxRetries: 0 });
-  Object.assign(instance, { tables: {}, strict: false, refuses: {}, hidden: 0 });
+  Object.assign(instance, { tables: {}, strict: false, refuses: {}, hidden: 0, unreadable: [] });
   instance.calls.length = 0;
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T12:00:00Z') });
 });
@@ -118,10 +118,12 @@ describe('ARC-09-C349 — duplicates, orphans and stale records of a CI class', 
     expect(answer.duplicates[0].records.map((r: { sys_id: string }) => r.sys_id).sort()).toEqual([id('a'), id('c')]);
   });
 
-  it('a field that no record shows is refused by name: every key would be made without it', async () => {
-    instance.tables.cmdb_ci_computer = [ci('a', { name: 'x' }), ci('b', { name: 'x' })];
-    await expect(tool('snow_cmdb_duplicates_query', { ci_class: 'cmdb_ci_computer', match_fields: ['name', 'serial'] }))
-      .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/"cmdb_ci_computer" shows "serial"/) });
+  it('a field that the class does not have, or that this account may not read, is refused by name: every key would be made without it', async () => {
+    instance.tables.cmdb_ci_computer = [ci('a', { name: 'x', serial_number: '1' }), ci('b', { name: 'x', serial_number: '2' })];
+    const look = (field: string) => tool('snow_cmdb_duplicates_query', { ci_class: 'cmdb_ci_computer', match_fields: ['name', field] });
+    await expect(look('serial')).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/by "serial".*Near "serial": serial_number/s) });
+    instance.unreadable = ['serial_number'];
+    await expect(look('serial_number')).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/"cmdb_ci_computer" shows "serial_number"/) });
   });
 
   it('says how many were compared out of how many, and brings equal ones together', async () => {
@@ -241,7 +243,7 @@ describe('ARC-09-C349 — licences', () => {
     const answer = await tool('snow_itam_license_optimization_read');
     expect(answer.recommendations.map((r: Record<string, unknown>) => [r.license, r.usage_pct, r.recommendation])).toEqual([
       ['Visio', 140, 'under-licensed — more rights are used than owned'], ['Project', 40, 'below the threshold — look whether fewer rights would do'],
-      ['Word', 90, 'none'], ['Free', null, 'unknown'],
+      ['Word', 90, 'none'], ['Free', null, 'none'],
     ]);
     expect(answer).toMatchObject({ under_licensed_count: 1, below_threshold_count: 1 });
     expect((await tool('snow_itam_license_optimization_read', { software_name: 'vis' })).recommendations).toHaveLength(1);
@@ -329,7 +331,7 @@ describe('ARC-09-C349 — similar incidents, a suggested category and unusual va
       .toMatchObject({ total_records: 25, records_with_a_number: 20, mean: 10.5, std_dev: 0.5, anomaly_count: 0 });
   });
 
-  it.each([['category', /no number in "category"/], ['zz', /"incident" shows "zz"/], ['sys_created_on', /no number in "sys_created_on"/]])(
+  it.each([['category', /no number in "category"/], ['zz', /"incident" by "zz"/], ['sys_created_on', /no number in "sys_created_on"/]])(
     '%s: without a number there is no mean', async (field, words) => {
       instance.tables.incident = [incident(20, 'x'), incident(21, 'x')];
       await expect(tool('snow_ml_anomalies_detect', { table: 'incident', field })).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(words) });

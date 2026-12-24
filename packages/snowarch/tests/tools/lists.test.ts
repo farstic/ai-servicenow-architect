@@ -27,14 +27,16 @@ vi.mock('../../src/servicenow/http.js', () => ({
     http.calls.push(url);
     const [, kind, table, sysId] = /^\/api\/now\/(table|stats)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
     const asked = `${table}?${url.searchParams.get('sysparm_query') ?? ''}`;
-    const row = (i: number): Record<string, unknown> => ({ sys_id: String(i).padStart(32, 'a'), name: `n${i}`, state: 'in progress',
+    // A record shows every column that was asked for, with a number in those that no case is about.
+    const others = Object.fromEntries((url.searchParams.get('sysparm_fields') ?? '').split(',').filter(Boolean).map((name) => [name, '5']));
+    const row = (i: number): Record<string, unknown> => ({ ...others, sys_id: String(i).padStart(32, 'a'), name: `n${i}`, state: 'in progress',
       agent: String(i).padStart(32, 'a'), active: 'true',
       assigned_to: url.searchParams.get('sysparm_exclude_reference_link') === 'true' ? 'b'.repeat(32)
         : { link: 'https://dummy.service-now.com/api/now/table/sys_user/x', value: 'b'.repeat(32) } });
     const list = kind === 'table' && sysId === undefined;
     const body = http.refused ? { error: { message: http.refused[1] } }
       : { result: list ? Array.from({ length: Math.min(http.rows, Number(url.searchParams.get('sysparm_limit') ?? 10_000)) }, (_, i) => row(i))
-        : kind === 'stats' ? { stats: { count: String(http.counts[asked] ?? 0) } } : row(0) };
+        : kind !== 'stats' ? row(0) : url.searchParams.has('sysparm_group_by') ? [] : { stats: { count: String(http.counts[asked] ?? 0) } } };
     return {
       ok: !http.refused, status: http.refused?.[0] ?? 200, statusText: '', json: async () => body, text: async () => JSON.stringify(body),
       headers: { get: (name: string) => (list && name.toLowerCase() === 'x-total-count' ? http.total : null) },
@@ -156,7 +158,8 @@ describe('ARC-09-C329 — every list answers so', () => {
     Object.fromEntries(names.map((k) => [k, valueOf(k, properties[k] ?? {})]));
   /** Lists of another kind, and why they do not answer so. */
   const LEFT_OUT: Record<string, string> = {
-    snow_core_analysis_impact: 'a tree, made of one read for each CI on it',
+    snow_core_analysis_impact: 'two walks over relationships, level by level; what was not read stands in not_read',
+    snow_cmdb_orphans_query: 'a class that is read on, page by page: one description for all that was read',
     snow_disco_table_discover: 'the columns of a table, read to the end; what is missing stands in its note',
   };
 
@@ -198,7 +201,8 @@ describe('ARC-09-C329 — every list answers so', () => {
   it('the page of a figure and of a part stands beside it, and the old keys keep their place', async () => {
     http.rows = 25;
     expect(await tool('snow_cmdb_duplicates_query', { limit: 25 })).toMatchObject({ scanned: 25,
-      rows_read: { count: 25, total: 500, truncated: true, next_offset: 25, read_from: { table: 'cmdb_ci', query: 'active=true' } } });
+      rows_read: { count: 25, total: 500, truncated: true, next_offset: 25, read_from: { table: 'cmdb_ci',
+        query: 'active=true^ORDERBYname^ORDERBYserial_number^ORDERBYip_address' } } });
     http.rows = 5;
     expect(await tool('snow_us_current_update_set_read')).toMatchObject({ in_progress_count: 5,
       in_progress_read: { count: 5, total: 500, truncated: true, read_from: { table: 'sys_update_set', query: 'state=in progress' } } });

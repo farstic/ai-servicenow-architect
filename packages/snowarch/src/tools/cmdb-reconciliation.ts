@@ -7,14 +7,16 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireCmdbWrite } from '../utils/permissions.js';
-import { listAnswer, pageOf } from '../utils/list-page.js';
+import { describePage, listAnswer, pageOf } from '../utils/list-page.js';
+import { mustShow, textOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
 export function cmdbReconciliationToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_cmdb_duplicates_query',
-      description: 'Find duplicate CIs by matching on specified fields (in-memory grouping)',
+      description: 'Find duplicate CIs: records of a class with the same value in every match field. Compares the first `limit` records in the order '
+        + 'of those fields; the answer says how many that is out of how many',
       inputSchema: {
         type: 'object',
         properties: {
@@ -24,7 +26,7 @@ export function cmdbReconciliationToolManifest(): ToolDefinition[] {
             items: { type: 'string' },
             description: 'Fields to match on for duplicate detection (default: name, serial_number, ip_address)',
           },
-          limit: { type: 'number', description: 'Max CIs to scan (default 100)' },
+          limit: { type: 'number', description: 'How many CIs to compare (default 100, max 1000)' },
         },
         required: [],
       },
@@ -33,12 +35,14 @@ export function cmdbReconciliationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cmdb_orphans_query',
-      description: 'Find CIs with no relationships in cmdb_rel_ci',
+      description: 'Find CIs with no relationships in cmdb_rel_ci. Reads the class on until `limit` orphans are found or it ends, up to 2,000 records '
+        + 'in a call; `next_offset` says where to go on',
       inputSchema: {
         type: 'object',
         properties: {
           ci_class: { type: 'string', description: 'CI class table (default cmdb_ci)' },
           limit: { type: 'number', description: 'Max orphan CIs to return (default 50)' },
+          offset: { type: 'number', description: 'Where in the class to begin: next_offset of the call before (default 0)' },
         },
         required: [],
       },
@@ -90,6 +94,36 @@ const CMDB_RECON_TOOL_NAMES = new Set([
   'snow_cmdb_duplicates_query', 'snow_cmdb_orphans_query', 'snow_cmdb_stale_query', 'snow_cmdb_reconcile',
 ]);
 
+/** The records of a class that are held against cmdb_rel_ci at once, and how often in a call. */
+const ORPHAN_PAGE = 100;
+const ORPHAN_PAGES = 20;
+
+/**
+ * `active=true` for a class that has the column. The pages show it on single classes and not on cmdb_ci, and an instance leaves out a condition that
+ * it cannot read, or answers it with nothing (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query): there would be no orphan and no
+ * stale record in any such class. When it cannot be asked, the condition is not sent, and `read_from` shows that (ARC-09-C349).
+ */
+async function activeOnly(client: ServiceNowClient, table: string): Promise<string | undefined> {
+  try {
+    await client.checkField(table, 'active');
+    await client.confirmNothing(table, 'active');
+    return 'active=true';
+  } catch (error) {
+    if (!(error instanceof ServiceNowError) || error.code === 'AUTHENTICATION_FAILED') throw error;
+    return undefined;
+  }
+}
+
+/** Those of the CIs that stand in a relationship, as parent or as child: counted by the instance in groups, so no CI hides the others with its rows. */
+async function inRelationship(client: ServiceNowClient, sysIds: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const side of sysIds.length > 0 ? ['parent', 'child'] : []) {
+    const groups = await client.runAggregateQuery('cmdb_rel_ci', { groupBy: side, query: `${side}IN${sysIds.join(',')}` });
+    for (const { groupby_fields = [] } of groups) for (const { value } of groupby_fields) found.add(textOf(value));
+  }
+  return found;
+}
+
 export async function dispatchCmdbReconciliationAction(
   client: ServiceNowClient,
   name: string,
@@ -100,43 +134,29 @@ export async function dispatchCmdbReconciliationAction(
   switch (name) {
     case 'snow_cmdb_duplicates_query': {
       const ciClass = args.ci_class || 'cmdb_ci';
-      const matchFields = args.match_fields && Array.isArray(args.match_fields) && args.match_fields.length > 0
+      const matchFields: string[] = args.match_fields && Array.isArray(args.match_fields) && args.match_fields.length > 0
         ? args.match_fields
         : ['name', 'serial_number', 'ip_address'];
-      const limit = args.limit || 100;
-
-      const fields = ['sys_id', 'name', 'sys_class_name', ...matchFields].filter(
-        (v, i, a) => a.indexOf(v) === i
-      );
-
       const resp = await client.queryRecords({
         table: ciClass,
-        query: 'active=true',
-        limit,
-        fields: fields.join(','),
+        query: await activeOnly(client, ciClass),
+        // In the order of the fields, equal records stand side by side, also in a class that is longer than the page.
+        orderBy: matchFields.join(','),
+        asked: matchFields.map((field) => `ORDERBY${field}`).join('^'),
+        limit: args.limit || 100,
+        fields: [...new Set(['sys_id', 'name', 'sys_class_name', ...matchFields])].join(','),
       });
+      mustShow(resp.records, ciClass, matchFields);
 
-      // Group CIs by composite key of match fields
       const groups = new Map<string, any[]>();
       for (const record of resp.records) {
-        const key = matchFields
-          .map((f: string) => String(record[f] ?? '').toLowerCase().trim())
-          .join('||');
-        // Skip records where all match fields are empty
-        const allEmpty = matchFields.every((f: string) => !record[f] || String(record[f]).trim() === '');
-        if (allEmpty) continue;
-
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key)!.push(record);
+        const values = matchFields.map((field) => textOf(record[field]).toLowerCase());
+        if (values.every((value) => value === '')) continue;
+        const key = values.join('||');
+        groups.set(key, [...groups.get(key) ?? [], record]);
       }
-
-      // Filter to groups with more than one CI (actual duplicates)
-      const duplicates: { match_key: string; count: number; records: any[] }[] = [];
-      for (const [key, records] of groups) {
-        if (records.length > 1) {
-          duplicates.push({ match_key: key, count: records.length, records });
-        }
-      }
+      const duplicates = [...groups].filter(([, records]) => records.length > 1)
+        .map(([match_key, records]) => ({ match_key, count: records.length, records }));
 
       return {
         ci_class: ciClass,
@@ -145,41 +165,47 @@ export async function dispatchCmdbReconciliationAction(
         rows_read: pageOf(resp),
         duplicate_groups: duplicates.length,
         duplicates,
+        summary: `Compared ${resp.count} of ${resp.total ?? 'an unknown number of'} record(s) of "${ciClass}", in the order of ${matchFields.join(', ')}`
+          + `${resp.truncated === false ? '' : '. A duplicate among the others is not seen: raise `limit`, or look in a smaller class'}.`,
       };
     }
 
     case 'snow_cmdb_orphans_query': {
-      const ciClass = args.ci_class || 'cmdb_ci';
-      const limit = args.limit || 50;
-
-      const ciResp = await client.queryRecords({
-        table: ciClass,
-        query: 'active=true',
-        limit,
-        fields: 'sys_id,name,sys_class_name,operational_status',
-      });
+      const table = args.ci_class || 'cmdb_ci';
+      const wanted = args.limit || 50;
+      const from = args.offset || 0;
+      const query = [await activeOnly(client, table), 'ORDERBYsys_id'].filter(Boolean).join('^');
 
       const orphans: any[] = [];
-      for (const ci of ciResp.records) {
-        const sysId = String(ci.sys_id);
-        // Check for any relationship (as parent or child)
-        const relResp = await client.queryRecords({
-          table: 'cmdb_rel_ci',
-          query: `parent=${sysId}^ORchild=${sysId}`,
-          limit: 1,
-          fields: 'sys_id',
-        });
-        if (relResp.count === 0) {
-          orphans.push(ci);
+      let [looked, came, total, atEnd] = [0, 0, null as number | null, false];
+      for (let page = 0; page < ORPHAN_PAGES && !atEnd && orphans.length < wanted; page += 1) {
+        const cis = await client.queryRecords({ table, query, offset: from + looked, limit: ORPHAN_PAGE, fields: 'sys_id,name,sys_class_name,operational_status' });
+        const related = await inRelationship(client, cis.records.map((ci) => textOf(ci.sys_id)));
+        total = cis.total;
+        let read = 0;
+        for (const ci of cis.records) {
+          if (orphans.length >= wanted) break;
+          read += 1;
+          if (!related.has(textOf(ci.sys_id))) orphans.push(ci);
         }
+        came += read;
+        const whole = read === cis.count;
+        looked += whole ? ORPHAN_PAGE : read;
+        atEnd = whole && (cis.truncated === false || (cis.total === null && cis.count === 0));
       }
 
+      const page = describePage({ count: came, total, limit: looked, offset: from, table, query });
+      const next_offset = atEnd ? undefined : page.next_offset;
       return {
-        ci_class: ciClass,
-        scanned: ciResp.records.length,
-        rows_read: pageOf(ciResp),
+        ci_class: table,
+        scanned: came,
+        rows_read: page,
         orphan_count: orphans.length,
         orphans,
+        ...(next_offset === undefined ? {} : { next_offset }),
+        summary: `Found ${orphans.length} CI(s) without a relationship among ${next_offset === undefined && from === 0 ? `all ${came}` : `${came} of ${total ?? 'an unknown number'}`
+        } record(s) of "${table}"${next_offset === undefined ? '' : `; the rest was not looked at: go on with offset ${next_offset}`}${
+          page.rows_left_out ? '. This account may not read some of the records' : ''}.`,
       };
     }
 
@@ -187,12 +213,11 @@ export async function dispatchCmdbReconciliationAction(
       const ciClass = args.ci_class || 'cmdb_ci';
       const daysThreshold = args.days_threshold || 90;
       const limit = args.limit || 50;
-
-      const query = `sys_updated_on<javascript:gs.daysAgo(${daysThreshold})^operational_status=1^active=true`;
+      const active = await activeOnly(client, ciClass);
 
       const resp = await client.queryRecords({
         table: ciClass,
-        query,
+        query: `sys_updated_on<javascript:gs.daysAgo(${daysThreshold})^operational_status=1${active ? `^${active}` : ''}`,
         limit,
         fields: 'sys_id,name,sys_class_name,operational_status,sys_updated_on,discovery_source',
       });

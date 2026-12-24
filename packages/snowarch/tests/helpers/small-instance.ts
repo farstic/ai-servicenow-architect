@@ -22,6 +22,8 @@ export interface SmallInstance {
   refuses?: Record<string, number>;
   /** How many of the records that match this account may not read: they are counted and do not come. */
   hidden?: number;
+  /** Columns that this account may not read: they are filtered by and do not come. */
+  unreadable?: string[];
 }
 
 export const ref = (to: string, value: string, text = value): Reference => ({ to, value, text });
@@ -99,7 +101,7 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
       };
       const names = given('fields').split(',').filter(Boolean);
       const show = (row: Record<string, string | Reference>): Record<string, unknown> => Object.fromEntries(
-        Object.entries(row).filter(([name]) => names.length === 0 || names.includes(name)).map(([name, v]) => [name, cell(v)]));
+        Object.entries(row).filter(([name]) => (names.length === 0 || names.includes(name)) && !instance.unreadable?.includes(name)).map(([name, v]) => [name, cell(v)]));
 
       const found = matching(instance, table, given('query'));
       let result: unknown;
