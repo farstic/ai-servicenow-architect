@@ -253,6 +253,10 @@ const refusalText = (auth: AuthProbe, note: string | undefined): string => (auth
   ? roleMissingText(auth, note)
   : `AUTHENTICATION_FAILED — ${authFailedReason()}${note === undefined ? '' : `\n${note}`}`);
 
+/** What stands at the end of the last attempt (ARC-09-C313). A role that is missing is said as one: that password was right. */
+const lastAnswer = (auth: AuthProbe, method: StoreInstance['auth']['method'], noteOnce: ReturnType<typeof noteOnceARun>): string =>
+  (auth.status === 'role missing' ? `${refusalText(auth, noteOnce(auth, method))}\n${NOTHING_SAVED}` : authExhausted(method));
+
 /**
  * The URL prompt's exhausted line (ARC-07-W2) — the third of the family, shaped like the other two.
  *
@@ -1150,11 +1154,11 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     }
     if (attempt >= MAX_ATTEMPTS) {
       // ARC-07-W11 — every non-secret answer this run collected, so nothing is retyped.
-      io.write(`${authExhausted(method)}\n${resumeLines({
+      io.write(`${lastAnswer(all.auth, method, noteOnce)}\n${resumeLines({
         label: options.label, url: instanceUrl, environment: environment.environment,
         auth: method, username: auth.username,
       })}\n`);
-      return { saved: false, exitCode: EXIT_FAILED, message: authExhausted(method) };
+      return { saved: false, exitCode: EXIT_FAILED, message: all.auth.status === 'role missing' ? NOTHING_SAVED : authExhausted(method) };
     }
     // ARC-07-W10 — THREE ANSWERS, because there are three things a user might want. `[Y/n]` could
     // express two of them, and `Y` then asked for the username from blank — so the account name just
@@ -1770,6 +1774,8 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
       // ARC-09-C313 — the line above says `auth failed` or `role missing`, and neither word suggests that a Basic sign-in may be blocked for the account.
       const note = basicNoteFor(all.auth, entry.auth.method);
       if (note !== undefined) io.write(`${all.auth.status === 'role missing' ? roleMissingText(all.auth, note) : note}\n`);
+      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
+      if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail) io.write(`${all.auth.detail}\n`);
     }
   }
 
@@ -1859,7 +1865,7 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
       io.write(`${refusalText(all.auth, noteOnce(all.auth, method))}\n${NOTHING_SAVED}\n`);
       return EXIT_FAILED;
     }
-    if (attempt >= MAX_ATTEMPTS) { io.write(`${authExhausted(method)}\n`); return EXIT_FAILED; }
+    if (attempt >= MAX_ATTEMPTS) { io.write(`${lastAnswer(all.auth, method, noteOnce)}\n`); return EXIT_FAILED; }
     const note = noteOnce(all.auth, method);
     let again: boolean;
     if (all.auth.status === 'role missing') {

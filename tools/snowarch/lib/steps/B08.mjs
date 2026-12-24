@@ -65,7 +65,8 @@ export const inputs = INPUTS.B08.resolve;
 
 /** ARC-09-C322 — what the reader is told of an instance that did not answer in time. Only of that: every other warning of SV-04 is printed in its own words. */
 export const NO_ANSWER = (label, cli, orProxy = '') => `"${label}" did not answer in time${orProxy}. The installation is complete. If it is a developer `
-  + `instance, open it in your browser and sign in, wait for its home page, then run ${cli} instance test ${label}.`;
+  + `instance, it wakes when you sign in at developer.servicenow.com. Then open it in your browser and sign in, wait for its home page, and run ${cli} `
+  + `instance test ${label}.`;
 
 /** The codes of an instance that may be asleep: it was silent, or it sent a web page. Behind a proxy silence has the proxy's code, whoever was silent. */
 const ASLEEP = Object.freeze({ CONNECTION_TIMEOUT: '', INSTANCE_SENT_WEB_PAGE: '', PROXY_UNREACHABLE: ', or the proxy did not connect' });
@@ -75,12 +76,14 @@ const unanswered = (probe) => (probe.status === 'warn' && probe.data?.auth === '
 
 /**
  * A remedy of the contract as this reader can use it: the label stands in its own place. A sentence with another place that is still open (an address, a
- * proxy, the issuer of a certificate) is not printed; the command that says it with its values is named instead.
+ * proxy, the issuer of a certificate) is not printed; the command that says it with its values is named instead. So it is for `NETWORK_ERROR`, whose
+ * remedy is that the message carries the cause: this step has no such message.
  */
-function remedyOf({ remedy, data }, spell) {
+function remedyOf({ code, remedy, data }, spell) {
   if (!remedy || typeof data?.label !== 'string') return remedy ?? null;
   const filled = remedy.replaceAll('<label>', () => data.label);
-  return /<[^<>]+>/.test(filled) ? `run ${spell.cli} instance test ${data.label}: it says what is wrong and what to do.` : filled;
+  return code === 'NETWORK_ERROR' || /<[^<>]+>/.test(filled)
+    ? `run ${spell.cli} instance test ${data.label}: it says what is wrong and what to do.` : filled;
 }
 
 /** SV-04's warning as the lines of this step. */

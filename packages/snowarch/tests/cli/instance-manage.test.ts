@@ -16,6 +16,7 @@ import { EXIT_USAGE } from '../../src/cli/tty.js';
 import { instanceHelp, parseManageArgs } from '../../src/cli/instance-command.js';
 import { NO_INSTANCES, listJson, listTable, secretNote } from '../../src/cli/format.js';
 import type { Store } from '../../src/store/schema.js';
+import { ServiceNowError } from '../../src/utils/errors.js';
 import { fakeRest } from '../helpers/fake-rest.js';
 import { scriptedTty } from '../helpers/scripted-tty.js';
 import { cliSpelling } from '../../src/cli/tty.js';
@@ -255,6 +256,33 @@ describe('AC 2 — test', () => {
       expect(after?.preset).toBe(before?.preset);
       // ONE request, S03's rule: a failed login is never retried by a probe.
       expect(d.calls.length).toBe(1);
+    } finally { ws.cleanup(); }
+  });
+
+  it('ARC-09-C322: the instance was reached and the sign-in got no answer: it says what to do, as the wizard does', async () => {
+    // B08 sends the reader of a sleeping instance here, and `auth: unreachable` was all that they saw.
+    const ws = workspace({ pdi: entry() });
+    const asleep = { queryRecords: async () => {
+      throw new ServiceNowError('The instance answered with a web page and not with data (HTTP 200)', 'INSTANCE_SENT_WEB_PAGE');
+    } };
+    const d = { ...deps(ws), makeClient: (() => asleep) as unknown as ManageDeps['makeClient'] };
+    const advice = /\nopen `the instance` in a browser and sign in, [^\n]+\n$/;
+    try {
+      const terminal = io([]);
+      expect(await runTest({ label: 'pdi' }, terminal, d)).toBe(EXIT_FAILED);
+      expect(terminal.written()).toContain('Probes: auth: unreachable');
+      expect(terminal.written()).toMatch(advice);
+
+      const json = io([]);
+      expect(await runTest({ label: 'pdi', json: true }, json, d)).toBe(EXIT_FAILED);
+      expect(JSON.parse(json.written())).toMatchObject({ instances: { pdi: { auth: 'unreachable' } } });
+
+      // The first request failed too: its own lines say why, and nothing is said twice.
+      const away = io([]);
+      const gone = async () => ({ ok: false as const, code: 'DNS_FAILURE' as const, cause: 'ENOTFOUND', remedy: 'the name does not resolve', latencyMs: 1 });
+      expect(await runTest({ label: 'pdi' }, away, { ...d, reachability: gone as unknown as ManageDeps['reachability'] })).toBe(EXIT_FAILED);
+      expect(away.written()).toContain('reachability: FAIL DNS_FAILURE');
+      expect(away.written()).not.toMatch(advice);
     } finally { ws.cleanup(); }
   });
 

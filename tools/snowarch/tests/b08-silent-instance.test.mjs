@@ -33,7 +33,9 @@ const spell = spellings();
 const NEVER = /did not answer in time/;
 const NO_ANSWER = 'WARN B08: "pdi" did not answer in time. The installation is complete.';
 const OR_PROXY = 'or the proxy did not connect';
-const ADVICE = `If it is a developer instance, open it in your browser and sign in, wait for its home page, then run ${spell.cli} instance test pdi.`;
+/** The Developer Site wakes it, not the instance's own address (`markdown/application-development/accessing_your_pdi.md`). */
+const WAKES = 'wakes when you sign in at developer.servicenow.com';
+const ADVICE = `If it is a developer instance, it ${WAKES}. Then open it in your browser and sign in, wait for its home page, and run ${spell.cli} instance test pdi.`;
 const NOT_STARTED = 'FAIL B08: the server did not finish starting within 165 s on this computer.';
 
 /** What the server package says of the instance it asked: the shapes are held in `packages/snowarch/tests/doctor/silent-instance.test.ts`. */
@@ -112,9 +114,9 @@ test('a web page in place of an answer, and silence behind a proxy: the same adv
   }
 });
 
-test('no remedy reaches the reader with a place in it that nobody filled', async (t) => {
+test('no remedy reaches the reader with a place in it that nobody filled, or that points at a message which is not there', async (t) => {
   const pointer = `Remedy: run ${spell.cli} instance test pdi: it says what is wrong and what to do.`;
-  for (const code of ['DNS_FAILURE', 'TLS_CA_UNTRUSTED']) {
+  for (const code of ['DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'NETWORK_ERROR']) {
     const r = await step(t, { labels: ['pdi'], probe: said('pdi', 'warn', 'unreachable', code) });
     assert.ok(r.lines.includes(pointer), `${code}: ${r.text}`);
     assert.doesNotMatch(r.text, /<[^<>]+>/, code);
@@ -204,9 +206,11 @@ test('the install guides and their pages explain both messages, under the one th
     assert.ok(old > 0, `${md} lost the message of the versions that are in use`);
     assert.ok(lines[old + 1].startsWith(`| \`${NO_ANSWER}\` |`), `${md}: ${lines[old + 1]}`);
     assert.ok(lines[old + 1].includes(OR_PROXY), `${md} does not say what the message means behind a proxy`);
+    assert.ok(lines[old + 1].includes(WAKES), `${md} does not say what wakes a developer instance`);
     assert.ok(lines[old + 2].startsWith(`| \`${NOT_STARTED}\` |`), `${md}: ${lines[old + 2]}`);
     const html = read(page);
     assert.equal(html.split(OR_PROXY).length - 1, 1, `${page} does not say what the message means behind a proxy`);
+    assert.equal(html.split(WAKES).length - 1, 1, `${page} does not say what wakes a developer instance`);
     const [, block] = /"step-6": \[([^\]]*)\]/.exec(html);
     const ids = JSON.parse(`[${block}]`);
     assert.deepEqual(ids.slice(ids.indexOf('b08-timeout'), ids.indexOf('b08-timeout') + 3), ['b08-timeout', 'b08-no-answer', 'b08-start'], page);

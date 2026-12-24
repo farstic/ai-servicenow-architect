@@ -47,7 +47,7 @@ const TIMEOUT = new Set([
 ]);
 
 /** The codes above, for an error that has been classified already. */
-const CLASSIFIED: readonly string[] = [
+export const CLASSIFIED: readonly string[] = [
   'DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'PROXY_UNREACHABLE', 'CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE', 'NETWORK_ERROR',
 ] satisfies NetworkErrorCode[];
 
@@ -87,6 +87,25 @@ export function isAbort(err: unknown): boolean {
     const name = (node as { name?: unknown }).name;
     if (name === 'TimeoutError' || name === 'AbortError') return true;
     node = (node as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** No name, no connection, no trust. A certificate is refused before the first byte of a request. */
+const NEVER_LEFT = new Set([...DNS, ...TLS_UNTRUSTED, 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_PRX_TLS']);
+
+/**
+ * ARC-09-C332 — whether a failed request surely never left for the instance, so that a change may be sent again. What can also happen on an open connection
+ * (a reset, a timeout) counts only when it happened while connecting, and an error that nobody here knows does not count.
+ */
+export function neverLeft(err: unknown): boolean {
+  let node = err as { code?: unknown; syscall?: unknown; message?: unknown; errors?: unknown; cause?: unknown } | undefined;
+  for (let depth = 0; node && depth < 8; depth += 1) {
+    if (Array.isArray(node.errors) && node.errors.length > 0) return node.errors.every(neverLeft); // one for each address of the host
+    if (node.syscall === 'connect' || node.syscall === 'getaddrinfo') return true;
+    if (NEVER_LEFT.has(String(node.code))) return true;
+    if (/ when HTTP Tunneling$/.test(String(node.message))) return true; // the proxy did not open the way
+    node = node.cause as typeof node;
   }
   return false;
 }
