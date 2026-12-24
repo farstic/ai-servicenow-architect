@@ -1,6 +1,6 @@
 # FSO Insurance Specialist v1.0 — Worked Examples
 
-Three examples: Examples 1 and 2 take the Verdict A path — Example 2 shows where one new field would make it B — and Example 3 the Verdict C halt. Each example shows the full 5-Part Constraint Envelope output for a realistic dispatch input. Read these alongside `SKILL.md` to understand the gateway's output format and depth. Client names are fictional.
+Three examples: Examples 1 and 2 take the Verdict A path — Example 2 shows where one new field would make it B — and Example 3 the Verdict C halt, conditional on one ruling. Each example shows the full 5-Part Constraint Envelope output for a realistic dispatch input. Read these alongside `SKILL.md` to understand the gateway's output format and depth. Client names are fictional.
 
 ---
 
@@ -29,9 +29,9 @@ Three examples: Examples 1 and 2 take the Verdict A path — Example 2 shows whe
 
 This is the shipped change-coverage process of Personal Lines Servicing, end to end:
 
-1. **Request** — the consumer submits the policy service from the Consumer Service Portal (plugin `com.glide.service-portal.consumer-portal` must be active) or a contributor/processor submits from a consumer record or an interaction in the FSO Workspace. A case is created by request type on the Auto Policy Case table in state New and routed by assignment rules.
+1. **Request** — the consumer submits the policy service from the Consumer Service Portal (plugin `com.glide.service-portal.consumer-portal` must be active) or a contributor/processor submits from a consumer record or an interaction in the FSO Workspace. A case is created by request type on the Auto Policy Case table and routed by assignment rules.
 2. **Initiate and review** (playbook stage) — requester/contributor completes the change details and submits for fulfilment; the predefined change-coverage flow (Workflow Studio) triggers and assignment rules route the generated tasks.
-3. **Processor review** — the processor approves (quote sent to the customer/contributor), rejects (case closed), or creates an underwriting task. The task lands on `sn_ins_underwrite_b2c_task` and is worked by a personal underwriter (Approve / Reject).
+3. **Processor review** — the processor approves (quote sent to the customer/contributor), rejects, or creates an underwriting task. The task lands on `sn_ins_underwrite_b2c_task` and is worked by a personal underwriter (Approve / Reject).
 4. **Customer acceptance** — the customer accepts or rejects the quote; rejection is tracked as "cases rejected by customer".
 5. **Fulfillment** — the processor updates the policy record, sends the updated policy documents (Document Processor outbound documents) and closes the change-coverage task; the case ends in state and stage Closed Complete.
 
@@ -53,7 +53,7 @@ Role gates: `sn_ins_policy_b2c.auto_policy_processor` works the case; `sn_ins_po
 | `sn_bom_auto_ins_policy` | Personal Auto policy | `sn_bom_ins_policy` → `sn_install_base_sold_product` | sn_bom | The master policy updated at fulfilment |
 | `sn_bom_policy_coverage` | Policy Coverage | — | sn_bom | Master coverages, written only after approval |
 
-Field lists and the full state/choice list of the case are **not documented** — documented states are New, Work in Progress, Closed Complete; verify on instance before any state-based logic. Info tables' parent is not stated.
+Field lists and the full state/choice list of the case are **not documented** — the pages print only New, Work in Progress and Closed Complete; verify on instance before any state-based logic. Info tables' parent is not stated.
 
 Baseline ACL pattern: processor/viewer roles per case type (`sn_ins_policy_b2c.auto_policy_processor` / `.auto_policy_viewer`), Info-table writer role `sn_ins_policy_b2c.info_writer` contained in the processor role.
 
@@ -63,19 +63,19 @@ Baseline ACL pattern: processor/viewer roles per case type (`sn_ins_policy_b2c.a
 
 ### Verdict A — Fully covered by baseline
 
-Every requirement maps to shipped configuration: record producer for the portal form, the predefined change-coverage flow and case playbook, the underwriting task, quote acceptance in the playbook, outbound documents via Document Processor, and the Personal Lines Servicing dashboard indicators "cases rejected by customer" with the Policy Reject Reason breakdown. No new table, scope or state value.
+Every requirement maps to shipped configuration: record producer for the portal form, the predefined change-coverage flow and case playbook, the underwriting task, quote acceptance, outbound documents via Document Processor, and the Personal Lines Servicing dashboard indicators "cases rejected by customer" with the Policy Rejection Reason breakdown. No new table, scope or state value.
 
 (citation: markdown/financial-services-operations/personal-lines-servicing-dashboard.md, markdown/financial-services-operations/configure-ins-policy-ops.md)
 
 ## Part 4 — Routing Recommendation
 
-**PROCEED — baseline configuration only.** Configuration checklist for the Technical Designer (design note, no code): import financial data → service definitions (servicing + underwriting) → record producer for the auto change-coverage form → review the predefined change-coverage flow in Workflow Studio → review the case playbook → CSM Configurable Workspace (processor, contributor, underwriter surfaces) → interceptor + record type selector entries → groups and assignment rules → SLA definitions → Document Processor outbound rules for the updated policy documents.
+**PROCEED — baseline configuration only.** No Technical Designer needed. Configuration steps: import financial data → service definitions (servicing + underwriting) → record producer for the auto change-coverage form → review the predefined change-coverage flow in Workflow Studio → review the case playbook → CSM Configurable Workspace (processor, contributor, underwriter surfaces) → interceptor + record type selector entries → groups and assignment rules → SLA definitions → Document Processor outbound rules for the updated policy documents.
 
 Co-fire: **CSM Specialist** (Consumer Service Portal, `csm_consumer`). Consults: **Licensing** (Personal Lines Servicing Store entitlement, Consumer Service Portal), **Security & GRC** (PII on the portal form), **Flow Designer Specialist** only if the shipped flow needs modification.
 
 ## Part 5 — Anti-Patterns to Block
 
-- Do not create a quote table — the quote and its acceptance live in the playbook's Customer acceptance stage (citation: markdown/financial-services-operations/request-review-approve-change-coverage-request-workflows.md).
+- Do not create a quote table — the shipped flow sends the quote and takes the customer's answer (citation: markdown/financial-services-operations/request-review-approve-change-coverage-request-workflows.md).
 - Do not write coverage changes to `sn_bom_policy_coverage` while the case is open — use the Policy Coverage Info table and apply at fulfilment (citation: markdown/financial-services-operations/fso-core-banking-tables.md).
 - Do not build an "underwriting case" — underwriting is a task on `sn_ins_underwrite_b2c_task` (citation: markdown/financial-services-operations/installed-with-fso-underwriting-ops.md).
 - Do not grant `sn_ins_policy_b2c.contributor` to brokers without a CSM Contributor user role — it does nothing alone (citation: markdown/financial-services-operations/fso-combine-csm-industry-roles.md).
@@ -127,7 +127,7 @@ Role gates: `sn_ins_gen_claim.adjuster`, `sn_ins_gen_claim.manager` (approves ab
 | `sn_ins_claim_reserve`, `sn_ins_claim_payment` | Amounts under approval | Insurance Claims Core |
 | `sn_ins_claim_coverage` | Coverage the reserve is set against | Insurance Claims Core |
 | `sysapproval_approver` | Approval records | global |
-| decision table *Claim reserve and payment approval rules* | Authority thresholds (Activity, Product, Amount → persona title) | Insurance claims |
+| decision table *Claim reserve and payment approval rules* | Authority thresholds (Activity, Product, Amount → persona title) | Insurance Claims Core |
 | `sn_doc_processor_list` / `sn_doc_processor_list_item` | Police report as a mandatory list item for the bodily-injury service definition | sn_doc_processor |
 | `sn_doc_processor_verification_task` | Verification task; Mandatory blocks closure | sn_doc_processor |
 | `sn_ins_claim_injury` | Injury incident on the claim | Insurance Claims Core |
@@ -148,7 +148,7 @@ If the builder proposes an "adjuster authority" table, that is a §1.1 violation
 
 ## Part 4 — Routing Recommendation
 
-**PROCEED — dispatch to Technical Designer with constraints:** decision-table row design (Activity × Product × Amount band → persona title), the approver-title mapping mechanism (verify on instance), property settings, document list definition + Mandatory item for the bodily-injury service definition, playbook ordering of Settle claim after verification. **Flow Designer Specialist** if the approval subflows must pass an extra input (adding a decision-table input requires updating the subflow). **Security & GRC** consult for injury data (PHI-adjacent — keep it out of Now Assist summarisation).
+**PROCEED — baseline configuration only.** No Technical Designer needed. Read the approver-title mapping on the instance first (OQ-EV-1); then property settings, document list definition + Mandatory item for the bodily-injury service definition. **Flow Designer Specialist** for the decision-table rows (Activity × Product × Amount band → persona title), the playbook order (Settle claim after verification) and any extra decision-table input (it requires updating the approval subflow). **Security & GRC** consult for injury data (PHI-adjacent — keep it out of Now Assist summarisation).
 
 ## Part 5 — Anti-Patterns to Block
 
@@ -200,7 +200,7 @@ FSO Core already ships the policy tables `sn_bom_cp_ins_policy` (Commercial Prop
 
 Baseline in scope: `sn_bom_claim_base` (printed also as `sn_bom_claim_case` — verify), `sn_ins_claim_cml_base` → `sn_ins_claim_cml_auto_service` (shipped), `sn_ins_gen_claim_case` / `sn_ins_gen_claim_adj_task` / `sn_ins_gen_claim_task`, Insurance Claims Core tables (`sn_ins_claim_property`, `sn_ins_claim_coverage`, `sn_ins_claim_profile`, `sn_ins_claim_participant`, `sn_ins_claim_reserve`, `sn_ins_claim_payment`, `sn_ins_claim_policy_snapshot`, `sn_ins_claim_incident_config`), policy tables `sn_bom_cp_ins_policy`, `sn_bom_gl_ins_policy`.
 
-Two of the four commercial claims apps' SLA definitions are keyed on the service definition of case and adjuster tasks — separate SLAs per line need no new table.
+The generic app's SLA definitions are keyed on the service definition of case and adjuster tasks — separate SLAs per line need no new table.
 
 (citation: markdown/financial-services-operations/insurance-claims/components_installed_with_commercial_lines_claims.md, markdown/financial-services-operations/insurance-claims-core-tables.md, markdown/financial-services-operations/insurance-claims/setting-up-insurance-claims-flow.md)
 
@@ -208,19 +208,19 @@ Two of the four commercial claims apps' SLA definitions are keyed on the service
 
 ### Verdict C — §1.1 halt protocol (documented extension point)
 
-Whichever approach is chosen, the documented extension requires **new tables**:
+The case-type extension requires **new tables**; the generic path may need none: the user's ruling between them decides the halt.
 
-- Case-type extension path: two new case tables extending `sn_ins_claim_cml_base` (plus task/adjuster-task/incident tables per line, mirroring the shipped auto set).
-- Generic path: possibly one new incident table extending `sn_ins_claim_property` if property or liability loss data does not fit `sn_ins_claim_property` / `sn_ins_claim_injury`.
+- Generic path — **Verdict A** if the app is entitled and the loss data fits `sn_ins_claim_property` / `sn_ins_claim_injury` (B where a new field is needed); **Verdict C** if it needs a new incident table extending `sn_ins_claim_property`.
+- Case-type extension path — **Verdict C**: two new case tables extending `sn_ins_claim_cml_base` (plus task/adjuster-task/incident tables per line, mirroring the shipped auto set).
 
 The docs prescribe both extensions, but under §1.1 a new table is approved by the Chief Architect, not by the documentation. **No table model is produced in this turn.**
 
 ### OPEN QUESTION — CUSTOM OBJECT PROPOSAL
 
-1. **Baseline option evaluated.** The generic Insurance claims app covers a new P&C line with configuration only (service definitions + incident configuration + product link) when the base incident tables suffice. It falls short only if property/liability loss data needs its own incident fields, or if the insurer requires the commercial auto playbook/lists to be reused unchanged for the new lines (case-type extension gives each line its own playbook and roles).
+1. **Baseline option evaluated.** The generic Insurance claims app covers a new P&C line with configuration only (service definitions + incident configuration + product link) when the base incident tables suffice. It falls short only if property/liability loss data needs its own incident fields, or if each line must have its own case type, playbook and roles (case-type extension).
 2. **Custom object proposed (smallest scope).** Preferred: generic path with, at most, one incident table `sn_ins_claim_property_incident` (proposed — not baseline) extending `sn_ins_claim_property`, created in scope Insurance Claims Core, with reader/writer roles modelled on `sn_ins_claim.trip_writer/reader`, ACLs modelled on Trip Incident, registered in `sn_ins_claim_incident_config`. Alternative: two case types extending `sn_ins_claim_cml_base` (property, general liability) with task, adjuster task and incident tables — larger footprint.
 3. **Consequences of approval.** Roles + ACLs + Contains-Roles grants to `sn_bom.fnol_representative` and the processor role; service definitions and categories; workspace lists and cloned Processor/Adjuster/Manager landing pages; SLA definitions per service definition; Store-upgrade impact on extended tables; ADR recorded.
-4. **Alternatives if rejected.** Run property and liability claims as service definitions on the shipped auto case type (wrong labels/lists), or defer the lines.
+4. **Alternatives if rejected.** The generic path on the baseline incident tables, a missing attribute added as a field (Verdict B), or defer the lines; the shipped auto case type is not viable for them.
 
 (citation: markdown/financial-services-operations/insurance-claims/create-claim-incident-tables.md, markdown/financial-services-operations/insurance-claims/claim-incident-configuration-table.md, markdown/financial-services-operations/fso-int_guide-creating-new-fso-case-types.md)
 

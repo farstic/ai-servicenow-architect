@@ -31,13 +31,13 @@ The baseline horizontal Discovery flow for a Linux server:
 
 1. **Schedule fires.** A `discovery_schedule` record configured for the data center IP range invokes Discovery on its cadence (typical: weekly full scan + nightly delta).
 2. **MID Server claims work.** The single data center MID Server picks up the scheduled work via ECC queue.
-3. **Network scan phase.** The MID Server runs the Network Discovery probe (port scan / ICMP) to enumerate live IPs in scope.
-4. **Classification phase.** For each live IP, the MID Server runs the Classification probe to identify the device type — SSH-port-22 + SNMP fingerprint → Linux server.
+3. **Network scan phase.** The MID Server runs the Shazzam probe and port probes to find open ports on the IPs in scope.
+4. **Classification phase.** For each device that answered (port 22 open: UNIX or Linux), the MID Server runs one classification probe, which reads the operating system → Linux server.
 5. **Pattern execution.** Once classified as Linux, the **Linux Server discovery pattern** (an `sa_pattern` record *(citation: `markdown/it-operations-management/discovery-and-service-mapping-patterns/c_MappingPatternsCustomization.md`)*) executes on the MID Server. The pattern uses the configured SSH credentials (`discovery_credentials` record, type=SSH) to log in and gather configuration: hostname, OS version, hardware (CPU, memory, disk), installed packages, network interfaces, mounted filesystems.
 6. **ECC queue output.** Pattern results return as input records on `ecc_queue`.
-7. **Sensor processing.** Server-side sensors parse the pattern output.
-8. **IRE identification.** IRE looks up the CI by identification rule for `cmdb_ci_linux_server`. Default identifier: `serial_number` (independent); fallback identifier: `name` + `ip_address` (composite).
-9. **IRE reconciliation.** If existing CI found, reconciliation rules determine which fields update (Discovery typically has high precedence for hardware fields).
+7. **Sensor processing.** The Horizontal Discovery Sensor parses the pattern output.
+8. **IRE identification.** IRE looks up the CI by identification rule for `cmdb_ci_linux_server`. Order: serial number (`cmdb_serial_number` lookup, then attribute), then `name`, then adapter MAC/IP.
+9. **IRE reconciliation.** If existing CI found, reconciliation rules determine which fields update (with no rule, sources overwrite each other's values).
 10. **CI insert/update.** `cmdb_ci_linux_server` record inserted or updated.
 
 (citation: markdown/it-operations-management/index.md, markdown/servicenow-platform/configuration-management-database-cmdb/c_CMDBIdentifyandReconcile.md)
@@ -53,21 +53,21 @@ The baseline horizontal Discovery flow for a Linux server:
 
 | Field | Type | Purpose |
 |---|---|---|
-| `cmdb_ci_linux_server.serial_number` | String | Independent identifier (highest priority) |
-| `cmdb_ci_linux_server.name` | String | Hostname; composite identifier |
-| `cmdb_ci_linux_server.ip_address` | String | IP address; composite identifier |
+| `cmdb_ci_linux_server.serial_number` | String | First identifier, with the `cmdb_serial_number` lookup |
+| `cmdb_ci_linux_server.name` | String | Hostname; identifies alone when no serial number |
+| `cmdb_ci_linux_server.ip_address` | String | IP address; identifies only through the network adapter |
 | `cmdb_ci_linux_server.os_version` | String | Linux distribution + version |
-| `cmdb_ci_linux_server.discovery_source` | String | Set to "ServiceNow:Discovery" on Discovery write |
-| `cmdb_ci_linux_server.install_status` | Choice | Set to "Installed" on Discovery insert |
-| `cmdb_ci_linux_server.operational_status` | Choice | Operational/Non-Operational |
+| `cmdb_ci_linux_server.discovery_source` | String | Set to "ServiceNow" on Discovery write |
+| `cmdb_ci_linux_server.install_status` | Choice | Installed, Retired, Absent and others; what IP-based Discovery sets on insert is not documented in the bundled corpus — verify on the instance |
+| `cmdb_ci_linux_server.operational_status` | Choice | Operational, Non-Operational, Retired and others |
 
 **Related baseline tables:**
 
 - `ecc_queue` — communication queue between MID Server and instance
 - `discovery_schedule` — schedule records
 - `sa_pattern` — Linux Server pattern (baseline)
-- `discovery_credentials` — SSH credentials, type=SSH, vault-encrypted
-- `cmdb_identifier` — `cmdb_ci_linux_server` identification rule (baseline) *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/r_IWIdentAndReconcil.md`)*
+- `discovery_credentials` — SSH credentials, type=SSH, in an encrypted field
+- `cmdb_identifier` — the identification rule (baseline) *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/r_IWIdentAndReconcil.md`)*
 - `cmdb_rel_ci` — relationships from Linux server to network gear, applications, etc.
 
 (citation: markdown/it-operations-management/index.md, markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md)
@@ -82,8 +82,8 @@ The Linux server discovery requirement is fully satisfied by baseline ITOM const
 2. **Existing baseline MID Server** (no new MID Server needed for 2K servers with one schedule — well within single-MID throughput).
 3. **Baseline Linux Server discovery pattern** (`sa_pattern` record) — already shipped, no extension needed.
 4. **Baseline SSH credential type** in `discovery_credentials` — engagement configures one credential record with the SSH key/password for the discovery service account.
-5. **Baseline `cmdb_ci_linux_server` identification rule** — already ships with serial_number (independent) + name+ip_address (composite). No new IRE rule needed.
-6. **Baseline reconciliation rules** — Discovery has standard precedence for hardware fields; engagement may need to adjust if other data sources also write to CIs, but no custom logic needed.
+5. **Baseline `cmdb_ci_linux_server` identification rule** — derived from the `cmdb_ci_server` rule: serial number, then name, then adapter MAC/IP. No new IRE rule needed.
+6. **Baseline reconciliation rules** — configured in CI Class Manager when a second source writes to these CIs; without them sources overwrite each other. No custom logic needed.
 
 No custom CI class. No custom pattern. No custom dedup logic. No custom Business Rules. Pure baseline Discovery configuration.
 
@@ -96,7 +96,7 @@ No custom CI class. No custom pattern. No custom dedup logic. No custom Business
 No Technical Designer dispatch needed. The configuration path:
 
 1. **Verify MID Server health** — confirm the data center MID Server is online (`ecc_agent` record status), running supported MID version, in the correct application scope.
-2. **Configure SSH credential** — create `discovery_credentials` record (type=SSH, scope = engagement-specific discovery credential vault).
+2. **Configure SSH credential** — create `discovery_credentials` record (type=SSH).
 3. **Configure Discovery schedule** — `discovery_schedule` record with:
    - IP range or netmask for the data center
    - Cadence (weekly full + nightly delta is typical)
@@ -114,12 +114,12 @@ Consult flags:
 ## Part 5 — Anti-Patterns to Block
 
 - **Do not create a `u_linux_server` or `x_acme_linux_server` CI class.** `cmdb_ci_linux_server` covers it; custom class is a §1.1 violation and breaks IRE.
-- **Do not write a custom Discovery probe for Linux.** Baseline Linux Server pattern covers hostname, OS, hardware, packages. An extension or override of a baseline pattern is configuration (Verdict A); custom probes that bypass pattern infrastructure are not.
+- **Do not write a custom Discovery probe for Linux.** Baseline Linux Server pattern covers hostname, OS, hardware, packages. An extension section on a baseline pattern is configuration (Verdict A); custom probes that bypass pattern infrastructure are not.
 - **Do not write a custom Business Rule that deduplicates CIs by hostname.** IRE handles dedup via identification rules. Custom dedup BRs corrupt IRE state.
-- **Do not bypass the ECC queue for "fast" MID Server result handling.** All MID traffic through ECC.
-- **Do not put SSH credentials in plain text on the MID Server filesystem.** Use `discovery_credentials` records (vault-encrypted, transmitted via ECC).
+- **Do not bypass the ECC queue for "fast" MID Server result handling.** Jobs and results go through `ecc_queue`.
+- **Do not put SSH credentials in plain text on the MID Server filesystem.** Use `discovery_credentials` records (encrypted field; sent encrypted with the MID Server's public key).
 - **Do not create relationships in `cmdb_rel_ci` manually** without going through Discovery or IRE-mediated insertion. Manual relationships break service-map consistency.
-- **Do not set `cmdb_ci_linux_server.discovery_source` to a custom value** ("Discovery_Custom", etc.). Use the baseline `ServiceNow:Discovery` source so reconciliation rules apply consistently.
+- **Do not set `cmdb_ci_linux_server.discovery_source` to a custom value** ("Discovery_Custom", etc.). Use the baseline `ServiceNow` source so reconciliation rules apply consistently.
 
 ## Open Questions
 
@@ -160,10 +160,10 @@ OQ-EV-3. **CMDB Health baseline** — is CMDB Health Dashboard active in the eng
 `cmdb_ci_linux_server` records are populated by baseline Discovery (per Example 1 envelope). Once a CI exists, the CI form supports both Discovery-written fields and manually-edited fields. Field-write origin is tracked by:
 
 - `cmdb_ci.discovery_source` (which source last wrote the record)
-- `sys_history_set` (per-field audit, including who manually edited)
+- `sys_audit` (each change with its user, where the class table is audited)
 - IRE reconciliation rules (which sources can update which fields)
 
-For manually-set fields that Discovery should not overwrite, IRE reconciliation rules need a "manual override" or "Discovery-cannot-write" configuration.
+For manually-set fields that Discovery should not overwrite, a static reconciliation rule authorizes only the manual source (`Manual via IRE` for the CMDB Workspace CI Form) for that attribute; other sources are then refused.
 
 (citation: markdown/servicenow-platform/configuration-management-database-cmdb/c_CMDBIdentifyandReconcile.md)
 
@@ -195,7 +195,7 @@ The smallest viable extension:
 - **Type:** Choice. Values: `tier_1_strict` / `tier_2_standard` / `tier_3_relaxed`
 - **Mandatory:** No (existing CIs may not have it set initially; populate over time)
 - **Default:** None — explicit assignment required by Linux Engineering
-- **IRE reconciliation rule:** Configure `cmdb_ci_linux_server.u_compliance_baseline_tier` such that **Discovery cannot write to it** (Discovery has no source for it; manual edit only).
+- **IRE reconciliation rule:** Configure `cmdb_ci_linux_server.u_compliance_baseline_tier` such that **only the manual source may write to it**.
 
 **Why this is Verdict B, not Verdict A:**
 
@@ -223,8 +223,8 @@ Technical Designer's deliverable:
 2. **Field definition** — `u_compliance_baseline_tier` (Choice, 3 values, mandatory=No).
 3. **Form layout update** — surface field on CI form, in a dedicated "Compliance" section.
 4. **List view update** — add column to default `cmdb_ci_linux_server` list view (or `cmdb_ci_server` if placed on parent).
-5. **IRE reconciliation rule** — explicit rule preventing Discovery from writing or clearing this field. Manual write only.
-6. **Audit** — confirm `sys_dictionary.audit = true` on the new field so manual changes are captured in `sys_history_set`.
+5. **IRE reconciliation rule** — a static rule on this attribute that authorizes only the manual source.
+6. **Audit** — confirm that auditing is on for the class table itself (a child class does not inherit it) and that the field has no `no_audit` attribute; changes go to `sys_audit` *(citation: `markdown/platform-security/exploring-auditing.md`)*.
 7. **Reporting note** — direction to Reporting & Analytics for compliance-tier-based reports (not Technical Designer's deliverable).
 
 Consult flags:
@@ -233,18 +233,17 @@ Consult flags:
 
 ## Part 5 — Anti-Patterns to Block
 
-- **Do not let Discovery write to `u_compliance_baseline_tier`.** IRE reconciliation rule must explicitly block Discovery from updating this field. Otherwise weekly Discovery scans will clear manually-set values.
+- **Do not let Discovery write to `u_compliance_baseline_tier`.** Without the static rule, any source that sends the attribute can overwrite the manual value; a null does not overwrite it by default.
 - **Do not store compliance tier as a tag.** Reports need consistent, queryable field-level data. Tags are easier to lose.
 - **Do not create a `u_linux_compliance_tier` table** with a 1:1 reference to `cmdb_ci_linux_server`. One field on the baseline CI class is enough.
 - **Do not extend `cmdb_ci_linux_server.category` with compliance tier values.** `category` has separate semantics (CI classification). Conflating categories breaks existing reports.
 - **Do not put the field on `cmdb_ci` (the root CI class) unless engagement intends to compliance-tier all CI types.** Field placement should match scope of use; over-broad placement bloats the schema for irrelevant CI types.
-- **Do not skip the IRE reconciliation rule.** Discovery overwriting manually-set values on its weekly run is the #1 failure mode for hybrid manual/Discovery fields.
 
 ## Open Questions
 
 OQ-EV-1. **Class placement** — is the field for Linux only, or all servers? If all servers, place on `cmdb_ci_server` (parent class). Confirm with engagement before Technical Designer dispatch.
-OQ-EV-2. **Default tier on Discovery insert** — should new Linux CIs default to one tier on first Discovery, or remain blank until manually set? If default tier, configure on form via UI default (not IRE — IRE shouldn't write this field).
-OQ-EV-3. **Compliance reporting consumer** — who consumes the compliance tier reports? Security team, audit team, both? Affects ACL visibility on the field (might need read access for `it_admin` + `security_admin` roles).
+OQ-EV-2. **Default tier on Discovery insert** — should new Linux CIs default to one tier on first Discovery, or remain blank until manually set? If default tier, configure on form via UI default (no discovery source writes this field).
+OQ-EV-3. **Compliance reporting consumer** — who consumes the compliance tier reports? Security team, audit team, both? Affects ACL visibility on the field (might need read access for the roles of the Security and audit teams that read the reports).
 OQ-EV-4. **Engagement field-naming convention** — `u_compliance_baseline_tier` (global) vs the scoped-app form `x_<vendor>_<app>_compliance_baseline_tier` *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*. Confirm with Chief Architect / App Engine Specialist.
 
 ---
@@ -292,7 +291,7 @@ The baseline Discovery framework supports:
 - IRE identification rules per CI class
 - CMDB Health rules per CI class
 
-The user's request introduces a new in-house technology (AceGrid) not covered by any baseline CI class. The relevant question is whether AceGrid can be modelled by an existing baseline class (with field extensions) or requires a new CI class.
+The user's request introduces a new in-house technology (AceGrid) not covered by any baseline CI class, nor by the CMDB CI Class Models Store app *(citation: `markdown/servicenow-platform/cmdb-ci-class-models/cmdb-ci-class-models.md`)*. The relevant question is whether AceGrid can be modelled by an existing baseline class (with field extensions) or requires a new CI class.
 
 (citation: markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md)
 
@@ -302,13 +301,14 @@ The user's request introduces a new in-house technology (AceGrid) not covered by
 
 | Baseline class | Fit |
 |---|---|
-| `cmdb_ci_application_cluster` | Partial — covers generic "application cluster" with leader/follower model; AceGrid's shard/replication semantics are not baseline fields |
+| `cmdb_ci_application_cluster` | Partial — covers a logical cluster of application-tier servers; AceGrid's shard/replication semantics are not baseline fields |
 | `cmdb_ci_cloud_db_cluster` | Mismatch — cloud-managed database clusters (the class extends Cluster [`cmdb_ci_cluster`]) *(citation: `markdown/it-operations-management/discovery-and-service-mapping-patterns/gcp-memorystore-patterns.md`)*; AceGrid is an in-house service, not a cloud-managed database |
 | `cmdb_ci_kubernetes_cluster` | Mismatch — AceGrid runs on/in Kubernetes but is not Kubernetes itself |
 | `cmdb_ci_appl` (generic application) | Too generic — loses the cluster semantic (no relationships to nodes, no shard tracking) |
 
 **Genuine semantic gap:** AceGrid is a clustered data-plane service with:
-- Cluster identity + leader/follower model (covered by `cmdb_ci_application_cluster` partially)
+- Cluster identity (covered by `cmdb_ci_application_cluster`)
+- Leader and follower roles (the relationships below; no baseline role field is documented)
 - Shard count + replication factor (NOT in any baseline class)
 - AceGrid-specific health metric (NOT in any baseline class)
 
@@ -334,7 +334,7 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
 1. Baseline options evaluated [citations REQUIRED]:
 
    a. Use `cmdb_ci_application_cluster` directly with field extensions for shard count, replication factor, AceGrid health metric
-      - Covers: cluster identity, leader/follower (a member's role field is not documented in the bundled corpus — verify on the instance)
+      - Covers: cluster identity (a member's role field is not documented in the bundled corpus — verify on the instance)
       - Falls short: requires three field extensions on `cmdb_ci_application_cluster` that apply only to AceGrid (and not to other application clusters). Schema bloat on the parent class for AceGrid-specific attributes.
       - Citation: markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md
 
@@ -363,7 +363,7 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
    - **Data model:** one new CI class in the global scope, with its own identification rule and CMDB Health rules; a Discovery pattern populates it.
    - **Deployment:** ships in CMDB update set; no separate scoped app cadence.
    - **Support cost:** medium — new CI class to administer, new Discovery pattern to maintain (especially during AceGrid version upgrades that change admin API), new IRE rule to govern.
-   - **Platform-upgrade risk:** medium-low — the class extends a baseline class. ServiceNow could ship its own AceGrid CI class in a future release if AceGrid becomes industry-standard (currently no announced roadmap). If so, migration path is documented (class merge with field-by-field copy).
+   - **Platform-upgrade risk:** sensitive, as every CMDB extension; less than a top-level class, since it extends a baseline class.
    - **Service Mapping:** new pattern needed if AceGrid clusters are part of business-service top-down maps. Maps show application clusters as a stack of CIs *(citation: `markdown/it-operations-management/service-mapping/c_UndestandMaps.md`)*; whether a child class of `cmdb_ci_application_cluster` is shown the same way is not documented in the bundled corpus — verify on the instance. An Application cluster [`cmdb_ci_application_cluster`] CI cannot be added to an application service by hand in the base system, where the Manual CI Exclusions/Inclusions [`svc_manual_ci_exclusions_inclusions`] table excludes that class; in the CMDB hierarchy a class derives the included/excluded setting from its closest ancestor unless it has its own explicit setting, and a CI can be connected by hand only to actual CIs in the CMDB, not to a visualization on the map such as a cluster *(citations: `markdown/it-operations-management/service-mapping/manually-add-ci-to-business-service.md`, `markdown/servicenow-platform/configuration-management-database-cmdb/components-installed-app-services.md`)*. AceGrid-specific patterns can extend.
 
 4. Alternatives if rejected:
@@ -373,7 +373,7 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
 
 Decision required from Chief Architect before any specialist is dispatched.
 
-Recommendation if approved: dispatch Technical Designer + Performance & Scale consult (for Discovery throughput on 50 clusters with API-based probe) + DevOps consult (for pattern-version management).
+Recommendation if approved: dispatch Technical Designer + Performance & Scale consult (for Discovery throughput on 50 clusters with an API-based pattern) + DevOps consult (for pattern-version management).
 
 Recommendation if rejected: adopt Alternative A. Document schema-bloat trade-off.
 ```
@@ -397,11 +397,11 @@ If rejected: adopt Alternative A (extend `cmdb_ci_application_cluster` directly)
 - **Do not create the CI class in a custom scoped app.** Custom scoped apps for single CI classes are §1.1 over-escalation.
 - **Do not create a custom probe that bypasses pattern infrastructure.** Use `sa_pattern` records, even for AceGrid-specific discovery. Custom probes are §1.1 violations and break upgrade-path.
 - **Do not write a custom CMDB Business Rule that dedups AceGrid clusters by leader node.** Use IRE. AceGrid identification rule must be defined as part of the design.
-- **Do not duplicate the AceGrid health metric in a separate "alert" table.** If the AceGrid health metric drops below a threshold, the appropriate baseline path is Event Management — emit an event from AceGrid into `em_event`, configure alert correlation rules (`em_alert_correlation_rule`) to correlate, and let baseline event-management handle alerting.
+- **Do not duplicate the AceGrid health metric in a separate "alert" table.** If the AceGrid health metric drops below a threshold, the appropriate baseline path is Event Management — emit an event from AceGrid into `em_event`; an event rule (`em_match_rule`) with CI field matching, since AceGrid is not a host, raises the alert and binds it to the CI.
 - **Do not create custom relationships between AceGrid clusters and their nodes.** Use `cmdb_rel_ci` with appropriate baseline relationship types (Hosted on::Runs on, Depends on::Used by).
-- **Do not skip the IRE identification rule definition.** A new CI class without IRE rules will create orphans on every Discovery cycle.
+- **Do not skip the IRE identification rule definition.** A child class derives its parent's rule, which may not fit; with no rule at all the results are rejected.
 - **Do not assume cluster names are globally unique without verification.** If the engagement has multiple AceGrid deployments (e.g., prod, staging, dev), `cluster_name` alone may not be unique. Composite identifier (e.g., `cluster_name` + `environment`) may be needed.
-- **Do not bypass the ECC queue for the AceGrid admin API call.** All MID Server external API calls flow through ECC queue protocol.
+- **Do not bypass the ECC queue for the AceGrid admin API call.** The job and its result go through the queue; the call itself goes from the MID Server to the API.
 
 ## Open Questions
 
@@ -409,7 +409,7 @@ OQ-EV-1. **AceGrid admin API stability** — is the API versioned? Pattern devel
 OQ-EV-2. **Cluster name global uniqueness** — confirm or extend identifier to composite.
 OQ-EV-3. **Health metric threshold for Event Management** — what threshold triggers an alert? Defines the event rule (`em_match_rule`) configuration downstream.
 OQ-EV-4. **AceGrid version diversity** — are all 50 clusters on the same AceGrid version? Version differences in admin API affect pattern stability.
-OQ-EV-5. **Service Map integration** — should AceGrid clusters appear in top-down business service maps? Affects whether new Service Mapping patterns are also needed (Service Mapping Specialist consult might extend timeline).
+OQ-EV-5. **Service Map integration** — should AceGrid clusters appear in top-down business service maps? Affects whether new Service Mapping patterns are also needed.
 OQ-EV-6. **DevOps pattern lifecycle** — will AceGrid pattern be deployed via update set or via CI/CD? Affects DevOps consult scope.
 
 ---
