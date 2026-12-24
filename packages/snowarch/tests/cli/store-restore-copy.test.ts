@@ -534,6 +534,67 @@ describe.skipIf(IS_WINDOWS)('ARC-09-C323 — a store that is a link stays a link
   });
 });
 
+// ── several stores in one folder ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// One encrypted volume for the sign-ins of two clients: two checkouts, two files side by side. Every copy there was called `instances.json.bak-…`, so
+// each checkout listed the other client's copies as its own, and a restore could put the passwords of one client into the checkout of the other.
+describe('ARC-09-C323 — copies of two stores in one folder are not mixed', () => {
+  const CLIENTS = ['acme', 'beta'] as const;
+  const fileOf = (client: string): string => join(realpathSync(base), 'volume', `${client}.json`);
+  /** The two ways to keep a store somewhere else: work in this client's checkout, whose store is a link, or name the file. */
+  const WAYS: Array<[string, (client: string) => void]> = [
+    ['a link in each checkout', (client) => {
+      process.env.CLAUDE_PROJECT_DIR = join(base, client);
+      const at = projectStorePath();
+      if (existsSync(dirname(at))) return;
+      mkdirSync(dirname(at), { recursive: true, mode: 0o700 });
+      symlinkSync(fileOf(client), at);
+    }],
+    ['SNOW_STORE', (client) => { process.env.SNOW_STORE = fileOf(client); }],
+  ];
+
+  for (const [way, workFor] of WAYS) {
+    // A link to a file needs a privilege on Windows.
+    describe.skipIf(IS_WINDOWS && way !== 'SNOW_STORE')(way, () => {
+      beforeEach(() => { for (const client of CLIENTS) put(fileOf(client), storeText(client)); });
+
+      it('each client\'s copy carries the name of its file, is listed for that client alone, and has no name for the other', async () => {
+        const file = put(join(base, 'mine', 'x.json'), storeText('new'));
+        for (const client of CLIENTS) {
+          workFor(client);
+          expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
+        }
+        const names: string[] = [];
+        for (const client of CLIENTS) {
+          workFor(client);
+          out = [];
+          expect(runStoreBackups(io())).toBe(EXIT_OK);
+          expect(listed(), client).toHaveLength(1);
+          const name = basename(listed()[0]!);
+          expect(name).toMatch(new RegExp(`^${client}\\.json\\.bak-\\d{8}T\\d{6}Z$`));
+          expect(JSON.parse(readFileSync(join(dirname(fileOf(client)), name), 'utf8')).defaultInstance).toBe(client);
+          names.push(name);
+        }
+        expect(await runStoreRestore([names[0]!, '--yes'], io()), 'the copy of acme was taken for one of beta').toBe(EXIT_FAILED);
+        expect(complained()).toBe(`store restore: ${names[0]} is not there\n`);
+      });
+
+      it('store restore and store migrate say the name of the copy before they make it', async () => {
+        workFor('acme');
+        const real = maskPath(fileOf('acme'));
+        const file = put(join(base, 'mine', 'x.json'), storeText('new'));
+        answers = ['n'];
+        expect(await runStoreRestore([file], io())).toBe(EXIT_OK);
+        expect(said()).toContain(`\n  the current store is kept ${way === 'SNOW_STORE' ? 'beside it, as acme.json' : `as ${real}`}.bak-<time>\n`);
+
+        const chain = { migrations: [{ from: 1, to: 2, describe: 'nothing', up: (s: Readonly<migrations.VersionedStore>) => ({ ...s }) }], current: 2 };
+        expect(await runStoreMigrate(['--yes'], io(), chain)).toBe(EXIT_OK);
+        expect(said()).toContain(`  backup: ${real}.bak-<timestamp> (0600)\n`);
+        expect(said()).toContain(`(backup ${real}.bak-2`);
+      });
+    });
+  }
+});
+
 // ── Windows ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 describe('ARC-09-C323 — on Windows the copy is private before the passwords are in it', () => {
   const spy = (lock: (path: string) => ReturnType<AclTools['lock']>): { acl: AclTools; calls: string[] } => {
