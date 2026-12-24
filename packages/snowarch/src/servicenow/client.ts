@@ -608,8 +608,13 @@ export class ServiceNowClient {
       // (markdown/api-reference/rest-apis/c_TableAPI.md:463), is how a caller tells a page from the
       // whole list: `count` is the page's length. Null when the instance does not send it.
       let totalHeader: string | null = null;
-      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]>>(
-        url, {}, params.retries, (r) => { totalHeader = r.headers?.get?.('x-total-count') ?? null; });
+      let status: number | undefined;
+      const response = await this.request<ServiceNowApiResponse<ServiceNowRecord[]> | string | undefined>(
+        url, {}, params.retries, (r) => { status = r.status; totalHeader = r.headers?.get?.('x-total-count') ?? null; });
+      // ARC-09-C322 — nothing, or a text, is no list. It ended in a sentence of JavaScript, which a probe took for a failure of the network.
+      if (typeof response !== 'object' || !response?.result) {
+        throw new ServiceNowError(`Failed to query records: the instance answered without data (HTTP ${status ?? 'unknown'})`, 'REQUEST_FAILED', { status });
+      }
       const total = totalHeader !== null && /^\d+$/.test(String(totalHeader).trim()) ? Number(totalHeader) : null;
 
       return {

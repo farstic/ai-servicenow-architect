@@ -477,7 +477,7 @@ function fromClientError(err: unknown, env: NodeJS.ProcessEnv): AuthProbe {
   }
   if (httpStatus !== undefined) {
     return { status: 'error', ...(e.code ? { code: e.code } : {}), httpStatus,
-      detail: `the instance answered ${httpStatus}` };
+      detail: `the instance answered ${httpStatus}${httpStatus < 300 ? ' without data' : ''}` };
   }
   return unreachable(err, env);
 }
