@@ -26,13 +26,13 @@ withPreset('full');
 const ECHO = 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n';
 const NAMES = { sdk: 'bin/index.js', 'now-sdk': 'bin/index.js', 'now-sdk-debug': 'bin/debug.js' };
 
-/** The package as npm leaves it below a root, with the shape of the real one: three commands, and no package.json among its exports. */
-function install(root: string, bin: unknown = NAMES): string {
+/** The package as npm leaves it below a root, with the shape of the real one: three commands, and no package.json among its exports. `null`: it names none. */
+function install(root: string, bin: unknown = NAMES, script: string = ECHO): string {
   const dir = join(root, '@servicenow', 'sdk');
   mkdirSync(join(dir, 'bin'), { recursive: true });
-  writeFileSync(join(dir, 'bin', 'index.js'), ECHO);
+  writeFileSync(join(dir, 'bin', 'index.js'), script);
   writeFileSync(join(dir, 'package.json'), JSON.stringify(
-    { name: '@servicenow/sdk', version: '0.0.0-fixture', bin, exports: { './api': './dist/api/index.js' } }));
+    { name: '@servicenow/sdk', version: '0.0.0-fixture', bin: bin ?? undefined, exports: { './api': './dist/api/index.js' } }));
   return join(dir, 'package.json');
 }
 
@@ -51,9 +51,9 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
-describe('ARC-09-C311 — a package installed for the user is found by npm and started by Node', () => {
-  const globalRoot = () => (process.platform === 'win32' ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules'));
+const globalRoot = () => (process.platform === 'win32' ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules'));
 
+describe('ARC-09-C311 — a package installed for the user is found by npm and started by Node', () => {
   it.each([
     ['snow_fluent_explain', { topic: 'tables' }, 'explain'],
     ['snow_fluent_init', { name: 'example-app' }, 'init'],
@@ -120,7 +120,7 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
   });
 
   it.each([
-    ['names no command', undefined],
+    ['names no command', null],
     ['names other commands only', { 'now-sdk-debug': 'bin/debug.js' }],
     ['names something that is no file', { 'now-sdk': '' }],
   ])('a package that %s is said to be broken, and nothing is started', async (_what, bin) => {
