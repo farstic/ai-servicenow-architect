@@ -43,6 +43,7 @@ describe('ARC-09-C322 — a web page in place of an answer', () => {
     expect(error.code).toBe('INSTANCE_SENT_WEB_PAGE');
     expect(error.message).toMatch(/^The instance answered with a web page and not with data \(HTTP 200\)/);
     expect(error.message).toContain('`test.service-now.com`');
+    expect(error.message, 'the address of an instance that is asleep does not wake it').toContain('a developer instance wakes when you sign in at developer.servicenow.com');
     expect(error.message).not.toMatch(/offline|<|Read the record/);
     expect(http.calls).toHaveLength(1);
   });
