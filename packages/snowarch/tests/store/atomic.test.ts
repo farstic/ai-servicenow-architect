@@ -95,6 +95,20 @@ describe.skipIf(win32)('ARC-09-C323 — saveStore writes through a link (skipped
     expect(readdirSync(join(tmp, 'volume'))).toEqual(['the-store.json']);
   });
 
+  it('a link to a link and a relative link are followed to the file itself, and every one of them stays a link', () => {
+    const real = join(tmp, 'volume', 'the-store.json');
+    const middle = join(tmp, 'volume', 'middle.json');
+    for (const dir of ['volume', '.local']) mkdirSync(join(tmp, dir), { mode: 0o700 });
+    writeFileSync(real, '{}\n', { mode: 0o600 });
+    symlinkSync('the-store.json', middle);
+    const link = join(tmp, '.local', 'instances.json');
+    symlinkSync(join('..', 'volume', 'middle.json'), link);
+    saveStore(link, store());
+    expect([link, middle, real].map((path) => lstatSync(path).isSymbolicLink())).toEqual([true, true, false]);
+    expect(JSON.parse(readFileSync(real, 'utf8')).instances.pdi.auth.username).toBe('admin');
+    expect(readdirSync(join(tmp, 'volume')).sort()).toEqual(['middle.json', 'the-store.json']);
+  });
+
   it('a link to a place that is not there now is not written over: the write fails, and no password reaches the local disk', () => {
     const link = join(tmp, 'instances.json');
     symlinkSync(join(tmp, 'not-mounted', 'instances.json'), link);
