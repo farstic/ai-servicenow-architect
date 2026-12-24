@@ -14,7 +14,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
 import { snFetch } from './http.js';
-import { classifyNetworkError, fillRemedy, isAbort } from './net-errors.js';
+import { classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
 
 /** The host, for a message; the raw value when it cannot be parsed — this never throws. */
 const hostOfUrl = (url: string): string => { try { return new URL(url).host; } catch { return url; } };
@@ -35,9 +35,11 @@ const NOT_RETRIED: readonly string[] = ['AUTHENTICATION_FAILED', 'INVALID_REQUES
 const isWebPage = (contentType: string | null | undefined, body: string): boolean =>
   /text\/html/i.test(contentType ?? '') || /<html[\s>]/i.test(body.slice(0, 2_000));
 
-/** The error for such a page. After a request that changes something the caller has to look first: the page does not say whether it was done. */
-function webPageError(status: number, instanceUrl: string, method = 'GET'): ServiceNowError {
-  const look = method === 'GET' ? '' : ' Read the record before you send this again: the page does not say whether it was done.';
+/** ARC-09-C332 — after a request that changes something and got no answer that says how it ended. */
+const LOOK_FIRST = ' Read the record before you send this again: it may have been done.';
+
+/** The error for such a page. */
+function webPageError(status: number, instanceUrl: string, look = ''): ServiceNowError {
   return new ServiceNowError(`The instance answered with a web page and not with data (HTTP ${status}) — `
     + `${fillRemedy('INSTANCE_SENT_WEB_PAGE', { host: hostOfUrl(instanceUrl) })}.${look}`, 'INSTANCE_SENT_WEB_PAGE');
 }
@@ -341,20 +343,28 @@ export class ServiceNowClient {
    * from a tool argument (`QueryRecordsParams.retries`), so a value that raised it, or that was not
    * a count at all (`NaN`, `Infinity`, a string), would let a caller pick how many times this
    * client hammers an instance. Anything that is not a non-negative integer is ignored.
+   *
+   * ARC-09-C332 — a request that changes something is sent again only when it surely was not carried out. Until then a create that timed out was sent up to
+   * three times more, and an instance that was only slow made a record of each. A caller that sets `requestedRetries` for a change (the start of a CI/CD
+   * run) says in its own words where to look.
    */
   private async request<T>(
     url: string,
     options: RequestInit = {},
-    requestedRetries: number = this.maxRetries,
+    requestedRetries?: number,
     onResponse?: (response: { status?: number; headers?: { get?: (name: string) => string | null } }) => void
   ): Promise<T> {
     let lastError: Error | undefined;
-    const maxRetries = Number.isInteger(requestedRetries) && requestedRetries >= 0
+    const maxRetries = requestedRetries !== undefined && Number.isInteger(requestedRetries) && requestedRetries >= 0
       ? Math.min(requestedRetries, this.maxRetries)
       : this.maxRetries;
+    const changes = (options.method ?? 'GET').toUpperCase() !== 'GET';
+    const look = changes && requestedRetries === undefined ? LOOK_FIRST : '';
+    let mayBeDone = false;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       let retryAfterMs: number | undefined; // set from a 429/503 Retry-After header
+      let status = 0; // of the answer; 0 as long as there is none
       try {
         const extraHeaders: Record<string, string> = {};
         const impersonateHeader = this.getImpersonateHeader();
@@ -379,7 +389,8 @@ export class ServiceNowClient {
               ...options.headers,
             },
           });
-          if (response.status !== 204) body = await response.text();
+          status = response.status;
+          if (status !== 204) body = await response.text();
         } finally {
           clearTimeout(timeout);
         }
@@ -446,7 +457,7 @@ export class ServiceNowClient {
         onResponse?.(response);
         if (!body) return undefined as T;
         try { return JSON.parse(body) as T; } catch { /* a page, or a text that its caller expects */ }
-        if (isWebPage(response.headers?.get?.('content-type'), body)) throw webPageError(response.status, this.baseUrl, options.method);
+        if (isWebPage(response.headers?.get?.('content-type'), body)) throw webPageError(response.status, this.baseUrl, look);
         return body as unknown as T;
 
       } catch (error) {
@@ -461,6 +472,14 @@ export class ServiceNowClient {
           if (NOT_RETRIED.includes(error.code)) {
             throw error;
           }
+        }
+
+        // ARC-09-C332 — a change is put off (429, 503) or never left, and is sent again; or it is refused (405, 409), and the answer would be the same; or
+        // nobody here knows how it ended.
+        if (changes) {
+          const notDone = status === 0 ? neverLeft(error) : status === 429 || status === 503;
+          mayBeDone = !notDone && !(status >= 400 && status < 500);
+          if (!notDone) break;
         }
 
         // Retry on network errors, rate limits, or server errors
@@ -484,6 +503,7 @@ export class ServiceNowClient {
     // reach for first (their credentials) is the one that is fine.
     if (lastError) {
       const cause = (lastError as Error & { cause?: Error }).cause;
+      const after = mayBeDone && look ? `.${look}` : '';
       // ARC-09-C322 — an abort is this client's own limit and carries no cause: the instance took the connection and did not answer. It ended as an
       // error without a name.
       if (cause || isAbort(lastError)) {
@@ -491,10 +511,11 @@ export class ServiceNowClient {
         // for rather than the registry's `<host>` placeholder.
         const diagnosis = classifyNetworkError(lastError, process.env, { host: hostOfUrl(this.baseUrl) });
         throw new ServiceNowError(
-          `Failed to query records: ${(cause ?? lastError).message} — ${diagnosis.remedy}`,
+          `${changes ? 'The request failed' : 'Failed to query records'}: ${(cause ?? lastError).message} — ${diagnosis.remedy}${after}`,
           diagnosis.code,
         );
       }
+      if (after) lastError.message = lastError.message.replace(/\.?$/, after);
       throw lastError;
     }
     throw new Error('Request failed after retries');
@@ -1066,7 +1087,7 @@ export class ServiceNowClient {
       const response = await this.request<ServiceNowApiResponse<ServiceNowRecord> | string | null | undefined>(url, {
         method: 'POST',
         body: JSON.stringify(data),
-      }, this.maxRetries, (r) => { status = r.status; });
+      }, undefined, (r) => { status = r.status; });
       // ARC-09-C179 — an answer with no record in it is not a created record, whatever its status: the instance may
       // have discarded the insert. Refused here, with the status and the body, so no caller reports it as created.
       const record = typeof response === 'object' && response !== null ? response.result : undefined;
