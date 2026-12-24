@@ -341,6 +341,29 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     expect(said()).toContain('\n1 backup — never pruned automatically; delete the ones you no longer want\n');
   });
 
+  it.skipIf(IS_WINDOWS)('...but one at the wrong mode that is damaged as well is none: the loader looks at the mode and stops there (skipped on Windows)', () => {
+    for (const damaged of [`${SECRET_LIKE} {`, '{"version":1,"instances":[]}\n']) {
+      out = [];
+      put(store, damaged, 0o644);
+      mine();
+      expect(runStoreBackups(io())).toBe(EXIT_OK);
+      expect(said()).toContain('\n1 backup — no store that can be read stands beside it;');
+      expect(said() + complained()).not.toContain(SECRET_LIKE);
+    }
+  });
+
+  it('the checkout\'s .local is a link to the folder of the global store: a copy there is one copy, and its bare name is enough', async () => {
+    rmSync(dirname(store), { recursive: true });
+    const b = everybody();
+    symlinkSync(dirname(b), dirname(store), 'junction');
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    expect(listed()).toEqual([here(b)]);
+    expect(said()).toContain('\n1 backup — ');
+    expect(await runStoreRestore([basename(b), '--yes'], io())).toBe(EXIT_OK);
+    expect(complained()).toBe('');
+    expect(loadStore(globalStorePath())).toMatchObject({ store: { defaultInstance: 'everybody' } });
+  });
+
   it('store restore takes every name that store backups prints, just as it is printed, and the bare file name', async () => {
     const a = mine();
     const b = everybody();
@@ -588,6 +611,17 @@ describe.skipIf(IS_WINDOWS)('ARC-09-C323 — the file that the store is a link t
       expect(existsSync(at('volume'))).toBe(false);
     });
   }
+
+  it('the checkout is opened through a link and the store is a link within its own folder: a copy is listed once', () => {
+    const real = at('disk', 'checkout', '.local');
+    put(join(real, 'client-a.json'), storeText('a'));
+    put(join(real, 'client-a.json.bak-20261001T000000Z'), storeText('a'));
+    symlinkSync(at('disk'), at('work'));
+    process.env.CLAUDE_PROJECT_DIR = at('work', 'checkout');
+    symlinkSync('client-a.json', projectStorePath());
+    expect(runStoreBackups(io())).toBe(EXIT_OK);
+    expect(listed()).toHaveLength(1);
+  });
 
   it('the folder is there and holds no copy: there are none, and that is what the list says', () => {
     mkdirSync(at('volume'));
