@@ -264,7 +264,8 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_build',
       description:
-        'Build a ServiceNow fluent/now-sdk project. Runs `now-sdk build` of the installed ServiceNow SDK. ' +
+        'Build a ServiceNow fluent/now-sdk project. Runs `now-sdk build` of the ServiceNow SDK that the project has, or of the one installed for the user. ' +
+        'Writes into the project: it empties and fills the output folder, and can change src/fluent/generated/keys.ts. ' +
         'REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.',
       inputSchema: {
         type: 'object',
