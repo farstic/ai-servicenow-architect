@@ -143,6 +143,13 @@ When the store says that no instance loads, a quick run names none and does not 
 **A skipped instance step says how to get it run.** With no licence in force the bootstrap skips the instance wizard (B06) and the verify step (B08) and printed only the licence's
 remedy: install a valid licence, restart Claude Code. A reader who did that had a licence and still no instance, because only the next bootstrap runs those two steps. Their note now
 ends with "Once a valid licence is in place, run ./bootstrap.sh again: it runs this step" (`.\bootstrap.cmd` on Windows). The licence's own remedy, which E-31 and the server print, is unchanged.
+**draw.io and LibreOffice are found in a Mac user's own Applications folder.** A person without administrator rights copies the app from its disk image into
+`~/Applications`, and the renderers looked only on PATH and in `/Applications`: `scripts/render-drawio.sh` said `ERROR: draw.io Desktop not found`,
+`scripts/render-pdf.sh` said the same of LibreOffice, and the doctor's E-04 reported `draw.io no` and `PDF QA no` for programs that were installed. All three now look in
+`~/Applications` too, after the Mac's own `/Applications`, so a Mac that found an app before finds the same one: over every combination of what is installed, 80
+compared answers, none of the old ones changed. A `HOME` that is unset or empty adds no place, and the doctor reads the folder on a Mac only. The words of the not-found
+messages, which name Homebrew, are unchanged. `scripts/render-pdf.sh` gets a lookup function that only looks, as `scripts/render-drawio.sh` has had since ARC-09-C273, so that a
+test can ask where it would look without starting a LibreOffice that is installed on the machine running it.
 
 ### Added
 
@@ -284,6 +291,9 @@ ends with "Once a valid licence is in place, run ./bootstrap.sh again: it runs t
   and loses it, and docs-real asks a real checkout for the corpus `LICENSE` only.
 - The note of the skipped B06 (instance) and B08 (verify) says to run the installer again once a valid licence is in place. It said only to install the licence and restart Claude Code,
   which leaves no instance (ARC-09-C304).
+- `scripts/render-drawio.sh`, `scripts/render-pdf.sh` and the doctor's E-04 find draw.io and LibreOffice in `~/Applications` on a Mac, after PATH and `/Applications`.
+  Before, a copy made there without administrator rights was reported as not found (`draw.io no`, `PDF QA no`) and the renderers stopped with `ERROR`. `scripts/README.md`
+  says where they look (ARC-09-C301).
 
 ## 2.2.6 — 2026-11-15
 
