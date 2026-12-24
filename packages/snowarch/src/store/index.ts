@@ -266,14 +266,23 @@ export function saveStore(at: string, store: Store, options: SaveStoreOptions = 
   let outcome: StoreAclOutcome = win ? { state: 'untouched' } : { state: 'not-windows' };
   if (win && made.created) outcome = made.lock && !made.lock.ok ? { state: 'failed', reason: made.lock.reason } : { state: 'created' };
   // A save REPLACES the file with one made in the folder, so it takes the folder's permissions: a file that was private in an open
-  // folder would come out open. Whether it was private is read before the replace, so the replacement can be made private again.
+  // folder would come out open. Whether it was private is read before the replace, so that the new one can be made private.
   const wasPrivate = win && !made.created && fileExisted && options.lock !== 'always'
     ? (() => { const r = acl.read(path); return r.ok && r.exposure.who.length === 0; })() : false;
 
   const tmp = join(dir, `.instances.json.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
+  // Made private while it is still EMPTY: it is about to hold every password, and the rename keeps the permissions it has (ARC-09-C323). A routine write
+  // into a file that is open leaves it open.
+  const lockNew = (): StoreAclOutcome => {
+    if (fileExisted && options.lock === 'always') return fromEnsure(acl.ensurePrivate(tmp, { dir: false }));
+    if (fileExisted && !wasPrivate) return outcome;
+    const l = acl.lock(tmp, { dir: false });
+    return l.ok ? { state: fileExisted ? 'private' : 'created' } : { state: 'failed', reason: l.reason };
+  };
   const fd = openSync(tmp, 'wx', 0o600);
   try {
     try {
+      if (win && !made.created) outcome = worst(outcome, lockNew());
       writeFileSync(fd, `${JSON.stringify(store, null, 2)}\n`);   // all of it: one `writeSync` may take a part of the bytes and say so in a number
       fsyncSync(fd);
     } finally {
@@ -287,19 +296,9 @@ export function saveStore(at: string, store: Store, options: SaveStoreOptions = 
   }
   if (!isWindows) chmodSync(path, 0o600);
 
-  if (win && !made.created) {
-    if (!fileExisted) {
-      const l = acl.lock(path, { dir: false });
-      outcome = worst(outcome, l.ok ? { state: 'created' } : { state: 'failed', reason: l.reason });
-    } else if (wasPrivate) {
-      const l = acl.lock(path, { dir: false });
-      outcome = worst(outcome, l.ok ? { state: 'private' } : { state: 'failed', reason: l.reason });
-    }
-    if (options.lock === 'always') {
-      // The file only when it was just locked above; otherwise the file as it came out of the replace, then the folder if it is ours.
-      if (fileExisted) outcome = worst(outcome, fromEnsure(acl.ensurePrivate(path, { dir: false })));
-      if (isProductFolder(dir)) outcome = worst(outcome, fromEnsure(acl.ensurePrivate(dir, { dir: true })));
-    }
+  // And the folder when a credential is being stored and the folder is ours.
+  if (win && !made.created && options.lock === 'always' && isProductFolder(dir)) {
+    outcome = worst(outcome, fromEnsure(acl.ensurePrivate(dir, { dir: true })));
   }
   return { acl: outcome };
 }
