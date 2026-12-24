@@ -291,6 +291,7 @@ export class ServiceNowClient {
         diagnosis.code);
     } finally {
       clearTimeout(timeout);
+      controller.abort();   // the body of a refused answer is not read, and a request that stays open keeps the process alive
     }
   }
 
