@@ -18,7 +18,8 @@ import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
-const NOT_COPIED = new Set(['sys_id', 'sys_created_on', 'sys_updated_on', 'sys_created_by', 'sys_updated_by', 'sys_update_name', 'api_name']);
+/** What the instance writes itself, and what speaks of the original: its names, and the package that it came with. */
+const NOT_COPIED = new Set(['sys_id', 'sys_created_on', 'sys_updated_on', 'sys_created_by', 'sys_updated_by', 'sys_update_name', 'api_name', 'sys_name', 'sys_package']);
 
 export function deploymentToolManifest(): ToolDefinition[] {
   return [
@@ -141,7 +142,7 @@ export async function dispatchDeploymentAction(
       }
       const source = await client.getRecord(args.table, args.sys_id);
       if (!plain(source.sys_id)) throw new ServiceNowError(`${args.sys_id} is not a ${args.table} record on this instance`, 'NOT_FOUND');
-      // ARC-09-C334: a reference is read as { link, value } and sent as its value; sys_update_name and api_name name the original.
+      // ARC-09-C334: a reference is read as { link, value } and sent as its value.
       const copy: Record<string, unknown> = {};
       for (const [field, value] of Object.entries(source)) if (!NOT_COPIED.has(field) && plain(value) !== undefined) copy[field] = plain(value);
       copy.name = args.new_name;
