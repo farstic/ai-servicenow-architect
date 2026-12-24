@@ -250,7 +250,8 @@ test('ARC-09-C321 — nobody is asked where nobody can answer, or where there is
   assert.equal(times((await doctorAt(root, { fix: true })).text), 0, 'without a terminal');
   assert.equal(times((await doctorAt(root, { fix: true, yes: true })).text), 0, 'with --yes');
   let asked = 0;
-  const repaired = await doctorAt(root, { fix: true }, { ask: async () => { asked += 1; return 'n'; } });
+  // One section, the one that was repaired: a runner without the documentation has F2 in every whole plan.
+  const repaired = await doctorAt(root, { fix: true, section: 'server' }, { ask: async () => { asked += 1; return 'n'; } });
   assert.match(repaired.text, /FIX PLAN \(0 actions\)/);
   assert.deepEqual([times(repaired.text), asked], [0, 0], 'with nothing to repair');
 });
