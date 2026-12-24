@@ -191,6 +191,18 @@ describe('ARC-09-C313 — the wizard', () => {
     expect(refused.calls).toHaveLength(2);
   });
 
+  it('two wrong passwords and then the right one of an account without the role: the last answer is told, not three refusals', async () => {
+    const last = instance([401, 401, 403]);
+    const io = screen([USERNAME, '1', '1'], [OTHER_PASSWORD, OTHER_PASSWORD, PASSWORD]);
+    const result = await runAdd({ ...add }, io, deps(storeIn(), last.make));
+
+    expect(result.exitCode).toBe(EXIT_FAILED);
+    expect(io.text()).toContain(`${ROLE_MISSING_HINT} ${NOTE_403}\n${NOTHING_SAVED}\n`);
+    expect(io.text(), 'the third password was right').not.toContain(`after ${MAX_ATTEMPTS} attempts`);
+    expect(result.message).toBe(NOTHING_SAVED);
+    expect(last.calls).toHaveLength(MAX_ATTEMPTS);
+  });
+
   it('...and in a run that cannot ask', async () => {
     const io = screen([], [], `${PASSWORD}\n`);
     await runAdd({ ...add, username: USERNAME, passwordStdin: true, yes: true }, io, deps(storeIn(), instance([403]).make));
@@ -251,6 +263,19 @@ describe('ARC-09-C313 — set-credentials', () => {
     expect(count(text, NOTE_403), text).toBe(1);
     expect(text, 'the role is missing, the password is not wrong').not.toContain(authFailedReason());
     expect(refused.calls).toHaveLength(2);
+  });
+
+  it('two wrong passwords and then the right one of an account without the role: the last answer is told, not three refusals', async () => {
+    const path = storeIn({ pdi: entry(BASIC) });
+    const before = readFileSync(path, 'utf8');
+    const last = instance([401, 401, 403]);
+    const io = screen(['', 'y', '', 'y', ''], [OTHER_PASSWORD]);
+
+    expect(await runSetCredentials({ label: 'pdi' }, io, deps(path, last.make))).toBe(EXIT_FAILED);
+    expect(io.text().endsWith(`${ROLE_MISSING_HINT} ${NOTE_403}\n${NOTHING_SAVED}\n`), io.text()).toBe(true);
+    expect(io.text(), 'the third password was right').not.toContain(`after ${MAX_ATTEMPTS} attempts`);
+    expect(last.calls).toHaveLength(MAX_ATTEMPTS);
+    expect(readFileSync(path, 'utf8')).toBe(before);
   });
 
   it('a run that cannot ask gets the note once', async () => {
