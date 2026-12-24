@@ -18,6 +18,7 @@ import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { checkFluent, npmRoot, type FluentCheck } from '../servicenow/probes.js';
+import { maskHome } from '../store/paths.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
@@ -49,9 +50,12 @@ function commandFile(packageJson: string): string | null {
   return typeof file === 'string' && file !== '' ? join(dirname(packageJson), file) : null;
 }
 
-/** What the SDK wrote. Both streams: it writes its errors to stdout, and a warning of Node on stderr must not take their place. */
+/**
+ * What the SDK wrote, for an error. Both streams: it writes its errors to stdout, and a warning of Node on stderr must not take their place.
+ * It writes full paths, so the folder of the user's account is shortened.
+ */
 const written = ({ stdout, stderr }: { stdout?: unknown; stderr?: unknown }): string =>
-  [stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n');
+  maskHome([stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n'));
 
 async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine, cwd?: string): Promise<{ stdout: string; stderr: string }> {
   const { where } = find();

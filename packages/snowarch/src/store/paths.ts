@@ -150,6 +150,21 @@ export function maskPath(p: string, { sepChar = sep }: { sepChar?: string } = {}
 }
 
 /**
+ * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
+ * either separator and any case, because the program spells the path its own way. A folder whose name only begins like the home is left alone.
+ */
+export function maskHome(text: string, { sepChar = sep }: { sepChar?: string } = {}): string {
+  let osHome = '';
+  try { osHome = userInfo().homedir; } catch { /* no user database: the variable is all there is */ }
+  const windows = sepChar === '\\';
+  return [homedir(), osHome].reduce((out, home) => {
+    const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (parts.join('') === '') return out;
+    return out.replace(new RegExp(`${parts.join(windows ? '[\\\\/]' : '/')}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
+  }, text);
+}
+
+/**
  * A path fit for a REMEDY the reader will paste into a shell: home becomes `~`, which a
  * shell expands, and the checkout is left alone because `<checkout>` is not a path.
  *
