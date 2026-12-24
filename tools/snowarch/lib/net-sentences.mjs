@@ -18,11 +18,12 @@ export const TOOL = Object.freeze({ git: 'git', node: 'node' });
 /**
  * A proxy URL is printed back at the operator — that is the whole point of the message — and their
  * `HTTPS_PROXY` may carry `user:password@`. The password is removed before the sentence exists,
- * not on the way to the terminal, so no later caller can print the unmasked form.
+ * not on the way to the terminal, so no later caller can print the unmasked form. Up to the LAST `@`
+ * before the first slash, as an address is read: a password with an `@` in it goes whole.
  */
 export function maskProxy(url) {
   if (!url) return null;
-  return String(url).replace(/\/\/[^/@]*@/, '//***@');
+  return String(url).replace(/\/\/[^/]*@/, '//***@');
 }
 
 /** `host:port` from a proxy URL, for the message. Falls back to the masked URL if it will not parse. */

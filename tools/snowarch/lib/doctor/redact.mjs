@@ -55,10 +55,14 @@ export function maskPath(value, home) {
   return value.replace(new RegExp(`${escaped}([\\\\/])`, 'g'), '~$1');
 }
 
-/** `http://user:pass@proxy:8080` → `http://***@proxy:8080`. The host is the useful half. */
+/**
+ * `http://user:pass@proxy:8080` → `http://***@proxy:8080`. The host is the useful half. Up to the LAST `@` before the first slash, as an address is
+ * read, so a password with an `@` in it goes whole, and a name alone goes too: it can be a token (ARC-09-C330; the server has the same expression in
+ * packages/snowarch/src/servicenow/net-errors.ts).
+ */
 export function maskProxy(value) {
   if (typeof value !== 'string') return value;
-  return value.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, '$1***@');
+  return value.replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^/\s]+@/gi, '$1***@');
 }
 
 /** One string, through every rule, in the order that keeps each from eating the next. */

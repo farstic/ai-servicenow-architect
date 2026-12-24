@@ -72,11 +72,11 @@ export function maskProxyUrl(raw: string | undefined): string {
 }
 
 /**
- * `maskProxyUrl` for a text of another program (ARC-09-C330): what stands before the `@` of an address becomes `***`. The doctor's
- * expression (tools/snowarch/lib/doctor/redact.mjs), and a name without a password too, which can be a token. The scheme has a bound,
- * so that a long line costs no time.
+ * `maskProxyUrl` for a text of another program (ARC-09-C330): the user part of an address becomes `***`, up to the LAST `@` before the first
+ * slash, as an address is read, so a password with an `@` in it goes whole. A name without a password goes too: it can be a token. The
+ * doctor has the same expression (tools/snowarch/lib/doctor/redact.mjs). The scheme has a bound, so that a long line costs no time.
  */
-export const maskProxiesIn = (text: string): string => text.replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^/\s@]+@/gi, '$1***@');
+export const maskProxiesIn = (text: string): string => text.replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^/\s]+@/gi, '$1***@');
 
 /** Walk `cause` to the deepest system code. undici nests the real reason two levels down. */
 /** A request that was aborted — by our own deadline, or by a caller's signal. */
