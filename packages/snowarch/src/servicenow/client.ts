@@ -14,7 +14,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
 import { snFetch } from './http.js';
-import { classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
+import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
 
 /** The host, for a message; the raw value when it cannot be parsed — this never throws. */
 const hostOfUrl = (url: string): string => { try { return new URL(url).host; } catch { return url; } };
@@ -1150,6 +1150,8 @@ export class ServiceNowClient {
     try {
       await this.request<void>(url, { method: 'DELETE' });
     } catch (error) {
+      // ARC-09-C322 — no answer, or a web page in place of one, refuses nothing. The classification reads the words of a refusal, and "aborted" is one of them.
+      if (error instanceof ServiceNowError && CLASSIFIED.includes(error.code)) throw error;
       const { code, message } = this.classifyDeleteFailure(error, table, sysId);
       const sn = error instanceof ServiceNowError ? error : undefined;
       const detail =

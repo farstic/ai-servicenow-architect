@@ -47,7 +47,7 @@ const TIMEOUT = new Set([
 ]);
 
 /** The codes above, for an error that has been classified already. */
-const CLASSIFIED: readonly string[] = [
+export const CLASSIFIED: readonly string[] = [
   'DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'PROXY_UNREACHABLE', 'CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE', 'NETWORK_ERROR',
 ] satisfies NetworkErrorCode[];
 
