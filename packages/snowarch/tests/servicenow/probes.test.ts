@@ -1,9 +1,9 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
@@ -256,6 +256,20 @@ describe('probeCapability — criterion 4', () => {
     writeFileSync(join(bin, 'npm-cli.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
     const root = (probes.npmRoot as (...all: unknown[]) => string | null)(5_000, { platform: 'win32', env: { PATH: dir, PATHEXT: '.cmd' } });
     expect(root).toBe('["root","-g"]');
+  });
+
+  it('ARC-09-C311 — ...and an npm.cmd without that program beside it is started through cmd, as before', () => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'npm-')));
+    writeFileSync(join(dir, 'npm.cmd'), '@echo %*\r\n');
+    // Only Windows has a `cmd`. Elsewhere this one stands for it, and says what came after `/c <the npm.cmd>`.
+    if (process.platform !== 'win32') writeFileSync(join(dir, 'cmd'), `#!/bin/sh\n[ "$1 $2" = "/c ${join(dir, 'npm.cmd')}" ] || exit 1\nshift 2\necho "$@"\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `${dir}${delimiter}${process.env.PATH ?? ''}`);
+    try {
+      const root = (probes.npmRoot as (...all: unknown[]) => string | null)(5_000, { platform: 'win32', env: { PATH: dir, PATHEXT: '.cmd' } });
+      expect(root).toBe('root -g');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('...and an npm that cannot be run at all is `not installed`, not a crash', async () => {

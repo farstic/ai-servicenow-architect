@@ -34,7 +34,8 @@ export interface SdkMachine {
   npm: string;
 }
 
-const thisMachine = (): SdkMachine => ({
+/** Exported for the test of the start itself, which no stand-in can hold. */
+export const thisMachine = (): SdkMachine => ({
   find: (project) => {
     const own = project ? checkFluent({ from: join(project, 'package.json'), runNpm: () => null }) : { installed: false };
     return own.installed ? { ...own, own: true } : checkFluent({ runNpm: () => npmRoot(20_000) });

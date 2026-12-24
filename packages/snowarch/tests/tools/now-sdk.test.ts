@@ -10,7 +10,7 @@ import { ERROR_CODES } from '../../src/errors/codes.js';
 import type { ServiceNowClient } from '../../src/servicenow/client.js';
 import type { FluentCheck } from '../../src/servicenow/probes.js';
 import { maskPathForShell } from '../../src/store/paths.js';
-import { dispatchFluentAction, fluentToolManifest } from '../../src/tools/fluent.js';
+import { dispatchFluentAction, fluentToolManifest, thisMachine } from '../../src/tools/fluent.js';
 import { withPreset } from '../helpers/preset.js';
 import { trackTempDir } from '../helpers/server-child.js';
 
@@ -178,6 +178,28 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
     await call('snow_fluent_build', { directory: '--profile' }, machine(installed(NAMES)));
     await call('snow_fluent_build', {}, machine(installed(NAMES)));
     expect(started.map((s) => s.args)).toEqual([['build', resolve('apps/first app')], ['build', resolve('--profile')], ['build']]);
+  });
+
+  it('...and the project\'s own SDK is looked for from that folder, or from the server\'s own when none is given; an explanation is for no project', async () => {
+    const asked: unknown[] = [];
+    const found = installed(NAMES);
+    const looking = machine(found, { find: (project?: string) => { asked.push(project); return found; } });
+    await call('snow_fluent_build', { directory: 'apps/first app' }, looking);
+    await call('snow_fluent_build', {}, looking);
+    await call('snow_fluent_explain', { topic: 'tables' }, looking);
+    expect(asked).toEqual([resolve('apps/first app'), process.cwd(), undefined]);
+  });
+
+  it('the time limit of a tool reaches the process: a program that never ends is ended', async () => {
+    const limits: number[] = [];
+    const start = async (_file: string, _args: string[], timeoutMs: number) => { limits.push(timeoutMs); return { stdout: '', stderr: '' }; };
+    for (const [tool, args] of [['snow_fluent_explain', { topic: 'tables' }], ['snow_fluent_build', {}]] as const) await call(tool, args, machine(installed(NAMES), { start }));
+    expect(limits).toEqual([30_000, 120_000]);
+    // The rows below give a made-up error with `killed`: this is the real start, and the real error.
+    const endless = join(prefix, 'endless.js');
+    writeFileSync(endless, 'setInterval(() => {}, 1000);\n');
+    const error = await thisMachine().start(endless, [], 500).then(() => null, (e: unknown) => e);
+    expect(error).toMatchObject({ killed: true });
   });
 
   it.each([
