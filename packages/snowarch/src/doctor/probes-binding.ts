@@ -24,7 +24,9 @@ import { cliSpelling } from '../cli/tty.js';
 
 /** `auth ok · write ok · scripting role missing (…)` — one line, statuses only. */
 export function describeProbes(result: ProbeAll): string {
-  const parts = [`auth ${result.auth.status}`];
+  // ARC-09-C322 — an error says which one: its remedy is "the message carries that response", and this line is the message.
+  const { status, detail } = result.auth;
+  const parts = [`auth ${status}${status === 'error' && detail ? ` (${detail})` : ''}`];
   for (const c of result.capabilities) {
     if (c.status === 'skipped') continue;
     // The flag's own name, lower-cased and without the suffix every flag shares: the line is read

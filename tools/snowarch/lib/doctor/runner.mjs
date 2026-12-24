@@ -120,7 +120,7 @@ async function runOne(check, ctx, now, budgetFor = timeoutFor) {
  * label, and the placeholder reached the reader as it stands. The label and not the address, because the report is cached and an address may not be. Not in
  * the sentence of a name that does not resolve: there it is the address that is wrong, never the label.
  */
-export const LABEL_FOR_HOST = Object.freeze(['CONNECTION_REFUSED', 'CONNECTION_TIMEOUT']);
+export const LABEL_FOR_HOST = Object.freeze(['CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE']);
 
 /**
  * Fill `remedy`/`command` from the contract when the check named a `code`.

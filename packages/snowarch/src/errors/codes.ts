@@ -312,6 +312,13 @@ export const ERROR_CODES = [
     showInRule: true,
   },
   {
+    // ARC-09-C322. Not in the rule file: the message of the client carries this remedy already.
+    code: 'INSTANCE_SENT_WEB_PAGE',
+    meaning: "The instance answered with a web page and not with data. A developer instance that is asleep does this.",
+    remedy: "open `<host>` in a browser and sign in, wait for its home page, then try again",
+    showInRule: false,
+  },
+  {
     code: 'NETWORK_ERROR',
     meaning: "The instance was unreachable and the cause did not match a more specific classification.",
     remedy: "the message carries the underlying cause",
