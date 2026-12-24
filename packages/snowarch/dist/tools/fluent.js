@@ -17,47 +17,65 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import { checkFluent, npmRoot } from '../servicenow/probes.js';
+import { maskPathForShell } from '../store/paths.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
 const execFileAsync = promisify(execFileCb);
-const thisMachine = () => ({
+/** Exported for the test of the start itself, which no stand-in can hold. */
+export const thisMachine = () => ({
     find: (project) => {
         const own = project ? checkFluent({ from: join(project, 'package.json'), runNpm: () => null }) : { installed: false };
-        return own.installed ? own : checkFluent({ runNpm: () => npmRoot(20_000) });
+        return own.installed ? { ...own, own: true } : checkFluent({ runNpm: () => npmRoot(20_000) });
     },
     // Node itself, and no shell: `npx` is a `.cmd` on Windows, which a direct start does not find, and what the model gives as an
     // argument must not be read by a command interpreter.
     start: (file, args, timeoutMs) => execFileAsync(process.execPath, [file, ...args], { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, windowsHide: true }),
     npm: npmSpelling(),
 });
-/** The file that the command `now-sdk` starts, from the package's own `bin`: one file, or a list of commands. */
-function commandFile(packageJson) {
-    let bin;
+/** What a package.json says; nothing, when it is not there or is damaged. */
+function saidIn(packageJson) {
     try {
-        bin = JSON.parse(readFileSync(packageJson, 'utf8')).bin;
+        return Object(JSON.parse(readFileSync(packageJson, 'utf8')));
     }
     catch {
-        return null;
+        return {};
     }
+}
+/** The file that the command `now-sdk` starts, from the package's own `bin`: one file, or a list of commands. */
+function commandFile(packageJson) {
+    const { bin } = saidIn(packageJson);
     const file = bin !== null && typeof bin === 'object' ? bin['now-sdk'] : bin;
     return typeof file === 'string' && file !== '' ? join(dirname(packageJson), file) : null;
 }
+/** Does this project name the SDK among its packages? Then it is built with the version that it names, and with no other. */
+function namesSdk(project) {
+    const { devDependencies, dependencies } = saidIn(join(project, 'package.json'));
+    return [devDependencies, dependencies].some((list) => '@servicenow/sdk' in Object(list));
+}
 /** Why a run ended that the SDK did not end itself. Its lines may stop anywhere then, so this stands before them. */
-function cutOff({ killed, code }, timeoutMs) {
+function cutOff({ killed, signal, code }, timeoutMs) {
     if (killed)
         return `it did not finish within ${timeoutMs / 1000} seconds`;
+    if (signal)
+        return `it was ended by the signal ${signal}`;
     if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
         return 'it wrote more than 10 MB and was stopped';
     return typeof code === 'string' ? `it could not be started (${code})` : '';
 }
 async function runNowSdk(args, timeoutMs, { find, start, npm }, project) {
-    const { where } = find(project);
+    const { where, own } = find(project);
+    if (project && !own && namesSdk(project)) {
+        throw new ServiceNowError(`This project names the ServiceNow SDK in its package.json and does not have it yet: run ${npm} install in ${maskPathForShell(project)}`, 'FLUENT_ERROR');
+    }
     if (!where) {
         throw new ServiceNowError(`The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
     }
     const file = commandFile(where);
     if (!file) {
-        throw new ServiceNowError(`The installed ServiceNow SDK does not name its command. Install it again with: ${npm} i -g @servicenow/sdk`, 'FLUENT_ERROR');
+        // One that is installed for the user would not be looked at while the project has its own.
+        throw new ServiceNowError(own
+            ? `The ServiceNow SDK of this project is damaged: run ${npm} install in the project's folder`
+            : `The installed ServiceNow SDK does not name its command. Install it again with: ${npm} i -g @servicenow/sdk`, 'FLUENT_ERROR');
     }
     try {
         return await start(file, args, timeoutMs);
@@ -230,7 +248,8 @@ export function fluentToolManifest() {
         },
         {
             name: 'snow_fluent_build',
-            description: 'Build a ServiceNow fluent/now-sdk project. Runs `now-sdk build` of the installed ServiceNow SDK. ' +
+            description: 'Build a ServiceNow fluent/now-sdk project. Runs `now-sdk build` of the ServiceNow SDK that the project has, or of the one installed for the user. ' +
+                'Writes into the project: it empties and fills the output folder, and can change src/fluent/generated/keys.ts. ' +
                 'REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.',
             inputSchema: {
                 type: 'object',
