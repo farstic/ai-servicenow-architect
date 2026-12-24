@@ -15,16 +15,21 @@
  * Composition like `instance-command.ts`: every path RETURNS a code and only the CLI entry turns
  * one into `process.exit`, so the whole surface is testable twice in one process.
  */
-import { statSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { cliSpelling, needCli, promptLine } from './tty.js';
-import { EXIT_OK, EXIT_FAILED, EXIT_USAGE } from './instance.js';
-import { maskPath, resolveStorePath, shellClause } from '../store/paths.js';
+import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
+import type { AclTools } from '../store/acl.js';
+import type { StoreAclOutcome } from '../store/index.js';
+import {
+  accessClause, errnoName, maskPath, projectStorePath, resolveStorePath, standsAt, type StoreCandidate, type StoreResolution,
+} from '../store/paths.js';
 import { storeRefusalLine2 } from '../store/refusal.js';
 import { STORE_SUB_COMMANDS, storeSubCommandLines, storeSubCommandList,
   type StoreSubCommand } from './help-tables.js';
 import {
-  CURRENT_SCHEMA_VERSION, StoreMigrationError, listBackups, migrateStore, restoreBackup,
+  CURRENT_SCHEMA_VERSION, StoreMigrationError, StoreWriteError, listBackups, migrateStore, restoreBackup,
   type Migration,
 } from '../store/migrations/index.js';
 
@@ -36,6 +41,8 @@ export interface StoreIo {
   platform?: NodeJS.Platform;
   /** The environment the launcher is spelled for (`cliSpelling` reads a Git Bash shell from it); `process.env` when absent. */
   env?: NodeJS.ProcessEnv;
+  /** The Windows lock tools; the real ones for this process when absent, as `deps.acl` of the instance commands (ARC-09-C323). */
+  acl?: AclTools;
 }
 
 export const defaultStoreIo = (): StoreIo => ({
@@ -56,7 +63,7 @@ export function storeHelp(): string {
     '',
     ...storeSubCommandLines(),
     '',
-    '  A migration writes a 0600 backup first and never changes a credential value.',
+    '  A migration and a restore write a 0600 backup first; a migration never changes a credential value.',
     '  Backups are never pruned automatically — delete them yourself when you no longer want them.',
     '',
     'exit codes:',
@@ -90,17 +97,32 @@ async function confirm(io: StoreIo, question: string): Promise<boolean> {
 }
 
 /**
- * What `store migrate` prints when it cannot go on (ARC-09-C316): its own first line, as it was (a file that cannot be read now goes through the
- * loader's error, `CODE — message`, where it printed the system's own sentence with the absolute path), and, when it is the STORE that is wrong, a
- * second line that says what to do for that class, from the same words as every other command. A refusal that is about the migration chain, or about
- * a backup that is being restored, has the first line only: moving the store aside would be the wrong advice for it.
+ * What `store migrate` and `store restore` print when they cannot go on (ARC-09-C316): the error's own first line, as it was (a file that cannot be
+ * read now goes through the loader's error, `CODE — message`, where it printed the system's own sentence with the absolute path), and, when it is the
+ * STORE that is wrong, a second line that says what to do for that class, from the same words as every other command. A refusal that is about the
+ * migration chain, or about a backup that is being restored, has the first line only: moving the store aside would be the wrong advice for it.
+ * A copy or a store that could not be WRITTEN has a sentence of its own, after the command's name (ARC-09-C323).
  */
-function migrateRefusalLines(err: StoreMigrationError, path: string, cli: string, platform: string): string[] {
+function refusalLines(command: StoreSubCommand, e: unknown, path: string, cli: string, platform: string): string[] {
+  if (e instanceof StoreWriteError) return [`store ${command}: ${e.message}`];
+  const err = e as StoreMigrationError;
   const code = err.code ?? 'STORE_UNREADABLE';
-  const first = err.reason === 'cannot-read' ? `${code} — ${err.message}` : `${code}: ${err.message}`;
+  const first = err.ofStore && err.reason === 'cannot-read' ? `${code} — ${err.message}` : `${code}: ${err.message}`;
   if (!err.ofStore) return [first];
   return [first, storeRefusalLine2({ code, reason: err.reason, errno: err.errno },
-    { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: shellClause('chmod 600', path) })];
+    { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: accessClause(path) })];
+}
+
+/**
+ * Windows only: the copy, or the store that was written, could not be made private. No reason to stop, and never silent (ARC-09-C272); for the
+ * store, the sentence that `instance add` has for it.
+ */
+function sayWhatIsOpen(io: StoreIo, path: string, copyOpen: string | undefined, acl: StoreAclOutcome | undefined): void {
+  if (copyOpen !== undefined) {
+    io.write(`store: its permissions could not be restricted (${copyOpen}), so other accounts on this computer may be able to read it\n`);
+  }
+  const note = aclNote(acl, io.platform ?? process.platform, io.env ?? process.env, path === projectStorePath());
+  if (note) io.write(`${note}\n`);
 }
 
 /**
@@ -123,7 +145,7 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
   if (path === null) return EXIT_FAILED;
 
   const refused = (e: unknown): number => {
-    for (const line of migrateRefusalLines(e as StoreMigrationError, path, cli, platform)) io.error(`${line}\n`);
+    for (const line of refusalLines('migrate', e, path, cli, platform)) io.error(`${line}\n`);
     return EXIT_FAILED;
   };
 
@@ -161,30 +183,88 @@ export async function runStoreMigrate(argv: readonly string[], io: StoreIo = def
   }
 
   try {
-    const result = migrateStore(path, { ...chain, cli });
+    const result = migrateStore(path, { ...chain, ...(io.acl ? { acl: io.acl } : {}), cli });
     io.write(`store: migrated schema v${result.from} → v${result.to}`
       + `${result.backup ? ` (backup ${maskPath(result.backup)})` : ''}\n`);
+    sayWhatIsOpen(io, path, result.backupOpen, result.acl);
     return EXIT_OK;
   } catch (e) {
     return refused(e);
   }
 }
 
+/**
+ * The places that were looked at until a store was found: the checkout's alone when its store stands, the checkout's and the global one when
+ * only the global store does or none (ARC-09-C323). What lies beside these is what `store backups` lists and `store restore` puts back in its
+ * own place, so the two commands speak of the same files.
+ */
+const lookedAt = (res: StoreResolution): StoreCandidate[] =>
+  (res.path === null ? res.candidates : res.candidates.slice(0, res.candidates.findIndex((c) => c.path === res.path) + 1));
+
+/**
+ * The backups, newest first: beside the store, and beside each place where one was looked for before it was found. A store that is gone is the
+ * moment the backups are for, and the command used to answer it with "run instance add first".
+ */
 export function runStoreBackups(io: StoreIo = defaultStoreIo()): number {
-  const path = storePath(io, cliSpelling());
-  if (path === null) return EXIT_FAILED;
-  const backups = listBackups(path);
+  const cli = cliSpelling(io.platform ?? process.platform, io.env ?? process.env);
+  const res = resolveStorePath();
+  let unread = 0;
+  const backups = lookedAt(res).flatMap(({ path }) => {
+    try {
+      return listBackups(path);
+    } catch (e) {
+      // One folder that cannot be read does not hide what lies beside the other.
+      unread += 1;
+      io.error(`store: ${maskPath(dirname(path))} cannot be read (${errnoName(e)}), so its backups are not listed\n`);
+      return [];
+    }
+  }).sort((a, b) => b.at.getTime() - a.at.getTime());
   if (backups.length === 0) {
+    if (unread > 0) return EXIT_FAILED;
+    if (res.path === null) return storePath(io, cli) === null ? EXIT_FAILED : EXIT_OK;
     io.write('store: no backups\n');
     return EXIT_OK;
   }
   for (const b of backups) {
     io.write(`${b.at.toISOString()}  ${String(b.size).padStart(7)} B  ${maskPath(b.path)}\n`);
   }
-  io.write(`\n${backups.length} backup${backups.length === 1 ? '' : 's'} — `
-    + 'never pruned automatically; delete the ones you no longer want\n');
+  const count = `${backups.length} backup${backups.length === 1 ? '' : 's'}`;
+  io.write(res.path === null
+    // The last copies of a store that is gone: nobody is told to delete them.
+    ? `\n${count} — no store stands beside ${backups.length === 1 ? 'it' : 'them'}; ${cli} store restore with a file name puts one back\n`
+    : `\n${count} — never pruned automatically; delete the ones you no longer want\n`);
   return EXIT_OK;
 }
+
+/** Are these two the same folder, however each is spelled? No, when one of them is not there. */
+function sameFolder(a: string, b: string): boolean {
+  try {
+    return realpathSync.native(a) === realpathSync.native(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where `store restore` puts a file (ARC-09-C323): BACK BESIDE ITSELF when it lies by a place that was looked at and has nothing at it; else over
+ * the store in use; else, with no store anywhere, in the checkout, where `instance add` would make one. The first rule holds with a global store
+ * present as well: a backup of the checkout's lost store is not something to write over the global one.
+ */
+function restoreTarget(file: string): string {
+  const res = resolveStorePath();
+  const beside = lookedAt(res).find((c) => !c.exists && c.unreachable === undefined && sameFolder(dirname(file), dirname(c.path)));
+  return beside?.path ?? res.path ?? projectStorePath();
+}
+
+/** What `store restore` says before it asks. Exported so that the user guide's screen is held to it, not to a copy of it. */
+export const restorePlan = (file: string, size: number | string, path: string, replaces: boolean): string =>
+  `Restore ${file} (${size} B) ${replaces ? 'over' : 'to'} ${path}.\n`
+  + `  ${replaces ? 'the current store is kept beside it, as instances.json.bak-<time>' : 'no store stands there now'}\n`;
+
+/** What it says when it is done. The copy holds passwords, and people make copies in a hurry: so it says that, and who deletes it. */
+export const restoreDone = (version: number, file: string, kept?: string): string =>
+  `store: restored schema v${version} from ${file}\n`
+  + `${kept === undefined ? '' : `store: the store that was there is kept as ${kept}; it holds its passwords, delete it when you no longer need it\n`}`;
 
 /**
  * ARC-07-C31 slice 3 — the spelling is resolved ONCE at the top of this command and threaded, the
@@ -193,29 +273,40 @@ export function runStoreBackups(io: StoreIo = defaultStoreIo()): number {
  */
 export async function runStoreRestore(argv: readonly string[], io: StoreIo = defaultStoreIo()):
 Promise<number> {
-  const cli = cliSpelling();
+  const platform = io.platform ?? process.platform;
+  const cli = cliSpelling(platform, io.env ?? process.env);
   const file = argv.find((a) => !a.startsWith('--'));
   if (!file) {
     io.error(`store restore: name a backup file (${cli} store backups lists them)\n`);
     return EXIT_USAGE;
   }
-  const path = storePath(io, cliSpelling());
-  if (path === null) return EXIT_FAILED;
-
-  let size = 0;
-  try { size = statSync(file).size; } catch {
+  if (standsAt(file).state === 'missing') {
     io.error(`store restore: ${maskPath(file)} is not there\n`);
     return EXIT_FAILED;
   }
-  io.write(`Restore ${maskPath(file)} (${size} B) over ${maskPath(path)}.\n`
-    + '  the current store is REPLACED; take a copy first if you want one\n\n');
+  const path = restoreTarget(file);
+  const refused = (e: unknown): number => {
+    for (const line of refusalLines('restore', e, path, cli, platform)) io.error(`${line}\n`);
+    return EXIT_FAILED;
+  };
+
+  // Everything that can refuse is asked first, as `store migrate` does with its plan: a question whose yes is then refused, or a promise to keep
+  // a store that cannot be read, is not put to anybody.
+  let plan;
+  try {
+    plan = restoreBackup(path, file, { dryRun: true });
+  } catch (e) {
+    return refused(e);
+  }
+  io.write(`${restorePlan(maskPath(file), plan.size, maskPath(path), plan.replaces)}\n`);
   if (!argv.includes('--yes') && !(await confirm(io, 'Proceed?'))) {
     io.write(`${NOTHING_CHANGED}\n`);
     return EXIT_OK;
   }
   try {
-    const { version } = restoreBackup(path, file);
-    io.write(`store: restored schema v${version} from ${maskPath(file)}\n`);
+    const { version, kept, keptOpen, acl } = restoreBackup(path, file, io.acl ? { acl: io.acl } : {});
+    io.write(restoreDone(version, maskPath(file), kept === undefined ? undefined : maskPath(kept)));
+    sayWhatIsOpen(io, path, keptOpen, acl);
     // Restoring a backup can legitimately put an OLDER schema back — that is what a rescue is —
     // so the next step is named rather than left to be discovered on the next server start.
     if (version !== CURRENT_SCHEMA_VERSION) {
@@ -224,9 +315,7 @@ Promise<number> {
     }
     return EXIT_OK;
   } catch (e) {
-    const err = e as StoreMigrationError;
-    io.error(`${err.code ?? 'STORE_UNREADABLE'}: ${err.message}\n`);
-    return EXIT_FAILED;
+    return refused(e);
   }
 }
 

@@ -29,8 +29,8 @@ interface Writer { file: string; calls: number; safe: string }
 const WRITERS: readonly Writer[] = [
   { file: 'packages/snowarch/src/store/index.ts', calls: 1,
     safe: 'updateInstance: loads the store first and returns the loader\'s error; it patches one entry and refuses a credential key' },
-  { file: 'packages/snowarch/src/store/migrations/index.ts', calls: 2,
-    safe: 'migrateStore reads the file as JSON, refuses a file that is not (STORE_UNREADABLE), keeps a copy of the bytes first and refuses a migration that touches a credential; restoreBackup is `store restore`: the user names the file and answers Proceed?, the backup is parsed and its version checked first, and what stood there is copied before it is replaced' },
+  { file: 'packages/snowarch/src/store/migrations/index.ts', calls: 1,
+    safe: 'replaceStore, the one write of both its callers: migrateStore reads the file as JSON, refuses a file that is not (STORE_UNREADABLE), keeps a copy of the bytes first and refuses a migration that touches a credential; restoreBackup is `store restore`: the user names the file and answers Proceed?, the backup is parsed and its version checked first, and what stood there is copied before it is replaced' },
   { file: 'packages/snowarch/src/cli/instance.ts', calls: 4,
     safe: 'runAdd starts from openStoreForWrite; writeEntry, set-default and remove start from openStore, which refuses on any loader error' },
   { file: 'packages/snowarch/src/cli/import-legacy.ts', calls: 1,

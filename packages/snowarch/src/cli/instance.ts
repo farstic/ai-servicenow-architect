@@ -40,7 +40,7 @@ import {
 } from './format.js';
 import { appendAudit, type CliAuditEntry } from '../audit/writer.js';
 import {
-  detectCloudSync, globalStorePath, maskPath, maskUsername, shellClause, type StoreSource,
+  accessClause, detectCloudSync, globalStorePath, maskPath, maskUsername, standsAt, type StoreSource,
 } from '../store/paths.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
@@ -120,7 +120,7 @@ export function storeRefusalLines(error: StoreError, path: string, nothing: Stor
   platform: NodeJS.Platform = process.platform): string[] {
   return [
     `${error.code} — ${error.message}`,
-    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: shellClause('chmod 600', path) }),
+    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path) }),
   ];
 }
 
@@ -1613,7 +1613,7 @@ export function targetStore(deps: { storePath?: string }, options: { global?: bo
 function openStore(deps: ManageDeps, options: ManageOptions = {}, nothing: StoreRefusalNothing = 'Nothing saved'): { ok: true; opened: OpenStore }
 | { ok: false; message: string; exitCode: number } {
   const { path, source } = targetStore(deps, options);
-  if (!existsSync(path)) {
+  if (standsAt(path).state === 'missing') {
     return { ok: true, opened: { path, source, store: { version: STORE_VERSION, instances: {} } as Store } };
   }
   const loaded = loadStore(path);
@@ -1694,7 +1694,6 @@ function bothStores(opened: OpenStore): {
 } {
   const globalPath = globalStorePath();
   const load = (path: string): Store | null => {
-    if (!existsSync(path)) return null;
     const loaded = loadStore(path);
     return 'store' in loaded ? loaded.store : null;
   };
@@ -1702,7 +1701,7 @@ function bothStores(opened: OpenStore): {
     // THE FIRST STORE IS THE ONE THE RESOLVER RETURNED — the per-checkout file, the one
     // `SNOW_STORE` names, or the global one when there is nothing else. Never re-derived here.
     first: { path: opened.path, source: opened.source,
-      store: existsSync(opened.path) ? opened.store : null },
+      store: standsAt(opened.path).state === 'missing' ? null : opened.store },
     global: { path: globalPath, store: globalPath === opened.path ? opened.store : load(globalPath) },
   };
 }

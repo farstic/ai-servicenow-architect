@@ -3,24 +3,74 @@
 /**
  * Where the store lives, and how to talk about it in a log.
  *
- * `node:path` and `node:os` only — no filesystem writes here beyond the existence
- * probes the precedence needs.
+ * `node:path` and `node:os` only — no filesystem writes here, and no reads beyond the
+ * one question the precedence needs: what stands at a path.
  */
-import { existsSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 export type StoreSource = 'env' | 'project' | 'global' | 'none';
 
 export interface StoreCandidate {
   path: string;
+  /** A store is there and can be looked at. */
   exists: boolean;
+  /** The place cannot be looked at, and the system's code for why (ARC-09-C323); absent when it can. */
+  unreachable?: string;
 }
 
 export interface StoreResolution {
   path: string | null;
   source: StoreSource;
   candidates: StoreCandidate[];
+}
+
+/**
+ * The code of a failed system call (`EACCES`) and nothing else of it. The system's own sentence carries the path, unmasked, and a store's
+ * path under a home folder names the account (ARC-09-C307).
+ */
+export function errnoName(e: unknown): string {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : 'unknown error';
+}
+
+/** What stands at a path. Three answers, because "the system would not say" is not "nothing". */
+export type Standing = { state: 'there' } | { state: 'missing' } | { state: 'unreachable'; errno: string };
+
+/**
+ * What stands at this path (ARC-09-C323): the one question that the lookup, the loader and the writers ask.
+ *
+ * THE DEFECT THIS CLOSES. They asked `existsSync`, which says no for a file that is not there and for one the system will not show: a link that
+ * points nowhere, a folder this account may not search. A checkout whose own store could not be reached therefore took the GLOBAL store,
+ * without a word, and the session loaded another instance than the one the checkout was set up for.
+ *
+ * `missing` is ENOENT from `lstat`, so that a link is something whatever it points at. One ENOENT is not nothing: a folder on the way that is
+ * itself a link to nowhere (a `.local` put on a volume that is not mounted). So the nearest thing on the way up that is there is asked whether
+ * it leads anywhere.
+ */
+export function standsAt(path: string): Standing {
+  for (let at = path; ; at = dirname(at)) {
+    try {
+      lstatSync(at);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return { state: 'unreachable', errno: errnoName(e) };
+      if (dirname(at) === at) return { state: 'missing' };
+      continue;
+    }
+    try {
+      statSync(at);
+    } catch (e) {
+      return { state: 'unreachable', errno: errnoName(e) };
+    }
+    return at === path ? { state: 'there' } : { state: 'missing' };
+  }
+}
+
+/** One place of the store, as the lookup and the status tool list it. */
+export function candidateAt(path: string): StoreCandidate {
+  const at = standsAt(path);
+  return { path, exists: at.state === 'there', ...(at.state === 'unreachable' ? { unreachable: at.errno } : {}) };
 }
 
 /**
@@ -63,6 +113,12 @@ export function projectStorePath(): string {
  * `SNOW_STORE` is the exception: it is explicit, so a missing file is an ERROR rather than
  * a reason to try the next candidate. Falling back would mean a typo in the override
  * silently loads a different instance than the one asked for.
+ *
+ * THE CHECKOUT'S PLACE, WHEN IT CANNOT BE REACHED, IS CHOSEN (ARC-09-C323), and the loader
+ * refuses it with the reason: the global store never steps in for a store that is somewhere
+ * and cannot be seen. The global place, when it cannot be reached, is not chosen: on a machine
+ * whose `~/.config` may not be searched, `instance add` goes on making the checkout's store,
+ * and the candidate says why the other place was passed over.
  */
 export function resolveStorePath({ global = false }: { global?: boolean } = {}): StoreResolution {
   // `--global` selects a candidate; it does not add a second resolver. The path is returned
@@ -70,23 +126,19 @@ export function resolveStorePath({ global = false }: { global?: boolean } = {}):
   // BEFORE the file exists — `source` still says `global`, and `exists` still says the truth.
   if (global) {
     const p = globalStorePath();
-    return { path: p, source: 'global', candidates: [{ path: p, exists: existsSync(p) }] };
+    return { path: p, source: 'global', candidates: [candidateAt(p)] };
   }
   const override = envPath('SNOW_STORE');
   if (override) {
     const p = resolve(override);
-    return { path: p, source: 'env', candidates: [{ path: p, exists: existsSync(p) }] };
+    return { path: p, source: 'env', candidates: [candidateAt(p)] };
   }
-  const candidates: StoreCandidate[] = [
-    { path: projectStorePath(), exists: false },
-    { path: globalStorePath(), exists: false },
-  ].map((c) => ({ ...c, exists: existsSync(c.path) }));
-
-  const sources: StoreSource[] = ['project', 'global'];
-  const hit = candidates.findIndex((c) => c.exists);
-  return hit === -1
-    ? { path: null, source: 'none', candidates }
-    : { path: candidates[hit].path, source: sources[hit], candidates };
+  const project = candidateAt(projectStorePath());
+  const perUser = candidateAt(globalStorePath());
+  const candidates = [project, perUser];
+  if (project.exists || project.unreachable !== undefined) return { path: project.path, source: 'project', candidates };
+  if (perUser.exists) return { path: perUser.path, source: 'global', candidates };
+  return { path: null, source: 'none', candidates };
 }
 
 /**
@@ -210,6 +262,20 @@ export function shellRemedy(command: string, target: string,
  */
 export function shellClause(command: string, target: string, opts: { sepChar?: string } = {}): string {
   return shellRemedy(command, target, opts).replace(/^Run, from the checkout: /, 'from the checkout run ').replace(/^Run: /, 'run ');
+}
+
+/**
+ * The chmod that gives this account a store it cannot read, as a clause: the file's mode, or the folder's when a folder on the way may not be
+ * searched (ARC-09-C323). For that one `chmod 600 .local/instances.json` fails with the same "permission denied" that it is meant to cure.
+ */
+export function accessClause(path: string): string {
+  const at = standsAt(path);
+  if (at.state !== 'unreachable' || at.errno === 'ENOENT') return shellClause('chmod 600', path);
+  // The deepest folder that can still be looked at is the one that may not be searched.
+  for (let dir = dirname(path); dirname(dir) !== dir; dir = dirname(dir)) {
+    try { statSync(dir); return shellClause('chmod 700', dir); } catch { /* higher up */ }
+  }
+  return shellClause('chmod 600', path);
 }
 
 /** `someone@corp.example.com` → `s***@corp.example.com`; `admin` → `a***`. Never the whole name. */

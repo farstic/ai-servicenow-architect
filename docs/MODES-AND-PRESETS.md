@@ -180,7 +180,9 @@ unanswerable.
 | 3 | global | `~/.config/snowarch/instances.json`, or `%APPDATA%\snowarch\instances.json` on Windows |
 
 `SNOW_STORE` pointing at a missing file is an **error, not a fallback**: silently loading an instance other than the
-one named is the failure an explicit override has to avoid. **Env-defined instances win over all three** — with
+one named is the failure an explicit override has to avoid. The same holds for the checkout's own store when it cannot be
+reached (a link that points nowhere, a folder this account may not search): the server starts unconfigured with
+`STORE_UNREADABLE`, and the global store is not taken in its stead. **Env-defined instances win over all three** — with
 `SERVICENOW_INSTANCE_URL` or any `SN_INSTANCE_<NAME>_URL` set, those are the instances and no store is read. That is
 the CI path, and the server says so: `instance source: env (SERVICENOW_*/SN_INSTANCE_*); store ignored: …`. The
 variable names — per-instance `SN_INSTANCE_<NAME>_*`, the **bare** flag and tuning variables that apply to every env

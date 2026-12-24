@@ -5,14 +5,14 @@
  * doctor's `--fix` (ARC-08) are the writers, through `saveStore` here.
  */
 import {
-  chmodSync, closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync,
+  chmodSync, closeSync, existsSync, fsyncSync, openSync, readFileSync,
   renameSync, rmSync, statSync, writeSync,
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isProductFolder, makePrivateDir, realAclTools, type AclTools, type EnsureResult, type Exposure } from './acl.js';
 import { parseStore, STORE_VERSION, type Store, type StoreError } from './schema.js';
-import { maskPath, shellRemedy } from './paths.js';
+import { errnoName, maskPath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
 
 export * from './paths.js';
@@ -82,19 +82,18 @@ export function checkFileModes(path: string): { error?: StoreError; warning?: st
   return {};
 }
 
-/**
- * The code of a failed system call (`EACCES`) and nothing else of it. The system's own sentence carries the path, unmasked, and a store's
- * path under a home folder names the account (ARC-09-C307).
- */
-export function errnoName(e: unknown): string {
-  const code = (e as NodeJS.ErrnoException | null)?.code;
-  return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : 'unknown error';
-}
+/** STORE_UNREADABLE for a store that is somewhere and could not be read: the path, masked, and the system's code. */
+const cannotRead = (path: string, errno: string): { error: StoreError } => (
+  { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errno})`, reason: 'cannot-read', errno } });
 
 export function loadStore(path: string): { store: Store; warning?: string } | { error: StoreError } {
-  if (!existsSync(path)) {
+  // Not found is only a path with nothing at it. A link that points nowhere and a folder that may not be searched are a store that cannot be
+  // seen, and "not found" sent the reader to make a new one (ARC-09-C323; the writers' rule since ARC-09-C307).
+  const at = standsAt(path);
+  if (at.state === 'missing') {
     return { error: { code: 'STORE_NOT_FOUND', message: `store not found: ${maskPath(path)}` } };
   }
+  if (at.state === 'unreachable') return cannotRead(path, at.errno);
   const modes = checkFileModes(path);
   if (modes.error) return { error: modes.error };
 
@@ -106,7 +105,7 @@ export function loadStore(path: string): { store: Store; warning?: string } | { 
   try {
     text = readFileSync(path, 'utf8');
   } catch (e) {
-    return { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})`, reason: 'cannot-read', errno: errnoName(e) } };
+    return cannotRead(path, errnoName(e));
   }
   let raw: unknown;
   try {
@@ -141,11 +140,11 @@ export function loadStore(path: string): { store: Store; warning?: string } | { 
  * read. They built a store of one instance and saved it over the file, with no backup: every saved instance and its password, gone. The loader
  * answers an error for a reader's sake, and a reader should stop; a writer that goes on destroys what the reader could not see.
  *
- * Only a path that is NOT THERE is nothing, and "not there" is ENOENT from `lstat` and nothing else: a link that points nowhere, a folder that
- * cannot be searched, a path that runs through a file are all somebody's store that cannot be seen. `lstat` and not `stat`, so that a link is
- * something, whatever it points at.
+ * Only a path that is NOT THERE is nothing (`standsAt`): a link that points nowhere, a folder that cannot be searched, a path that runs through a
+ * file are all somebody's store that cannot be seen, and the loader refuses them.
  *
- * The one writer that replaces a store that did not load is `store restore`: the user names the backup, and answers Proceed?
+ * The one writer that replaces a store that did not load is `store restore`: the user names the backup and answers Proceed?, and what stood there
+ * is kept beside it (ARC-09-C323).
  */
 export type StoreForWrite =
   | { state: 'new'; store: Store }
@@ -153,18 +152,9 @@ export type StoreForWrite =
   | { state: 'refused'; error: StoreError };
 
 export function openStoreForWrite(path: string): StoreForWrite {
-  try {
-    lstatSync(path);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'new', store: { version: STORE_VERSION, instances: {} } as Store };
-    return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})`, reason: 'cannot-read', errno: errnoName(e) } };
-  }
+  if (standsAt(path).state === 'missing') return { state: 'new', store: { version: STORE_VERSION, instances: {} } as Store };
   const loaded = loadStore(path);
   if ('store' in loaded) return { state: 'loaded', store: loaded.store, ...(loaded.warning ? { warning: loaded.warning } : {}) };
-  // `lstat` found something and the loader, which follows links, did not: a link that points nowhere.
-  if (loaded.error.code === 'STORE_NOT_FOUND') {
-    return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (ENOENT)`, reason: 'cannot-read', errno: 'ENOENT' } };
-  }
   return { state: 'refused', error: loaded.error };
 }
 

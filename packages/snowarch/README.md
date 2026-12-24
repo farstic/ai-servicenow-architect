@@ -78,7 +78,7 @@ A JSON file, schema version 1, resolved by **first hit wins**:
 | Order | Location |
 |---|---|
 | 1 | `$SNOW_STORE` — an explicit path. A missing file here is an **error**, never a fallback: a typo in an override must not silently load a different instance. |
-| 2 | `<CLAUDE_PROJECT_DIR or cwd>/.local/instances.json` — the project store |
+| 2 | `<CLAUDE_PROJECT_DIR or cwd>/.local/instances.json` — the project store. One that cannot be reached is an **error** too: the global store is not taken in its stead. |
 | 3 | `~/.config/snowarch/instances.json` (`%APPDATA%\snowarch\instances.json` on Windows) — the global store |
 
 ```json
