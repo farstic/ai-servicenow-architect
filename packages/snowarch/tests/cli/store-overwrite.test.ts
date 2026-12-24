@@ -42,12 +42,15 @@ import { licensedEnv } from '../../../../tools/snowarch/tests/helpers/licence-ho
 import {
   IS_ROOT, IS_WINDOWS, PLANTS, SECRET_LIKE, STORED_PASSWORD, canPlant, look, plant, release, validStore, type Plant,
 } from '../helpers/broken-stores.js';
+import { refusalWords, type Nothing } from '../helpers/refusal-words.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = resolve(here, '../fixtures/legacy-instances.json');
 const SERVER = resolve(here, '../../dist/server.js');
 const CLI_JS = resolve(here, '../../dist/cli/index.js');
 const SERVER_CLI = cliSpelling();
+/** Where a person is told to run the chmod for the store of this suite (CLAUDE_PROJECT_DIR is the checkout, and the store is `.local/instances.json` in it). */
+const CHMOD = 'from the checkout run chmod 600 .local/instances.json';
 const URL_PDI = 'https://dev12345.service-now.com';
 const USERNAME = 'svc.snowarch';
 const PASSWORD = ['pw', 'new', '4417'].join('-');
@@ -154,25 +157,25 @@ const importDeps = () => {
     now: () => '2026-11-22T08:00:00.000Z', home } as ManageDeps & { home: string } };
 };
 
-/** The two lines a refusal says, in the words the architect approved (2026-11-22). Line 1 is the loader's error; line 2 is new. */
-function expectedWords(p: Plant, nothing: 'Nothing saved' | 'Nothing imported', shown: string): { line1: RegExp; line2: string } {
-  const backup = `Restore a backup (${SERVER_CLI} store backups lists them) and run this again, or ask for help. Moving the file aside starts an empty store.`;
+/** The two lines a refusal says. Line 1 is the loader's error. Line 2 says what to do for that class, in the words the architect approved (2026-12-19, ARC-09-C316). */
+function expectedWords(p: Plant, nothing: Nothing, shown: string): { line1: RegExp; line2: string } {
+  const w = refusalWords(SERVER_CLI, shown, CHMOD);
   switch (p.code) {
     case 'STORE_UNREADABLE':
       return { line1: new RegExp(`^STORE_UNREADABLE — ${rx(shown)} (is not valid JSON|cannot be read \\(EACCES\\))$`, 'm'),
-        line2: `${nothing}: ${shown} may hold saved passwords, so it was left as it is. ${backup}` };
+        line2: p.reason === 'cannot-read' ? w.cannotRead(nothing) : w.notJson(nothing) };
     case 'STORE_SCHEMA_INVALID':
       return { line1: new RegExp(`^STORE_SCHEMA_INVALID — ${rx(shown)}: .+$`, 'm'),
-        line2: `${nothing}: ${shown} may hold saved passwords, so it was left as it is. ${backup}` };
+        line2: w.invalid(nothing) };
     case 'STORE_PERMISSIONS_TOO_OPEN':
       return { line1: new RegExp(`^STORE_PERMISSIONS_TOO_OPEN — Refusing to load ${rx(shown)}: file mode 0644 is group/world-readable\\. Run(, from the checkout)?: chmod 600 .+$`, 'm'),
-        line2: `${nothing}: the store was left as it is. Run that command, then run this again.` };
+        line2: w.tooOpen(nothing) };
     case 'STORE_SCHEMA_NEWER':
       return { line1: new RegExp(`^STORE_SCHEMA_NEWER — ${rx(shown)}: store schema 99 is newer than this server supports \\(1\\) — run ${rx(SERVER_CLI)} upgrade, or restore a backup \\(${rx(SERVER_CLI)} store backups\\)$`, 'm'),
-        line2: `${nothing}: the store was left as it is.` };
+        line2: w.newer(nothing) };
     case 'STORE_SCHEMA_OUTDATED':
       return { line1: new RegExp(`^STORE_SCHEMA_OUTDATED — ${rx(shown)}: store schema 0 is older than this server \\(1\\) — run ${rx(SERVER_CLI)} store migrate$`, 'm'),
-        line2: `${nothing}: the store was left as it is.` };
+        line2: w.outdated(nothing) };
     default:
       throw new Error(`no words for ${p.code}`);
   }
@@ -181,7 +184,7 @@ const rx = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const label = (p: Plant): string => `${p.name}${p.posixOnly ? ' (skipped on Windows: modes are ACL-inherited)' : ''}${p.notRoot ? ' (skipped as root)' : ''}`;
 
 /** The one place a refusal is judged, for the add paths and the import paths alike. */
-function expectRefusal(p: Plant, out: string, nothing: 'Nothing saved' | 'Nothing imported', exitCode: number) {
+function expectRefusal(p: Plant, out: string, nothing: Nothing, exitCode: number) {
   const words = expectedWords(p, nothing, maskPath(store));
   expect(exitCode).toBe(EXIT_FAILED);
   expect(out).toMatch(words.line1);

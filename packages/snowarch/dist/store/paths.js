@@ -194,6 +194,13 @@ export function shellRemedy(command, target, { sepChar = sep } = {}) {
     }
     return `Run: ${command} ${maskPathForShell(target, { sepChar })}`;
 }
+/**
+ * `shellRemedy` as a clause inside a sentence (ARC-09-C316): `from the checkout run chmod 600 .local/instances.json`, or
+ * `run chmod 600 ~/.config/snowarch/instances.json`. The path is rendered by `shellRemedy`, so it carries no absolute path under a home folder.
+ */
+export function shellClause(command, target, opts = {}) {
+    return shellRemedy(command, target, opts).replace(/^Run, from the checkout: /, 'from the checkout run ').replace(/^Run: /, 'run ');
+}
 /** `someone@corp.example.com` → `s***@corp.example.com`; `admin` → `a***`. Never the whole name. */
 export function maskUsername(u) {
     if (!u)

@@ -355,7 +355,8 @@ export async function runImport(options, io, deps = {}) {
     // here, before it plans, asks or probes, and a dry run refuses too: its plan would be made against a store nobody read.
     const opened = openStoreForWrite(target.path);
     if (opened.state === 'refused') {
-        io.write(`${storeRefusalLines(opened.error, target.path, 'Nothing imported', cliSpelling()).join('\n')}\n`);
+        const platform = deps.platform ?? process.platform;
+        io.write(`${storeRefusalLines(opened.error, target.path, 'Nothing imported', cliSpelling(platform, env), platform).join('\n')}\n`);
         return { exitCode: EXIT_FAILED, imported: 0, total: 0, plan: empty };
     }
     const store = opened.store;

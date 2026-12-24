@@ -50,6 +50,10 @@ export interface Plant {
   name: string;
   /** The store's own error: the one `loadStore` answers for this file. */
   code: PlantedCode;
+  /** STORE_UNREADABLE is two problems, which the loader tells apart in a field of its error (ARC-09-C316): the text is not JSON, or the account cannot read the file. */
+  reason?: 'not-json' | 'cannot-read';
+  /** For `cannot-read`: the system's error code, which the loader's first line names. */
+  errno?: string;
   /** Cannot be made, or does not mean the same, where modes are ACL-inherited. */
   posixOnly: boolean;
   /** Cannot be made by root. */
@@ -71,9 +75,9 @@ const keepWith = (over: Record<string, unknown>): Record<string, unknown> => ({ 
 
 export const PLANTS: readonly Plant[] = [
   // Begins with the secret-like string, and is cut off: what a hand edit or a failed write leaves.
-  { name: 'unparseable', code: 'STORE_UNREADABLE', posixOnly: false, notRoot: false, mode: 0o600, holdsSecret: true,
+  { name: 'unparseable', code: 'STORE_UNREADABLE', reason: 'not-json', posixOnly: false, notRoot: false, mode: 0o600, holdsSecret: true,
     text: `${SECRET_LIKE} { "version": 1, "instances": { "keep": { "auth": { "password": "` },
-  { name: 'unreadable (mode 000)', code: 'STORE_UNREADABLE', posixOnly: true, notRoot: true, mode: 0o000, holdsSecret: false, text: json(validStore()) },
+  { name: 'unreadable (mode 000)', code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'EACCES', posixOnly: true, notRoot: true, mode: 0o000, holdsSecret: false, text: json(validStore()) },
   { name: 'too open (mode 0644)', code: 'STORE_PERMISSIONS_TOO_OPEN', posixOnly: true, notRoot: false, mode: 0o644, holdsSecret: false, text: json(validStore()) },
   { name: 'newer schema', code: 'STORE_SCHEMA_NEWER', posixOnly: false, notRoot: false, mode: 0o600, holdsSecret: false, text: json(validStore(99)) },
   { name: 'older schema', code: 'STORE_SCHEMA_OUTDATED', posixOnly: false, notRoot: false, mode: 0o600, holdsSecret: false, text: json(validStore(0)) },

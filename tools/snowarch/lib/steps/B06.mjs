@@ -166,9 +166,11 @@ export const NOT_STARTED = 'the instance wizard was not started';
 export const NOT_USED = 'the instance file was not used';
 
 /** The step's answer for a store that is there and does not load: its own code, what that means for THIS run, and a remedy ("none recorded" is for what nobody anticipated). */
-export async function storeRefused(code, consequence) {
+export async function storeRefused(error, consequence, platform = process.platform) {
   const { storeRefusalWords } = await import('../../../../packages/snowarch/dist/store/refusal.js');
-  const w = storeRefusalWords(code, SPELL.cli, STORE_FILE);
+  // ARC-09-C316 — the remedy is the one for the class: the loader's error says WHY a store could not be read (`reason`, and the system's `errno`), and a
+  // Windows run is told no POSIX command.
+  const w = storeRefusalWords(error.code, SPELL.cli, STORE_FILE, { reason: error.reason, errno: error.errno, platform });
   return { status: 'fail', detail: `${w.code} — ${STORE_FILE} ${w.what}, so ${consequence} and nothing was changed`, remedy: w.remedy };
 }
 
@@ -178,13 +180,13 @@ export async function storeRefused(code, consequence) {
  * can run either). The same question `fromInstanceFile` asks before it probes, for the wizard path.
  */
 export async function loaderRefusal(root, consequence,
-  { load = () => import('../../../../packages/snowarch/dist/store/index.js') } = {}) {
+  { load = () => import('../../../../packages/snowarch/dist/store/index.js'), platform = process.platform } = {}) {
   let opened;
   try {
     const { openStoreForWrite } = await load();
     opened = openStoreForWrite(storePath(root));
   } catch { return null; }
-  return opened.state === 'refused' ? storeRefused(opened.error.code, consequence) : null;
+  return opened.state === 'refused' ? storeRefused(opened.error, consequence, platform) : null;
 }
 
 /**
@@ -371,7 +373,7 @@ export async function fromInstanceFile(ctx) {
   // past, a file that is not JSON) is refused with its own code. Nothing at the path is a new store, as it always was.
   const { openStoreForWrite } = await import('../../../../packages/snowarch/dist/store/index.js');
   const opened = openStoreForWrite(storePath(ctx.root));
-  if (opened.state === 'refused') return storeRefused(opened.error.code, NOT_USED);
+  if (opened.state === 'refused') return storeRefused(opened.error, NOT_USED, ctx.plat ?? process.platform);
 
   const probe = ctx.probeAuth ?? probeAuth;
   for (const [label, entry] of Object.entries(file.store.instances)) {
@@ -522,7 +524,7 @@ export const run = async (ctx) => {
   // been asked. The step says which error it is, and what to do, before it starts anything. After the keep decision, because that path
   // writes nothing (and the verify step that follows names a mode that is too open); a store that is not there is not refused, it is new.
   // (Design-only never gets here: it writes no store in this step.)
-  const refused = await loaderRefusal(ctx.root, NOT_STARTED);
+  const refused = await loaderRefusal(ctx.root, NOT_STARTED, { platform: ctx.plat ?? process.platform });
   if (refused) return refused;
 
   // Nothing to keep. A run told not to ask REFUSES rather than asking — `--yes` means "do not put

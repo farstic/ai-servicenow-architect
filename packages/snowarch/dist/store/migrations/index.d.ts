@@ -1,4 +1,5 @@
 import { type StoreError } from '../schema.js';
+import type { StoreRefusalReason } from '../refusal.js';
 /**
  * The version this build reads and writes.
  *
@@ -35,7 +36,20 @@ export declare const MIGRATIONS: Migration[];
 export declare const SHIPPED_CHAIN_STARTS_AT = 1;
 export declare class StoreMigrationError extends Error {
     code: StoreError['code'] | 'STORE_SCHEMA_OUTDATED' | 'STORE_SCHEMA_NEWER';
-    constructor(code: StoreMigrationError['code'], message: string);
+    /**
+     * ARC-09-C316 — the error is about the STORE FILE (it could not be read, is not JSON, has a version no build writes, is from a newer or an
+     * older release) and not about the migration chain or about a backup that is being restored. Only then does the command say what to do for
+     * that class on a second line: advice about moving the store aside would be wrong for a chain that is broken.
+     */
+    ofStore: boolean;
+    /** Why a STORE_UNREADABLE store could not be used, as the loader says it: not JSON, or a read that failed (with `errno`). */
+    reason?: StoreRefusalReason;
+    errno?: string;
+    constructor(code: StoreMigrationError['code'], message: string, about?: {
+        ofStore?: boolean;
+        reason?: StoreRefusalReason;
+        errno?: string;
+    });
 }
 /**
  * The registry's own rules, checked as a function so the test and any future loader ask the same
