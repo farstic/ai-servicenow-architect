@@ -245,7 +245,9 @@ export const svInstances = {
         const fixes = [];
         let fixable = false;
         let remedy;
-        const fluent = ctx.fluent ?? checkFluent;
+        // ARC-09-C322 — asked once for all instances: the answer is the computer's, and each `npm root -g` may take five seconds.
+        let sdkOnce;
+        const fluent = () => (sdkOnce ??= (ctx.fluent ?? checkFluent)());
         for (const i of loaded) {
             const entry = instanceManager.getEntry(i.name);
             if (!entry)
@@ -321,6 +323,8 @@ export const svInstances = {
     },
 };
 // ─── SV-04 — network probes (stub until ARC-07-S03) ──────────────────────────
+/** How long SV-04 waits for the instance before it tells the caller that it is waiting. */
+export const WAITING_AFTER_MS = 10_000;
 export const svProbes = {
     id: 'SV-04',
     title: 'instance probes',
@@ -330,10 +334,19 @@ export const svProbes = {
         if (ctx.noNetwork) {
             return skip('SV-04', 'instance probes', 'skipped: --no-network');
         }
-        const labels = instanceManager.listNames();
-        if (labels.length === 0)
+        // ARC-09-C322 — the instance that a session starts on (`store/start.ts`, as the manager read it), which SV-06 compares and the Mode line names. It was
+        // the first one in the file.
+        const label = instanceManager.getEntry()?.label;
+        if (label === undefined)
             return skip('SV-04', 'instance probes', 'no instances configured');
-        const r = await ctx.probes.runAll(labels[0]);
+        const waiting = ctx.onWaiting ? setTimeout(() => ctx.onWaiting(label), WAITING_AFTER_MS) : undefined;
+        let r;
+        try {
+            r = await ctx.probes.runAll(label);
+        }
+        finally {
+            clearTimeout(waiting);
+        }
         return { id: 'SV-04', title: 'instance probes', status: r.status, detail: r.detail,
             ...(r.code ? { code: r.code } : {}),
             ...(r.remedy && !r.code ? { remedy: r.remedy } : {}),

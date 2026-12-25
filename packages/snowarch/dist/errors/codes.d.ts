@@ -232,6 +232,11 @@ export declare const ERROR_CODES: readonly [{
     readonly remedy: "no answer from `<host>` in time. If this network needs a proxy, set `HTTPS_PROXY=http://proxy:port` (and `NO_PROXY` for internal hosts) and run again. An idle PDI may be hibernating — wake it at developer.servicenow.com";
     readonly showInRule: true;
 }, {
+    readonly code: "INSTANCE_SENT_WEB_PAGE";
+    readonly meaning: "The instance answered with a web page and not with data. A developer instance that is asleep does this.";
+    readonly remedy: "open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com";
+    readonly showInRule: false;
+}, {
     readonly code: "NETWORK_ERROR";
     readonly meaning: "The instance was unreachable and the cause did not match a more specific classification.";
     readonly remedy: "the message carries the underlying cause";
