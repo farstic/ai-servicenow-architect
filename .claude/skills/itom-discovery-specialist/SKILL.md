@@ -299,7 +299,7 @@ Cite where Verdict B/C is in play.]
       - `cmdb_ci_pc_hardware` (personal computers) *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-tables-details.md`)*
     - `cmdb_ci_netgear` (network gear)
   - `cmdb_ci_appl` (applications)
-    - `cmdb_ci_db_instance` (database instances)
+    - `cmdb_ci_db_instance` (database instances; its parent: not documented in the bundled corpus — verify on the instance)
     - `cmdb_ci_web_server` (web servers)
   - `cmdb_ci_cloud_*` (cloud resources — many specific cloud classes)
   - `cmdb_ci_service` (parent of the service classes; technology services are `cmdb_ci_service_technical`)
@@ -340,7 +340,7 @@ Cluster [`cmdb_ci_cluster`] and Cluster Node [`cmdb_ci_cluster_node`] are baseli
 1. **Connector pulls/pushes** — an event connector, SNMP trap, email or the web service API delivers events from external monitoring (SCOM, AWS, etc.); some Service Graph Connectors do too, with `sn_observability`.
 2. **Event insert** — `em_event` record created.
 3. **Rules fire** — an event rule (`em_match_rule`) shapes the alert, though none is required; alert correlation rules (`em_alert_correlation_rule`) group related alerts.
-   - Alerts are also grouped with no correlation rule: automated, CMDB, text, network traffic, shared impacted services; tag clusters need a definition. An alert is in one group at a time *(citation: `markdown/it-operations-management/event-management/Alert-Groups.md`)*.
+   - Alerts are also grouped with no correlation rule: automated, CMDB, text and network traffic, each with its property in Alert Correlation Properties (text needs the Predictive Intelligence plugin, network traffic the Service Mapping Plus app) *(citations: `markdown/it-operations-management/event-management/enable-alert-grouping.md`, `markdown/it-operations-management/event-management/text-based-alert-groups.md`, `markdown/it-operations-management/event-management/enable-network-traffic-grouping.md`)*, and shared impacted services; tag clusters need a definition. An alert is in one group at a time *(citation: `markdown/it-operations-management/event-management/Alert-Groups.md`)*.
 4. **Alert created/updated** — `em_alert` record reflects the consolidated alert state.
    - **CI binding:** the event's node value finds the host CI; for a non-host CI use an event rule with CI field matching; retired CIs are not bound by default *(citation: `markdown/it-operations-management/event-management/ci-binding-process-flow.md`)*.
 5. **Incident creation** — optional: an alert management rule (`em_alert_management_rule`) determines the alert's response, such as opening an `incident` *(citation: `markdown/it-operations-management/event-management/alert-management-rule.md`)*.
