@@ -7,7 +7,7 @@
  */
 import { aggregateAsked, inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { requireWrite } from '../utils/permissions.js';
+import { requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
@@ -161,7 +161,7 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_scheduled_job_add',
-      description: 'Create a new scheduled script execution job (requires WRITE_ENABLED=true)',
+      description: 'Create a new scheduled script execution job (requires SCRIPTING_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -183,13 +183,13 @@ export function reportingToolManifest(): ToolDefinition[] {
         },
         required: ['name', 'script', 'run_type'],
       },
-      gate: 'write',
+      gate: 'scripting',
       mutates: true,
       table: 'sysauto_script',
     },
     {
       name: 'snow_rpt_scheduled_job_modify',
-      description: 'Update a scheduled job (requires WRITE_ENABLED=true)',
+      description: 'Update a scheduled job (requires WRITE_ENABLED=true, and SCRIPTING_ENABLED=true to change its script or its condition)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -427,7 +427,7 @@ export async function dispatchReportingAction(
       return await withOwnColumns(client, 'sysauto', resp.records[0]!);
     }
     case 'snow_rpt_scheduled_job_add': {
-      requireWrite();
+      requireScripting();
       if (!args.name || !args.script || !args.run_type)
         throw new ServiceNowError('name, script, and run_type are required', 'INVALID_REQUEST');
       const data: Record<string, any> = {
@@ -443,6 +443,9 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_scheduled_job_modify': {
       requireWrite();
+      // ARC-09-C341: the condition of a job is a script too
+      // (platform-administration/time-configuration/t_ScheduleAScriptExecution.md).
+      if (Object.keys(args.fields ?? {}).some((field) => /^(script|condition)$/i.test(field))) requireScripting();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
       const result = await client.updateRecord(await ownTable(client, 'sysauto', args.sys_id), args.sys_id, args.fields);
       return { ...result, summary: `Updated scheduled job ${args.sys_id}` };

@@ -14,6 +14,7 @@
 import { execFile as execFileCb } from 'child_process';
 import { promisify } from 'util';
 import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
+import { requireForBatch, TABLE_SWITCHES } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
 import { auditItems } from '../audit/line.js';
@@ -112,7 +113,8 @@ export function fluentToolManifest(): ToolDefinition[] {
         'Each operation specifies id, method, URL path (relative, with its query) and an optional body; the body is ' +
         'sent Base64 encoded, as the Batch API requires, and each result body comes back decoded (parsed when it is JSON). ' +
         'This tool accepts at most 50 operations. If the platform reached a size or processing limit, the operations it did not ' +
-        'process are listed in `unserviced` with a `note`: they have NOT been run.',
+        'process are listed in `unserviced` with a `note`: they have NOT been run. ' +
+        `${TABLE_SWITCHES} One such operation refuses the whole batch before anything is sent.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -372,6 +374,7 @@ export async function dispatchFluentAction(
       if (!operations || !Array.isArray(operations) || operations.length === 0) {
         throw new ServiceNowError('operations array is required', 'INVALID_REQUEST');
       }
+      requireForBatch(operations);
       if (operations.length > 50) {
         throw new ServiceNowError('Maximum 50 operations per batch', 'INVALID_REQUEST');
       }

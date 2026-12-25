@@ -12,6 +12,7 @@
  *   sys_store_app, sn_devops_artifact
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
@@ -88,9 +89,9 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_cmdb_data_import',
-      description: 'Import CI data into CMDB via import set. **[Write]**',
+      description: 'Import CI data into CMDB via import set (requires CMDB_WRITE_ENABLED=true). **[Write]**',
       inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Target CMDB table (e.g. cmdb_ci_server)' }, data: { type: 'array', items: { type: 'object' }, description: 'Array of records to import' } }, required: ['table', 'data'] },
-      gate: 'write',
+      gate: 'cmdb_write',
       mutates: true,
     },
     {
@@ -134,6 +135,7 @@ export async function dispatchDeploymentAction(
 
     case 'snow_deploy_artifact_clone': {
       requireScripting();
+      requireForTable(args.table);
       if (!args.table || !args.sys_id || !args.new_name) throw new ServiceNowError('table, sys_id, and new_name are required', 'INVALID_REQUEST');
       if (args.target_scope && !/^([0-9a-f]{32}|global)$/i.test(args.target_scope)) {
         throw new ServiceNowError('target_scope must be the sys_id of the application, or global: a name would not be a reference. Nothing was sent.', 'INVALID_REQUEST');
@@ -209,7 +211,8 @@ export async function dispatchDeploymentAction(
     }
 
     case 'snow_deploy_cmdb_data_import': {
-      requireWrite();
+      // ARC-09-C341: it takes any table, and the table decides. Without one it is a CMDB import.
+      requireForTable(args.table ?? 'cmdb_ci');
       if (!args.table || !args.data?.length) throw new ServiceNowError('table and data are required', 'INVALID_REQUEST');
       const results = [];
       for (const record of args.data.slice(0, 50)) {

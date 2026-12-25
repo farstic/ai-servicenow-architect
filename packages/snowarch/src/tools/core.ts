@@ -17,9 +17,10 @@ import type {
   ListActiveEventsParams,
   ServiceMappingSummaryParams,
 } from '../servicenow/types.js';
+import { requireForTable, TABLE_SWITCHES } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { shownOf, textOf } from '../utils/record-values.js';
-import { requireWrite } from '../utils/permissions.js';
+import { requireCmdbWrite, requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
 import { currentCapabilities, reloadInstances, serverStatus } from './status.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
@@ -128,7 +129,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_record_add',
-      description: 'Create a new record in any ServiceNow table (requires WRITE_ENABLED=true)',
+      description: `Create a new record in any ServiceNow table (requires WRITE_ENABLED=true). ${TABLE_SWITCHES}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -142,7 +143,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_record_modify',
-      description: 'Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true)',
+      description: `Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true). ${TABLE_SWITCHES}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -157,7 +158,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_record_remove',
-      description: 'Delete a record from any ServiceNow table (requires WRITE_ENABLED=true)',
+      description: `Delete a record from any ServiceNow table (requires WRITE_ENABLED=true). ${TABLE_SWITCHES}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -392,7 +393,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_ci_relationship_add',
-      description: '[Write] Create a relationship between two CMDB Configuration Items',
+      description: '[Write] Create a relationship between two CMDB Configuration Items (requires CMDB_WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -402,7 +403,7 @@ export function coreToolManifest(): ToolDefinition[] {
         },
         required: ['parent', 'child', 'type'],
       },
-      gate: 'write',
+      gate: 'cmdb_write',
       mutates: true,
       table: 'cmdb_rel_ci',
     },
@@ -548,21 +549,21 @@ export async function dispatchCoreAction(
       return absent.length > 0 ? { ...record, fields_not_returned: absent } : record;
     }
     case 'snow_core_record_add': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.fields) throw new ServiceNowError('table and fields are required', 'INVALID_REQUEST');
       const created = await client.createRecord(args.table, args.fields);
       return saidOf({ action: 'created', table: args.table }, created);
     }
 
     case 'snow_core_record_modify': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.sys_id || !args.fields) throw new ServiceNowError('table, sys_id, and fields are required', 'INVALID_REQUEST');
       const updated = await client.updateRecord(args.table, args.sys_id, args.fields);
       return saidOf({ action: 'updated', table: args.table, sys_id: args.sys_id }, updated);
     }
 
     case 'snow_core_record_remove': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       await client.deleteRecord(args.table, args.sys_id);
       return { action: 'deleted', table: args.table, sys_id: args.sys_id };
@@ -651,7 +652,7 @@ export async function dispatchCoreAction(
         };
 
     case 'snow_core_ci_relationship_add': {
-      requireWrite();
+      requireCmdbWrite();
       if (!args.parent || !args.child || !args.type)
         throw new ServiceNowError('parent, child, and type are required', 'INVALID_REQUEST');
       const result = await client.createRecord('cmdb_rel_ci', {

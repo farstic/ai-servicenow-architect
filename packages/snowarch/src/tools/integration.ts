@@ -6,6 +6,7 @@
  * Inspired by snow-flow's "Automation/Integration" category.
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
+import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
@@ -433,7 +434,7 @@ export async function dispatchIntegrationAction(
       return await client.getRecord('sys_import_set', args.sys_id);
     }
     case 'snow_intg_import_set_row_add': {
-      requireWrite();
+      requireForTable(args.staging_table);
       if (!args.staging_table || !args.data) {
         throw new ServiceNowError('staging_table and data are required', 'INVALID_REQUEST');
       }

@@ -5,6 +5,7 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -180,13 +181,13 @@ export async function dispatchIncidentAction(
       })).answer;
     }
     case 'snow_inc_work_note_annotate': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.sys_id || !args.note) throw new ServiceNowError('table, sys_id, and note are required', 'INVALID_REQUEST');
       const result = await client.updateRecord(args.table, args.sys_id, { work_notes: args.note });
       return { ...result, summary: `Added work note to ${args.table} ${args.sys_id}` };
     }
     case 'snow_inc_comment_annotate': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.sys_id || !args.comment) throw new ServiceNowError('table, sys_id, and comment are required', 'INVALID_REQUEST');
       const result = await client.updateRecord(args.table, args.sys_id, { comments: args.comment });
       return { ...result, summary: `Added comment to ${args.table} ${args.sys_id}` };
