@@ -146,7 +146,7 @@ describe('dispatchCmdbReconciliationAction', () => {
   describe('snow_cmdb_stale_query', () => {
     it('finds CIs not updated in N days', async () => {
       (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
-        count: 3,
+        count: 3, total: 3,
         records: [
           { sys_id: 's1', name: 'Old Server', sys_updated_on: '2024-01-01', operational_status: '1' },
           { sys_id: 's2', name: 'Ancient DB', sys_updated_on: '2023-06-15', operational_status: '1' },

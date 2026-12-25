@@ -66,6 +66,49 @@ describe('ARC-09-C349 — what a change or an outage of a CI may affect', () => 
     expect(answer).not.toHaveProperty('not_read');
   });
 
+  // The page says that beside "Depends on" alone. It has "Contains" (Tomcat and the WAR in it, which stops with it) and "Manages" without a direction.
+  it('a CI that another type of relationship ties to it is named apart: neither impacted nor stood on, and there is no total', async () => {
+    instance.tables.cmdb_rel_ci = [rel('a', 'Runs on::Runs', 'db'), rel('b', 'Hosted on::Hosts', 'db'), rel('fe', 'Manages::Managed by', 'db'),
+      rel('db', DEPENDS, 'ed'), rel('db', 'Contains::Contained by', 'ca')];
+    const answer = await analyse();
+    expect([names(answer.impacted), names(answer.depends_on)]).toEqual([['a', 'b'], ['ed']]);
+    expect(answer.connected_direction_not_known).toEqual([
+      { sys_id: id('fe'), name: 'fe', level: 1, relationship: 'Manages::Managed by', through: id('db'), side: 'parent' },
+      { sys_id: id('ca'), name: 'ca', level: 1, relationship: 'Contains::Contained by', through: id('db'), side: 'child' },
+    ]);
+    expect(answer).toMatchObject({ total_impacted: null, total_depends_on: 1 });
+    expect(answer.summary).toMatch(/may affect at least 2 CI\(s\).* 2 CI\(s\) are connected by another type of relationship/);
+  });
+
+  it('a container with nothing but what it contains: that is not "0 CIs affected"', async () => {
+    instance.tables.cmdb_rel_ci = many(3, (i) => rel('db', 'Contains::Contained by', `a${i}`));
+    const answer = await analyse();
+    expect(answer).toMatchObject({ impacted: [], total_impacted: null, depends_on: [], total_depends_on: 0 });
+    expect(answer.summary).toMatch(/may affect an unknown number of CIs.* 3 CI\(s\) are connected/);
+  });
+
+  it('children that were not read may be tied to it in another way: no total of the impacted then', async () => {
+    instance.tables.cmdb_rel_ci = many(130, (i) => rel('db', DEPENDS, `a${i}`));
+    const answer = await analyse({ depth: 1 });
+    expect(answer).toMatchObject({ impacted: [], total_impacted: null, total_depends_on: null, connected_direction_not_known: [] });
+    expect(answer.not_read).toEqual([expect.stringMatching(/depends_on, level 1: 100 of 130 relationships/)]);
+  });
+
+  it('what a CI contains that is impacted itself is named too, also at the end of the walk', async () => {
+    instance.tables.cmdb_rel_ci = [rel('a', 'Runs on::Runs', 'db'), rel('a', 'Contains::Contained by', 'b')];
+    const answer = await analyse({ depth: 1 });
+    expect(answer.total_impacted).toBeNull();
+    expect(answer.connected_direction_not_known).toEqual([{ sys_id: id('b'), name: 'b', level: 2, relationship: 'Contains::Contained by', through: id('a'), side: 'child' }]);
+    expect(answer).not.toHaveProperty('not_read');
+  });
+
+  it('what hangs in another way on something that it stands on is not counted: an outage of the CI does not go there', async () => {
+    instance.tables.cmdb_rel_ci = [rel('a', DEPENDS, 'db'), rel('db', 'Hosted on::Hosts', 'ed'), rel('ed', 'Contains::Contained by', 'ca')];
+    const answer = await analyse();
+    expect(names(answer.depends_on)).toEqual(['ed']);
+    expect(answer).toMatchObject({ total_impacted: 1, total_depends_on: 1, connected_direction_not_known: [] });
+  });
+
   it('names a CI once, at its nearest level, and a circle ends', async () => {
     instance.tables.cmdb_rel_ci = [rel('a', DEPENDS, 'db'), rel('b', DEPENDS, 'db'), rel('b', DEPENDS, 'a'), rel('db', DEPENDS, 'b')];
     const answer = await analyse({ depth: 5 });
@@ -117,6 +160,23 @@ describe('ARC-09-C349 — duplicates, orphans and stale records of a CI class', 
     expect(answer.duplicate_groups).toBe(1);
     expect(answer.duplicates[0]).toMatchObject({ match_key: `printsrv||${id('Sofia')}`, count: 2 });
     expect(answer.duplicates[0].records.map((r: { sys_id: string }) => r.sys_id).sort()).toEqual([id('a'), id('c')]);
+  });
+
+  // By default name, serial number and IP address are compared, and one Tomcat on each host has only the name of the three.
+  it('records that share the name and nothing else that was compared are no duplicates; a group names the match fields that were empty in it', async () => {
+    instance.tables.cmdb_ci = [ci('a', { name: 'Tomcat', serial_number: '', ip_address: '' }), ci('b', { name: 'Tomcat', serial_number: '', ip_address: '' }),
+      ci('c', { name: 'DB1', serial_number: 'S1', ip_address: '' }), ci('d', { name: 'db1', serial_number: 'S1', ip_address: '' })];
+    const answer = await tool('snow_cmdb_duplicates_query');
+    expect(answer.duplicate_groups).toBe(1);
+    expect(answer.duplicates).toEqual([expect.objectContaining({ match_key: 'db1||s1||', empty_fields: ['ip_address'], count: 2 })]);
+    expect(answer.same_name_only).toEqual([expect.objectContaining({ match_key: 'tomcat||||', empty_fields: ['serial_number', 'ip_address'], count: 2 })]);
+    expect(answer.summary).toMatch(/1 group\(s\) share the name and nothing else that was compared.*same_name_only/);
+  });
+
+  it('nor are those that a caller compares by the name alone', async () => {
+    instance.tables.cmdb_ci = [ci('a', { name: 'Tomcat', serial_number: '1' }), ci('b', { name: 'Tomcat', serial_number: '2' })];
+    const answer = await tool('snow_cmdb_duplicates_query', { match_fields: ['name'] });
+    expect(answer).toMatchObject({ duplicate_groups: 0, duplicates: [], same_name_only: [{ match_key: 'tomcat', empty_fields: [], count: 2 }] });
   });
 
   it('a field that the class does not have, or that this account may not read, is refused by name: every key would be made without it', async () => {
@@ -172,7 +232,7 @@ describe('ARC-09-C349 — duplicates, orphans and stale records of a CI class', 
   });
 
   it.each([
-    ['snow_cmdb_duplicates_query', { match_fields: ['name'] }, 'duplicate_groups', 1],
+    ['snow_cmdb_duplicates_query', { match_fields: ['name', 'operational_status'] }, 'duplicate_groups', 1],
     ['snow_cmdb_orphans_query', {}, 'orphan_count', 2],
     ['snow_cmdb_stale_query', {}, 'stale_count', 2],
   ])('%s: a class without a column "active" is not filtered by it, on both kinds of instance', async (name, args, figure, n) => {
@@ -189,8 +249,8 @@ describe('ARC-09-C349 — duplicates, orphans and stale records of a CI class', 
   });
 
   it('and one that has the column is: a retired record is no duplicate', async () => {
-    instance.tables.cmdb_ci_vm = [ci('a', { name: 'x', active: 'true' }), ci('b', { name: 'x', active: 'false' })];
-    expect(await tool('snow_cmdb_duplicates_query', { ci_class: 'cmdb_ci_vm', match_fields: ['name'] })).toMatchObject({ scanned: 1, duplicate_groups: 0 });
+    instance.tables.cmdb_ci_vm = [ci('a', { name: 'x', serial_number: '1', active: 'true' }), ci('b', { name: 'x', serial_number: '1', active: 'false' })];
+    expect(await tool('snow_cmdb_duplicates_query', { ci_class: 'cmdb_ci_vm', match_fields: ['name', 'serial_number'] })).toMatchObject({ scanned: 1, duplicate_groups: 0 });
   });
 });
 
@@ -233,8 +293,9 @@ describe('ARC-09-C349 — how many records have a value in a field', () => {
 // The page has the labels and no column names (it-asset-management/software-asset-management/license-metric-results-fields.md), so the tool
 // finds the columns by them. "Over-licensed" is what the documentation calls rights that are owned and not used.
 describe('ARC-09-C349 — licences', () => {
-  const result = (name: string, owned: string, used: string, available: string) => ({ sys_id: id(name), software_model_result: ref('samp_sw_model_result', id(name), name),
-    license_metric: ref('samp_license_metric', id('ab'), 'Per device'), rights_owned: owned, rights_used: used, rights_available: available });
+  const result = (name: string, owned: string, used: string, available: string, more: Record<string, string> = {}) => ({ sys_id: id(name),
+    software_model_result: ref('samp_sw_model_result', id(name), name), license_metric: ref('samp_license_metric', id('ab'), 'Per device'),
+    rights_owned: owned, rights_used: used, rights_available: available, rights_needed: '0', unlicensed_installs: '0', sys_created_on: '2026-12-20 02:00:00', ...more });
 
   // The table that the two tools read until now is on every instance.
   beforeEach(() => { instance.tables.alm_license = [{ sys_id: id('a'), display_name: 'Visio' }]; });
@@ -242,11 +303,41 @@ describe('ARC-09-C349 — licences', () => {
   it('more used than owned is under-licensed, and fewer is not called a fault', async () => {
     instance.tables.samp_license_metric_result = [result('Visio', '10', '14', '-4'), result('Project', '10', '4', '6'), result('Word', '5', '5', '0')];
     const { compliance_report: rows } = await tool('snow_itam_license_compliance_read');
+    const rest = { needed: 0, unlicensed_installs: 0, sys_created_on: '2026-12-20 02:00:00' };
     expect(rows).toEqual([
-      { license: 'Visio', metric: 'Per device', owned: 10, in_use: 14, available: -4, compliance: 'under-licensed' },
-      { license: 'Project', metric: 'Per device', owned: 10, in_use: 4, available: 6, compliance: 'compliant' },
-      { license: 'Word', metric: 'Per device', owned: 5, in_use: 5, available: 0, compliance: 'compliant' },
+      { license: 'Visio', metric: 'Per device', owned: 10, in_use: 14, available: -4, ...rest, compliance: 'under-licensed', because: 'more rights are used than owned' },
+      { license: 'Project', metric: 'Per device', owned: 10, in_use: 4, available: 6, ...rest, compliance: 'compliant' },
+      { license: 'Word', metric: 'Per device', owned: 5, in_use: 5, available: 0, ...rest, compliance: 'compliant' },
     ]);
+  });
+
+  // "If you do not have enough rights to license all users, none of the users are licensed and the product is marked as Not Compliant."
+  // (it-asset-management/software-asset-management/ibm-user-based-licensing.md): none are used, and what is missing stands in columns of its own.
+  it.each([
+    ['rights_needed', '125', '"Rights needed" is 125'],
+    ['unlicensed_installs', '3', '"Unlicensed installs" is 3'],
+  ])('100 owned, none used, %s %s: under-licensed, and no word of buying fewer', async (column, figure, because) => {
+    instance.tables.samp_license_metric_result = [result('Suite', '100', '0', '100', { [column]: figure })];
+    expect((await tool('snow_itam_license_compliance_read')).compliance_report[0]).toMatchObject({ compliance: 'under-licensed', because });
+    const answer = await tool('snow_itam_license_optimization_read');
+    expect(answer.recommendations[0].recommendation).toBe(`under-licensed — ${because}`);
+    expect(answer).toMatchObject({ under_licensed_count: 1, below_threshold_count: 0 });
+  });
+
+  it('where neither of the two columns came, nothing is called compliant and nobody is told to buy fewer', async () => {
+    const bare = { sys_id: id('a'), software_model_result: 'Suite', rights_owned: '100', rights_used: '0' };
+    const read = async (row: Record<string, string>) => {
+      instance.tables.samp_license_metric_result = [row];
+      return (await tool('snow_itam_license_compliance_read')).compliance_report[0];
+    };
+    const because = expect.stringMatching(/neither "Rights needed" nor "Unlicensed installs"/);
+    expect(await read(bare)).toMatchObject({ needed: null, unlicensed_installs: null, compliance: 'unknown', because });
+    const answer = await tool('snow_itam_license_optimization_read');
+    expect(answer.recommendations[0]).toMatchObject({ usage_pct: 0, recommendation: 'unknown', because });
+    expect(answer).toMatchObject({ under_licensed_count: 0, below_threshold_count: 0 });
+    // One of the two says it, and more used than owned stays a sign of its own.
+    expect(await read({ ...bare, rights_needed: '0' })).toMatchObject({ compliance: 'compliant' });
+    expect(await read({ ...bare, rights_used: '120' })).toMatchObject({ compliance: 'under-licensed', because: 'more rights are used than owned' });
   });
 
   it('a figure that is not there is unknown, and so is what would follow from it', async () => {
@@ -264,6 +355,20 @@ describe('ARC-09-C349 — licences', () => {
     ]);
     expect(answer).toMatchObject({ under_licensed_count: 1, below_threshold_count: 1 });
     expect((await tool('snow_itam_license_optimization_read', { software_name: 'vis' })).recommendations).toHaveLength(1);
+  });
+
+  // Reconciliation "is run at a specified frequency (default is weekly)" (c_SAMReconciliation.md), and no page says that earlier results leave the table.
+  it.each([
+    ['snow_itam_license_compliance_read', 'compliance_report'],
+    ['snow_itam_license_optimization_read', 'recommendations'],
+  ])('%s: the newest result stands first, each with its date, and the answer says that several runs may be among them', async (name, key) => {
+    instance.tables.samp_license_metric_result = [result('Suite', '10', '12', '-2', { sys_created_on: '2026-03-01 02:00:00' }),
+      result('Suite', '15', '12', '3', { sys_created_on: '2026-12-20 02:00:00' })];
+    const answer = await tool(name);
+    expect(answer[key].map((row: Record<string, unknown>) => [row.sys_created_on, row.owned])).toEqual([['2026-12-20 02:00:00', 15], ['2026-03-01 02:00:00', 10]]);
+    expect(answer.note).toMatch(/results of several reconciliation runs.*be counted, more than once/);
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    expect(collectToolCatalog().find((t) => t.name === name)!.description).toMatch(/newest first, rows of several reconciliation runs may be among them/);
   });
 
   it.each(['snow_itam_license_compliance_read', 'snow_itam_license_optimization_read'])('%s: without the table the reason is said', async (name) => {
@@ -291,11 +396,18 @@ describe('ARC-09-C349 — licences', () => {
 describe('ARC-09-C349 — the scorecard of an indicator', () => {
   const score = (date: string, value: string, element = '', created = date) => ({ sys_id: id(`${date}${element}`), indicator: ref('pa_indicators', id('f')), value, date,
     breakdown_element: element, sys_created_on: `${created} 01:00:00` });
-  const card = async (scores: Array<ReturnType<typeof score>>, args: Record<string, unknown> = {}) => {
+  type Scores = Array<ReturnType<typeof score>>;
+  /** `lacks`: a column that pa_scores does not have on this instance. */
+  const read = async (name: string, scores: Scores, args: Record<string, unknown> = {}, lacks = '') => {
     instance.tables.pa_indicators = [{ sys_id: id('f'), name: 'Open incidents', unit: '', direction: '1' }];
-    instance.tables.pa_scores = [{ ...score('2020-01-01', '1'), indicator: ref('pa_indicators', id('a')) }, ...scores];
-    return tool('snow_perf_pa_scorecard_read', { indicator_sys_id: id('f'), ...args });
+    instance.tables.pa_scores = [{ ...score('2020-01-01', '1'), indicator: ref('pa_indicators', id('a')) }, ...scores]
+      .map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => column !== lacks)));
+    return tool(name, { indicator_sys_id: id('f'), ...args });
   };
+  const card = (scores: Scores, args?: Record<string, unknown>, lacks?: string) => read('snow_perf_pa_scorecard_read', scores, args, lacks);
+  const series = (scores: Scores, args?: Record<string, unknown>, lacks?: string) => read('snow_perf_pa_time_series_read', scores, args, lacks);
+  /** The day so many days ago. */
+  const ago = (days: number): string => new Date(Date.UTC(2026, 11, 25 - days)).toISOString().slice(0, 10);
 
   it.each([
     [[], null, null, 'no score found'],
@@ -316,6 +428,74 @@ describe('ARC-09-C349 — the scorecard of an indicator', () => {
 
   it('the latest is the latest day, not the last one written: old scores can be collected later', async () => {
     expect(await card([score('2026-12-24', '100'), score('2025-01-01', '1', '', '2026-12-25')])).toMatchObject({ current_value: '100', trend: 'up' });
+  });
+
+  // No page prints `breakdown_element` or `date` as a column of pa_scores, and an instance leaves out what it cannot read without a word.
+  it('where a score shows no breakdown element, the scores come as they are: no value, no trend, and the reason', async () => {
+    await expect(card([score('2026-12-23', '90'), score('2026-12-24', '100')], {}, 'breakdown_element')).resolves.toMatchObject({
+      current_value: null, previous_value: null,
+      trend: expect.stringMatching(/^unknown: .*no column "breakdown_element".*single breakdown elements may be among them/),
+      scores: [expect.objectContaining({ value: '100' }), expect.objectContaining({ value: '90' })] });
+    expect(asked('pa_scores').filter((query) => query.includes('breakdown_element')), 'the condition that it cannot read').toEqual([]);
+  });
+
+  it('and one element that is asked for by name is refused there: its scores could not be told from the others', async () => {
+    await expect(card([score('2026-12-24', '100')], { breakdown_sys_id: id('ab') }, 'breakdown_element'))
+      .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/"breakdown_element".*Without breakdown_sys_id the scores come as they are/) });
+  });
+
+  it('where a score shows no date, the last one written is not called the latest', async () => {
+    expect(await card([score('2026-12-24', '100'), score('2025-01-01', '1', '', '2026-12-25')], {}, 'date')).toMatchObject({ current_value: null,
+      previous_value: null, trend: expect.stringMatching(/^unknown: .*no column "date"/), scores: [expect.objectContaining({ value: '1' }), expect.objectContaining({ value: '100' })] });
+  });
+
+  it('an element without a score does not put the blame on the tables of newer instances, when this one holds scores of the indicator', async () => {
+    const answer = await card([score('2026-12-24', '100')], { breakdown_sys_id: id('ab') });
+    expect(answer).toMatchObject({ trend: 'no score found', note: expect.stringMatching(/^pa_scores holds scores of this indicator, but none/) });
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    const { properties } = collectToolCatalog().find((t) => t.name === 'snow_perf_pa_scorecard_read')!.inputSchema as { properties: Record<string, { description: string }> };
+    expect(properties.breakdown_sys_id.description).toMatch(/sys_id of one breakdown element.*not of the breakdown/);
+  });
+
+  it('over time, too, the score of one breakdown element is not that of the indicator; one element is read when it is named', async () => {
+    const scores = [score(ago(2), '90'), score(ago(2), '3', 'hardware'), score(ago(1), '100'), score(ago(1), '4', 'hardware')];
+    const shown = (answer: Record<string, any>) => answer.records.map((r: Record<string, unknown>) => [r.date, r.value, r.breakdown_element]);
+    expect(shown(await series(scores))).toEqual([[ago(2), '90', ''], [ago(1), '100', '']]);
+    expect(shown(await series(scores, { breakdown_sys_id: 'hardware' }))).toEqual([[ago(2), '3', 'hardware'], [ago(1), '4', 'hardware']]);
+  });
+
+  it('without dates it is the last 30 days, as the description says, and not the oldest 100 scores', async () => {
+    const scores = many(150, (i) => score(ago(149 - i), `${i}`));
+    const answer = await series(scores);
+    expect([answer.records[0].date, answer.records.at(-1).date]).toEqual([ago(30), ago(0)]);
+    expect(answer).toMatchObject({ count: 31, total: 31 });
+    // A period that the caller gives stays what it is.
+    expect(await series(scores, { end_date: ago(140) })).toMatchObject({ total: 10 });
+    expect(await series(scores, { start_date: ago(60) })).toMatchObject({ total: 61 });
+  });
+
+  it('an indicator with older scores only: the answer says that there are some, and does not send the reader to other tables', async () => {
+    expect(await series([score(ago(300), '7')])).toMatchObject({ count: 0, note: expect.stringMatching(/^pa_scores holds scores of this indicator, but none/) });
+  });
+
+  it('over time, too, what a score does not show is said, and a period that cannot be read is refused', async () => {
+    const scores = [score(ago(2), '90'), score(ago(1), '100')];
+    expect(await series(scores, {}, 'breakdown_element')).toMatchObject({ count: 2, note: expect.stringMatching(/single breakdown elements may be among them/) });
+    expect(await series(scores, {}, 'date')).toMatchObject({ count: 2, note: expect.stringMatching(/no column "date"/) });
+    await expect(series(scores, { start_date: ago(1) }, 'date')).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/no period can be read/) });
+  });
+
+  it.each(['snow_perf_pa_scorecard_read', 'snow_perf_pa_time_series_read'])('%s: scores that are counted and do not come are not "no score"', async (name) => {
+    instance.hidden = 2;
+    await expect(read(name, [score('2026-12-23', '90'), score('2026-12-24', '100')])).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES',
+      message: expect.stringMatching(/counts 2 record\(s\) in "pa_scores" for .*, and none came/) });
+  });
+
+  it('of scores that do not all come the latest may be a missing one: no value and no trend', async () => {
+    instance.hidden = 1;
+    expect(await card([score('2026-12-22', '80'), score('2026-12-23', '90'), score('2026-12-24', '100')])).toMatchObject({
+      current_value: null, previous_value: null, trend: expect.stringMatching(/^unknown: .*the latest may be one of them/),
+      scores: [expect.objectContaining({ value: '90' }), expect.objectContaining({ value: '80' })] });
   });
 
   it.each(['snow_perf_pa_scorecard_read', 'snow_perf_pa_time_series_read'])('%s: no score says which table was read, and that newer instances keep theirs elsewhere', async (name) => {
@@ -393,6 +573,55 @@ describe('ARC-09-C349 — similar incidents, a suggested category and unusual va
     instance.tables.incident = [incident(20, 'x'), incident(21, 'x')];
     instance.unreadable = ['reassignment_count'];
     await expect(tool('snow_ml_anomalies_detect', { table: 'incident', field: 'reassignment_count' })).rejects.toThrow('"incident" shows "reassignment_count"');
+  });
+});
+
+describe('ARC-09-C349 — a total is what the instance counts, and not the length of the page', () => {
+  const SET = { sys_id: id('5e'), name: 'ENG-1', state: 'complete' };
+  const [created, resolved] = ['2026-12-20 07:00:00', '2026-12-20 09:00:00'];
+  const incident = (i: number, more: Record<string, string> = {}) => ({ sys_id: id(`a${i}`), number: `INC${i}`, short_description: 'vpn drops', state: '7', category: 'network',
+    subcategory: '', priority: '3', reassignment_count: '1', assignment_group: '', close_code: '', close_notes: '', resolved_at: resolved, sys_created_on: created, ...more });
+  const conversation = (i: number, state: string, on = created) => ({ sys_id: id(`c${i}`), state, topic: '', sys_created_on: on });
+
+  it.each([
+    ['snow_ml_similar_incidents_query', { short_description: 'vpn drops' }, 'total_candidates', { ranked: 200 }],
+    ['snow_ml_auto_categorize', { short_description: 'vpn drops' }, 'total_resolved_analysed', { scanned: 500 }],
+    ['snow_ml_anomalies_detect', { table: 'incident', field: 'reassignment_count' }, 'total_records', { scanned: 1_000 }],
+    ['snow_ml_process_optimization_read', { table: 'incident' }, 'resolved_records', { scanned: 1_000 }],
+    ['snow_ml_virtual_agent_nlu_exec', {}, 'total_conversations', { scanned: 500, completion_rate: '100%' }],
+    ['snow_cmdb_stale_query', {}, 'stale_count', { count: 50 }],
+    ['snow_us_update_set_preview', { sys_id: SET.sys_id }, 'change_count', { count: 100 }],
+    ['snow_us_update_set_export', { sys_id: SET.sys_id }, 'change_count', { count: 500 }],
+    ['snow_deploy_deployment_validate', { update_set_sys_id: SET.sys_id }, 'total_changes', { rows_read: { count: 500 } }],
+  ])('%s: %j of 1,200', async (name, args, total, read) => {
+    Object.assign(instance.tables, {
+      incident: many(1_200, incident), sys_cs_conversation: many(1_200, (i) => conversation(i, 'completed')), sys_update_set: [SET],
+      sys_update_xml: many(1_200, (i) => ({ sys_id: id(`e${i}`), update_set: ref('sys_update_set', SET.sys_id), name: `x${i}`, type: 'Business Rule', action: 'INSERT_OR_UPDATE', payload: '', sys_updated_on: created })),
+      cmdb_ci: many(1_200, (i) => ({ sys_id: id(`b${i}`), name: `ci${i}`, sys_class_name: 'cmdb_ci', operational_status: '1', active: 'true', discovery_source: '', sys_updated_on: '2024-01-01 00:00:00' })),
+    });
+    expect(await tool(name, args)).toMatchObject({ [total]: 1_200, ...read });
+    instance.noTotal = true;
+    expect(await tool(name, args)).toMatchObject({ [total]: null, ...read });
+  });
+
+  it('a mean and a rate are those of the newest rows of the period, and not of any that came', async () => {
+    instance.tables.incident = [...many(200, (i) => incident(i, { reassignment_count: '100', sys_created_on: '2026-12-01 07:00:00' })), ...many(1_000, (i) => incident(i + 200))];
+    expect(await tool('snow_ml_anomalies_detect', { table: 'incident', field: 'reassignment_count' })).toMatchObject({ total_records: 1_200, scanned: 1_000, mean: 1 });
+    instance.tables.sys_cs_conversation = [...many(200, (i) => conversation(i, 'completed', '2026-12-01 07:00:00')), ...many(500, (i) => conversation(i + 200, 'abandoned'))];
+    expect(await tool('snow_ml_virtual_agent_nlu_exec')).toMatchObject({ total_conversations: 700, scanned: 500, completed: 0, completion_rate: '0%' });
+  });
+
+  it('tasks that this account may not read are not told as "none has ended"', async () => {
+    instance.tables.incident = many(3, incident);
+    instance.hidden = 3;
+    const answer = await tool('snow_ml_process_optimization_read', { table: 'incident' });
+    expect(answer).toMatchObject({ resolved_records: 3, scanned: 0, avg_resolution_hours: null, rows_read: { rows_left_out: true } });
+    expect(answer).not.toHaveProperty('note');
+  });
+
+  it('the similar ones are those among the newest 200, and the description says so', async () => {
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    expect(collectToolCatalog().find((t) => t.name === 'snow_ml_similar_incidents_query')!.description).toMatch(/Of the newest 200 resolved incidents that hold at least one of the words/);
   });
 });
 
