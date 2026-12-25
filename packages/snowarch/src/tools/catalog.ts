@@ -415,7 +415,9 @@ export async function dispatchCatalogAction(
       const result = await client.createRecord('catalog_ui_policy', {
         catalog_item: args.cat_item_id,
         short_description: args.short_description,
-        applies_to: 'catalog_item',
+        // ARC-09-C337: `item` or `set`,
+        // `markdown/application-development/servicenow-sdk/fluent-service-catalog-api.md:1780`
+        applies_to: 'item',
         catalog_conditions: args.conditions || '',
         reverse_if_false: args.reverse_if_false ? 'true' : 'false',
         active: 'true',

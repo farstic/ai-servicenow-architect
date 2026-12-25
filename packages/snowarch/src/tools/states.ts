@@ -1,0 +1,148 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * ARC-09-C337: a state is the state of that class.
+ *
+ * A state is stored as a number, and each class has numbers of its own: 3 is Closed for a change, On Hold for an
+ * incident, and nothing at all for a problem. A tool takes its number from the table below, which holds what a page
+ * of the documentation prints, or else from the choice list of the instance, by the label. What it says afterwards
+ * it reads from the record: a state model or a rule can put a record back, and the write is answered with 200 all
+ * the same.
+ */
+import type { ServiceNowClient } from '../servicenow/client.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
+import { ServiceNowError } from '../utils/errors.js';
+import { plain } from './atf-author.js';
+import { tableChain, type Chain } from './discovery.js';
+
+/** The states whose numbers a page prints, by class and label. No other number stands here. */
+export const STATES = {
+  // markdown/it-service-management/change-management/state-model-activate-tasks.md:29-38
+  change_request: {
+    New: '-5', Assess: '-4', Authorize: '-3', Scheduled: '-2', Implement: '-1', Review: '0', Closed: '3',
+    Canceled: '4',
+  },
+  // markdown/it-service-management/service-operations-workspace/customize-first-level-cards.md:196-200,
+  // markdown/it-service-management/problem-management/map-problem-state.md:40-43
+  problem: {
+    New: '101', Assess: '102', 'Root Cause Analysis': '103', 'Fix in Progress': '104', Resolved: '106',
+    Closed: '107',
+  },
+  // markdown/api-reference/rest-apis/case-api.md:5468-5474
+  sn_customerservice_case: { New: '1', Open: '10', 'Awaiting Info': '18', Resolved: '6', Closed: '3' },
+  // markdown/api-reference/c_GlideFormAPI.md:1481
+  incident: { New: '1', 'In Progress': '2', 'On Hold': '3', Resolved: '6', Closed: '7', Canceled: '8' },
+} as const;
+
+/** `Awaiting Info`, `awaiting info` and `awaiting_info` are one word. */
+const word = (label: unknown): string => String(label).trim().toLowerCase().replace(/[\s_-]+/g, '_');
+
+/** The two filter words that need no number. */
+export const OPEN_OR_CLOSED = { open: 'active=true', closed: 'active=false' };
+
+/** The filter words of a class: its labels, and `open` for all that is active, also where one state is called Open. */
+export const stateWords = (states: Record<string, string>): Record<string, string> => ({
+  ...Object.fromEntries(Object.entries(states).map(([label, value]) => [word(label), `state=${value}`])),
+  open: OPEN_OR_CLOSED.open,
+});
+
+/**
+ * A filter on a choice field. An instance stores a choice as a value of its own process, a number for the states
+ * (`markdown/security-management/security-incident-response/setup-assistant-reference.md`), and answers a word that
+ * no record holds with an empty list, which reads like "there is none" (ARC-09-C186). So a number passes, `words`
+ * are the ones that have a meaning, and any other word is refused. `own` is what the caller can do instead.
+ */
+export function choiceFilter(field: string, asked: unknown, words: Record<string, string> = {},
+  own = 'put a filter of your own in query'): string {
+  const value = String(asked).trim();
+  const known = Object.keys(words);
+  const meant = known.find((w) => w === word(value));
+  if (meant) return words[meant]!;
+  if (/^-?\d+$/.test(value)) return `${field}=${value}`;
+  throw new ServiceNowError(`${field} "${value}" cannot be used as a filter: pass `
+    + `${known.length ? `${known.join(', ')} or ` : ''}the number that this instance stores for it, or ${own}.`,
+  'INVALID_REQUEST');
+}
+
+/** A choice as the instance stores it, and as it calls it. */
+export interface Choice { value: string; label: string }
+
+/** A field of a record: `{ display_value, value }` when it was read with `all` (docs/PLATFORM-NOTES.md PN-24). */
+export function choiceOf(field: unknown): Choice | undefined {
+  const value = plain(field);
+  if (!value) return undefined;
+  return { value, label: String((field as { display_value?: unknown }).display_value || value) };
+}
+
+/** `18 (Awaiting Info)`, or the value alone where there is no label. */
+export const shown = ({ value, label }: Choice): string => (label === value ? value : `${value} (${label})`);
+
+/** The class of a record and the tables that it extends, nearest first. None when the class cannot be read. */
+export async function classLine(client: ServiceNowClient, table: string, sysId: string): Promise<Chain> {
+  const cls = plain((await client.getRecord(table, sysId, 'sys_class_name'))?.sys_class_name);
+  return cls ? tableChain(client, cls) : { tables: [], problem: 'the class of the record could not be read' };
+}
+
+/**
+ * The choice of this instance that has the label; a number is taken as it is. The first of `tables` that has choices
+ * for the field is the one that counts. The columns are those of docs/PLATFORM-NOTES.md PN-25 and of
+ * `markdown/api-reference/server-api-reference/ChangeSuccessScopedAPI.md:8616-8619`. Without one single match it is
+ * refused before anything is written, with what the instance has, and with the `way` to pass the number.
+ */
+export async function choiceByLabel(client: ServiceNowClient, tables: string[], field: string, asked: unknown,
+  way: string): Promise<Choice> {
+  const label = String(asked).trim();
+  if (/^-?\d+$/.test(label)) return { value: label, label };
+  let has: Choice[] = [];
+  let none = 'It shows this account no choices for it.';
+  for (const table of new Set(tables)) {
+    try {
+      const { records } = await client.queryRecords({
+        table: 'sys_choice', query: `name=${table}^element=${field}^language=en^inactive=false`,
+        fields: 'value,label', limit: 100,
+      });
+      has = records.map((r) => ({ value: plain(r.value) ?? '', label: plain(r.label) ?? '' }));
+    } catch (e) {
+      if (!(e instanceof ServiceNowError) || e.code !== 'INSUFFICIENT_PRIVILEGES') throw e;
+      none = `Its choices could not be read (${e.code}).`;
+      break;
+    }
+    if (has.length > 0) break;
+  }
+  const hits = has.filter((c) => word(c.label) === word(label));
+  // A choice can stand there once for each value of another field that it depends on: one stored value is one match.
+  if (new Set(hits.map((c) => c.value)).size === 1) return hits[0]!;
+  throw new ServiceNowError(`This instance has no single ${field} "${label}" for ${tables[0] ?? 'this record'}. `
+    + `${has.length ? `It has ${has.map(shown).join(', ')}.` : none} ${way} Nothing was changed.`,
+  'INVALID_REQUEST');
+}
+
+/** What a tool has set, and how it says so: `did`, else the label, before `what` and the sys_id. */
+interface SetState extends Choice { table: string; sysId: string; what: string; field?: string; did?: string }
+
+/**
+ * The answer of a tool that has set a state: the record, with the state that it holds now, and a sentence made from
+ * that state. The write itself stays in the tool, where `tests/tools/mutates-audit.test.ts` looks for it. It is done
+ * when this runs, so a state that cannot be read back is said and not thrown. `code` is why it could not be read:
+ * after a refused sign-in a tool asks for nothing more.
+ */
+export async function tellState(client: ServiceNowClient, result: ServiceNowRecord, set: SetState):
+Promise<{ answer: ServiceNowRecord & { summary: string }; code?: ServiceNowError['code'] }> {
+  const { table, sysId, field = 'state', value, label, did = label } = set;
+  const what = `${set.what} ${sysId}`;
+  let now: Choice | undefined;
+  let code: ServiceNowError['code'] | undefined;
+  try {
+    now = choiceOf((await client.getRecord(table, sysId, field, 'all'))?.[field]);
+  } catch (e) {
+    code = e instanceof ServiceNowError ? e.code : 'QUERY_FAILED';
+  }
+  now ??= choiceOf(result?.[field]);
+  let summary = `Not confirmed: ${what}. ${shown(set)} was sent and the instance took the write, but its ${field} `
+    + `could not be read back${code ? ` (${code})` : ''}.`;
+  if (now) {
+    summary = now.value === value ? `${did} ${what}. The instance stored ${shown(now)}.`
+      : `Not ${did.toLowerCase()}: ${what}. The instance stored ${shown(now)}, not ${label}.`;
+  }
+  return { answer: { ...result, ...(now ? { [field]: now.value } : {}), summary }, code };
+}

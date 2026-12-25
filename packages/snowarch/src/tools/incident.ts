@@ -7,8 +7,11 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { STATES, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
+
+const { Resolved, Closed } = STATES.incident;
 
 export function incidentToolManifest(): ToolDefinition[] {
   return [
@@ -158,18 +161,22 @@ export async function dispatchIncidentAction(
       if (!args.sys_id || !args.resolution_code || !args.resolution_notes)
         throw new ServiceNowError('sys_id, resolution_code, and resolution_notes are required', 'INVALID_REQUEST');
       const result = await client.updateRecord('incident', args.sys_id, {
-        state: '6',
+        state: Resolved,
         close_code: args.resolution_code,
         close_notes: args.resolution_notes,
         resolved_at: glideDateTime(),   // ARC-09-C184: the instance's format, in UTC — an ISO string was stored as the date alone
       });
-      return { ...result, summary: `Resolved incident ${args.sys_id}` };
+      return (await tellState(client, result, {
+        table: 'incident', sysId: args.sys_id, what: 'incident', value: Resolved, label: 'Resolved',
+      })).answer;
     }
     case 'snow_inc_incident_close': {
       requireWrite();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('incident', args.sys_id, { state: '7' });
-      return { ...result, summary: `Closed incident ${args.sys_id}` };
+      const result = await client.updateRecord('incident', args.sys_id, { state: Closed });
+      return (await tellState(client, result, {
+        table: 'incident', sysId: args.sys_id, what: 'incident', value: Closed, label: 'Closed',
+      })).answer;
     }
     case 'snow_inc_work_note_annotate': {
       requireWrite();

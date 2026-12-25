@@ -7,23 +7,8 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { OPEN_OR_CLOSED, choiceFilter } from './states.js';
 import type { ToolDefinition } from './types.js';
-
-/**
- * A filter on a choice field. An instance stores a choice as a value of its own process, a number for the states
- * (`markdown/security-management/security-incident-response/setup-assistant-reference.md`), and answers a word that no record
- * holds with an empty list, which reads like "there is none" (ARC-09-C186). So a number passes, `words` are the ones that have
- * a meaning on every instance, and any other word is refused.
- */
-function choiceFilter(field: string, asked: unknown, words: Record<string, string> = {}): string {
-  const value = String(asked).trim();
-  const word = Object.keys(words).find((w) => w === value.toLowerCase());
-  if (word) return words[word]!;
-  if (/^-?\d+$/.test(value)) return `${field}=${value}`;
-  const known = Object.keys(words).length ? `${Object.keys(words).join(', ')} or ` : '';
-  throw new ServiceNowError(`${field} "${value}" cannot be used as a filter: pass ${known}the number that this instance stores for it, `
-    + 'or put a filter of your own in query.', 'INVALID_REQUEST');
-}
 
 /** For a vulnerability list whose filter the instance cannot use: the two fields that the documentation names on this table. */
 const OWN_FILTER = 'Put a filter of your own in query: for the severity the documentation names the fields normalized_severity and source_severity.';
@@ -351,7 +336,7 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_security_incidents_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(choiceFilter('state', args.state, { open: 'active=true', closed: 'active=false' }));
+      if (args.state) parts.push(choiceFilter('state', args.state, OPEN_OR_CLOSED));
       if (args.severity) parts.push(`severity=${args.severity}`);
       if (args.category) parts.push(`category=${args.category}`);
       if (args.query) parts.push(args.query);

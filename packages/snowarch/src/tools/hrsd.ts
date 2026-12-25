@@ -7,6 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 export function hrsdToolManifest(): ToolDefinition[] {
@@ -62,7 +63,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state: open, work_in_progress, closed_complete, closed_incomplete' },
+          state: { type: 'string', description: 'Filter by state: open, closed, or its number on this instance' },
           subject_person: { type: 'string', description: 'User sys_id or username to filter by' },
           hr_service: { type: 'string', description: 'HR service name or sys_id' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
@@ -150,7 +151,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           hr_case_sysid: { type: 'string', description: 'sys_id of the parent HR case' },
-          state: { type: 'string', description: 'Filter by task state (open, closed)' },
+          state: { type: 'string', description: 'Filter by task state: open, closed, or its number on this instance' },
         },
         required: ['hr_case_sysid'],
       },
@@ -285,7 +286,7 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_cases_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
+      if (args.state) parts.push(choiceFilter('state', args.state, OPEN_OR_CLOSED));
       if (args.subject_person) parts.push(`subject_person.user_name=${args.subject_person}`);
       if (args.hr_service) parts.push(`hr_service.name=${args.hr_service}`);
       if (args.query) parts.push(args.query);
@@ -295,12 +296,18 @@ export async function dispatchHrsdAction(
     case 'snow_hr_hr_case_close': {
       requireWrite();
       if (!args.sys_id || !args.close_notes) throw new ServiceNowError('sys_id and close_notes are required', 'INVALID_REQUEST');
+      // ARC-09-C337: no page prints the numbers of the states of an HR case.
+      const tables = [...(await classLine(client, 'sn_hr_core_case', args.sys_id)).tables, 'sn_hr_core_case'];
+      const closed = await choiceByLabel(client, tables, 'state', 'Closed Complete',
+        'Pass the right number with snow_hr_hr_case_modify, fields.state.');
       const result = await client.updateRecord('sn_hr_core_case', args.sys_id, {
-        state: 'closed_complete',
+        state: closed.value,
         close_notes: args.close_notes,
         ...(args.close_code ? { close_code: args.close_code } : {}),
       });
-      return { ...result, summary: `Closed HR case ${args.sys_id}` };
+      return (await tellState(client, result, {
+        table: tables[0]!, sysId: args.sys_id, what: 'HR case', did: 'Closed', ...closed,
+      })).answer;
     }
     case 'snow_hr_hr_services_index': {
       const q = args.query ? `nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}` : '';
@@ -337,7 +344,9 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_tasks_index': {
       if (!args.hr_case_sysid) throw new ServiceNowError('hr_case_sysid is required', 'INVALID_REQUEST');
-      const q = `parent=${args.hr_case_sysid}${args.state ? `^state=${args.state}` : ''}`;
+      const other = 'ask snow_core_records_query on sn_hr_core_task';
+      const state = args.state ? `^${choiceFilter('state', args.state, OPEN_OR_CLOSED, other)}` : '';
+      const q = `parent=${args.hr_case_sysid}${state}`;
       return await client.queryRecords({ table: 'sn_hr_core_task', query: q, limit: 50 });
     }
     case 'snow_hr_hr_task_add': {

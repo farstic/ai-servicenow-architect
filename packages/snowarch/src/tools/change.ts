@@ -7,8 +7,17 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer } from '../utils/list-page.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
+import { plain } from './atf-author.js';
+import { STATES, choiceFilter, choiceOf, shown, stateWords, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
+
+const CHANGE = STATES.change_request;
+
+/** The state after New, by type (`markdown/it-service-management/change-management/t_CreateAChange.md:391-397`). */
+const AFTER_NEW: Record<string, 'Assess' | 'Authorize' | 'Scheduled' | undefined> = {
+  normal: 'Assess', emergency: 'Authorize', standard: 'Scheduled',
+};
 
 export function changeToolManifest(): ToolDefinition[] {
   return [
@@ -22,7 +31,7 @@ export function changeToolManifest(): ToolDefinition[] {
           description: { type: 'string', description: 'Detailed description and justification' },
           type: { type: 'string', description: 'Change type: "normal", "standard", "emergency"' },
           category: { type: 'string', description: 'Change category (e.g. "Software", "Hardware", "Network")' },
-          risk: { type: 'string', description: 'Risk level: "1"=High, "2"=Medium, "3"=Low, "4"=Very Low' },
+          risk: { type: 'string', description: 'Risk, as the number that this instance stores (sys_choice, name=change_request, element=risk): it differs between instances' },
           impact: { type: 'string', description: 'Impact: "1"=High, "2"=Medium, "3"=Low' },
           priority: { type: 'string', description: 'Priority: "1"=Critical, "2"=High, "3"=Moderate, "4"=Low' },
           assignment_group: { type: 'string', description: 'Assignment group name or sys_id' },
@@ -75,7 +84,11 @@ export function changeToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Encoded query filter' },
-          state: { type: 'string', description: 'Change state (e.g., "-5"=Requested, "-4"=Draft, "0"=Open)' },
+          state: {
+            type: 'string',
+            description: 'Filter by state: new, assess, authorize, scheduled, implement, review, closed, canceled, '
+              + 'open (active=true), or a number',
+          },
           limit: { type: 'number', description: 'Max records (default: 10)' },
         },
         required: [],
@@ -85,7 +98,9 @@ export function changeToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_chg_change_for_approval_submit',
-      description: 'Move a change request to "Requested" state for approval (requires WRITE_ENABLED=true)',
+      description: 'Submit a change request in New for approval: a normal one goes to Assess, an emergency to '
+        + 'Authorize, a standard one to Scheduled. Reports the state and the approvals that are waiting '
+        + '(requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -94,7 +109,7 @@ export function changeToolManifest(): ToolDefinition[] {
         required: ['sys_id'],
       },
       gate: 'write',
-      // It calls updateRecord on change_request (state=-5). Declared `false` until ARC-04-S09, which kept it out of the
+      // It calls updateRecord on change_request. Declared `false` until ARC-04-S09, which kept it out of the
       // generated §2.1 ask-list — a write that never prompted.
       mutates: true,
     },
@@ -131,6 +146,34 @@ export function changeToolManifest(): ToolDefinition[] {
       mutates: true,
     },
   ];
+}
+
+/**
+ * Who has to approve a change now. `sysapproval` names the record
+ * (`markdown/it-service-management/change-management/state-model-activate-tasks.md:55-56`). The change is written
+ * when this runs, so approvals that cannot be read are said and not thrown; after a refused sign-in they are not
+ * asked for.
+ */
+async function approvalsWaiting(client: ServiceNowClient, sysId: string, refused?: string):
+Promise<Record<string, unknown> & { summary: string }> {
+  const unread = (code: string) => ({ summary: `Its approvals could not be read (${code}).` });
+  if (refused === 'AUTHENTICATION_FAILED') return unread(refused);
+  try {
+    const resp = await client.queryRecords({
+      table: 'sysapproval_approver', query: `sysapproval=${sysId}^state=requested`, fields: 'sys_id,approver',
+      displayValue: 'all', limit: 20,
+    });
+    const waiting = resp.total ?? resp.count;
+    return {
+      approvals_read: pageOf(resp),
+      approvals: resp.records.map((r) => ({ sys_id: plain(r.sys_id), approver: choiceOf(r.approver)?.label })),
+      summary: waiting > 0 ? `${waiting} approval(s) are waiting, see approvals.`
+        : 'No approval is waiting yet. The instance can make them after this answer: look again with '
+          + `snow_cat_approvals_index, query sysapproval=${sysId}.`,
+    };
+  } catch (e) {
+    return unread(e instanceof ServiceNowError ? e.code : 'QUERY_FAILED');
+  }
 }
 
 export async function dispatchChangeAction(
@@ -180,26 +223,50 @@ export async function dispatchChangeAction(
     }
     case 'snow_chg_change_requests_index': {
       let query = args.query || '';
-      if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
+      if (args.state || args.state === 0) {
+        const state = choiceFilter('state', args.state, stateWords(CHANGE));
+        query = query ? `${query}^${state}` : state;
+      }
       const resp = await client.queryRecords({ table: 'change_request', query: query || undefined, limit: args.limit || 10 });
       return listAnswer(resp, 'records');
     }
     case 'snow_chg_change_for_approval_submit': {
       requireWrite();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('change_request', args.sys_id, { state: '-5' });
-      return { ...result, summary: `Submitted change request ${args.sys_id} for approval` };
+      const record = await client.getRecord('change_request', args.sys_id, 'type,state', 'all');
+      const [state, type] = [choiceOf(record?.state), choiceOf(record?.type)];
+      const change = `Change request ${args.sys_id}`;
+      if (state?.value !== CHANGE.New) {
+        throw new ServiceNowError(`${change} is in ${state ? shown(state) : 'a state that cannot be read'}, and only `
+          + 'one in New is submitted. Going back to New can cancel approvals that are waiting, so this tool does not '
+          + 'do it. Nothing was changed.', 'INVALID_REQUEST');
+      }
+      const label = AFTER_NEW[type?.value ?? ''];
+      if (!label) {
+        throw new ServiceNowError(`${change} has the type "${type?.value ?? ''}", and the documentation names the `
+          + `state after New for ${Object.keys(AFTER_NEW).join(', ')} only. Set it with `
+          + 'snow_chg_change_request_modify, fields.state. Nothing was changed.', 'INVALID_REQUEST');
+      }
+      const result = await client.updateRecord('change_request', args.sys_id, { state: CHANGE[label] });
+      const { answer, code } = await tellState(client, result, {
+        table: 'change_request', sysId: args.sys_id, what: 'change request', did: 'Submitted',
+        value: CHANGE[label], label,
+      });
+      const approvals = await approvalsWaiting(client, args.sys_id, code);
+      return { ...answer, ...approvals, summary: `${answer.summary} ${approvals.summary}` };
     }
     case 'snow_chg_change_request_close': {
       requireWrite();
       if (!args.sys_id || !args.close_code || !args.close_notes)
         throw new ServiceNowError('sys_id, close_code, and close_notes are required', 'INVALID_REQUEST');
       const result = await client.updateRecord('change_request', args.sys_id, {
-        state: '3',
+        state: CHANGE.Closed,
         close_code: args.close_code,
         close_notes: args.close_notes,
       });
-      return { ...result, summary: `Closed change request ${args.sys_id}` };
+      return (await tellState(client, result, {
+        table: 'change_request', sysId: args.sys_id, what: 'change request', value: CHANGE.Closed, label: 'Closed',
+      })).answer;
     }
     case 'snow_chg_cab_meeting_schedule': {
       requireWrite();

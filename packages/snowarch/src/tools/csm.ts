@@ -7,7 +7,10 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { STATES, choiceFilter, stateWords, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
+
+const CASE = STATES.sn_customerservice_case;
 
 export function csmToolManifest(): ToolDefinition[] {
   return [
@@ -67,7 +70,11 @@ export function csmToolManifest(): ToolDefinition[] {
         properties: {
           account: { type: 'string', description: 'Filter by account name or sys_id' },
           contact: { type: 'string', description: 'Filter by contact name or sys_id' },
-          state: { type: 'string', description: 'Filter by state (open, resolved, closed)' },
+          state: {
+            type: 'string',
+            description: 'Filter by state: new, awaiting_info, resolved, closed, open (active=true, every case that '
+              + 'is not closed), or a number (10 is the state Open)',
+          },
           priority: { type: 'number', description: 'Filter by priority (1-4)' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
           query: { type: 'string', description: 'Additional encoded query' },
@@ -209,7 +216,7 @@ export async function dispatchCsmAction(
       const parts: string[] = [];
       if (args.account) parts.push(`account.name=${args.account}`);
       if (args.contact) parts.push(`contact.name=${args.contact}`);
-      if (args.state) parts.push(`state=${args.state}`);
+      if (args.state) parts.push(choiceFilter('state', args.state, stateWords(CASE)));
       if (args.priority) parts.push(`priority=${args.priority}`);
       if (args.query) parts.push(args.query);
       const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: parts.join('^') || '', limit: args.limit ?? 25 });
@@ -219,11 +226,13 @@ export async function dispatchCsmAction(
       requireWrite();
       if (!args.sys_id || !args.resolution_notes) throw new ServiceNowError('sys_id and resolution_notes are required', 'INVALID_REQUEST');
       const result = await client.updateRecord('sn_customerservice_case', args.sys_id, {
-        state: 'closed',
+        state: CASE.Closed,
         close_notes: args.resolution_notes,
-        ...(args.resolution_code ? { close_code: args.resolution_code } : {}),
+        ...(args.resolution_code ? { resolution_code: args.resolution_code } : {}),
       });
-      return { ...result, summary: `Closed CSM case ${args.sys_id}` };
+      return (await tellState(client, result, {
+        table: 'sn_customerservice_case', sysId: args.sys_id, what: 'CSM case', value: CASE.Closed, label: 'Closed',
+      })).answer;
     }
     case 'snow_csm_csm_account_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');

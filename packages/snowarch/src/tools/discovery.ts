@@ -77,7 +77,7 @@ function refValue(v: unknown): string {
   return '';
 }
 
-interface Chain {
+export interface Chain {
   /** The table first, then each table it extends, nearest parent first. */
   tables: string[];
   /** Set when the chain is not known to be complete: what stopped it. */
@@ -93,7 +93,7 @@ interface Chain {
  * failure propagates - in particular a failed login must not be absorbed and followed by another
  * request (`.claude/rules/00-mode-and-mcp-gate.md`).
  */
-async function tableChain(client: ServiceNowClient, table: string): Promise<Chain> {
+export async function tableChain(client: ServiceNowClient, table: string): Promise<Chain> {
   const tables = [table];
   let query = `name=${table}`;
   for (let depth = 0; depth <= MAX_DEPTH; depth++) {
