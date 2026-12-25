@@ -21,8 +21,8 @@ export function mlToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_ml_change_risk_predict',
-      description: 'The risk of a change request: with change_sys_id its own, else the one that most changes of the '
-        + 'same type and category have, with the count of each',
+      description: 'The risk of a change request: with change_sys_id its own, else the one that most of the newest 100 '
+        + 'changes of the same type and category have, with the count of each',
       inputSchema: {
         type: 'object',
         properties: {
@@ -214,6 +214,7 @@ export async function dispatchMlAction(
         table: 'change_request',
         query: `type=${args.type || 'normal'}${args.category ? `^category=${args.category}` : ''}`
           + `^stateNOT IN${STATES.change_request.Canceled}`,
+        orderBy: '-sys_created_on',
         limit: 100,
         fields: 'risk',
         displayValue: 'all',
@@ -231,7 +232,7 @@ export async function dispatchMlAction(
       return {
         prediction_method: 'historical_analysis',
         rows_read: pageOf(resp),
-        total_similar_changes: resp.count,
+        total_similar_changes: resp.total ?? null,
         risks_met: risks,
         predicted_risk: most.map((r) => r.label).join(' or ') || 'unknown',
       };
