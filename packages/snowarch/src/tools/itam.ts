@@ -15,6 +15,7 @@ import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { numberOf, shownOf, textOf } from '../utils/record-values.js';
+import { SYS_ID } from './one-record.js';
 import { choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
@@ -281,7 +282,7 @@ export async function dispatchItamAction(
       const own: string[] = [];
       if (args.state) own.push(await filterByLabel(client, table, 'install_status', args.state));
       if (args.assigned_to) own.push(`assigned_to=${args.assigned_to}`);
-      if (args.location) own.push(`locationLIKE${args.location}`);
+      if (args.location) own.push(SYS_ID.test(args.location) ? `location=${args.location}` : `locationLIKE${args.location}`);
       const resp = await client.queryRecords({
         table,
         query: inEveryPart(args.query, own),

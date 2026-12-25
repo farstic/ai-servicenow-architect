@@ -8,6 +8,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
+import { GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, choiceByLabel, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
@@ -19,6 +20,9 @@ import { glideDateTime } from '../utils/glide-time.js';
  * `markdown/it-service-management/problem-management/quick-start-tests-pm.md:87`
  */
 const RESOLUTIONS = ['Fix Applied', 'Risk Accepted'];
+
+/** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
+const REFERENCES: References = { assigned_to: USER, assignment_group: GROUP };
 
 export function problemToolManifest(): ToolDefinition[] {
   return [
@@ -99,8 +103,9 @@ export async function dispatchProblemAction(
     case 'snow_prb_problem_add': {
       requireWrite();
       if (!args.short_description) throw new ServiceNowError('short_description is required', 'INVALID_REQUEST');
-      const result = await client.createRecord('problem', args);
-      return { ...result, summary: `Created problem ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, args, REFERENCES);
+      const result = await client.createRecord('problem', data);
+      return { ...result, ...said, summary: `Created problem ${result.number || result.sys_id}` };
     }
     case 'snow_prb_problem_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -114,8 +119,9 @@ export async function dispatchProblemAction(
     case 'snow_prb_problem_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('problem', args.sys_id, args.fields);
-      return { ...result, summary: `Updated problem ${args.sys_id}` };
+      const { data, said } = await withSysIds(client, args.fields, REFERENCES);
+      const result = await client.updateRecord('problem', args.sys_id, data);
+      return { ...result, ...said, summary: `Updated problem ${args.sys_id}` };
     }
     case 'snow_prb_problem_resolve': {
       requireWrite();

@@ -9,10 +9,17 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
+import { SYS_ID_ONLY, USER, refersTo, task, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, filterByLabel, stateWords } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 const TABLE_PREFIX = process.env.AGILE_TABLE_PREFIX || 'rm_';
+
+const SPRINT = task(`${TABLE_PREFIX}sprint`, 'sprint');
+/** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
+const STORY_REFERENCES: References = { sprint: SPRINT, epic: task(`${TABLE_PREFIX}epic`, 'epic'), assigned_to: USER };
+const EPIC_REFERENCES: References = { project: SYS_ID_ONLY, assigned_to: USER };
+const SCRUM_TASK_REFERENCES: References = { story: task(`${TABLE_PREFIX}story`, 'story'), assigned_to: USER };
 
 export function agileToolManifest(): ToolDefinition[] {
   return [
@@ -24,10 +31,10 @@ export function agileToolManifest(): ToolDefinition[] {
         properties: {
           short_description: { type: 'string', description: 'Story title' },
           story_points: { type: 'number', description: 'Story point estimate' },
-          sprint: { type: 'string', description: 'Sprint sys_id or name' },
-          epic: { type: 'string', description: 'Epic sys_id' },
+          sprint: { type: 'string', description: 'Sprint: name, number or sys_id' },
+          epic: { type: 'string', description: 'Epic: name, number or sys_id' },
           description: { type: 'string', description: 'Story description and acceptance criteria' },
-          assigned_to: { type: 'string', description: 'User sys_id or username' },
+          assigned_to: { type: 'string', description: 'User name, e-mail address or sys_id' },
         },
         required: ['short_description'],
       },
@@ -56,7 +63,7 @@ export function agileToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sprint: { type: 'string', description: 'Filter by sprint sys_id' },
+          sprint: { type: 'string', description: 'Filter by sprint: name, number or sys_id' },
           state: { type: 'string', description: 'Filter by state: draft, ready, work_in_progress, ready_for_testing, testing, complete, open (every active story), or the number that is stored' },
           limit: { type: 'number', description: 'Max results (default: 20)' },
         },
@@ -118,8 +125,8 @@ export function agileToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           short_description: { type: 'string', description: 'Task title' },
-          story_sys_id: { type: 'string', description: 'Parent story sys_id' },
-          assigned_to: { type: 'string', description: 'Assignee user_name or sys_id' },
+          story_sys_id: { type: 'string', description: 'Parent story: sys_id or number' },
+          assigned_to: { type: 'string', description: 'Assignee: user name, e-mail address or sys_id' },
         },
         required: ['short_description'],
       },
@@ -149,7 +156,7 @@ export function agileToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           story_sys_id: { type: 'string', description: 'Filter by parent story sys_id' },
-          assigned_to: { type: 'string', description: 'Filter by assignee' },
+          assigned_to: { type: 'string', description: 'Filter by assignee: user name, e-mail address or sys_id' },
           limit: { type: 'number', description: 'Max results (default: 20)' },
         },
         required: [],
@@ -173,17 +180,19 @@ export async function dispatchAgileAction(
     case 'snow_agile_story_add': {
       requireWrite();
       if (!args.short_description) throw new ServiceNowError('short_description is required', 'INVALID_REQUEST');
-      const result = await client.createRecord(storyTable, args);
-      return { ...result, summary: `Created story ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, args, STORY_REFERENCES);
+      const result = await client.createRecord(storyTable, data);
+      return { ...result, ...said, summary: `Created story ${result.number || result.sys_id}` };
     }
     case 'snow_agile_story_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      return await client.updateRecord(storyTable, args.sys_id, args.fields);
+      const { data, said } = await withSysIds(client, args.fields, STORY_REFERENCES);
+      return { ...await client.updateRecord(storyTable, args.sys_id, data), ...said };
     }
     case 'snow_agile_stories_index': {
       const parts: string[] = [];
-      if (args.sprint) parts.push(`sprint=${args.sprint}`);
+      if (args.sprint) parts.push(refersTo('sprint', args.sprint, SPRINT));
       if (args.state) parts.push(choiceFilter('state', args.state, stateWords(STATES.rm_story)));
       const resp = await client.queryRecords({ table: storyTable, query: parts.join('^') || undefined, limit: args.limit || 20, fields: 'sys_id,number,short_description,state,story_points,sprint,epic,assigned_to' });
       return listAnswer(resp, 'stories');
@@ -191,13 +200,15 @@ export async function dispatchAgileAction(
     case 'snow_agile_epic_add': {
       requireWrite();
       if (!args.short_description) throw new ServiceNowError('short_description is required', 'INVALID_REQUEST');
-      const result = await client.createRecord(epicTable, args);
-      return { ...result, summary: `Created epic ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, args, EPIC_REFERENCES);
+      const result = await client.createRecord(epicTable, data);
+      return { ...result, ...said, summary: `Created epic ${result.number || result.sys_id}` };
     }
     case 'snow_agile_epic_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      return await client.updateRecord(epicTable, args.sys_id, args.fields);
+      const { data, said } = await withSysIds(client, args.fields, EPIC_REFERENCES);
+      return { ...await client.updateRecord(epicTable, args.sys_id, data), ...said };
     }
     case 'snow_agile_epics_index': {
       const parts: string[] = [];
@@ -209,22 +220,24 @@ export async function dispatchAgileAction(
     case 'snow_agile_scrum_task_add': {
       requireWrite();
       if (!args.short_description) throw new ServiceNowError('short_description is required', 'INVALID_REQUEST');
-      const data: Record<string, any> = { short_description: args.short_description };
-      if (args.story_sys_id) data.story = args.story_sys_id;
-      if (args.assigned_to) data.assigned_to = args.assigned_to;
+      const scrumTask: Record<string, any> = { short_description: args.short_description };
+      if (args.story_sys_id) scrumTask.story = args.story_sys_id;
+      if (args.assigned_to) scrumTask.assigned_to = args.assigned_to;
+      const { data, said } = await withSysIds(client, scrumTask, SCRUM_TASK_REFERENCES);
       const result = await client.createRecord(scrumTaskTable, data);
-      return { ...result, summary: `Created scrum task ${result.number || result.sys_id}` };
+      return { ...result, ...said, summary: `Created scrum task ${result.number || result.sys_id}` };
     }
     case 'snow_agile_scrum_task_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      return await client.updateRecord(scrumTaskTable, args.sys_id, args.fields);
+      const { data, said } = await withSysIds(client, args.fields, SCRUM_TASK_REFERENCES);
+      return { ...await client.updateRecord(scrumTaskTable, args.sys_id, data), ...said };
     }
     case 'snow_agile_scrum_tasks_index': {
-      let query = '';
-      if (args.story_sys_id) query = `story=${args.story_sys_id}`;
-      if (args.assigned_to) query = query ? `${query}^assigned_to.user_name=${args.assigned_to}` : `assigned_to.user_name=${args.assigned_to}`;
-      const resp = await client.queryRecords({ table: scrumTaskTable, query: query || undefined, limit: args.limit || 20 });
+      const parts: string[] = [];
+      if (args.story_sys_id) parts.push(`story=${args.story_sys_id}`);
+      if (args.assigned_to) parts.push(refersTo('assigned_to', args.assigned_to, USER));
+      const resp = await client.queryRecords({ table: scrumTaskTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
       return listAnswer(resp, 'scrum_tasks');
     }
     default:

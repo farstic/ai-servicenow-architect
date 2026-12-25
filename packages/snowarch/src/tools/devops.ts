@@ -14,7 +14,11 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
+import { GROUP, USER, withSysIds, type References } from './references.js';
 import type { ToolDefinition } from './types.js';
+
+const CHANGE_REFERENCES: References = { assigned_to: USER, assignment_group: GROUP };
+const DEPLOYMENT_REFERENCES: References = { pipeline: { table: 'sn_devops_pipeline', what: 'pipeline', by: ['name'], apart: ['active'] } };
 
 export function devopsToolManifest(): ToolDefinition[] {
   return [
@@ -85,8 +89,8 @@ export function devopsToolManifest(): ToolDefinition[] {
           environment: { type: 'string', description: 'Target environment (prod, staging, dev)' },
           artifact: { type: 'string', description: 'Artifact name or version being deployed' },
           type: { type: 'string', description: 'Change type: normal (default) or emergency. A standard change comes from its template and is refused' },
-          assigned_to: { type: 'string', description: 'User sys_id' },
-          assignment_group: { type: 'string', description: 'Group sys_id' },
+          assigned_to: { type: 'string', description: 'User name, e-mail address or sys_id' },
+          assignment_group: { type: 'string', description: 'Group name or sys_id' },
         },
         required: ['short_description', 'environment'],
       },
@@ -190,8 +194,9 @@ export async function dispatchDevopsAction(
       };
       if (args.assigned_to) payload.assigned_to = args.assigned_to;
       if (args.assignment_group) payload.assignment_group = args.assignment_group;
-      const result = await client.createRecord('change_request', payload);
-      return { action: 'created', environment: args.environment, ...result };
+      const { data, said } = await withSysIds(client, payload, CHANGE_REFERENCES);
+      const result = await client.createRecord('change_request', data);
+      return { action: 'created', environment: args.environment, ...result, ...said };
     }
 
     case 'snow_devops_deployment_track': {
@@ -207,8 +212,9 @@ export async function dispatchDevopsAction(
       if (args.pipeline) payload.pipeline = args.pipeline;
       if (args.artifact_version) payload.artifact_version = args.artifact_version;
       if (args.notes) payload.description = args.notes;
-      const result = await client.createRecord('sn_devops_deploy_task', payload);
-      return { action: 'tracked', artifact: args.artifact_name, environment: args.environment, status: args.status, ...result };
+      const { data, said } = await withSysIds(client, payload, DEPLOYMENT_REFERENCES);
+      const result = await client.createRecord('sn_devops_deploy_task', data);
+      return { action: 'tracked', artifact: args.artifact_name, environment: args.environment, status: args.status, ...result, ...said };
     }
 
     case 'snow_devops_devops_insights_read': {

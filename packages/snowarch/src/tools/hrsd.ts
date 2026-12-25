@@ -9,9 +9,14 @@ import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import { SYS_ID, candidates, oneByName } from './one-record.js';
+import { DEPARTMENT, GROUP, HR_SERVICE, LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
+
+/** ARC-09-C338: these stand for records, in the arguments of the tools that write a case and in the fields of the one that changes it. */
+const CASE_REFERENCES: References = { hr_service: HR_SERVICE, subject_person: USER, assignment_group: GROUP, assigned_to: USER, department: DEPARTMENT, location: LOCATION };
+const TASK_REFERENCES: References = { parent: { table: 'sn_hr_core_case', what: 'HR case', by: ['number'], apart: ['short_description', 'state'] }, assigned_to: USER };
 
 /** ARC-09-C335: what not every instance has a column for stands in a text of the case, a line each. */
 const caseNotes = (field: 'description' | 'work_notes', notes: Record<string, unknown>) => {
@@ -35,8 +40,8 @@ export function hrsdToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           short_description: { type: 'string', description: 'Brief description of the HR request' },
-          hr_service: { type: 'string', description: 'HR service sys_id or name (e.g. "Onboarding", "Offboarding")' },
-          subject_person: { type: 'string', description: 'User sys_id or username the case is about' },
+          hr_service: { type: 'string', description: 'HR service: sys_id or name, as snow_hr_hr_services_index lists them' },
+          subject_person: { type: 'string', description: 'Whom the case is about: user name, e-mail address or sys_id' },
           description: { type: 'string', description: 'Full details of the HR request' },
           assignment_group: { type: 'string', description: 'HR assignment group name or sys_id' },
           priority: { type: 'number', description: '1=Critical, 2=High, 3=Moderate, 4=Low' },
@@ -184,9 +189,9 @@ export function hrsdToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          hr_case_sysid: { type: 'string', description: 'sys_id of the parent HR case' },
+          hr_case_sysid: { type: 'string', description: 'Parent HR case: sys_id or number' },
           short_description: { type: 'string', description: 'Brief description of the task' },
-          assigned_to: { type: 'string', description: 'User sys_id or username to assign the task to' },
+          assigned_to: { type: 'string', description: 'Whom to assign the task to: user name, e-mail address or sys_id' },
           due_date: { type: 'string', description: 'Due date in ISO 8601 format' },
         },
         required: ['hr_case_sysid', 'short_description'],
@@ -216,11 +221,12 @@ export function hrsdToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          employee_sys_id: { type: 'string', description: 'New employee user sys_id' },
+          employee_sys_id: { type: 'string', description: 'New employee: sys_id, user name or e-mail address' },
+          hr_service: { type: 'string', description: 'HR service of the case: sys_id or name (default: the one called New Hire Onboarding)' },
           start_date: { type: 'string', description: 'Start date (ISO 8601)' },
           department: { type: 'string', description: 'Department name or sys_id' },
           manager: { type: 'string', description: 'Manager user sys_id, for the description of the case; the manager is not made the assignee' },
-          location: { type: 'string', description: 'Office location' },
+          location: { type: 'string', description: 'Office location: name or sys_id' },
           job_title: { type: 'string', description: 'Job title, for the description of the case' },
         },
         required: ['employee_sys_id', 'start_date'],
@@ -236,7 +242,8 @@ export function hrsdToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          employee_sys_id: { type: 'string', description: 'Departing employee user sys_id' },
+          employee_sys_id: { type: 'string', description: 'Departing employee: sys_id, user name or e-mail address' },
+          hr_service: { type: 'string', description: 'HR service of the case: sys_id or name. Without it the case has none, and the answer says so' },
           last_day: { type: 'string', description: 'Last working day (ISO 8601)' },
           reason: { type: 'string', description: 'Offboarding reason (resignation, termination, retirement), for the work notes of the case' },
           manager: { type: 'string', description: 'Manager user sys_id, for the work notes of the case; the manager is not made the assignee' },
@@ -290,9 +297,9 @@ export async function dispatchHrsdAction(
       requireWrite();
       if (!args.short_description || !args.hr_service)
         throw new ServiceNowError('short_description and hr_service are required', 'INVALID_REQUEST');
-      const payload: Record<string, any> = { ...args };
-      const result = await client.createRecord('sn_hr_core_case', payload);
-      return { ...result, summary: `Created HR case ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, args, CASE_REFERENCES);
+      const result = await client.createRecord('sn_hr_core_case', data);
+      return { ...result, ...said, summary: `Created HR case ${result.number || result.sys_id}` };
     }
     case 'snow_hr_hr_case_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -306,14 +313,15 @@ export async function dispatchHrsdAction(
     case 'snow_hr_hr_case_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sn_hr_core_case', args.sys_id, args.fields);
-      return { ...result, summary: `Updated HR case ${args.sys_id}` };
+      const { data, said } = await withSysIds(client, args.fields, CASE_REFERENCES);
+      const result = await client.updateRecord('sn_hr_core_case', args.sys_id, data);
+      return { ...result, ...said, summary: `Updated HR case ${args.sys_id}` };
     }
     case 'snow_hr_hr_cases_index': {
       const parts: string[] = [];
       if (args.state) parts.push(choiceFilter('state', args.state, OPEN_OR_CLOSED));
-      if (args.subject_person) parts.push(`subject_person.user_name=${args.subject_person}`);
-      if (args.hr_service) parts.push(`hr_service.name=${args.hr_service}`);
+      if (args.subject_person) parts.push(refersTo('subject_person', args.subject_person, USER));
+      if (args.hr_service) parts.push(refersTo('hr_service', args.hr_service, HR_SERVICE));
       const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
       return resp;
     }
@@ -382,8 +390,9 @@ export async function dispatchHrsdAction(
       const payload: Record<string, any> = { parent: args.hr_case_sysid, short_description: args.short_description };
       if (args.assigned_to) payload.assigned_to = args.assigned_to;
       if (args.due_date) payload.due_date = args.due_date;
-      const result = await client.createRecord('sn_hr_core_task', payload);
-      return { ...result, summary: `Created HR task ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, payload, TASK_REFERENCES);
+      const result = await client.createRecord('sn_hr_core_task', data);
+      return { ...result, ...said, summary: `Created HR task ${result.number || result.sys_id}` };
     }
     case 'snow_hr_hr_case_activity_read': {
       if (!args.hr_case_sysid) throw new ServiceNowError('hr_case_sysid is required', 'INVALID_REQUEST');
@@ -392,27 +401,30 @@ export async function dispatchHrsdAction(
     case 'snow_hr_onboarding_case_add': {
       requireWrite();
       if (!args.employee_sys_id || !args.start_date) throw new ServiceNowError('employee_sys_id and start_date are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sn_hr_core_case', {
+      const { data, said } = await withSysIds(client, {
         short_description: `Employee Onboarding - ${args.start_date}`,
-        hr_service: 'Onboarding',
+        hr_service: args.hr_service || 'New Hire Onboarding',
         subject_person: args.employee_sys_id,
         ...(args.department ? { department: args.department } : {}),
         ...(args.location ? { location: args.location } : {}),
         ...caseNotes('description', { 'Job title': args.job_title, Manager: args.manager }),
-      });
-      return { action: 'created', type: 'onboarding', ...result, summary: oneCase(result) };
+      }, CASE_REFERENCES);
+      const result = await client.createRecord('sn_hr_core_case', data);
+      return { action: 'created', type: 'onboarding', ...result, ...said, summary: oneCase(result) };
     }
     case 'snow_hr_offboarding_case_add': {
       requireWrite();
       if (!args.employee_sys_id || !args.last_day) throw new ServiceNowError('employee_sys_id and last_day are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sn_hr_core_case', {
+      const { data, said } = await withSysIds(client, {
         short_description: `Employee Offboarding - ${args.last_day}`,
-        hr_service: 'Offboarding',
+        ...(args.hr_service ? { hr_service: args.hr_service } : {}),
         subject_person: args.employee_sys_id,
         ...caseNotes('work_notes', { Reason: args.reason, Manager: args.manager }),
-      });
-      return { action: 'created', type: 'offboarding', ...result, summary: `${oneCase(result)} ${SEEN_BY_EMPLOYEE}.`
-        + (args.reason || args.manager ? ' Reason and manager stand in the work notes, which the subject person does not see.' : '') };
+      }, CASE_REFERENCES);
+      const result = await client.createRecord('sn_hr_core_case', data);
+      return { action: 'created', type: 'offboarding', ...result, ...said, summary: `${oneCase(result)} ${SEEN_BY_EMPLOYEE}.`
+        + (args.reason || args.manager ? ' Reason and manager stand in the work notes, which the subject person does not see.' : '')
+        + (args.hr_service ? '' : ' No HR service was set: pass hr_service with the name or the sys_id that this instance has for it (snow_hr_hr_services_index lists them).') };
     }
     case 'snow_hr_hr_lifecycle_events_read': {
       if (!args.employee_sys_id) throw new ServiceNowError('employee_sys_id is required', 'INVALID_REQUEST');

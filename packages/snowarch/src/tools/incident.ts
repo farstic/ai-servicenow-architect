@@ -9,9 +9,13 @@ import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
+import { GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
+
+/** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
+const REFERENCES: References = { caller_id: USER, assigned_to: USER, assignment_group: GROUP };
 
 const { Resolved, Closed } = STATES.incident;
 
@@ -29,7 +33,7 @@ export function incidentToolManifest(): ToolDefinition[] {
           priority: { type: 'number', description: '1=Critical, 2=High, 3=Moderate, 4=Low' },
           description: { type: 'string', description: 'Detailed description' },
           assignment_group: { type: 'string', description: 'Assignment group name or sys_id' },
-          caller_id: { type: 'string', description: 'Caller user name or sys_id' },
+          caller_id: { type: 'string', description: 'Caller: user name, e-mail address or sys_id' },
           category: { type: 'string', description: 'Incident category' },
           subcategory: { type: 'string', description: 'Incident subcategory' },
         },
@@ -140,8 +144,9 @@ export async function dispatchIncidentAction(
     case 'snow_inc_incident_add': {
       requireWrite();
       if (!args.short_description) throw new ServiceNowError('short_description is required', 'INVALID_REQUEST');
-      const result = await client.createRecord('incident', args);
-      return { ...result, summary: `Created incident ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, args, REFERENCES);
+      const result = await client.createRecord('incident', data);
+      return { ...result, ...said, summary: `Created incident ${result.number || result.sys_id}` };
     }
     case 'snow_inc_incident_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -155,8 +160,9 @@ export async function dispatchIncidentAction(
     case 'snow_inc_incident_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('incident', args.sys_id, args.fields);
-      return { ...result, summary: `Updated incident ${args.sys_id}` };
+      const { data, said } = await withSysIds(client, args.fields, REFERENCES);
+      const result = await client.updateRecord('incident', args.sys_id, data);
+      return { ...result, ...said, summary: `Updated incident ${args.sys_id}` };
     }
     case 'snow_inc_incident_resolve': {
       requireWrite();

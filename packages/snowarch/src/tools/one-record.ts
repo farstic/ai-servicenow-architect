@@ -22,6 +22,8 @@ export interface Named {
   what: string;
   /** The columns that hold its name. Any of them counts. */
   by: string[];
+  /** More columns to look into for records near a name that none has: a person's full name is no name to go by. */
+  near?: string[];
   /** Columns that a candidate is shown with, beside its sys_id and its name. One that the table does not have stays away. */
   apart: string[];
 }
@@ -39,16 +41,17 @@ export async function candidates(client: ServiceNowClient, table: string, query:
 
 /**
  * The record with this sys_id or with exactly this name. None or several is an error that lists the candidates, and `end` says what was not done.
+ * `fields` are the columns that come with it: all of them, unless it is looked up only to be pointed to.
  */
-export async function oneByName(client: ServiceNowClient, asked: unknown, { table, what, by, apart }: Named,
-  end = 'Nothing was opened.'): Promise<ServiceNowRecord> {
+export async function oneByName(client: ServiceNowClient, asked: unknown, { table, what, by, near = [], apart }: Named,
+  end = 'Nothing was opened.', fields?: string): Promise<ServiceNowRecord> {
   const name = String(asked).trim();
-  if (SYS_ID.test(name)) return await client.getRecord(table, name);
+  if (SYS_ID.test(name)) return await client.getRecord(table, name, fields);
   if (name.includes('^')) {
     throw new ServiceNowError(`"${name}" cannot be looked up as a name, because ^ separates conditions: pass the sys_id. ${end}`, 'INVALID_REQUEST');
   }
-  const either = (operator: string): string => by.map((column) => `${column}${operator}${name}`).join('^OR');
-  const page = await client.queryRecords({ table, query: either('='), limit: 2 });
+  const either = (operator: string, columns = by): string => columns.map((column) => `${column}${operator}${name}`).join('^OR');
+  const page = await client.queryRecords({ table, query: either('='), limit: 2, ...(fields ? { fields } : {}) });
   const { records } = page;
   // One that the instance counts and does not hand over exists: that is no "not found", and no reason to look for names near it.
   if (records.length === 0 && page.rows_left_out) throw nothingCame(page, '');
@@ -63,7 +66,7 @@ export async function oneByName(client: ServiceNowClient, asked: unknown, { tabl
     const { count, list } = await candidates(client, table, either('='), [...by, ...apart]);
     throw new ServiceNowError(`${count} ${what}s are called "${name}": ${list}. ${end} Pass the sys_id of the one you mean.`, 'INVALID_REQUEST');
   }
-  const { count, list } = await candidates(client, table, either('CONTAINS'), [...by, ...apart]);
+  const { count, list } = await candidates(client, table, either('CONTAINS', [...by, ...near]), [...by, ...apart]);
   throw new ServiceNowError(count === 0 ? `There is no ${what} called "${name}" that this account can see, and none with these words in its name.`
     : `There is no ${what} called "${name}" that this account can see. With these words in the name: ${list}. ${end} `
       + 'Pass the exact name or the sys_id.', 'NOT_FOUND');

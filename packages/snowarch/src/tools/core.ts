@@ -19,6 +19,7 @@ import type {
 } from '../servicenow/types.js';
 import { requireForTable, TABLE_SWITCHES } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { requireCmdbWrite, requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
@@ -26,6 +27,7 @@ import { currentCapabilities, reloadInstances, serverStatus } from './status.js'
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
+import { CI, RELATIONSHIP_TYPE, withSysIds } from './references.js';
 
 /**
  * ARC-09-C205 — `display_value` on the two read tools, and the one presentation instruction the model gets.
@@ -393,13 +395,13 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_ci_relationship_add',
-      description: '[Write] Create a relationship between two CMDB Configuration Items (requires CMDB_WRITE_ENABLED=true)',
+      description: '[Write] Create a relationship between two CMDB Configuration Items, unless the same one is there already (requires CMDB_WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
-          parent: { type: 'string', description: 'Parent CI sys_id' },
-          child: { type: 'string', description: 'Child CI sys_id' },
-          type: { type: 'string', description: 'Relationship type (e.g. "Runs on::Runs")' },
+          parent: { type: 'string', description: 'Parent CI: name or sys_id' },
+          child: { type: 'string', description: 'Child CI: name or sys_id' },
+          type: { type: 'string', description: 'Relationship type: name (e.g. "Runs on::Runs") or sys_id' },
         },
         required: ['parent', 'child', 'type'],
       },
@@ -655,12 +657,17 @@ export async function dispatchCoreAction(
       requireCmdbWrite();
       if (!args.parent || !args.child || !args.type)
         throw new ServiceNowError('parent, child, and type are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('cmdb_rel_ci', {
-        parent: args.parent,
-        child: args.child,
-        type: args.type,
-      });
-      return { ...result, summary: `Created CI relationship: ${args.parent} -> ${args.child} (${args.type})` };
+      const { data, said } = await withSysIds(client, { parent: args.parent, child: args.child, type: args.type },
+        { parent: CI, child: CI, type: RELATIONSHIP_TYPE });
+      const which = `${args.parent} -> ${args.child} (${args.type})`;
+      // ARC-09-C338: a second row of the same three draws the relationship twice.
+      const three = ['parent', 'child', 'type'];
+      const page = await client.queryRecords({ table: 'cmdb_rel_ci', query: three.map((column) => `${column}=${data[column]}`).join('^'), limit: 1 });
+      const there = page.records.find((row) => three.every((column) => textOf(row[column]).toLowerCase() === data[column].toLowerCase()));
+      if (there) return { ...there, ...said, action: 'exists', summary: `This CI relationship is there already: ${which}. Nothing was written.` };
+      if (page.rows_left_out) throw nothingCame(page, '');
+      const result = await client.createRecord('cmdb_rel_ci', data);
+      return { ...result, ...said, summary: `Created CI relationship: ${which}` };
     }
 
     case 'snow_core_analysis_impact': {

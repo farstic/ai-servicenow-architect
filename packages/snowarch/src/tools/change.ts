@@ -9,10 +9,14 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
 import { plain } from './atf-author.js';
+import { CI, GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, choiceOf, shown, stateWords, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 const CHANGE = STATES.change_request;
+
+/** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
+const REFERENCES: References = { assignment_group: GROUP, assigned_to: USER, cmdb_ci: CI };
 
 /** The state after New, by type (`markdown/it-service-management/change-management/t_CreateAChange.md:391-397`). */
 const AFTER_NEW: Record<string, 'Assess' | 'Authorize' | 'Scheduled' | undefined> = {
@@ -35,13 +39,13 @@ export function changeToolManifest(): ToolDefinition[] {
           impact: { type: 'string', description: 'Impact: "1"=High, "2"=Medium, "3"=Low' },
           priority: { type: 'string', description: 'Priority: "1"=Critical, "2"=High, "3"=Moderate, "4"=Low' },
           assignment_group: { type: 'string', description: 'Assignment group name or sys_id' },
-          assigned_to: { type: 'string', description: 'Assignee username or sys_id' },
+          assigned_to: { type: 'string', description: 'Assignee: user name, e-mail address or sys_id' },
           start_date: { type: 'string', description: 'Planned start date (ISO: YYYY-MM-DD HH:MM:SS)' },
           end_date: { type: 'string', description: 'Planned end date (ISO: YYYY-MM-DD HH:MM:SS)' },
           implementation_plan: { type: 'string', description: 'Step-by-step implementation plan' },
           backout_plan: { type: 'string', description: 'Rollback plan if change fails' },
           test_plan: { type: 'string', description: 'Testing and validation steps' },
-          cmdb_ci: { type: 'string', description: 'Affected CI sys_id' },
+          cmdb_ci: { type: 'string', description: 'Affected CI: name or sys_id' },
         },
         required: ['short_description', 'type'],
       },
@@ -188,25 +192,26 @@ export async function dispatchChangeAction(
       requireWrite();
       if (!args.short_description || !args.type)
         throw new ServiceNowError('short_description and type are required', 'INVALID_REQUEST');
-      const data: Record<string, any> = {
+      const change: Record<string, any> = {
         short_description: args.short_description,
         type: args.type,
       };
-      if (args.description) data.description = args.description;
-      if (args.category) data.category = args.category;
-      if (args.risk) data.risk = args.risk;
-      if (args.impact) data.impact = args.impact;
-      if (args.priority) data.priority = args.priority;
-      if (args.assignment_group) data.assignment_group = args.assignment_group;
-      if (args.assigned_to) data.assigned_to = args.assigned_to;
-      if (args.start_date) data.start_date = args.start_date;
-      if (args.end_date) data.end_date = args.end_date;
-      if (args.implementation_plan) data.implementation_plan = args.implementation_plan;
-      if (args.backout_plan) data.backout_plan = args.backout_plan;
-      if (args.test_plan) data.test_plan = args.test_plan;
-      if (args.cmdb_ci) data.cmdb_ci = args.cmdb_ci;
+      if (args.description) change.description = args.description;
+      if (args.category) change.category = args.category;
+      if (args.risk) change.risk = args.risk;
+      if (args.impact) change.impact = args.impact;
+      if (args.priority) change.priority = args.priority;
+      if (args.assignment_group) change.assignment_group = args.assignment_group;
+      if (args.assigned_to) change.assigned_to = args.assigned_to;
+      if (args.start_date) change.start_date = args.start_date;
+      if (args.end_date) change.end_date = args.end_date;
+      if (args.implementation_plan) change.implementation_plan = args.implementation_plan;
+      if (args.backout_plan) change.backout_plan = args.backout_plan;
+      if (args.test_plan) change.test_plan = args.test_plan;
+      if (args.cmdb_ci) change.cmdb_ci = args.cmdb_ci;
+      const { data, said } = await withSysIds(client, change, REFERENCES);
       const result = await client.createRecord('change_request', data);
-      return { ...result, summary: `Created change request: ${result.number || result.sys_id}` };
+      return { ...result, ...said, summary: `Created change request: ${result.number || result.sys_id}` };
     }
     case 'snow_chg_change_request_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -220,8 +225,9 @@ export async function dispatchChangeAction(
     case 'snow_chg_change_request_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('change_request', args.sys_id, args.fields);
-      return { ...result, summary: `Updated change request ${args.sys_id}` };
+      const { data, said } = await withSysIds(client, args.fields, REFERENCES);
+      const result = await client.updateRecord('change_request', args.sys_id, data);
+      return { ...result, ...said, summary: `Updated change request ${args.sys_id}` };
     }
     case 'snow_chg_change_requests_index': {
       const query = inEveryPart(args.query, args.state || args.state === 0 ? choiceFilter('state', args.state, stateWords(CHANGE)) : '');

@@ -9,10 +9,14 @@ import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import { oneByName } from './one-record.js';
+import { ACCOUNT, CONTACT, GROUP, SYS_ID_ONLY, USER, refersTo, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, stateWords, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 const CASE = STATES.sn_customerservice_case;
+
+/** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
+const REFERENCES: References = { account: ACCOUNT, contact: CONTACT, assignment_group: GROUP, assigned_to: USER, product: SYS_ID_ONLY };
 
 export function csmToolManifest(): ToolDefinition[] {
   return [
@@ -24,13 +28,13 @@ export function csmToolManifest(): ToolDefinition[] {
         properties: {
           short_description: { type: 'string', description: 'Brief summary of the customer issue' },
           account: { type: 'string', description: 'Account name or sys_id' },
-          contact: { type: 'string', description: 'Contact name or sys_id (the person raising the case)' },
+          contact: { type: 'string', description: 'Contact name, e-mail address or sys_id (the person raising the case)' },
           category: { type: 'string', description: 'Case category (e.g., "Product", "Billing", "Technical")' },
           subcategory: { type: 'string', description: 'Case subcategory' },
           priority: { type: 'number', description: '1=Critical, 2=High, 3=Moderate, 4=Low' },
           description: { type: 'string', description: 'Detailed description of the customer issue' },
           product: { type: 'string', description: 'Product or service sys_id related to the case' },
-          assignment_group: { type: 'string', description: 'CSM assignment group' },
+          assignment_group: { type: 'string', description: 'Assignment group name or sys_id' },
         },
         required: ['short_description'],
       },
@@ -200,8 +204,9 @@ export async function dispatchCsmAction(
     case 'snow_csm_csm_case_add': {
       requireWrite();
       if (!args.short_description) throw new ServiceNowError('short_description is required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sn_customerservice_case', args);
-      return { ...result, summary: `Created CSM case ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, args, REFERENCES);
+      const result = await client.createRecord('sn_customerservice_case', data);
+      return { ...result, ...said, summary: `Created CSM case ${result.number || result.sys_id}` };
     }
     case 'snow_csm_csm_case_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -215,13 +220,14 @@ export async function dispatchCsmAction(
     case 'snow_csm_csm_case_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sn_customerservice_case', args.sys_id, args.fields);
-      return { ...result, summary: `Updated CSM case ${args.sys_id}` };
+      const { data, said } = await withSysIds(client, args.fields, REFERENCES);
+      const result = await client.updateRecord('sn_customerservice_case', args.sys_id, data);
+      return { ...result, ...said, summary: `Updated CSM case ${args.sys_id}` };
     }
     case 'snow_csm_csm_cases_index': {
       const parts: string[] = [];
-      if (args.account) parts.push(`account.name=${args.account}`);
-      if (args.contact) parts.push(`contact.name=${args.contact}`);
+      if (args.account) parts.push(refersTo('account', args.account, ACCOUNT));
+      if (args.contact) parts.push(refersTo('contact', args.contact, CONTACT));
       if (args.state) parts.push(choiceFilter('state', args.state, stateWords(CASE)));
       if (args.priority) parts.push(`priority=${args.priority}`);
       const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });

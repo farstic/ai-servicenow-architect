@@ -10,10 +10,15 @@ import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
+import { GROUP, SYS_ID_ONLY, USER, withSysIds, type References } from './references.js';
 import type { ToolDefinition } from './types.js';
 import { nothingSent } from './recipients.js';
 
 /** For a vulnerability list whose filter the instance cannot use: the two fields that the documentation names on this table. */
+/** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
+const REFERENCES: References = { assignment_group: GROUP, assigned_to: USER };
+/** What a run of a playbook points to. No page names the table of the playbooks. */
+const RUN_REFERENCES: References = { playbook: SYS_ID_ONLY, incident: { table: 'sn_si_incident', what: 'security incident', by: ['number'], apart: ['short_description', 'state'] } };
 const OWN_FILTER = 'Put a filter of your own in query: for the severity the documentation names the fields normalized_severity and source_severity.';
 
 /**
@@ -44,7 +49,7 @@ export function securityToolManifest(): ToolDefinition[] {
           severity: { type: 'number', description: '1=High, 2=Medium, 3=Low' },
           description: { type: 'string', description: 'Detailed description of the security incident' },
           affected_cis: { type: 'array', items: { type: 'string' }, description: 'List of affected CI sys_ids' },
-          assignment_group: { type: 'string', description: 'SOC team or assignment group' },
+          assignment_group: { type: 'string', description: 'Assignment group (SOC team): name or sys_id' },
         },
         required: ['short_description', 'category'],
       },
@@ -224,7 +229,7 @@ export function securityToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           playbook_sys_id: { type: 'string', description: 'Playbook sys_id to execute' },
-          incident_sys_id: { type: 'string', description: 'Security incident sys_id to run against' },
+          incident_sys_id: { type: 'string', description: 'Security incident to run against: sys_id or number' },
           parameters: { type: 'object', description: 'Optional playbook input parameters; none may be named incident or playbook' },
         },
         required: ['playbook_sys_id', 'incident_sys_id'],
@@ -277,7 +282,7 @@ export function securityToolManifest(): ToolDefinition[] {
           description: { type: 'string', description: 'Risk description' },
           impact: { type: 'number', description: 'Impact score (1-5)' },
           likelihood: { type: 'number', description: 'Likelihood score (1-5)' },
-          owner: { type: 'string', description: 'Risk owner user sys_id' },
+          owner: { type: 'string', description: 'Risk owner: user name, e-mail address or sys_id' },
         },
         required: ['name', 'category'],
       },
@@ -340,8 +345,9 @@ export async function dispatchSecurityAction(
     case 'snow_sec_security_incident_add': {
       requireWrite();
       if (!args.short_description || !args.category) throw new ServiceNowError('short_description and category are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sn_si_incident', args);
-      return { ...result, summary: `Created security incident ${result.number || result.sys_id}` };
+      const { data, said } = await withSysIds(client, args, REFERENCES);
+      const result = await client.createRecord('sn_si_incident', data);
+      return { ...result, ...said, summary: `Created security incident ${result.number || result.sys_id}` };
     }
     case 'snow_sec_security_incident_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -355,8 +361,9 @@ export async function dispatchSecurityAction(
     case 'snow_sec_security_incident_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sn_si_incident', args.sys_id, args.fields);
-      return { ...result, summary: `Updated security incident ${args.sys_id}` };
+      const { data, said } = await withSysIds(client, args.fields, REFERENCES);
+      const result = await client.updateRecord('sn_si_incident', args.sys_id, data);
+      return { ...result, ...said, summary: `Updated security incident ${args.sys_id}` };
     }
     case 'snow_sec_security_incidents_index': {
       const parts: string[] = [];
@@ -437,8 +444,9 @@ export async function dispatchSecurityAction(
       if (!args.playbook_sys_id || !args.incident_sys_id) throw new ServiceNowError('playbook_sys_id and incident_sys_id are required', 'INVALID_REQUEST');
       const taken = ['playbook', 'incident'].find((name) => Object.hasOwn(args.parameters ?? {}, name));
       if (taken) throw nothingSent(`parameters must not name ${taken}: the two records come from playbook_sys_id and incident_sys_id.`);
-      const result = await client.createRecord('sn_si_playbook_execution', { playbook: args.playbook_sys_id, incident: args.incident_sys_id, ...(args.parameters || {}) });
-      return { ...result, action: 'recorded', summary: 'Recorded the playbook for the incident. It was not checked whether the playbook runs.' };
+      const { data, said } = await withSysIds(client, { playbook: args.playbook_sys_id, incident: args.incident_sys_id }, RUN_REFERENCES);
+      const result = await client.createRecord('sn_si_playbook_execution', { ...data, ...(args.parameters || {}) });
+      return { ...result, ...said, action: 'recorded', summary: 'Recorded the playbook for the incident. It was not checked whether the playbook runs.' };
     }
     case 'snow_sec_security_dashboard_read': {
       const days = args.days || 30;
@@ -464,8 +472,9 @@ export async function dispatchSecurityAction(
     case 'snow_sec_grc_risk_add': {
       requireWrite();
       if (!args.name || !args.category) throw new ServiceNowError('name and category are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sn_risk_risk', { name: args.name, category: args.category, ...(args.description ? { description: args.description } : {}), ...(args.impact ? { impact: String(args.impact) } : {}), ...(args.likelihood ? { likelihood: String(args.likelihood) } : {}), ...(args.owner ? { owner: args.owner } : {}) });
-      return { action: 'created', ...result };
+      const { data, said } = await withSysIds(client, { name: args.name, category: args.category, ...(args.description ? { description: args.description } : {}), ...(args.impact ? { impact: String(args.impact) } : {}), ...(args.likelihood ? { likelihood: String(args.likelihood) } : {}), ...(args.owner ? { owner: args.owner } : {}) }, { owner: USER });
+      const result = await client.createRecord('sn_risk_risk', data);
+      return { action: 'created', ...result, ...said };
     }
     case 'snow_sec_compliance_policies_index': {
       const parts: string[] = [];
