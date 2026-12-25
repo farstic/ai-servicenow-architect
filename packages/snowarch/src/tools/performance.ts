@@ -444,7 +444,7 @@ export async function dispatchPerformanceAction(
       for (let i = 0; i < fields.length; i += FIELDS_AT_ONCE) {
         measured.push(...await Promise.all(fields.slice(i, i + FIELDS_AT_ONCE).map(async (field): Promise<[string, Record<string, unknown>]> => {
           const filled = await client.countRecords(args.table, inEveryPart(args.query, `${field}ISNOTEMPTY`));
-          const { filter_not_checked: open = [] } = await client.checkFilter(args.table, undefined, { more: [field], nothing: filled === 0 && total > 0 });
+          const { filter_not_checked: open = [] } = await client.checkFilter(args.table, undefined, { more: [field], nothing: total === 0 });
           for (const name of open) unchecked.add(name);
           // Of a name that could not be checked the count may be that of the whole table.
           return [field, { non_empty: filled, total, completeness_pct: total > 0 && open.length === 0 ? `${((filled / total) * 100).toFixed(1)}%` : null }];

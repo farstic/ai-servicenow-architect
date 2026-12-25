@@ -254,6 +254,9 @@ export const MAX_PAGE = 1000;
 /** ARC-09-C344 — the check of a caller's filter: how many new names in one call, and how long each count is waited for. */
 const NAMES_A_CALL = 6;
 const CHECK_LIMIT_MS = 5_000;
+/** A column that no table has, and the refusals after which the same count is not asked for again. */
+const NO_COLUMN = 'snowarch_no_such_column';
+const BARS: readonly string[] = ['INSUFFICIENT_PRIVILEGES', 'AUTHENTICATION_FAILED'];
 
 /**
  * Whether a count of the records that are empty and not empty in one field is that of the whole table, which it is when the instance left the
@@ -309,6 +312,8 @@ export class ServiceNowClient {
 
   /** ARC-09-C344 — `table name`: the instance has the name, or this account may not ask. Lasts as long as the session with the instance. */
   private readonly filterNames = new Map<string, 'there' | 'barred'>();
+  /** ARC-09-C344 — what `leavesOut` found, or is about to find. */
+  private unreadLeftOut?: Promise<boolean | null>;
 
   constructor(config: ServiceNowConfig) {
     this.baseUrl = config.instanceUrl.replace(/\/$/, ''); // Remove trailing slash
@@ -1256,11 +1261,27 @@ export class ServiceNowClient {
   }
 
   /**
+   * Whether this instance leaves out of a query what it cannot read, which is the default, or answers the whole of it with no rows
+   * (`glide.invalid_query.returns_no_rows`: `markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). Learnt once for the session, from a
+   * count with a name that no table has, on a table that holds somebody on every instance. Null: it could not be learnt (ARC-09-C344).
+   */
+  private leavesOut(limitMs: number): Promise<boolean | null> {
+    this.unreadLeftOut ??= (async () => {
+      const both = await this.countRecords('sys_user', `${NO_COLUMN}ISEMPTY^${NO_COLUMN}ISNOTEMPTY`, limitMs);
+      return both > 0 || (await this.countRecords('sys_user', undefined, limitMs) > 0 ? false : null);
+    })().catch((error: unknown) => {
+      if (!(error instanceof ServiceNowError) || !BARS.includes(error.code)) this.unreadLeftOut = undefined;
+      return null;
+    });
+    return this.unreadLeftOut;
+  }
+
+  /**
    * The part of a filter that came from the caller of a tool, held against the instance (ARC-09-C344): `checkField` and `confirmNothing` for each
    * name in it, once for the session. All counts go out together, after the answer that they are about, so that a refused sign-in is met
-   * once. `nothing`: that answer came out as nothing, which is when an instance that answers a name it does not know with no rows is found out.
-   * `rows`: what it shows. A name with a value in one of them needs no count; one that is empty in all of them may be a column that is shown and
-   * not filtered by. `more`: lists of names beside the filter.
+   * once. `nothing`: that answer came out as nothing. Then the table may be empty, a count says nothing about a name, and none is remembered.
+   * `rows`: what the answer shows. A name with a value in one of them needs no count; one that is empty in all of them may be a column that is
+   * shown and not filtered by. `more`: lists of names beside the filter.
    *
    * A name that is proven absent is refused. Whatever else happens to a count, the call goes on, and the part is named as not checked.
    */
@@ -1280,9 +1301,7 @@ export class ServiceNowClient {
       const found = new Map<string, number>();
       await Promise.all(of.map(async (name) => {
         try { found.set(name, await this.countRecords(table, query(name), limit)); } catch (error) {
-          if (error instanceof ServiceNowError && ['INSUFFICIENT_PRIVILEGES', 'AUTHENTICATION_FAILED'].includes(error.code)) {
-            this.filterNames.set(key(name), 'barred');
-          }
+          if (error instanceof ServiceNowError && BARS.includes(error.code)) this.filterNames.set(key(name), 'barred');
         }
       }));
       return found;
@@ -1297,19 +1316,22 @@ export class ServiceNowClient {
     let wrong = size === null ? [] : some.filter((name) => isWhole(both.get(name)!, size));
     let open = now.filter((name) => !both.has(name) || (size === null && some.includes(name)));
     let there = now.filter((name) => !wrong.includes(name) && !open.includes(name));
-    const noRows = nothing && wrong.length === 0 && there.length > 0;
+    // Where an unreadable name is left out, 0 says that the table has it. Where it empties the answer, 0 says nothing, whatever figure came back:
+    // then every record has to be empty or not empty in the field.
+    const zero = there.filter((name) => both.get(name) === 0);
+    const noRows = wrong.length === 0 && zero.length > 0 && await this.leavesOut(limit) !== true;
     if (noRows) {
-      const either = await counts((name) => `${name}ISEMPTY^OR${name}ISNOTEMPTY`, there);
-      const none = there.filter((name) => either.get(name) === 0);
-      open = [...open, ...there.filter((name) => !either.has(name))];
-      there = there.filter((name) => either.get(name)! > 0);
+      const either = await counts((name) => `${name}ISEMPTY^OR${name}ISNOTEMPTY`, zero);
+      const none = zero.filter((name) => either.get(name) === 0);
+      open = [...open, ...zero.filter((name) => !either.has(name))];
+      there = there.filter((name) => !zero.includes(name) || either.get(name)! > 0);
       // A table without records says nothing about its columns, and nothing is what the filter finds there.
       const held = none.length === 0 ? 0 : await ofTable();
       // On which side a record without the reference stands is on no page, so a name through a reference is not proven absent.
       wrong = held ? none.filter((name) => !name.includes('.')) : [];
       if (held !== 0) open = [...open, ...none.filter((name) => !wrong.includes(name))];
     }
-    for (const name of there) this.filterNames.set(key(name), 'there');
+    for (const name of there) if (!nothing || noRows || !zero.includes(name)) this.filterNames.set(key(name), 'there');
     if (wrong.length > 0) {
       const named: WrongName[] = [];
       for (const name of wrong) named.push({ name, ...await this.nearName(table, name, limit) });
