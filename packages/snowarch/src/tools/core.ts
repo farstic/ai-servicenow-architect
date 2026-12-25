@@ -409,8 +409,10 @@ export function coreToolManifest(): ToolDefinition[] {
       name: 'snow_core_analysis_impact',
       description:
         'List the CIs that a change or an outage of a configuration item may affect (impacted), and those that it stands on (depends_on), '
-        + 'from the relationships in cmdb_rel_ci, each with its type and its distance. In "Depends on::Used by" the parent depends on the '
-        + 'child, so the impact goes from a child to its parents. total_impacted is null when a level was not read to its end',
+        + 'from the relationships in cmdb_rel_ci, each with its type and its distance. In "Depends on", "Runs on" and '
+        + '"Hosted on" the parent stands on the child, so the impact goes from a child to its parents. A CI that any other type '
+        + '("Contains", "Manages") ties to this one or to an impacted one stands in connected_direction_not_known. '
+        + 'total_impacted is null when there is such a CI, or when a level was not read to its end',
       inputSchema: {
         type: 'object',
         properties: {
@@ -455,35 +457,56 @@ function notReturned(fields: unknown, records: Array<Record<string, unknown>>): 
 const LEVEL_ROWS = 100;
 
 /**
- * The CIs that one CI is connected to in `cmdb_rel_ci`, level by level, each once and at its nearest level. "Parent CI depends on child CI.
- * Meaning that problem/change in the child CI may impact the parent CI" (`markdown/servicenow-platform/configuration-management-database-cmdb/c_CIRelationships.md`):
- * from a child to its parents is the way of an outage, and from a parent to its children is what it stands on. `notRead` names the levels
- * of which not every relationship was read, the first one beyond the depth included (ARC-09-C349).
+ * The types in which the parent stands on the child. "Parent CI depends on child CI. Meaning that problem/change in the child
+ * CI may impact the parent CI" is said of "Depends on" alone
+ * (`markdown/servicenow-platform/configuration-management-database-cmdb/c_CIRelationships.md`). For "Runs on" it follows from
+ * "to the hosting hardware/VM", and for "Hosted on" from "between an element and its host". No other type is explained so: of
+ * "Contains" the page only says that the child is the contained CI.
+ */
+const STANDS_ON = /^(?:depends on|runs on|hosted on)::/i;
+
+interface RelatedCi { sys_id: string; name: string; level: number; relationship: string; through: string }
+
+/**
+ * The CIs that one CI is connected to in `cmdb_rel_ci`, level by level, each once and at its nearest level: from a child to
+ * its parents is the way of an outage, and from a parent to its children is what it stands on. `others` are tied to a CI of
+ * the walk by a type that does not say who stands on whom. `notRead` names the levels of which not every relationship was
+ * read, the first one beyond the depth included (ARC-09-C349).
  */
 async function relatedCis(client: ServiceNowClient, start: string, from: 'child' | 'parent', depth: number) {
-  const to = from === 'child' ? 'parent' : 'child';
-  const found = new Map<string, { sys_id: string; name: string; level: number; relationship: string; through: string }>();
+  const found = new Map<string, RelatedCi>();
+  const others: Array<RelatedCi & { side: string }> = [];
   const notRead: string[] = [];
+  const read = async (n: number, level: string[], at: 'child' | 'parent', limit: number): Promise<RelatedCi[]> => {
+    const side = at === 'child' ? 'parent' : 'child';
+    const resp = await client.queryRecords({ table: 'cmdb_rel_ci', query: `${at}IN${level.join(',')}`,
+      fields: 'parent,child,type', displayValue: 'all', limit });
+    if (resp.truncated !== false || resp.rows_left_out) {
+      notRead.push(`level ${n}${at === from ? '' : ', the children of impacted CIs'}: ${resp.count} of ${
+        resp.total ?? 'an unknown number of'} relationships read`);
+    }
+    const cis = resp.records.map((rel) => ({ sys_id: textOf(rel[side]), name: shownOf(rel[side]), level: n,
+      relationship: shownOf(rel.type), through: textOf(rel[at]) })).filter(({ sys_id }) => sys_id !== '' && sys_id !== start);
+    others.push(...cis.filter((ci) => !STANDS_ON.test(ci.relationship)).map((ci) => ({ ...ci, side })));
+    return cis.filter((ci) => STANDS_ON.test(ci.relationship));
+  };
   for (let n = 1, level = [start]; level.length > 0; n += 1) {
-    const query = `${from}IN${level.join(',')}`;
     if (n > depth) {
-      const beyond = await client.countRecords('cmdb_rel_ci', query);
+      const beyond = await client.countRecords('cmdb_rel_ci', `${from}IN${level.join(',')}`);
       if (beyond > 0) notRead.push(`level ${n}: ${beyond} relationship(s), beyond the depth of ${depth}`);
       break;
     }
-    const resp = await client.queryRecords({ table: 'cmdb_rel_ci', query, fields: 'parent,child,type', displayValue: 'all', limit: LEVEL_ROWS });
-    if (resp.truncated !== false || resp.rows_left_out) {
-      notRead.push(`level ${n}: ${resp.count} of ${resp.total ?? 'an unknown number of'} relationships read`);
-    }
+    const cis = await read(n, level, from, LEVEL_ROWS);
     level = [];
-    for (const rel of resp.records) {
-      const sys_id = textOf(rel[to]);
-      if (!sys_id || sys_id === start || found.has(sys_id)) continue;
-      found.set(sys_id, { sys_id, name: shownOf(rel[to]), level: n, relationship: shownOf(rel.type), through: textOf(rel[from]) });
-      level.push(sys_id);
+    for (const ci of cis) {
+      if (found.has(ci.sys_id)) continue;
+      found.set(ci.sys_id, ci);
+      level.push(ci.sys_id);
     }
+    // What an impacted CI contains or manages may stop with it. Most of these rows are what it stands on, so more are read.
+    if (from === 'child' && level.length > 0) await read(n + 1, level, 'parent', 10 * LEVEL_ROWS);
   }
-  return { cis: [...found.values()], notRead };
+  return { cis: [...found.values()], others, notRead };
 }
 
 export async function dispatchCoreAction(
@@ -634,15 +657,26 @@ export async function dispatchCoreAction(
       const up = await relatedCis(client, args.ci_sys_id, 'child', depth);
       const down = await relatedCis(client, args.ci_sys_id, 'parent', depth);
       const not_read = [...up.notRead.map((at) => `impacted, ${at}`), ...down.notRead.map((at) => `depends_on, ${at}`)];
-      const many = ({ cis, notRead }: typeof up): string => (notRead.length > 0 ? `at least ${cis.length}` : String(cis.length));
+      // Below the first level the way down leads through what the CI stands on, and an outage of the CI does not go there.
+      const seen = new Set(up.cis.map((ci) => ci.sys_id));
+      const connected = [...up.others, ...down.others.filter(({ level }) => level === 1)].sort((a, b) => a.level - b.level)
+        .filter(({ sys_id }) => !seen.has(sys_id) && seen.add(sys_id));
+      // The first level down shows what else is tied to the CI, so a cut there leaves the impact open as well.
+      const open = up.notRead.length + connected.length > 0 || down.notRead.some((at) => at.startsWith('level 1:'));
+      const total_impacted = open ? null : up.cis.length;
+      const total_depends_on = down.notRead.length > 0 ? null : down.cis.length;
+      const many = (n: number, total: number | null): string => (total !== null ? `${n} CI(s)`
+        : n > 0 ? `at least ${n} CI(s)` : 'an unknown number of CIs');
       return {
         ci_sys_id: args.ci_sys_id, depth,
-        impacted: up.cis, total_impacted: up.notRead.length > 0 ? null : up.cis.length,
-        depends_on: down.cis, total_depends_on: down.notRead.length > 0 ? null : down.cis.length,
+        impacted: up.cis, total_impacted, depends_on: down.cis, total_depends_on, connected_direction_not_known: connected,
         ...(not_read.length > 0 ? { not_read } : {}),
-        summary: up.cis.length + down.cis.length + not_read.length === 0
+        summary: up.cis.length + down.cis.length + connected.length + not_read.length === 0
           ? 'cmdb_rel_ci holds no relationship of this CI that this account can see: what an outage of it affects is not known from the CMDB.'
-          : `A change or an outage of this CI may affect ${many(up)} CI(s), and it depends on ${many(down)}${not_read.length > 0 ? '; see not_read' : ''}.`,
+          : `A change or an outage of this CI may affect ${many(up.cis.length, total_impacted)}, and it depends on ${
+            many(down.cis.length, total_depends_on)}${not_read.length > 0 ? '; see not_read' : ''}.${connected.length > 0
+            ? ` ${connected.length} CI(s) are connected by another type of relationship, which does not say who affects whom: `
+              + 'see connected_direction_not_known.' : ''}`,
       };
     }
 
