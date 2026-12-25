@@ -417,7 +417,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `UNKNOWN_GATE` | report it; no user action can help |
 | `UNKNOWN_INSTANCE` | the listing prints the labels that exist |
 | `UNKNOWN_TOOL` | use the `snow_*` name from `governance/mcp-protocols.md`; maintainers: `npm run lint:contract` |
-| `UNSUPPORTED_ON_THIS_INSTANCE` | take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning |
+| `UNSUPPORTED_ON_THIS_INSTANCE` | take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning. For `snow_fluent_validate` there is `snow_fluent_build`: it reports the errors, writes into the project and needs WRITE_ENABLED |
 | `UPDATE_FAILED` | the message carries the instance response |
 | `URL_HAS_CREDENTIALS` | remove them; the wizard asks for credentials separately |
 | `URL_HAS_PATH` | drop everything after the host |

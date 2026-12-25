@@ -7,7 +7,7 @@ import { type FlagName } from '../utils/permissions.js';
  * otherwise would be the wizard promising something the instance has not agreed to.
  */
 export declare const HONESTY_NOTE = "Probes confirm the account can reach each table family; write ACLs are still evaluated per call.";
-export type ProbeStatus = 'ok' | 'auth failed' | 'role missing' | 'unreachable' | 'error' | 'not licensed' | 'not installed' | 'skipped';
+export type ProbeStatus = 'ok' | 'auth failed' | 'role missing' | 'unreachable' | 'error' | 'not licensed' | 'not installed' | 'not known' | 'skipped';
 export interface AuthProbe {
     status: ProbeStatus;
     code?: string;
@@ -137,10 +137,19 @@ export declare const CAPABILITY_TABLE: Readonly<Record<FlagName, {
     emptyStatus?: ProbeStatus;
     emptyDetail?: string;
 }>>;
+/** What npm said: where its global programs are; nothing, when it is not on PATH; or `silent`, a clause that says how it failed to say it. */
+export type NpmAnswer = string | null | {
+    silent: string;
+};
+/**
+ * `notKnown` is the third answer beside installed and not installed (ARC-09-C330): npm is there and did not say where to look. It is the
+ * sentence that the tool, the doctor and the wizard's probe print.
+ */
 export interface FluentCheck {
     installed: boolean;
     where?: string;
     version?: string;
+    notKnown?: string;
 }
 /**
  * Is `@servicenow/sdk` on this machine — in the checkout, or installed globally?
@@ -159,12 +168,13 @@ export interface FluentCheck {
  */
 export declare function checkFluent({ from, runNpm, exists, }?: Partial<{
     from: string;
-    runNpm: () => string | null;
+    runNpm: () => NpmAnswer;
     exists: (p: string) => boolean;
 }>): FluentCheck;
 /**
- * `npm root -g`, or null. Never throws. The 5 seconds are for the wizard and the doctor, where the answer is a hint. A tool that
- * needs the SDK waits longer, because there a slow npm would be called a missing SDK.
+ * `npm root -g`. Never throws. An npm that is on PATH and is too slow, fails or prints nothing has not said that anything is missing, so
+ * that is an answer of its own. The 5 seconds are for the wizard and the doctor, where the answer is a hint; a tool that needs the SDK
+ * waits longer.
  *
  * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
  * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
@@ -172,7 +182,7 @@ export declare function checkFluent({ from, runNpm, exists, }?: Partial<{
 export declare function npmRoot(timeout?: number, { env, platform, }?: Partial<{
     env: NodeJS.ProcessEnv;
     platform: NodeJS.Platform;
-}>): string | null;
+}>): NpmAnswer;
 /** One capability. Read-only, one request, and `skipped` is never inferred here. */
 export declare function probeCapability(client: ProbeClient, flag: FlagName, { env, platform, fluent, }?: Partial<{
     env: NodeJS.ProcessEnv;

@@ -36,8 +36,8 @@ export const FLAG_MEANINGS = Object.freeze({
     ATF_ENABLED: 'execute ATF tests and suites; listing and reading tests, suites and results is always allowed. There is no ATF authoring tool: creating or editing a test record goes through the generic record tools and needs WRITE.',
     NOW_ASSIST_ENABLED: 'the Now Assist / generative-AI tools; needs a Now Assist licence on the '
         + 'instance.',
-    FLUENT_ENABLED: 'the ServiceNow SDK (Fluent) build and deploy tools; needs @servicenow/sdk, and '
-        + 'deploys also need WRITE.',
+    FLUENT_ENABLED: 'the ServiceNow SDK (Fluent) build and deploy tools; needs the ServiceNow SDK, in '
+        + 'the project that is built or installed for your user, and deploys also need WRITE.',
 });
 /** P-25: written on every entry, whatever the preset. One constant, consumed by S05's save. */
 export const ENTRY_DEFAULTS = Object.freeze({ toolPackage: 'full', maxRecords: 100 });
@@ -102,7 +102,7 @@ export function probeNote(status, recordedAt = null) {
             // fold wherever the words happen to land. It survived by luck in the case I measured, which is
             // not a property. The command has one home — `annotationCommand`, printed on its own line — and
             // the `--yes` transcript says what is wrong, which is what a non-interactive run can act on.
-            return `probe: ${statusWords(status)}${when} — those tools will fail until it is installed`;
+            return `probe: ${statusWords(status)}${when} — those tools will fail until it is installed; a project with its own can be built`;
     }
 }
 /**
@@ -181,7 +181,11 @@ function annotationParts(status, hint, row) {
             // `… until you run: npm` / `i -g @servicenow/sdk`: a command broken in half, on a line a reader
             // selects and pastes. So `annotationCommand` has it and it is printed on its own aligned line, which
             // is exactly what ARC-07-C26 did with the change-later asides one row earlier.
-            return { head: statusWords(status), tail: ` — ${recommendOff}` };
+            //
+            // THE EXCEPTION IS IN THE NOTE (ARC-09-C311): a build takes the SDK that the project itself has, and this probe has looked at no project.
+            return { head: statusWords(status), tail: ` — ${recommendOff}, unless your projects have their own` };
+        // No advice to turn it off (ARC-09-C330): nobody knows, and an SDK that is there would be turned off for an npm that failed.
+        case 'not known': return { head: statusWords(status), tail: ' — it is not known whether the ServiceNow SDK is installed' };
         case 'skipped': return { head: 'skipped', tail: '' };
         case undefined: return { head: 'not run', tail: '' };
         default: return { head: String(status), tail: '' };

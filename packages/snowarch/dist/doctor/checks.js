@@ -284,8 +284,10 @@ export const svInstances = {
                 const sdk = fluent();
                 notes.push(sdk.installed
                     ? `${i.name}: ${FLUENT_FLAG} on, SDK present${sdk.version ? ` ${sdk.version}` : ''}${sdk.where ? ` (${maskPath(sdk.where)})` : ''}`
-                    : `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on and @servicenow/sdk is not `
-                        + 'resolvable');
+                    : sdk.notKnown
+                        ? `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on; ${sdk.notKnown}. Run the doctor once more`
+                        : `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on and the ServiceNow SDK is not installed for your user; `
+                            + 'a project that has its own can still be built');
             }
             // ARC-07-C38 — the ctx's shell, threaded like every other remedy in this file.
             const posture = checkProdPosture(entry, cliSpelling(ctx.platform, ctx.env));

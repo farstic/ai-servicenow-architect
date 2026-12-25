@@ -233,8 +233,8 @@ export const ERROR_CODES = [
     },
     {
         code: 'UNSUPPORTED_ON_THIS_INSTANCE',
-        meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance. The two script-execution stubs stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
-        remedy: "take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning",
+        meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance, or it is a command that the ServiceNow SDK does not have (`snow_fluent_validate`). These tools stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
+        remedy: "take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning. For `snow_fluent_validate` there is `snow_fluent_build`: it reports the errors, writes into the project and needs WRITE_ENABLED",
         showInRule: false,
     },
     {
@@ -347,7 +347,7 @@ export const ERROR_CODES = [
     },
     {
         code: 'FLUENT_NOT_INSTALLED',
-        meaning: "The ServiceNow SDK was not found.",
+        meaning: "The ServiceNow SDK was not found, or npm did not say where its global programs are.",
         remedy: "install it for your user",
         command: "<npm> i -g @servicenow/sdk",
         showInRule: true,

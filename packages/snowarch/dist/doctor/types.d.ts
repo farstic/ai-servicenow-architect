@@ -1,3 +1,4 @@
+import type { FluentCheck } from '../servicenow/probes.js';
 import type { AclTools } from '../store/acl.js';
 /**
  * The registry contract, shared with ARC-08's unified doctor.
@@ -69,11 +70,7 @@ export interface CheckContext {
      * Absent means the real one — a check that required its injection would be a check nobody could
      * run in production.
      */
-    fluent?: () => {
-        installed: boolean;
-        where?: string;
-        version?: string;
-    };
+    fluent?: () => FluentCheck;
     /**
      * The store as the FILE holds it, injected for the same reason `fluent` is. SV-03 asks it which
      * flags an entry actually states — the loaded runtime has had every absent one filled in.

@@ -1,3 +1,4 @@
+import type { FluentCheck } from '../servicenow/probes.js';
 import { type DoctorReport, type Probes } from './types.js';
 export * from './types.js';
 export { ALL_CHECKS, pollutingAncestors, resetHandshakeCache } from './checks.js';
@@ -6,11 +7,7 @@ export interface DoctorOptions {
     cwd?: string;
     probes?: Probes;
     /** The SDK resolver, injected in tests so no cell spawns `npm root -g` (ARC-08-S04). */
-    fluent?: () => {
-        installed: boolean;
-        where?: string;
-        version?: string;
-    };
+    fluent?: () => FluentCheck;
     /** Reserved for ARC-08's merged report; only `server` exists today. */
     section?: 'server';
     /**

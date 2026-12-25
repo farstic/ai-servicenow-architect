@@ -73,6 +73,7 @@ export const statusWords = (status) => {
         case 'role missing': return 'role missing';
         case 'not licensed': return 'no licence detected';
         case 'not installed': return 'ServiceNow SDK not installed';
+        case 'not known': return 'npm gave no answer';
         case undefined: return 'not run';
         default: return String(status);
     }
@@ -236,14 +237,18 @@ export function checkFluent({ from = import.meta.url, runNpm = npmRoot, exists =
     let found = (createRequire(from).resolve.paths('@servicenow/sdk') ?? []).map(inside).find((p) => exists(p));
     if (!found) {
         const root = runNpm();
+        if (root !== null && typeof root === 'object') {
+            return { installed: false, notKnown: `${root.silent}, so it is not known whether the ServiceNow SDK is installed` };
+        }
         if (root && exists(inside(root)))
             found = inside(root);
     }
     return found ? { installed: true, where: found, version: sdkVersion(found) } : { installed: false };
 }
 /**
- * `npm root -g`, or null. Never throws. The 5 seconds are for the wizard and the doctor, where the answer is a hint. A tool that
- * needs the SDK waits longer, because there a slow npm would be called a missing SDK.
+ * `npm root -g`. Never throws. An npm that is on PATH and is too slow, fails or prints nothing has not said that anything is missing, so
+ * that is an answer of its own. The 5 seconds are for the wizard and the doctor, where the answer is a hint; a tool that needs the SDK
+ * waits longer.
  *
  * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
  * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
@@ -255,15 +260,23 @@ export function npmRoot(timeout = 5_000, { env = process.env, platform = process
     const shim = npm.toLowerCase().endsWith('.cmd');
     const program = join(dirname(npm), 'node_modules', 'npm', 'bin', 'npm-cli.js');
     const [file, ...first] = !shim ? [npm] : existsSync(program) ? [process.execPath, program] : ['cmd', '/c', npm];
+    const asked = 'when it was asked where its global programs are';
     let result;
     try {
         result = spawnSync(file, [...first, 'root', '-g'], { encoding: 'utf8', timeout });
     }
-    catch {
-        return null;
+    catch (error) {
+        result = { error: error, status: null, signal: null, stdout: '' };
     }
+    if (result.error) {
+        const code = result.error.code ?? result.error.message;
+        return { silent: code === 'ETIMEDOUT' ? `npm did not say within ${timeout / 1000} seconds where its global programs are`
+                : `npm could not be started (${code}) ${asked}` };
+    }
+    if (result.status !== 0)
+        return { silent: `npm ended with ${result.signal ?? `exit ${result.status}`} ${asked}` };
     const out = String(result.stdout ?? '').trim();
-    return result.status === 0 && out !== '' ? out : null;
+    return out === '' ? { silent: `npm printed nothing ${asked}` } : out;
 }
 /** The absolute path of an executable on PATH, or null. Windows decides by PATHEXT. */
 function locate(name, env, platform) {
@@ -287,6 +300,8 @@ export async function probeCapability(client, flag, { env = process.env, platfor
         return { flag, status: 'error', detail: `no probe defined for ${flag}` };
     if (row.local === 'fluent') {
         const found = fluent();
+        if (found.notKnown)
+            return { flag, status: 'not known', detail: found.notKnown };
         return found.installed
             ? { flag, status: 'ok', detail: '@servicenow/sdk found' }
             : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform, env)} i -g @servicenow/sdk` };

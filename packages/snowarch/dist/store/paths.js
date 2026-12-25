@@ -139,6 +139,31 @@ export function maskPath(p, { sepChar = sep } = {}) {
     }
     return out;
 }
+/** The home of the environment, and the one of the user database: a shell can have been given another. */
+function homeFolders() {
+    let osHome = '';
+    try {
+        osHome = userInfo().homedir;
+    }
+    catch { /* no user database: the variable is all there is */ }
+    return [homedir(), osHome];
+}
+/**
+ * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
+ * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
+ * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ */
+export function maskHome(text, { sepChar = sep, homes = homeFolders() } = {}) {
+    const windows = sepChar === '\\';
+    const literal = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return homes.reduce((out, home) => {
+        const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/');
+        if (parts.join('') === '')
+            return out;
+        const spelled = parts.map((part) => `(?:${literal(part)}|${literal(encodeURI(part))})`).join(windows ? '[\\\\/]' : '/');
+        return out.replace(new RegExp(`${spelled}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
+    }, text);
+}
 /**
  * A path fit for a REMEDY the reader will paste into a shell: home becomes `~`, which a
  * shell expands, and the checkout is left alone because `<checkout>` is not a path.
