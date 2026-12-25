@@ -169,7 +169,7 @@ export async function dispatchDeploymentAction(
       if (args.update_set_sys_id) {
         const us = await client.getRecord('sys_update_set', args.update_set_sys_id);
         const changes = await client.queryRecords({ table: 'sys_update_xml', query: `update_set=${args.update_set_sys_id}`, limit: 500, fields: 'sys_id,name,type,action' });
-        return { update_set: us.name, state: us.state, total_changes: changes.count, rows_read: pageOf(changes), changes_summary: changes.records.slice(0, 20),
+        return { update_set: us.name, state: us.state, total_changes: changes.total ?? null, rows_read: pageOf(changes), changes_summary: changes.records.slice(0, 20),
           summary: `The state is "${plain(us.state)}". Conflicts and missing dependencies were not checked: retrieve the set on the target instance and select Preview Update Set there.` };
       }
       const app = await client.getRecord('sys_app', args.app_sys_id);

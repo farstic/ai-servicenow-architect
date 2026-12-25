@@ -48,7 +48,8 @@ export function mlToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ml_anomalies_detect',
-      description: 'Run anomaly detection on operational metrics (alert volume, incident trends, etc.)',
+      description: 'Run anomaly detection on operational metrics (alert volume, incident trends, etc.): the mean and the standard '
+        + 'deviation of the newest 1,000 records that were created in the period, and the records that lie beyond the threshold',
       inputSchema: {
         type: 'object',
         properties: {
@@ -147,7 +148,8 @@ export function mlToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ml_virtual_agent_nlu_exec',
-      description: 'Analyse Virtual Agent NLU performance — conversation completion rates and fallback metrics',
+      description: 'Analyse Virtual Agent NLU performance — conversation completion rates and fallback metrics, from the newest '
+        + '500 conversations of the period',
       inputSchema: {
         type: 'object',
         properties: {
@@ -179,7 +181,8 @@ export function mlToolManifest(): ToolDefinition[] {
       description:
         'Find similar past incidents using keyword-based matching. Provide either an incident sys_id ' +
         '(to find similar incidents) or a short_description (for free-text matching). ' +
-        'Returns resolved incidents that hold at least one of the words, ranked by how many, the latest resolved first among equals.',
+        'Of the newest 200 resolved incidents that hold at least one of the words it returns those that hold the most, ' +
+        'the latest resolved first among equals.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -255,8 +258,8 @@ export async function dispatchMlAction(
       if (!args.table || !args.field) throw new ServiceNowError('table and field are required', 'INVALID_REQUEST');
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}`, asked: `ORDERBY${args.field}`, limit: 1000,
-        fields: `${args.field},sys_created_on` });
+      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}`, asked: `ORDERBY${args.field}`,
+        orderBy: '-sys_created_on', limit: 1000, fields: `${args.field},sys_created_on` });
       mustShow(resp.records, args.table, [args.field]);
       // A record without a value has none: taken for 0 it would pull the mean down and be an anomaly itself.
       const measured = resp.records.map((record) => ({ record, value: numberOf(record[args.field]) }))
@@ -269,7 +272,8 @@ export async function dispatchMlAction(
       const stdDev = Math.sqrt(measured.reduce((sum, { value }) => sum + (value - mean) ** 2, 0) / (measured.length || 1));
       const threshold = args.threshold || 2;
       const anomalies = measured.filter(({ value }) => Math.abs(value - mean) > threshold * stdDev).map(({ record }) => record);
-      return { period_days: days, rows_read: pageOf(resp), total_records: resp.count, records_with_a_number: measured.length,
+      return { period_days: days, rows_read: pageOf(resp), total_records: resp.total ?? null, scanned: resp.count,
+        records_with_a_number: measured.length,
         mean: measured.length > 0 ? Math.round(mean * 100) / 100 : null, std_dev: measured.length > 0 ? Math.round(stdDev * 100) / 100 : null, threshold_sigma: threshold,
         anomaly_count: anomalies.length, anomalies: anomalies.slice(0, 20) };
     }
@@ -332,10 +336,12 @@ export async function dispatchMlAction(
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
       if (args.topic_sys_id) query += `^topic=${args.topic_sys_id}`;
-      const conversations = await client.queryRecords({ table: 'sys_cs_conversation', query, limit: 500, fields: 'state,topic,sys_created_on' });
-      const total = conversations.count;
+      const conversations = await client.queryRecords({ table: 'sys_cs_conversation', query, orderBy: '-sys_created_on', limit: 500,
+        fields: 'state,topic,sys_created_on' });
+      const scanned = conversations.count;
       const completed = conversations.records.filter((r: any) => r.state === 'completed' || r.state === 'resolved').length;
-      return { period_days: days, rows_read: pageOf(conversations), total_conversations: total, completed, completion_rate: total > 0 ? `${Math.round((completed / total) * 100)}%` : 'N/A' };
+      return { period_days: days, rows_read: pageOf(conversations), total_conversations: conversations.total ?? null, scanned, completed,
+        completion_rate: scanned > 0 ? `${Math.round((completed / scanned) * 100)}%` : 'N/A' };
     }
 
     case 'snow_ml_process_optimization_read': {
@@ -350,10 +356,13 @@ export async function dispatchMlAction(
       const round = (figure: number | null): number | null => (figure === null ? null : Math.round(figure * 10) / 10);
       const hours = mean(resp.records.map((r: any) => (new Date(r[end.at]).getTime() - new Date(r.sys_created_on).getTime()) / 3600000).filter((h: number) => h > 0));
       const reassigned = mean(resp.records.map((r) => numberOf(r.reassignment_count)).filter((n) => n !== null));
-      return { table: args.table, period_days: days, rows_read: pageOf(resp), resolved_records: resp.count, ended_at: end.at,
+      return { table: args.table, period_days: days, rows_read: pageOf(resp), resolved_records: resp.total ?? null, scanned: resp.count,
+        ended_at: end.at,
         avg_resolution_hours: round(hours), avg_reassignments: round(reassigned),
         reassignments_level: reassigned === null ? null : reassigned > 2 ? 'HIGH' : reassigned > 1 ? 'MODERATE' : 'LOW',
-        ...(resp.count === 0 ? { note: `No task of "${args.table}" that was created in the last ${days} days has ended: there is no average and no level.` } : {}) };
+        // Rows that this account may not read are counted and do not come.
+        ...(resp.count === 0 && !resp.rows_left_out
+          ? { note: `No task of "${args.table}" that was created in the last ${days} days has ended: there is no average and no level.` } : {}) };
     }
 
     case 'snow_ml_similar_incidents_query': {
@@ -415,7 +424,8 @@ export async function dispatchMlAction(
         source_description: description,
         keywords_used: topKeywords,
         rows_read: pageOf(resp),
-        total_candidates: resp.count,
+        total_candidates: resp.total ?? null,
+        ranked: resp.count,
         similar_incidents: ranked,
       };
     }
@@ -484,7 +494,8 @@ export async function dispatchMlAction(
         input: shortDesc,
         keywords_extracted: inputKeywords.slice(0, 10),
         rows_read: pageOf(resp),
-        total_resolved_analysed: resp.count,
+        total_resolved_analysed: resp.total ?? null,
+        scanned: resp.count,
         suggested_category: topCategory ? topCategory.category : 'unknown',
         based_on: `the shared words of the newest ${resp.count} resolved record(s) with a category, counted; no trained model, and no measure of how sure it is`,
         top_categories: scored.slice(0, 5),

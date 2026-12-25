@@ -325,7 +325,7 @@ export async function dispatchUpdateSetAction(
         action: r.action,
         updated: r.sys_updated_on,
       }));
-      return listAnswer({ ...resp, records: changes }, 'changes', { update_set: updateSet, change_count: resp.count });
+      return listAnswer({ ...resp, records: changes }, 'changes', { update_set: updateSet, change_count: resp.total ?? null });
     }
 
     case 'snow_us_update_set_export': {
@@ -344,7 +344,7 @@ export async function dispatchUpdateSetAction(
       return listAnswer({ ...xmlRecords, records: changes }, 'changes_summary', {
         update_set_name: (updateSet as any).name,
         sys_id: args.sys_id,
-        change_count: xmlRecords.count,
+        change_count: xmlRecords.total ?? null,
         note: 'This lists what the set holds. For a file, open the set and select Export to XML.',
       });
     }

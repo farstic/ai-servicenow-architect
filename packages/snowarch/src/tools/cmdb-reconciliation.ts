@@ -222,7 +222,7 @@ export async function dispatchCmdbReconciliationAction(
         fields: 'sys_id,name,sys_class_name,operational_status,sys_updated_on,discovery_source',
       });
 
-      return listAnswer(resp, 'stale_cis', { ci_class: ciClass, days_threshold: daysThreshold, stale_count: resp.count });
+      return listAnswer(resp, 'stale_cis', { ci_class: ciClass, days_threshold: daysThreshold, stale_count: resp.total ?? null });
     }
 
     case 'snow_cmdb_reconcile': {
