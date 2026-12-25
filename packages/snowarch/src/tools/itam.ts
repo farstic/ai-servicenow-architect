@@ -14,7 +14,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
-import { numberOf, shownOf } from '../utils/record-values.js';
+import { numberOf, shownOf, textOf } from '../utils/record-values.js';
 import { choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
@@ -122,8 +122,9 @@ export function itamToolManifest(): ToolDefinition[] {
     {
       name: 'snow_itam_license_compliance_read',
       description:
-        'Owned against used rights for each software model and license metric, from the last reconciliation of Software Asset Management Professional '
-        + '(samp_license_metric_result): "under-licensed" when "Rights needed" or "Unlicensed installs" is above 0 '
+        'Owned against used rights for each software model and license metric, as Software Asset Management Professional left them '
+        + '(samp_license_metric_result; newest first, rows of several reconciliation runs may be among them): '
+        + '"under-licensed" when "Rights needed" or "Unlicensed installs" is above 0 '
         + 'or more is used than owned, "unknown" when the figures for that are missing',
       inputSchema: {
         type: 'object',
@@ -174,7 +175,8 @@ export function itamToolManifest(): ToolDefinition[] {
       name: 'snow_itam_license_optimization_read',
       description:
         'How much of the owned rights is used, for each software model and license metric (samp_license_metric_result, Software Asset Management '
-        + 'Professional): marks what is under-licensed (rights needed, unlicensed installs, or more used than owned) '
+        + 'Professional; newest first, rows of several reconciliation runs may be among them): '
+        + 'marks what is under-licensed (rights needed, unlicensed installs, or more used than owned) '
         + 'and what stays below a threshold; "unknown" when the figures for that are missing',
       inputSchema: {
         type: 'object',
@@ -197,7 +199,7 @@ const LABELS = { license: 'Software model result', metric: 'License metric', own
 
 interface LicenceResult {
   license: string; metric: string; owned: number | null; in_use: number | null; available: number | null;
-  needed: number | null; unlicensed_installs: number | null;
+  needed: number | null; unlicensed_installs: number | null; sys_created_on: string | null;
 }
 interface Verdict { compliance: 'under-licensed' | 'compliant' | 'unknown'; because?: string }
 
@@ -229,13 +231,16 @@ Promise<{ page: QueryRecordsResponse; rows: LicenceResult[]; said: { note?: stri
       + 'this account may not read it, or it has another name here (snow_disco_table_discover lists the columns).', 'INVALID_REQUEST');
   }
   const names = Object.values(LABELS).map(column).filter((name) => name !== undefined);
-  page = await client.queryRecords({ table: RESULTS, fields: names.join(','), displayValue: 'all', limit: 100,
-    query: software ? `${column(LABELS.license)}LIKE${software}` : undefined });
+  page = await client.queryRecords({ table: RESULTS, fields: [...names, 'sys_created_on'].join(','), displayValue: 'all',
+    limit: 100, orderBy: '-sys_created_on', query: software ? `${column(LABELS.license)}LIKE${software}` : undefined });
   const of = (row: Record<string, unknown>, label: string): unknown => row[column(label) ?? ''];
-  return { page, said: {}, rows: page.records.map((row) => ({
+  const note = 'Newest first. The table can hold the results of several reconciliation runs, so one licence can stand here, '
+    + 'and be counted, more than once: sys_created_on tells the runs apart.';
+  return { page, said: page.records.length > 0 ? { note } : {}, rows: page.records.map((row) => ({
     license: shownOf(of(row, LABELS.license)), metric: shownOf(of(row, LABELS.metric)),
     owned: numberOf(of(row, LABELS.owned)), in_use: numberOf(of(row, LABELS.in_use)), available: numberOf(of(row, LABELS.available)),
-    needed: numberOf(of(row, LABELS.needed)), unlicensed_installs: numberOf(of(row, LABELS.unlicensed_installs)) })) };
+    needed: numberOf(of(row, LABELS.needed)), unlicensed_installs: numberOf(of(row, LABELS.unlicensed_installs)),
+    sys_created_on: textOf(row.sys_created_on) || null })) };
 }
 
 /**
