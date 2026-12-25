@@ -205,7 +205,7 @@ const withoutOrder = (query = ''): string =>
  * and is a sort. Without a condition of its own the query goes out as it is (ARC-09-C352).
  */
 export function inEveryPart(query: string | undefined, own: string | string[]): string | undefined {
-  const conditions = [own].flat().join('^');
+  const conditions = [own].flat().filter(Boolean).join('^');
   if (!conditions) return query || undefined;
   const parts = [''];
   for (const piece of (query ?? '').replace(/^\^(?!\^)/, '').split(/(\^\^|\^NQ)/)) {
