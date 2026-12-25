@@ -30,6 +30,7 @@ const manifest = tools.map(t => ({
   ...(t.alsoRequires ? { alsoRequires: t.alsoRequires } : {}),
   ...(t.table ? { table: t.table } : {}),
   ...(t.unsupported ? { unsupported: t.unsupported } : {}),
+  ...(t.runsServerScript ? { runsServerScript: t.runsServerScript } : {}),
 }));
 
 const outPath = join(__dirname, '..', 'dist', 'tools-manifest.json');
@@ -110,9 +111,10 @@ export async function buildContract(manifest) {
         ...(t.sessionMutates ? { sessionMutates: t.sessionMutates } : {}),
         ...(t.alsoRequires ? { alsoRequires: t.alsoRequires } : {}),
         ...(t.table ? { table: t.table } : {}),
-        // The rule file's "not a substitute" line filters on this rather than naming the
+        // The rule file's "not a substitute" line filters on these two rather than naming the
         // two stubs from a literal — a claim about the server belongs in the contract.
         ...(t.unsupported ? { unsupported: t.unsupported } : {}),
+        ...(t.runsServerScript ? { runsServerScript: t.runsServerScript } : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     presets: PRESETS,

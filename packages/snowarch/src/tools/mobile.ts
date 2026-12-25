@@ -12,6 +12,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 export function mobileToolManifest(): ToolDefinition[] {
   return [
@@ -73,10 +74,11 @@ export function mobileToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_mob_push_notification_send',
-      description: 'Send a push notification to mobile app users. **[Write]**',
+      description: notOverRestText('snow_mob_push_notification_send'),
       inputSchema: { type: 'object', properties: { user: { type: 'string', description: 'Target user sys_id' }, group: { type: 'string', description: 'Target group sys_id (alternative to user)' }, title: { type: 'string', description: 'Notification title' }, body: { type: 'string', description: 'Notification body text' }, action_url: { type: 'string', description: 'Deep link URL on tap' } }, required: ['title', 'body'] },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_mob_mobile_analytics_read',
@@ -136,9 +138,7 @@ export async function dispatchMobileAction(
     }
     case 'snow_mob_push_notification_send': {
       requireWrite();
-      if (!args.title || !args.body) throw new ServiceNowError('title and body are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sys_push_notification', { title: args.title, body: args.body, ...(args.user ? { user: args.user } : {}), ...(args.group ? { group: args.group } : {}), ...(args.action_url ? { action_url: args.action_url } : {}) });
-      return { action: 'sent', ...result };
+      throw notOverRest('snow_mob_push_notification_send');
     }
     case 'snow_mob_mobile_analytics_read': {
       const days = args.days || 30;

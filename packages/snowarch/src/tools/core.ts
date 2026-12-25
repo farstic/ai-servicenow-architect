@@ -23,6 +23,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
 import { currentCapabilities, reloadInstances, serverStatus } from './status.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 /**
  * ARC-09-C205 — `display_value` on the two read tools, and the one presentation instruction the model gets.
@@ -421,7 +422,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_discovery_scan_exec',
-      description: '[Write] Trigger a ServiceNow Discovery scan for network/infrastructure',
+      description: notOverRestText('snow_core_discovery_scan_exec'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -432,6 +433,7 @@ export function coreToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
   ];
 }
@@ -644,14 +646,7 @@ export async function dispatchCoreAction(
 
     case 'snow_core_discovery_scan_exec': {
       requireWrite();
-      if (!args.schedule_id) throw new ServiceNowError('schedule_id is required', 'INVALID_REQUEST');
-      const data: Record<string, any> = {
-        dsc_schedule: args.schedule_id,
-        state: 'active',
-      };
-      if (args.mid_server) data.mid_server = args.mid_server;
-      const result = await client.createRecord('discovery_status', data);
-      return { ...result, summary: `Triggered discovery scan for schedule ${args.schedule_id}` };
+      throw notOverRest('snow_core_discovery_scan_exec');
     }
 
     default:

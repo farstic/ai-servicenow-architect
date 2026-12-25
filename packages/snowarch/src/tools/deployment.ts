@@ -16,6 +16,11 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
+import { plain } from './atf-author.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
+
+/** What the instance writes itself, and what speaks of the original: its names, and the package that it came with. */
+const NOT_COPIED = new Set(['sys_id', 'sys_created_on', 'sys_updated_on', 'sys_created_by', 'sys_updated_by', 'sys_update_name', 'api_name', 'sys_name', 'sys_package']);
 
 export function deploymentToolManifest(): ToolDefinition[] {
   return [
@@ -35,24 +40,25 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_artifact_clone',
-      description: 'Clone a platform artifact to a new name/scope. **[Scripting]**',
-      inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Source artifact table' }, sys_id: { type: 'string', description: 'Source artifact sys_id' }, new_name: { type: 'string', description: 'Name for the cloned artifact' }, target_scope: { type: 'string', description: 'Target application scope (optional)' } }, required: ['table', 'sys_id', 'new_name'] },
+      description: 'Copy one platform artifact under a new name. The copy is inactive unless active is true; related records, such as the roles of an access rule, are not copied. **[Scripting]**',
+      inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Source artifact table' }, sys_id: { type: 'string', description: 'Source artifact sys_id' }, new_name: { type: 'string', description: 'Name for the cloned artifact' }, target_scope: { type: 'string', description: 'Target application (optional): its sys_id, or global' }, active: { type: 'boolean', description: 'Make the copy active at once (default false)' } }, required: ['table', 'sys_id', 'new_name'] },
       gate: 'scripting',
       mutates: true,
     },
     {
       name: 'snow_deploy_deployment_validate',
-      description: 'Pre-validate an update set or app before deployment — check for conflicts and missing dependencies',
+      description: 'Read the state of an update set, or the version of an app, before a deployment. It reads the state only: conflicts and missing dependencies are not checked.',
       inputSchema: { type: 'object', properties: { update_set_sys_id: { type: 'string', description: 'Update set sys_id to validate' }, app_sys_id: { type: 'string', description: 'Scoped app sys_id (alternative to update set)' } }, required: [] },
       gate: 'none',
       mutates: false,
     },
     {
       name: 'snow_deploy_deployment_rollback',
-      description: 'Rollback a deployment by reverting an update set. **[Write]**',
+      description: notOverRestText('snow_deploy_deployment_rollback'),
       inputSchema: { type: 'object', properties: { update_set_sys_id: { type: 'string', description: 'Committed update set sys_id to rollback' }, reason: { type: 'string', description: 'Reason for rollback' } }, required: ['update_set_sys_id'] },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_deploy_deployment_history_index',
@@ -63,10 +69,11 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_solution_package_add',
-      description: 'Create a solution package from selected update sets for distribution. **[Write]**',
+      description: notOverRestText('snow_deploy_solution_package_add'),
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Package name' }, description: { type: 'string' }, update_sets: { type: 'array', items: { type: 'string' }, description: 'Array of update set sys_ids to include' } }, required: ['name', 'update_sets'] },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_deploy_background_script_exec',
@@ -77,6 +84,7 @@ export function deploymentToolManifest(): ToolDefinition[] {
       // Registered, and always refuses: no REST endpoint backs it. It stays registered so a
       // caller reaching for a server-side script finds it and is told the route that works.
       unsupported: true,
+      runsServerScript: true,
     },
     {
       name: 'snow_deploy_cmdb_data_import',
@@ -127,13 +135,26 @@ export async function dispatchDeploymentAction(
     case 'snow_deploy_artifact_clone': {
       requireScripting();
       if (!args.table || !args.sys_id || !args.new_name) throw new ServiceNowError('table, sys_id, and new_name are required', 'INVALID_REQUEST');
+      if (args.target_scope && !/^([0-9a-f]{32}|global)$/i.test(args.target_scope)) {
+        throw new ServiceNowError('target_scope must be the sys_id of the application, or global: a name would not be a reference. Nothing was sent.', 'INVALID_REQUEST');
+      }
+      if (args.active !== undefined && typeof args.active !== 'boolean') {
+        throw new ServiceNowError('active must be true or false. Nothing was sent.', 'INVALID_REQUEST');
+      }
       const source = await client.getRecord(args.table, args.sys_id);
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { sys_id: _sysId, sys_created_on: _created, sys_updated_on: _updated, sys_created_by: _createdBy, sys_updated_by: _updatedBy, ...cloneData } = source;
-      cloneData.name = args.new_name;
-      if (args.target_scope) cloneData.sys_scope = args.target_scope;
-      const result = await client.createRecord(args.table, cloneData);
-      return { action: 'cloned', source_sys_id: args.sys_id, new_name: args.new_name, ...result };
+      if (!plain(source.sys_id)) throw new ServiceNowError(`${args.sys_id} is not a ${args.table} record on this instance`, 'NOT_FOUND');
+      // ARC-09-C334: a reference is read as { link, value } and sent as its value.
+      const copy: Record<string, unknown> = {};
+      for (const [field, value] of Object.entries(source)) if (!NOT_COPIED.has(field) && plain(value) !== undefined) copy[field] = plain(value);
+      copy.name = args.new_name;
+      if ('active' in source) copy.active = args.active === true;
+      if (args.target_scope) copy.sys_scope = args.target_scope;
+      const result = await client.createRecord(args.table, copy);
+      const state = !('active' in source) ? 'The original shows no `active` field, so the copy is live at once.'
+        : plain(result.active) === 'false' ? 'The copy is inactive.' : plain(result.active) === 'true' ? 'The copy is active.'
+          : 'The answer does not show whether the copy is active: read it.';
+      return { action: 'cloned', source_sys_id: args.sys_id, new_name: args.new_name, ...result,
+        summary: `Copied to "${args.new_name}". ${state} Related records were not copied, such as the roles of an access rule or the actions of a UI policy.` };
     }
 
     case 'snow_deploy_deployment_validate': {
@@ -141,17 +162,16 @@ export async function dispatchDeploymentAction(
       if (args.update_set_sys_id) {
         const us = await client.getRecord('sys_update_set', args.update_set_sys_id);
         const changes = await client.queryRecords({ table: 'sys_update_xml', query: `update_set=${args.update_set_sys_id}`, limit: 500, fields: 'sys_id,name,type,action' });
-        return { update_set: us.name, state: us.state, total_changes: changes.count, rows_read: pageOf(changes), changes_summary: changes.records.slice(0, 20), validation: us.state === 'complete' ? 'READY' : 'NOT_COMPLETE' };
+        return { update_set: us.name, state: us.state, total_changes: changes.count, rows_read: pageOf(changes), changes_summary: changes.records.slice(0, 20),
+          summary: `The state is "${plain(us.state)}". Conflicts and missing dependencies were not checked: retrieve the set on the target instance and select Preview Update Set there.` };
       }
       const app = await client.getRecord('sys_app', args.app_sys_id);
-      return { app: app.name, version: app.version, scope: app.scope, validation: 'OK' };
+      return { app: app.name, version: app.version, scope: app.scope, summary: 'This is the record of the app. Conflicts and missing dependencies were not checked.' };
     }
 
     case 'snow_deploy_deployment_rollback': {
       requireWrite();
-      if (!args.update_set_sys_id) throw new ServiceNowError('update_set_sys_id is required', 'INVALID_REQUEST');
-      const us = await client.getRecord('sys_update_set', args.update_set_sys_id);
-      return { action: 'rollback_requested', update_set: us.name, state: us.state, note: 'Use ServiceNow Update Set rollback UI to confirm. Automated rollback requires admin background script.', reason: args.reason || '' };
+      throw notOverRest('snow_deploy_deployment_rollback');
     }
 
     case 'snow_deploy_deployment_history_index': {
@@ -163,8 +183,7 @@ export async function dispatchDeploymentAction(
 
     case 'snow_deploy_solution_package_add': {
       requireWrite();
-      if (!args.name || !args.update_sets?.length) throw new ServiceNowError('name and update_sets are required', 'INVALID_REQUEST');
-      return { action: 'package_created', name: args.name, update_set_count: args.update_sets.length, note: 'Solution packaging requires Store app or manual export of listed update sets.' };
+      throw notOverRest('snow_deploy_solution_package_add');
     }
 
     case 'snow_deploy_background_script_exec': {

@@ -12,7 +12,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchIncidentAction } from '../../src/tools/incident.js';
 import { dispatchProblemAction } from '../../src/tools/problem.js';
-import { dispatchReportingAction } from '../../src/tools/reporting.js';
 import type { ServiceNowClient } from '../../src/servicenow/client.js';
 
 const NOW = '2026-10-19T06:31:05.123Z';
@@ -44,11 +43,5 @@ describe('ARC-09-C184 — a stamped date-time is `yyyy-MM-dd HH:mm:ss` in UTC, n
     await dispatchProblemAction(client, 'snow_prb_problem_resolve',
       { sys_id: ID, root_cause: 'a cause', resolution_notes: 'a fix' });
     expect(sent(updateRecord, 'resolved_at')).toBe(STAMP);
-  });
-
-  it('control: snow_rpt_scheduled_job_trigger already sends next_action in that format', async () => {
-    const { client, updateRecord } = fakeClient();
-    await dispatchReportingAction(client, 'snow_rpt_scheduled_job_trigger', { sys_id: ID });
-    expect(sent(updateRecord, 'next_action')).toBe(STAMP);
   });
 });

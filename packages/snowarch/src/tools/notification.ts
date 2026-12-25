@@ -10,6 +10,8 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { word } from './states.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
+import { listOf, nothingSent, queueMail } from './recipients.js';
 
 /**
  * What became of a mail is its Type (`markdown/api-reference/rest-apis/email-api.md:225-231`). Its State only says
@@ -221,14 +223,14 @@ export function notificationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ntf_emergency_broadcast_send',
-      description: '[Write] Send emergency broadcast notification to users or groups',
+      description: '[Write] Queue an emergency e-mail for users and for the members of groups. It goes to every active one with an address; the answer names who is not reached.',
       inputSchema: {
         type: 'object',
         properties: {
           subject: { type: 'string', description: 'Broadcast subject' },
           body: { type: 'string', description: 'Message body' },
           recipients: { type: 'string', description: 'Comma-separated user/group sys_ids' },
-          channels: { type: 'string', description: 'Delivery channels: email,sms,push' },
+          channels: { type: 'string', description: 'Only "email", which is the default: this tool sends no sms and no push message' },
         },
         required: ['subject', 'body', 'recipients'],
       },
@@ -237,7 +239,7 @@ export function notificationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ntf_notification_schedule',
-      description: '[Write] Schedule a notification for future delivery',
+      description: notOverRestText('snow_ntf_notification_schedule'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -249,6 +251,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
   ];
 }
@@ -401,24 +404,13 @@ export async function dispatchNotificationAction(
       requireWrite();
       if (!args.subject || !args.body || !args.recipients)
         throw new ServiceNowError('subject, body, and recipients are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sys_email', {
-        type: 'send-ready',
-        subject: args.subject,
-        body_text: args.body,
-        recipients: args.recipients,
-        importance: 'high',
-      });
-      return { ...result, summary: `Sent emergency broadcast: "${args.subject}" to ${args.recipients}` };
+      const others = listOf(args.channels).filter((channel) => channel.toLowerCase() !== 'email');
+      if (others.length) throw nothingSent(`This tool can send e-mail only, not ${others.join(' or ')}.`);
+      return await queueMail(client, listOf(args.recipients), { type: 'send-ready', subject: args.subject, body_text: args.body, importance: 'high' });
     }
     case 'snow_ntf_notification_schedule': {
       requireWrite();
-      if (!args.notification_id || !args.schedule)
-        throw new ServiceNowError('notification_id and schedule are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sysevent_email_action', args.notification_id, {
-        schedule: args.schedule,
-        active: args.active !== false ? 'true' : 'false',
-      });
-      return { ...result, summary: `Scheduled notification ${args.notification_id} with schedule: ${args.schedule}` };
+      throw notOverRest('snow_ntf_notification_schedule');
     }
     default:
       return null;

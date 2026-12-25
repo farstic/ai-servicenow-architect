@@ -298,8 +298,9 @@ describe('(e) manifest, contract and catalogue agree', () => {
     for (const t of CONTRACT.tools) {
       // `unsupported` joined the list in ARC-05-S06: the rule file's "not a substitute"
       // sentence names the two script-execution stubs, and it named them from a literal
-      // until the contract could say which tools they are.
-      const allowed = ['alsoRequires', 'gate', 'mutates', 'name', 'sessionMutates', 'table', 'unsupported'];
+      // until the contract could say which tools they are. ARC-09-C335 added `runsServerScript`: more tools refuse
+      // now, and that sentence is about these two alone.
+      const allowed = ['alsoRequires', 'gate', 'mutates', 'name', 'runsServerScript', 'sessionMutates', 'table', 'unsupported'];
       expect(Object.keys(t).filter((k) => !allowed.includes(k)), t.name).toEqual([]);
       expect(Object.keys(t)).toContain('gate');
       expect(Object.keys(t)).toContain('mutates');

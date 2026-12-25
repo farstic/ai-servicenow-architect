@@ -10,6 +10,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
 import type { ToolDefinition } from './types.js';
+import { nothingSent } from './recipients.js';
 
 /** For a vulnerability list whose filter the instance cannot use: the two fields that the documentation names on this table. */
 const OWN_FILTER = 'Put a filter of your own in query: for the severity the documentation names the fields normalized_severity and source_severity.';
@@ -214,13 +215,13 @@ export function securityToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_sec_security_playbook_exec',
-      description: 'Execute a security response playbook against an incident. **[Write]**',
+      description: 'Record the execution of a security response playbook for an incident. Whether the playbook runs is not checked. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
           playbook_sys_id: { type: 'string', description: 'Playbook sys_id to execute' },
           incident_sys_id: { type: 'string', description: 'Security incident sys_id to run against' },
-          parameters: { type: 'object', description: 'Optional playbook input parameters' },
+          parameters: { type: 'object', description: 'Optional playbook input parameters; none may be named incident or playbook' },
         },
         required: ['playbook_sys_id', 'incident_sys_id'],
       },
@@ -427,8 +428,10 @@ export async function dispatchSecurityAction(
     case 'snow_sec_security_playbook_exec': {
       requireWrite();
       if (!args.playbook_sys_id || !args.incident_sys_id) throw new ServiceNowError('playbook_sys_id and incident_sys_id are required', 'INVALID_REQUEST');
+      const taken = ['playbook', 'incident'].find((name) => Object.hasOwn(args.parameters ?? {}, name));
+      if (taken) throw nothingSent(`parameters must not name ${taken}: the two records come from playbook_sys_id and incident_sys_id.`);
       const result = await client.createRecord('sn_si_playbook_execution', { playbook: args.playbook_sys_id, incident: args.incident_sys_id, ...(args.parameters || {}) });
-      return { action: 'executed', ...result };
+      return { ...result, action: 'recorded', summary: 'Recorded the playbook for the incident. It was not checked whether the playbook runs.' };
     }
     case 'snow_sec_security_dashboard_read': {
       const days = args.days || 30;

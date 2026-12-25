@@ -67,10 +67,15 @@ export interface ToolDefinition {
    * The tool is registered but no REST endpoint backs it: it always refuses with
    * `UNSUPPORTED_ON_THIS_INSTANCE`, naming the UI route that does work.
    *
-   * Declared rather than inferred because a caller reaching for a server-side script FINDS these
-   * two and assumes they work — that is why they stay registered instead of being removed. The
-   * generated rule file names them in its "not a substitute" line, and before this field it had to
-   * name them from a literal, which is a claim about the server kept outside the contract.
+   * Declared rather than inferred because a caller reaching for such a tool FINDS it and assumes
+   * that it works — that is why they stay registered instead of being removed.
    */
   unsupported?: boolean;
+
+  /**
+   * ARC-09-C335: of the tools that always refuse, the two that were to run a script on the server. The
+   * generated rule file names them in its "not a substitute" line, and before there was a field for it,
+   * it had to name them from a literal, which is a claim about the server kept outside the contract.
+   */
+  runsServerScript?: boolean;
 }

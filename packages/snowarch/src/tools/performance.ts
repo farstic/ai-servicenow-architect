@@ -177,7 +177,7 @@ export function performanceToolManifest(): ToolDefinition[] {
     {
       name: 'snow_perf_dashboard_add',
       description:
-        'Create a new Performance Analytics dashboard (requires WRITE_ENABLED=true)',
+        'Create a new Performance Analytics dashboard (requires WRITE_ENABLED=true). Only its owner and dashboard administrators see it until it is shared.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -185,7 +185,7 @@ export function performanceToolManifest(): ToolDefinition[] {
           description: { type: 'string', description: 'Brief description of the dashboard' },
           roles: {
             type: 'string',
-            description: 'Comma-separated roles that can view this dashboard (leave blank for all)',
+            description: 'Comma-separated roles. They only restrict who may see a dashboard that is shared, and share it with nobody.',
           },
           active: { type: 'boolean', description: 'Activate the dashboard immediately (default: true)' },
         },
@@ -473,7 +473,8 @@ export async function dispatchPerformanceAction(
       if (args.description) data.description = args.description;
       if (args.roles) data.roles = args.roles;
       const result = await client.createRecord('pa_dashboards', data);
-      return { ...result, summary: `Created dashboard "${args.name}"` };
+      // `markdown/now-intelligence/performance-analytics/troubleshoot-dashboard-permissions.md`: without a permission, with roles or not, only the owner.
+      return { ...result, summary: `Created dashboard "${args.name}". Only its owner and dashboard administrators see it until it is shared${args.roles ? '; the roles only restrict that further' : ''}.` };
     }
     case 'snow_perf_dashboard_modify': {
       requireWrite();

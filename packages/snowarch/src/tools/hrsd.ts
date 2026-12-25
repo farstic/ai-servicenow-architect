@@ -9,6 +9,15 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
+import { plain } from './atf-author.js';
+
+/** ARC-09-C335: what not every instance has a column for stands in the description of the case, a line each. */
+const caseNotes = (notes: Record<string, unknown>) => {
+  const description = Object.entries(notes).filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join('\n');
+  return description ? { description } : {};
+};
+const oneCase = (stored: Record<string, unknown>): string =>
+  `Created one HR case${plain(stored.number) ? `, ${plain(stored.number)}` : ''}. No tasks were created and nobody was assigned by this tool.`;
 
 export function hrsdToolManifest(): ToolDefinition[] {
   return [
@@ -191,16 +200,16 @@ export function hrsdToolManifest(): ToolDefinition[] {
     // ─── Onboarding / Offboarding ─────────────────────────────────────
     {
       name: 'snow_hr_onboarding_case_add',
-      description: 'Create an employee onboarding case with all standard tasks. **[Write]**',
+      description: 'Create one HR case for an onboarding. No tasks are created: a lifecycle event case, with its activities, is made on the instance. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
           employee_sys_id: { type: 'string', description: 'New employee user sys_id' },
           start_date: { type: 'string', description: 'Start date (ISO 8601)' },
           department: { type: 'string', description: 'Department name or sys_id' },
-          manager: { type: 'string', description: 'Manager user sys_id' },
+          manager: { type: 'string', description: 'Manager user sys_id, for the description of the case; the manager is not made the assignee' },
           location: { type: 'string', description: 'Office location' },
-          job_title: { type: 'string', description: 'Job title' },
+          job_title: { type: 'string', description: 'Job title, for the description of the case' },
         },
         required: ['employee_sys_id', 'start_date'],
       },
@@ -209,14 +218,14 @@ export function hrsdToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_hr_offboarding_case_add',
-      description: 'Create an employee offboarding case with exit tasks. **[Write]**',
+      description: 'Create one HR case for an offboarding. No tasks are created: a lifecycle event case, with its activities, is made on the instance. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
           employee_sys_id: { type: 'string', description: 'Departing employee user sys_id' },
           last_day: { type: 'string', description: 'Last working day (ISO 8601)' },
-          reason: { type: 'string', description: 'Offboarding reason (resignation, termination, retirement)' },
-          manager: { type: 'string', description: 'Manager user sys_id' },
+          reason: { type: 'string', description: 'Offboarding reason (resignation, termination, retirement), for the description of the case' },
+          manager: { type: 'string', description: 'Manager user sys_id, for the description of the case; the manager is not made the assignee' },
         },
         required: ['employee_sys_id', 'last_day'],
       },
@@ -371,11 +380,10 @@ export async function dispatchHrsdAction(
         hr_service: 'Onboarding',
         subject_person: args.employee_sys_id,
         ...(args.department ? { department: args.department } : {}),
-        ...(args.manager ? { assigned_to: args.manager } : {}),
         ...(args.location ? { location: args.location } : {}),
-        ...(args.job_title ? { u_job_title: args.job_title } : {}),
+        ...caseNotes({ 'Job title': args.job_title, Manager: args.manager }),
       });
-      return { action: 'created', type: 'onboarding', ...result };
+      return { action: 'created', type: 'onboarding', ...result, summary: oneCase(result) };
     }
     case 'snow_hr_offboarding_case_add': {
       requireWrite();
@@ -384,10 +392,9 @@ export async function dispatchHrsdAction(
         short_description: `Employee Offboarding - ${args.last_day}`,
         hr_service: 'Offboarding',
         subject_person: args.employee_sys_id,
-        ...(args.reason ? { u_offboarding_reason: args.reason } : {}),
-        ...(args.manager ? { assigned_to: args.manager } : {}),
+        ...caseNotes({ Reason: args.reason, Manager: args.manager }),
       });
-      return { action: 'created', type: 'offboarding', ...result };
+      return { action: 'created', type: 'offboarding', ...result, summary: oneCase(result) };
     }
     case 'snow_hr_hr_lifecycle_events_read': {
       if (!args.employee_sys_id) throw new ServiceNowError('employee_sys_id is required', 'INVALID_REQUEST');

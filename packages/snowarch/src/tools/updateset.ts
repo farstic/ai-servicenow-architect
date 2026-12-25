@@ -18,6 +18,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
+import { plain } from './atf-author.js';
 import { cliSpelling } from '../cli/tty.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 
@@ -50,14 +51,13 @@ export function updateSetToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_us_update_set_add',
-      description: 'Create a new Update Set and optionally switch to it. **[Scripting]**',
+      description: 'Create a new Update Set, in progress. It does not become the default set unless switch_to is true. **[Scripting]**',
       inputSchema: {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'Update Set name' },
           description: { type: 'string', description: 'Purpose or description' },
-          release: { type: 'string', description: 'Target release label' },
-          switch_to: { type: 'boolean', description: 'Switch to this Update Set after creation (default true)' },
+          switch_to: { type: 'boolean', description: 'Make it the default set of its scope, for every user (default false). API writes do not follow the default: snow_us_capture_target_set moves them.' },
         },
         required: ['name'],
       },
@@ -81,7 +81,7 @@ export function updateSetToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_us_update_set_complete',
-      description: 'Mark an Update Set as complete (ready for migration). **[Scripting]**',
+      description: 'Mark an Update Set as complete (ready for migration). It exports nothing, and a complete set must not be reopened. **[Scripting]**',
       inputSchema: {
         type: 'object',
         properties: {
@@ -109,7 +109,7 @@ export function updateSetToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_us_update_set_export',
-      description: 'Get the XML export payload for an Update Set (as used in migration). **[Scripting]**',
+      description: 'List what an update set holds: name, type and action of each change. It makes no file: for one, open the set and select Export to XML.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -160,6 +160,58 @@ export function updateSetToolManifest(): ToolDefinition[] {
   ];
 }
 
+/**
+ * ARC-09-C334: the new set becomes the default of its scope. The platform takes that away from the set that had it, for
+ * every user (`default-update-sets.md`), so the old one is read first and named in the answer.
+ */
+async function makeDefault(client: ServiceNowClient, name: string, sysId: string, scope: string | undefined): Promise<Record<string, unknown>> {
+  try {
+    const before = scope ? (await client.queryRecords({ table: 'sys_update_set',
+      query: `is_default=true^application=${scope}^sys_id!=${sysId}`, limit: 1, fields: 'sys_id,name' })).records[0] : undefined;
+    const stored = await client.updateRecord('sys_update_set', sysId, { is_default: true });
+    const isDefault = plain(stored.is_default) === 'true';
+    const was = !scope ? 'Which set was the default before is not known: the answer did not show the scope.'
+      : before ? `Before it was "${plain(before.name)}" (${plain(before.sys_id)}).` : 'No other set was the default of this scope.';
+    return {
+      action: isDefault ? 'created_and_switched' : 'created', is_default: stored.is_default,
+      previous_default: before ? { sys_id: plain(before.sys_id), name: plain(before.name) } : null,
+      summary: isDefault
+        ? `Update set "${name}" is now the default update set of its scope for every user. ${was} API writes do not follow the default: snow_us_capture_target_set points them at a set.`
+        : `Created update set "${name}", but it did not become the default: the instance did not keep is_default.`,
+    };
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
+    throw new ServiceNowError(`Update set "${name}" (${sysId}) was created, but it is not the default: ${why}. Do not add it again; snow_us_update_set_switch makes it the default.`,
+      e instanceof ServiceNowError ? e.code : 'UPDATE_FAILED', e instanceof ServiceNowError ? e.details : undefined);
+  }
+}
+
+/**
+ * ARC-09-C335 — closes an update set: the one thing that the three tools for it do. Two of them were named "publish" and "commit" and
+ * said so. A complete set is not reopened, and it tracks nothing more (`markdown/application-development/system-update-sets/t_CompleteUpdateSets.md`),
+ * so whoever captures into it has to be told. The preference is read before the write; afterwards the instance may have changed it.
+ */
+export async function completeUpdateSet(client: ServiceNowClient, sysId: string) {
+  let target: string | undefined; let unread = false;
+  try {
+    const own = { table: 'sys_user_preference', query: 'user=javascript:gs.getUserID()^name=sys_update_set', limit: 1, fields: 'sys_id,value' };
+    target = plain((await client.queryRecords(own)).records[0]?.value);
+  } catch (e) {
+    if (e instanceof ServiceNowError && e.code === 'AUTHENTICATION_FAILED') throw e;
+    unread = true;
+  }
+  const result = await client.updateRecord('sys_update_set', sysId, { state: 'complete' });
+  const set = `update set "${plain(result.name) ?? sysId}"`; const state = plain(result.state);
+  if (state !== undefined && state !== 'complete') {
+    return { ...result, action: 'unchanged', summary: `U${set.slice(1)} is not complete: the instance shows the state "${state}".` };
+  }
+  const captured = target?.toLowerCase() === sysId.toLowerCase()
+    ? ' WARNING: the API writes of this account are captured in this set. Point capture at another one with snow_us_capture_target_set before the next configuration write, which would not be tracked.'
+    : unread ? ' It could not be read whether the API writes of this account are captured in this set: ask snow_us_current_update_set_read before the next configuration write.' : '';
+  return { ...result, action: 'completed', summary: `Marked ${set} complete. Nothing was exported: for a file, open the set and select Export to XML. Do not reopen it; `
+    + `a further change needs another set.${captured}` };
+}
+
 export async function dispatchUpdateSetAction(
   client: ServiceNowClient,
   name: string,
@@ -202,7 +254,7 @@ export async function dispatchUpdateSetAction(
         table: 'sys_update_set',
         query: 'state=in progress',
         limit: 5,
-        fields: 'sys_id,name,description,state,is_default,release,sys_updated_on,sys_updated_by',
+        fields: 'sys_id,name,description,state,is_default,sys_updated_on,sys_updated_by',
       });
       return {
         session_update_set: sessionSet,
@@ -219,7 +271,7 @@ export async function dispatchUpdateSetAction(
         query: inEveryPart(args.query, args.state ? `state=${args.state}` : ''),
         asked: args.query,
         limit: args.limit || 25,
-        fields: 'sys_id,name,state,description,release,sys_updated_on,sys_updated_by',
+        fields: 'sys_id,name,state,description,sys_updated_on,sys_updated_by',
       });
       return listAnswer(resp, 'update_sets');
     }
@@ -227,16 +279,19 @@ export async function dispatchUpdateSetAction(
     case 'snow_us_update_set_add': {
       requireScripting();
       if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
+      if (args.switch_to !== undefined && typeof args.switch_to !== 'boolean') {
+        throw new ServiceNowError('switch_to must be true or false. Nothing was sent.', 'INVALID_REQUEST');
+      }
       const payload: Record<string, any> = { name: args.name, state: 'in progress' };
       if (args.description) payload.description = args.description;
-      if (args.release) payload.release = args.release;
       const result = await client.createRecord('sys_update_set', payload);
-      const newId = String((result as any).sys_id || (result as any).result?.sys_id || '');
-      if (newId && args.switch_to !== false) {
-        await client.updateRecord('sys_update_set', newId, { is_default: true });
-        return { action: 'created_and_switched', name: args.name, sys_id: newId, ...result };
+      const newId = plain(result.sys_id) ?? '';
+      const next = 'snow_us_capture_target_set { update_set_sys_id }';
+      if (!args.switch_to || !newId) {
+        return { action: 'created', name: args.name, sys_id: newId, ...result, next,
+          summary: `Created update set "${args.name}". The default update set is unchanged, and API writes go into this set only after snow_us_capture_target_set.` };
       }
-      return { action: 'created', name: args.name, sys_id: newId, ...result };
+      return { name: args.name, sys_id: newId, ...result, next, ...await makeDefault(client, args.name, newId, plain(result.application)) };
     }
 
     case 'snow_us_update_set_switch': {
@@ -249,8 +304,7 @@ export async function dispatchUpdateSetAction(
     case 'snow_us_update_set_complete': {
       requireScripting();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sys_update_set', args.sys_id, { state: 'complete' });
-      return { action: 'completed', sys_id: args.sys_id, ...result };
+      return await completeUpdateSet(client, String(args.sys_id));
     }
 
     case 'snow_us_update_set_preview': {
@@ -290,7 +344,7 @@ export async function dispatchUpdateSetAction(
         update_set_name: (updateSet as any).name,
         sys_id: args.sys_id,
         change_count: xmlRecords.count,
-        note: 'Use the ServiceNow Update Set XML Export UI (/sys_update_set.do) to download the actual XML file for import into another instance.',
+        note: 'This lists what the set holds. For a file, open the set and select Export to XML.',
       });
     }
 

@@ -11,6 +11,7 @@ import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { tableChain } from './discovery.js';
 import { NOTHING_READ, choiceByLabel, filterByLabel, word } from './states.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 export function integrationToolManifest(): ToolDefinition[] {
   return [
@@ -107,7 +108,7 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_transform_map_exec',
-      description: 'Execute a Transform Map on an Import Set to load data (requires WRITE_ENABLED=true)',
+      description: notOverRestText('snow_intg_transform_map_exec'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -118,6 +119,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_intg_transform_field_maps_index',
@@ -389,19 +391,7 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_transform_map_exec': {
       requireWrite();
-      if (!args.transform_map_sys_id || !args.import_set_sys_id) {
-        throw new ServiceNowError('transform_map_sys_id and import_set_sys_id are required', 'INVALID_REQUEST');
-      }
-      // Trigger transform via Scripted REST — create a sys_import_set_run record
-      const data = {
-        import_set: args.import_set_sys_id,
-        transform_map: args.transform_map_sys_id,
-      };
-      const result = await client.createRecord('sys_import_set_run', data);
-      return {
-        ...result,
-        summary: `Triggered Transform Map ${args.transform_map_sys_id} on Import Set ${args.import_set_sys_id}`,
-      };
+      throw notOverRest('snow_intg_transform_map_exec');
     }
     case 'snow_intg_transform_field_maps_index': {
       if (!args.transform_map_sys_id) throw new ServiceNowError('transform_map_sys_id is required', 'INVALID_REQUEST');
