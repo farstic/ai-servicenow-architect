@@ -8,9 +8,9 @@
 import { aggregateAsked, inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
-import { oneByName } from './one-record.js';
+import { oneByName, onlySysId, SYS_ID } from './one-record.js';
 import { columnName, inQuery } from '../utils/query-value.js';
-import { firstColumn, fromEach, type Source } from './other-tables.js';
+import { firstColumn, fromEach, type Source, inOneOf } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -252,7 +252,7 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_report_modify',
-      description: 'Update an existing saved report definition (requires WRITE_ENABLED=true)',
+      description: 'Update a report of the Core UI (sys_report). A visualization of the Platform Analytics experience is not changed here (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -340,7 +340,12 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_report_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      return await oneByName(client, args.sys_id_or_name, { table: 'sys_report', what: 'report', by: ['title', 'name'], apart: ['table', 'sys_updated_on'] });
+      if (SYS_ID.test(String(args.sys_id_or_name).trim())) {
+        const { table, record } = await inOneOf(client, ['par_visualization', 'sys_report'], String(args.sys_id_or_name).trim());
+        return { record_table: table, ...record };
+      }
+      return { record_table: 'sys_report', ...await oneByName(client, args.sys_id_or_name, { table: 'sys_report', what: 'report of the Core UI', by: ['title'], apart: ['table', 'sys_updated_on'] },
+        'Nothing was opened. One of the Platform Analytics experience is read by its sys_id: snow_rpt_reports_index lists both.') };
     }
     case 'snow_rpt_aggregate_query_exec': {
       if (!args.table || !args.group_by) throw new ServiceNowError('table and group_by are required', 'INVALID_REQUEST');
@@ -467,7 +472,7 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_job_run_history_index': {
       const parts: string[] = [];
-      if (args.job_sys_id) parts.push(`sysauto=${inQuery(args.job_sys_id)}`);
+      if (args.job_sys_id) parts.push(`sysauto=${onlySysId(args.job_sys_id, 'job_sys_id')}`);
       if (args.status) parts.push(`status=${inQuery(args.status)}`);
       const resp = await client.queryRecords({
         table: 'sysauto_trigger_log',
@@ -480,6 +485,7 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_scheduled_report_add': {
       requireWrite();
+      if (args.report_id) onlySysId(args.report_id, 'report_id', 'Nothing was sent.');
       if (!args.report_id || !args.frequency || !args.recipients)
         throw new ServiceNowError('report_id, frequency, and recipients are required', 'INVALID_REQUEST');
       const result = await client.createRecord('sys_report_schedule', {

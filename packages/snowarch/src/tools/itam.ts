@@ -15,9 +15,9 @@ import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
 import { listAnswer } from '../utils/list-page.js';
 import { numberOf, shownOf, textOf } from '../utils/record-values.js';
-import { SYS_ID, nameOrNone, oneByName } from './one-record.js';
+import { nameOrNone, idByName, onlySysId } from './one-record.js';
 import { LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
-import { NOTHING_READ, choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
+import { NOTHING_READ, choiceByLabel, classLine, filterByLabel, tellState, withOwnColumns } from './states.js';
 import { inQuery } from '../utils/query-value.js';
 import { linkedTo, pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
@@ -148,7 +148,7 @@ export function itamToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          asset_sys_id: { type: 'string', description: 'Filter by linked asset' },
+          asset_sys_id: { type: 'string', description: 'Only the contracts that cover one asset: its sys_id or asset tag' },
           active: { type: 'boolean', description: 'Filter to active contracts (default true)' },
           limit: { type: 'number', description: 'Max records (default 25)' },
         },
@@ -287,7 +287,7 @@ export async function dispatchItamAction(
       const own: string[] = [];
       if (args.state) own.push(await filterByLabel(client, table, 'install_status', args.state));
       if (args.assigned_to) own.push(refersTo('assigned_to', args.assigned_to, USER));
-      if (args.location) own.push(SYS_ID.test(args.location) ? `location=${inQuery(args.location)}` : `locationLIKE${inQuery(args.location)}`);
+      if (args.location) own.push(refersTo('location', args.location, LOCATION));
       const resp = await client.queryRecords({
         table,
         query: inEveryPart(args.query, own),
@@ -296,17 +296,20 @@ export async function dispatchItamAction(
         fields: 'sys_id,display_name,asset_tag,serial_number,install_status,assigned_to,location,cost,purchase_date,sys_updated_on',
       });
       await nameOrNone(client, resp, args.assigned_to, USER);
+      await nameOrNone(client, resp, args.location, LOCATION);
       return listAnswer(resp, 'assets');
     }
 
     case 'snow_itam_asset_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.getRecord('alm_asset', args.sys_id);
-      return result;
+      return await withOwnColumns(client, 'alm_asset', await client.getRecord('alm_asset', args.sys_id));
     }
 
     case 'snow_itam_asset_add': {
       requireWrite();
+      if (args.model) onlySysId(args.model, 'model', 'Nothing was sent.');
+      if (args.model_category) onlySysId(args.model_category, 'model_category', 'Nothing was sent.');
+      if (args.cost_center) onlySysId(args.cost_center, 'cost_center', 'Nothing was sent.');
       if (!args.display_name) throw new ServiceNowError('display_name is required', 'INVALID_REQUEST');
       const payload: Record<string, any> = { display_name: args.display_name };
       const fields = ['asset_tag', 'model_category', 'model', 'serial_number', 'assigned_to', 'location', 'cost', 'cost_center', 'purchase_date'];
@@ -362,7 +365,7 @@ export async function dispatchItamAction(
       if (args.asset_sys_id) {
         const way = `Leave asset_sys_id out for all contracts. ${NOTHING_READ}`;
         const [asset, contract] = await pointsTo(client, 'clm_m2m_contract_asset', ['alm_asset', 'ast_contract'], way) as [string, string];
-        const ids = await linkedTo(client, 'clm_m2m_contract_asset', [asset, contract], String(args.asset_sys_id), `the asset ${args.asset_sys_id}`, way);
+        const ids = await linkedTo(client, 'clm_m2m_contract_asset', [asset, contract], await idByName(client, args.asset_sys_id, { table: 'alm_asset', what: 'asset', by: ['asset_tag'], apart: ['display_name', 'serial_number'] }, NOTHING_READ), `the asset ${args.asset_sys_id}`, way);
         if (ids.length === 0) return { contracts: [], count: 0, total: 0, summary: `No contract covers the asset ${args.asset_sys_id}: clm_m2m_contract_asset has no row for it.` };
         own.push(`sys_idIN${ids.join(',')}`);
       }
@@ -381,7 +384,7 @@ export async function dispatchItamAction(
         throw new ServiceNowError('asset_id and new_stage are required', 'INVALID_REQUEST');
       let sysId = args.asset_id;
       if (!/^[0-9a-f]{32}$/i.test(args.asset_id)) {
-        sysId = textOf((await oneByName(client, args.asset_id, { table: 'alm_asset', what: 'asset', by: ['asset_tag'], apart: ['display_name', 'serial_number'] }, 'Nothing was written.', 'sys_id,asset_tag')).sys_id);
+        sysId = await idByName(client, args.asset_id, { table: 'alm_asset', what: 'asset', by: ['asset_tag'], apart: ['display_name', 'serial_number'] }, 'Nothing was written.');
       }
       const tables = await assetTables(client, sysId);
       const stage = await choiceByLabel(client, tables, 'install_status', args.new_stage,

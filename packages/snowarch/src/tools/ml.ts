@@ -10,6 +10,7 @@
  *
  * ServiceNow tables: ml_solution, ml_solution_version, sys_cs_conversation
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -327,7 +328,7 @@ export async function dispatchMlAction(
       if (!args.model_sys_id) throw new ServiceNowError('model_sys_id is required', 'INVALID_REQUEST');
       const days = args.days || 90;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const runs = await client.queryRecords({ table: 'ml_solution_version', query: `solution=${inQuery(args.model_sys_id)}^sys_created_on>=${since}`, limit: 50, fields: 'sys_id,version,accuracy,training_status,sys_created_on' });
+      const runs = await client.queryRecords({ table: 'ml_solution_version', query: `solution=${onlySysId(args.model_sys_id, 'model_sys_id')}^sys_created_on>=${since}`, limit: 50, fields: 'sys_id,version,accuracy,training_status,sys_created_on' });
       return listAnswer(runs, 'training_runs', { model_sys_id: args.model_sys_id, period_days: days });
     }
 
@@ -335,7 +336,7 @@ export async function dispatchMlAction(
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
-      if (args.topic_sys_id) query += `^topic=${inQuery(args.topic_sys_id)}`;
+      if (args.topic_sys_id) query += `^topic=${onlySysId(args.topic_sys_id, 'topic_sys_id')}`;
       const conversations = await client.queryRecords({ table: 'sys_cs_conversation', query, orderBy: '-sys_created_on', limit: 500,
         fields: 'state,topic,sys_created_on' });
       const scanned = conversations.count;
@@ -397,7 +398,7 @@ export async function dispatchMlAction(
       // first word was a field "(short_description", which an instance leaves out, and the last one was looked for with its bracket.
       const query = [
         'stateIN6,7',
-        ...(args.incident_sys_id ? [`sys_id!=${inQuery(args.incident_sys_id)}`] : []),
+        ...(args.incident_sys_id ? [`sys_id!=${onlySysId(args.incident_sys_id, 'incident_sys_id')}`] : []),
         topKeywords.map((kw: string) => `short_descriptionLIKE${inQuery(kw)}`).join('^OR'),
       ].join('^');
 

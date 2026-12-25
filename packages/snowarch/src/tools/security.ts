@@ -6,11 +6,11 @@
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { SYS_ID, oneByName, oneByNumber } from './one-record.js';
+import { SYS_ID, oneByName, oneByNumber, onlySysId, idByName, idByNumber } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
-import { GROUP, SYS_ID_ONLY, USER, withSysIds, type References } from './references.js';
+import { GROUP, SYS_ID_ONLY, USER, withSysIds, type References, CI } from './references.js';
 import { inQuery } from '../utils/query-value.js';
 import { linkedTo, pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
@@ -50,7 +50,7 @@ export function securityToolManifest(): ToolDefinition[] {
           subcategory: { type: 'string', description: 'Incident subcategory' },
           severity: { type: 'number', description: '1=High, 2=Medium, 3=Low' },
           description: { type: 'string', description: 'Detailed description of the security incident' },
-          affected_cis: { type: 'array', items: { type: 'string' }, description: 'List of affected CI sys_ids' },
+          affected_cis: { type: 'array', items: { type: 'string' }, description: 'The affected CIs: sys_ids or exact names' },
           assignment_group: { type: 'string', description: 'Assignment group (SOC team): name or sys_id' },
         },
         required: ['short_description', 'category'],
@@ -112,7 +112,7 @@ export function securityToolManifest(): ToolDefinition[] {
         properties: {
           state: { type: 'string', description: 'Filter by state: the number that the instance stores for it' },
           severity: { type: 'string', description: 'Filter by severity: the number that the instance stores for it' },
-          ci_sysid: { type: 'string', description: 'Filter by affected CI sys_id' },
+          ci_sysid: { type: 'string', description: 'The affected CI: sys_id or exact name' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
           query: { type: 'string', description: 'Additional encoded query string' },
         },
@@ -182,7 +182,7 @@ export function securityToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          risk_sysid: { type: 'string', description: 'Filter controls by related risk sys_id' },
+          risk_sysid: { type: 'string', description: 'Only the controls of one risk: its sys_id or number' },
           state: { type: 'string', description: 'Where the control stands: Draft, Attest, Review, Monitor, Retired, or the number that is stored' },
           status: { type: 'string', description: 'What the control was found to be: Compliant, Non-compliant, Not applicable, or the value that is stored' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
@@ -360,6 +360,11 @@ export async function dispatchSecurityAction(
       requireWrite();
       if (!args.short_description || !args.category) throw new ServiceNowError('short_description and category are required', 'INVALID_REQUEST');
       const { data, said } = await withSysIds(client, args, REFERENCES);
+      if (Array.isArray(args.affected_cis)) {
+        const cis: string[] = [];
+        for (const ci of args.affected_cis) cis.push(await idByName(client, ci, CI, 'Nothing was written.'));
+        data.affected_cis = cis.join(',');
+      }
       const result = await client.createRecord('sn_si_incident', data);
       return { ...result, ...said, summary: `Created security incident ${result.number || result.sys_id}` };
     }
@@ -386,7 +391,8 @@ export async function dispatchSecurityAction(
       const fields = ['state', 'severity'].filter((field) => args[field]);
       const parts = fields.map((field) => choiceFilter(field, args[field]));
       const table = args.ci_sysid ? ITEMS : LIBRARY;
-      if (args.ci_sysid) parts.push(`cmdb_ci=${inQuery(args.ci_sysid)}`, 'active=true');
+      const ci = args.ci_sysid ? await idByName(client, args.ci_sysid, CI, NOTHING_READ) : undefined;
+      if (ci) parts.push(`cmdb_ci=${ci}`, 'active=true');
       const query = inEveryPart(args.query, parts);
       for (const field of args.ci_sysid ? ['cmdb_ci', ...fields] : fields) await client.checkField(table, field, OWN_FILTER);
       const resp = await client.queryRecords({ table, query, asked: args.query, limit: args.limit ?? 25 });
@@ -425,7 +431,7 @@ export async function dispatchSecurityAction(
         // `markdown/governance-risk-compliance/grc-risk-management-workspace/r_TableInsWRisk.md:117-121`
         const way = `Leave risk_sysid out for all controls. ${NOTHING_READ}`;
         const [risk, control] = await pointsTo(client, 'sn_risk_m2m_risk_control', ['sn_risk_risk', 'sn_compliance_control'], way) as [string, string];
-        const ids = await linkedTo(client, 'sn_risk_m2m_risk_control', [risk, control], String(args.risk_sysid), `the risk ${args.risk_sysid}`, way);
+        const ids = await linkedTo(client, 'sn_risk_m2m_risk_control', [risk, control], await idByNumber(client, 'sn_risk_risk', 'risk', args.risk_sysid, NOTHING_READ), `the risk ${args.risk_sysid}`, way);
         if (ids.length === 0) return { records: [], count: 0, total: 0, summary: `No control is linked to the risk ${args.risk_sysid}: sn_risk_m2m_risk_control has no row for it.` };
         parts.push(`sys_idIN${ids.join(',')}`);
       }
@@ -479,7 +485,9 @@ export async function dispatchSecurityAction(
     case 'snow_sec_vulnerabilities_scan': {
       requireWrite();
       if (!args.ci_sys_ids?.length && !args.group) throw new ServiceNowError('ci_sys_ids or group is required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sn_vul_scan_request', { ci_list: args.ci_sys_ids?.join(',') || '', group: args.group || '', scan_type: args.scan_type || 'full' });
+      const cis: string[] = [];
+      for (const ci of args.ci_sys_ids ?? []) cis.push(await idByName(client, ci, CI, 'Nothing was written.'));
+      const result = await client.createRecord('sn_vul_scan_request', { ci_list: cis.join(','), group: args.group || '', scan_type: args.scan_type || 'full' });
       return { action: 'scan_requested', ...result };
     }
     case 'snow_sec_grc_risk_add': {
@@ -496,7 +504,7 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_compliance_assessment_read': {
       if (!args.policy_sys_id && !args.control_sys_id) throw new ServiceNowError('policy_sys_id or control_sys_id is required', 'INVALID_REQUEST');
-      const query = args.policy_sys_id ? `policy=${inQuery(args.policy_sys_id)}` : `control=${inQuery(args.control_sys_id)}`;
+      const query = args.policy_sys_id ? `policy=${onlySysId(args.policy_sys_id, 'policy_sys_id')}` : `control=${onlySysId(args.control_sys_id, 'control_sys_id')}`;
       return await client.queryRecords({ table: 'sn_compliance_assessment', query, limit: 50 });
     }
     case 'snow_sec_audit_results_index': {

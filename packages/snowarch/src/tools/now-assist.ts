@@ -13,6 +13,7 @@
  *   - Virtual Agent:      GET  /api/sn_cs/topic               (streaming in latest release)
  *   - MS Copilot 365:     GET  /api/sn_assist/copilot/topics   
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist } from '../utils/permissions.js';
@@ -95,7 +96,7 @@ export function nowAssistToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_na_virtual_agent_topics_read',
-      description: 'List Virtual Agent topics available in the instance (latest release: streaming VA API)',
+      description: 'List Virtual Agent topics: as they were designed (sys_cb_topic), and beside them the copies that are live (sys_cs_topic). record_table says which of the two each is',
       inputSchema: {
         type: 'object',
         properties: {
@@ -199,6 +200,7 @@ export async function dispatchNowAssistAction(
       return { query: args.query, ...result };
     }
     case 'snow_na_summary_generate': {
+      if (args.sys_id) onlySysId(args.sys_id, 'sys_id', 'Nothing was sent.');
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       // Now Assist Skill: POST /api/sn_assist/skill/invoke
       const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
@@ -208,6 +210,7 @@ export async function dispatchNowAssistAction(
       return { table: args.table, sys_id: args.sys_id, summary: result?.output?.summary || result };
     }
     case 'snow_na_resolution_suggest': {
+      if (args.incident_sys_id) onlySysId(args.incident_sys_id, 'incident_sys_id', 'Nothing was sent.');
       if (!args.incident_sys_id) throw new ServiceNowError('incident_sys_id is required', 'INVALID_REQUEST');
       const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
         skill: 'resolution_suggestion',
@@ -235,6 +238,7 @@ export async function dispatchNowAssistAction(
       return await topics(client, args, args.limit || 20);
     }
     case 'snow_na_agentic_playbook_trigger': {
+      if (args.playbook_sys_id) onlySysId(args.playbook_sys_id, 'playbook_sys_id', 'Nothing was sent.');
       if (!args.playbook_sys_id) throw new ServiceNowError('playbook_sys_id is required', 'INVALID_REQUEST');
       // Agentic Playbooks API
       const result = await client.callNowAssist('/api/sn_assist/playbook/trigger', {
@@ -249,6 +253,7 @@ export async function dispatchNowAssistAction(
       return { topics: result, note: 'Microsoft Copilot 365 integration (Custom Engine Agent) is a latest release feature' };
     }
     case 'snow_na_work_notes_generate': {
+      if (args.sys_id) onlySysId(args.sys_id, 'sys_id', 'Nothing was sent.');
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
         skill: 'work_notes_draft',

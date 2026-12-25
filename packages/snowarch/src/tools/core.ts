@@ -4,6 +4,7 @@
  * Core platform tools – the original 15 tools migrated from tools/index.ts.
  * These are always available (Tier 0).
  */
+import { NOTHING_READ, withOwnColumns } from './states.js';
 import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { DEFAULT_MAX_RECORDS, MAX_PAGE } from '../servicenow/client.js';
@@ -31,7 +32,7 @@ import { tableColumns } from './discovery.js';
 import { pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
-import { oneByName } from './one-record.js';
+import { oneByName, idByName } from './one-record.js';
 import { CI, GROUP, RELATIONSHIP_TYPE, USER, withSysIds } from './references.js';
 
 /**
@@ -293,11 +294,11 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_service_mapping_summary_read',
-      description: 'The CIs that make up a service (svc_ci_assoc), and beside them the direct relationships of the service record',
+      description: 'The CIs that make up a mapped application service (svc_ci_assoc), and beside them the direct relationships of the service record',
       inputSchema: {
         type: 'object',
         properties: {
-          service_sys_id: { type: 'string', description: 'System ID of the business service' },
+          service_sys_id: { type: 'string', description: 'System ID of the application service' },
         },
         required: ['service_sys_id'],
       },
@@ -591,12 +592,13 @@ export async function dispatchCoreAction(
     case 'snow_core_cmdb_ci_read': {
       const p = args as GetCmdbCiParams;
       if (!p.ci_sys_id) throw new ServiceNowError('ci_sys_id is required', 'INVALID_REQUEST');
-      return await client.getCmdbCi(p.ci_sys_id, p.fields);
+      const ci = await client.getCmdbCi(p.ci_sys_id, p.fields);
+      return p.fields ? ci : await withOwnColumns(client, 'cmdb_ci', ci);
     }
     case 'snow_core_relationships_index': {
       const p = args as ListRelationshipsParams;
       if (!p.ci_sys_id) throw new ServiceNowError('ci_sys_id is required', 'INVALID_REQUEST');
-      return await client.listRelationships(p.ci_sys_id);
+      return await client.listRelationships(await idByName(client, p.ci_sys_id, CI, NOTHING_READ));
     }
     case 'snow_core_discovery_schedules_index':
       return await client.listDiscoverySchedules((args as ListDiscoverySchedulesParams).active_only);
@@ -614,7 +616,7 @@ export async function dispatchCoreAction(
       const p = args as ServiceMappingSummaryParams;
       if (!p.service_sys_id) throw new ServiceNowError('service_sys_id is required', 'INVALID_REQUEST');
       const service = await client.getRecord('cmdb_ci_service', p.service_sys_id);
-      const direct = await client.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${p.service_sys_id}^ORchild=${p.service_sys_id}`, limit: 1_000 });
+      const direct = await client.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${p.service_sys_id}^ORchild=${p.service_sys_id}`, fields: 'sys_id,parent,child,type', limit: 1_000 });
       const beside = { direct_relationships_read: pageOf(direct), direct_relationships: direct.records };
       // "binds an application service and a CI" (`markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-tables-details.md:5699`).
       let columns: string[];
@@ -626,6 +628,10 @@ export async function dispatchCoreAction(
       }
       const [from, ci] = columns as [string, string];
       const cis = await client.queryRecords({ table: 'svc_ci_assoc', query: `${from}=${p.service_sys_id}`, fields: `${ci},${ci}.name,${ci}.sys_class_name`, orderBy: ci, limit: 1_000 });
+      if (cis.count === 0 && !cis.rows_left_out) {
+        return { service, related_cis: null, related_cis_count: null, note: 'svc_ci_assoc holds the CIs of mapped application services only and has none for this service, so what it consists of is not '
+          + 'known from there: see direct_relationships.', ...beside };
+      }
       const related = cis.records.map((row) => ({ sys_id: plain(row[ci]), name: plain(row[`${ci}.name`]), sys_class_name: plain(row[`${ci}.sys_class_name`]) }));
       return { service, related_cis_count: related.length, ...pageOf(cis), related_cis: related, ...beside };
     }

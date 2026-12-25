@@ -6,11 +6,12 @@
  * An instance leaves out a condition on a column that is not there. "The contracts of this asset" were all contracts, because the link between the two stands in a
  * table of its own. Pages print those tables and not their columns, so the dictionary of the instance says which column points to what.
  */
+import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { QueryRecordsResponse, ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { pageOf } from '../utils/list-page.js';
-import { textOf } from '../utils/record-values.js';
+import { textOf, mustShow } from '../utils/record-values.js';
 import { portions } from './item-by-item.js';
 import { NOTHING_READ } from './states.js';
 
@@ -18,12 +19,15 @@ import { NOTHING_READ } from './states.js';
 const NO_TABLE = ['INSUFFICIENT_PRIVILEGES', 'INVALID_REQUEST', 'NOT_FOUND'];
 const isNoTable = (e: unknown): e is ServiceNowError => e instanceof ServiceNowError && NO_TABLE.includes(e.code);
 
+/** A link can point to a class that extends the one that was asked for: an application service is a service (`markdown/api-reference/rest-apis/application-service-api.md:395`). */
+const CLASSES_OF: Record<string, string[]> = { cmdb_ci_service: ['cmdb_ci_service', 'cmdb_ci_service_auto', 'cmdb_ci_service_discovered'] };
+
 /** The columns of `table` that point to each of `targets`, one for each. `way` is what the caller can do without them. */
 export async function pointsTo(client: ServiceNowClient, table: string, targets: string[], way: string): Promise<string[]> {
   let why = 'its dictionary does not show which columns those are';
   try {
     const { records } = await client.queryRecords({ table: 'sys_dictionary', query: `name=${table}^internal_type=reference`, fields: 'element,reference', limit: 100 });
-    const columns = targets.map((target) => records.filter(({ reference }) => textOf(reference) === target).map(({ element }) => textOf(element)).filter(Boolean));
+    const columns = targets.map((target) => records.filter(({ reference }) => (CLASSES_OF[target] ?? [target]).includes(textOf(reference))).map(({ element }) => textOf(element)).filter(Boolean));
     if (columns.every((found) => found.length === 1)) return columns.map((found) => found[0]!);
   } catch (e) {
     if (!isNoTable(e)) throw e;
@@ -34,12 +38,14 @@ export async function pointsTo(client: ServiceNowClient, table: string, targets:
 
 /** The sys_ids that a link table ties to one record. More than one query can name, or some that do not come, would make a list that leaves some out. */
 export async function linkedTo(client: ServiceNowClient, table: string, [from, to]: [string, string], sysId: string, called: string, way: string): Promise<string[]> {
-  const page = await client.queryRecords({ table, query: `${from}=${sysId}`, fields: to, limit: 1_000 });
+  const page = await client.queryRecords({ table, query: `${from}=${inQuery(sysId)}`, fields: to, limit: 1_000 });
+  // A column that a field rule hides would make an empty list of rows that came.
+  mustShow(page.records, table, [to]);
   const ids = [...new Set(page.records.map((link) => textOf(link[to])).filter(Boolean))];
   if (page.rows_left_out) {
     throw new ServiceNowError(`The instance counts ${page.total} links to ${called} and shows this account ${page.count}, so a list by it would leave some out. ${way}`, 'INSUFFICIENT_PRIVILEGES');
   }
-  if (page.truncated || portions(ids).length > 1) throw new ServiceNowError(`${page.total ?? ids.length} records are linked to ${called}, more than one query can name. ${way}`, 'INVALID_REQUEST');
+  if (page.truncated || portions(ids).length > 1) throw new ServiceNowError(`${page.total ?? ids.length} records are linked to ${called}, more than one query can name: read "${table}" with snow_core_records_query, ${from}=${sysId}. ${way}`, 'INVALID_REQUEST');
   return ids;
 }
 
@@ -78,7 +84,7 @@ export async function fromEach(client: ServiceNowClient, key: string, sources: S
 export async function firstColumn(client: ServiceNowClient, table: string, columns: string[]): Promise<string> {
   let last: unknown;
   for (const column of columns) {
-    try { await client.checkField(table, column); return column; } catch (e) {
+    try { await client.checkField(table, column); await client.confirmNothing(table, column); return column; } catch (e) {
       if (!(e instanceof ServiceNowError) || e.code !== 'INVALID_REQUEST') throw e;
       last = e;
     }

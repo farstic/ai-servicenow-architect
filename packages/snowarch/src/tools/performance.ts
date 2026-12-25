@@ -10,7 +10,7 @@ import { inEveryPart, validateQuery, type ServiceNowClient } from '../servicenow
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { numberOf, shownOf } from '../utils/record-values.js';
-import { oneByName } from './one-record.js';
+import { oneByName, onlySysId } from './one-record.js';
 import { columnName, inQuery } from '../utils/query-value.js';
 import { SYS_ID } from './one-record.js';
 import { firstColumn, fromEach, inOneOf, type Source } from './other-tables.js';
@@ -58,7 +58,7 @@ export function performanceToolManifest(): ToolDefinition[] {
       name: 'snow_perf_pa_scorecard_read',
       description:
         'The latest score of a Performance Analytics indicator, the one before it, and whether it went up or down. Without two scores there is ' +
-        'no trend. For the scores of a period: snow_perf_pa_time_series_read',
+        'no trend. For the scores of a period: snow_perf_pa_time_series_read. An indicator with a Default time series gives its aggregated values',
       inputSchema: {
         type: 'object',
         properties: {
@@ -77,7 +77,7 @@ export function performanceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_perf_pa_time_series_read',
-      description: 'The scores of a Performance Analytics indicator over time, the oldest first, or those of one breakdown element',
+      description: 'The scores of a Performance Analytics indicator over time, the oldest first, or those of one breakdown element. An indicator with a Default time series gives its aggregated values',
       inputSchema: {
         type: 'object',
         properties: {
@@ -205,7 +205,7 @@ export function performanceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_perf_dashboard_modify',
-      description: 'Update an existing PA dashboard (requires WRITE_ENABLED=true)',
+      description: 'Update a dashboard of the Core UI (pa_dashboards). One of the Platform Analytics experience is not changed here (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -294,10 +294,12 @@ async function scorecard(client: ServiceNowClient, args: Record<string, any>, pe
     throw new ServiceNowError('breakdown_sys_id is the breakdown and element_sys_id one element of it: pass both, or neither for the indicator as a whole. Nothing was read.', 'INVALID_REQUEST');
   }
   const query = new URLSearchParams({ sysparm_uuid: [indicator, breakdown, element].filter(Boolean).join(':'), sysparm_include_scores: 'true',
+    // By default only the indicators that the Analytics Hub displays come.
+    sysparm_display: 'all',
     ...(period.from ? { sysparm_from: period.from } : {}), ...(period.to ? { sysparm_to: period.to } : {}) });
   const answer = await client.readAddress(`/api/now/pa/scorecards?${query.toString()}`) as { result?: unknown } | undefined;
   const cards = Array.isArray(answer?.result) ? answer.result as Array<Record<string, any>> : [];
-  if (cards.length === 0) throw new ServiceNowError(`The Scorecards API shows this account no indicator ${indicator}${element ? ` with the element ${element}` : ''}.`, 'NOT_FOUND');
+  if (cards.length === 0) throw new ServiceNowError(`The Scorecards API shows this account no indicator ${indicator}${element ? ` with the element ${element}` : ''}: there is none, or it is not visible to it (the API needs the role pa_viewer).`, 'NOT_FOUND');
   const card = cards[0]!;
   const scores = (Array.isArray(card.scores) ? card.scores as Array<Record<string, unknown>> : [])
     .map(({ value, period: at, start_at, end_at }): Score => ({ value: numberOf(value), period: at, start_at, end_at }))
@@ -341,12 +343,16 @@ export async function dispatchPerformanceAction(
       return await oneByName(client, args.sys_id_or_name, { table: 'pa_indicators', what: 'indicator', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_perf_pa_scorecard_read': {
+      if (args.indicator_sys_id) onlySysId(args.indicator_sys_id, 'indicator_sys_id', 'Nothing was read.');
+      if (args.breakdown_sys_id) onlySysId(args.breakdown_sys_id, 'breakdown_sys_id', 'Nothing was read.');
+      if (args.element_sys_id) onlySysId(args.element_sys_id, 'element_sys_id', 'Nothing was read.');
       if (!args.indicator_sys_id) throw new ServiceNowError('indicator_sys_id is required', 'INVALID_REQUEST');
       const { card, scores } = await scorecard(client, args);
       return {
         indicator: { sys_id: args.indicator_sys_id, name: card.name, unit: shownOf(card.unit), direction: card.direction_label ?? card.direction },
         current_value: scores[0]?.value ?? numberOf(card.value),
         previous_value: scores[1]?.value ?? null,
+        ...(card.aggregate ? { aggregate: shownOf(card.aggregate) } : {}),
         trend: trendOf(scores),
         last_collected: scores[0]?.start_at ?? null,
         read_from: READ_FROM,
@@ -354,6 +360,9 @@ export async function dispatchPerformanceAction(
       };
     }
     case 'snow_perf_pa_time_series_read': {
+      if (args.indicator_sys_id) onlySysId(args.indicator_sys_id, 'indicator_sys_id', 'Nothing was read.');
+      if (args.breakdown_sys_id) onlySysId(args.breakdown_sys_id, 'breakdown_sys_id', 'Nothing was read.');
+      if (args.element_sys_id) onlySysId(args.element_sys_id, 'element_sys_id', 'Nothing was read.');
       if (!args.indicator_sys_id) throw new ServiceNowError('indicator_sys_id is required', 'INVALID_REQUEST');
       const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
       const from = args.start_date || (args.end_date ? undefined : monthAgo);
@@ -361,7 +370,7 @@ export async function dispatchPerformanceAction(
       const limit = args.limit ?? 100;
       // The oldest first; when there are more than the limit, the newest of them.
       const shown = scores.slice(0, limit).reverse();
-      return { indicator: card.name, from: from ?? null, to: args.end_date ?? null, count: shown.length, total: scores.length, truncated: scores.length > shown.length, read_from: READ_FROM, scores: shown };
+      return { indicator: card.name, ...(card.aggregate ? { aggregate: shownOf(card.aggregate) } : {}), from: from ?? null, to: args.end_date ?? null, count: shown.length, total: scores.length, truncated: scores.length > shown.length, read_from: READ_FROM, scores: shown };
     }
     case 'snow_perf_pa_breakdowns_index': {
       const parts: string[] = [];
@@ -416,7 +425,7 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_pa_job_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      return await client.getRecord('pa_job', args.sys_id);
+      return await client.getRecord('sysauto_pa', args.sys_id);
     }
     // ── Data Quality ─────────────────────────────────────────────────────────
     case 'snow_perf_table_completeness_check': {

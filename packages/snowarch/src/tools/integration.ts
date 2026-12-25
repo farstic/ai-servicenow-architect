@@ -11,7 +11,7 @@ import { ServiceNowError } from '../utils/errors.js';
 
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { tableChain } from './discovery.js';
-import { oneByName } from './one-record.js';
+import { oneByName, onlySysId } from './one-record.js';
 import { NOTHING_READ, choiceByLabel, filterByLabel, word } from './states.js';
 import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
@@ -344,7 +344,7 @@ export async function dispatchIntegrationAction(
       if (!args.rest_message_sys_id) throw new ServiceNowError('rest_message_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sys_rest_message_fn',
-        query: `rest_message=${inQuery(args.rest_message_sys_id)}`,
+        query: `rest_message=${onlySysId(args.rest_message_sys_id, 'rest_message_sys_id')}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,name,http_method,relative_path,rest_message,sys_updated_on',
       });
@@ -386,7 +386,7 @@ export async function dispatchIntegrationAction(
       if (!args.transform_map_sys_id) throw new ServiceNowError('transform_map_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sys_transform_entry',
-        query: `map=${inQuery(args.transform_map_sys_id)}`,
+        query: `map=${onlySysId(args.transform_map_sys_id, 'transform_map_sys_id')}`,
         limit: args.limit ?? 50,
         fields: 'sys_id,map,source_field,target_field,coalesce,use_source_script,sys_updated_on',
       });
@@ -478,6 +478,7 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_event_fire': {
       requireWrite();
+      if (args.record_sys_id) onlySysId(args.record_sys_id, 'record_sys_id', 'Nothing was sent.');
       if (!args.event_name || !args.table || !args.record_sys_id) {
         throw new ServiceNowError('event_name, table, and record_sys_id are required', 'INVALID_REQUEST');
       }

@@ -10,7 +10,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
 import { oneByNumber } from './one-record.js';
 import { GROUP, USER, withSysIds } from './references.js';
-import { choiceByLabel, classLine, ownTable, tellState } from './states.js';
+import { choiceByLabel, classLine, ownTable, tellState, withOwnColumns } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 const NO_TOOL = 'No tool completes one. Set its state with snow_tsk_task_modify, fields.state: the numbers stand '
@@ -100,7 +100,7 @@ export async function dispatchTaskAction(
   switch (name) {
     case 'snow_tsk_task_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      return await oneByNumber(client, 'task', 'task', args.number_or_sysid);
+      return await withOwnColumns(client, 'task', await oneByNumber(client, 'task', 'task', args.number_or_sysid));
     }
     case 'snow_tsk_task_modify': {
       requireWrite();

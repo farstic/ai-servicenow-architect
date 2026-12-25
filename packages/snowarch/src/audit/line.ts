@@ -20,7 +20,7 @@ import { appendAudit } from './writer.js';
 export interface EndedCall {
   /** The instance that the call ran on; `null` when none was loaded. */
   runtime: InstanceRuntime | null;
-  tool: Pick<ToolDefinition, 'name' | 'gate' | 'mutates' | 'sessionMutates' | 'table' | 'recordArgument'>;
+  tool: Pick<ToolDefinition, 'name' | 'gate' | 'mutates' | 'sessionMutates' | 'table' | 'recordArgument' | 'sourceArgument'>;
   args: Record<string, unknown>;
   ms: number;
   /** What it ended with: its answer or its error. */

@@ -9,7 +9,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 
 import { requireWrite } from '../utils/permissions.js';
-import { oneByName } from './one-record.js';
+import { oneByName, onlySysId } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
@@ -120,6 +120,7 @@ export async function dispatchAppStudioAction(
 
     case 'snow_studio_scoped_app_add': {
       requireWrite();
+      if (args.logo) onlySysId(args.logo, 'logo', 'Nothing was sent.');
       if (!args.name || !args.scope)
         throw new ServiceNowError('name and scope are required', 'INVALID_REQUEST');
       if (!args.scope.startsWith('x_'))

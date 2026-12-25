@@ -10,7 +10,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { shownOf, textOf } from '../utils/record-values.js';
-import { oneByName, SYS_ID, type Named } from './one-record.js';
+import { oneByName, SYS_ID, type Named, ME } from './one-record.js';
 
 export const USER: Named = { table: 'sys_user', what: 'user', by: ['user_name', 'email'], near: ['name'], apart: ['name', 'active'] };
 export const GROUP: Named = { table: 'sys_user_group', what: 'group', by: ['name'], apart: ['active'] };
@@ -64,5 +64,6 @@ export function refersTo(column: string, value: unknown, { by }: Named): string 
   if (asked.includes('^')) {
     throw new ServiceNowError(`"${asked}" cannot be looked for as a name, because ^ separates conditions: pass the sys_id. Nothing was read.`, 'INVALID_REQUEST');
   }
-  return SYS_ID.test(asked) ? `${column}=${asked}` : by.map((name) => `${column}.${name}=${asked}`).join('^OR');
+  // The instance puts in the account that has signed in.
+  return SYS_ID.test(asked) || asked === ME ? `${column}=${asked}` : by.map((name) => `${column}.${name}=${asked}`).join('^OR');
 }

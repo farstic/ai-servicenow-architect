@@ -5,6 +5,7 @@
  * All tools require NOW_ASSIST_ENABLED=true (Tier AI).
  * Write tools additionally require WRITE_ENABLED=true (Tier 1).
  */
+import { onlySysId } from './one-record.js';
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
@@ -134,6 +135,7 @@ export async function dispatchNowAssistSkillsAction(
     }
 
     case 'snow_nas_now_assist_skill_test': {
+      if (args.skill_sys_id) onlySysId(args.skill_sys_id, 'skill_sys_id', 'Nothing was sent.');
       if (!args.skill_sys_id) throw new ServiceNowError('skill_sys_id is required', 'INVALID_REQUEST');
       if (!args.test_input) throw new ServiceNowError('test_input is required', 'INVALID_REQUEST');
 

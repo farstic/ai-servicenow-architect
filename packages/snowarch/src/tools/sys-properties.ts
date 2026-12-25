@@ -334,7 +334,8 @@ export async function dispatchSysPropertiesAction(
       const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${inQuery(args.name)}`, limit: 2, fields: 'sys_id,value' });
       if (existing.rows_left_out && existing.count === 0) throw nothingCame(existing, '');
       if (existing.count > 1 || existing.rows_left_out) {
-        throw new ServiceNowError(`The instance has ${existing.total ?? existing.count} properties called "${args.name}", so it is not known which one is meant. Nothing was written.`, 'INVALID_REQUEST');
+        throw new ServiceNowError(`The instance has ${existing.total ?? existing.count} properties called "${args.name}", so it is not known which one is meant. Shown: ${existing.records.map((one) => `${textOf(one.sys_id)} (${textOf(one.value)})`).join('; ')}. Change or remove the one you mean by its sys_id with `
+          + 'snow_core_record_modify or snow_core_record_remove on sys_properties. Nothing was written.', existing.rows_left_out ? 'INSUFFICIENT_PRIVILEGES' : 'INVALID_REQUEST');
       }
       if (existing.count > 0) {
         const sysId = String(existing.records[0].sys_id);
@@ -369,7 +370,8 @@ export async function dispatchSysPropertiesAction(
       const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${inQuery(args.name)}`, limit: 2, fields: 'sys_id,value' });
       if (existing.rows_left_out && existing.count === 0) throw nothingCame(existing, '');
       if (existing.count > 1 || existing.rows_left_out) {
-        throw new ServiceNowError(`The instance has ${existing.total ?? existing.count} properties called "${args.name}", so it is not known which one is meant. Nothing was written.`, 'INVALID_REQUEST');
+        throw new ServiceNowError(`The instance has ${existing.total ?? existing.count} properties called "${args.name}", so it is not known which one is meant. Shown: ${existing.records.map((one) => `${textOf(one.sys_id)} (${textOf(one.value)})`).join('; ')}. Change or remove the one you mean by its sys_id with `
+          + 'snow_core_record_modify or snow_core_record_remove on sys_properties. Nothing was written.', existing.rows_left_out ? 'INSUFFICIENT_PRIVILEGES' : 'INVALID_REQUEST');
       }
       if (existing.count === 0) return { deleted: false, name: args.name, message: 'Property not found' };
       const sysId = String(existing.records[0].sys_id);

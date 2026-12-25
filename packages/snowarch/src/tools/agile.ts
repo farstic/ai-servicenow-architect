@@ -1,4 +1,3 @@
-import { nameOrNone, type Named } from './one-record.js';
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
@@ -6,13 +5,13 @@ import { nameOrNone, type Named } from './one-record.js';
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  * Tables: rm_story, rm_epic, rm_scrum_task
  */
+import { nameOrNone, type Named, onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
 import { SYS_ID_ONLY, USER, refersTo, task, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, filterByLabel, stateWords } from './states.js';
-import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const TABLE_PREFIX = process.env.AGILE_TABLE_PREFIX || 'rm_';
@@ -215,7 +214,7 @@ export async function dispatchAgileAction(
     }
     case 'snow_agile_epics_index': {
       const parts: string[] = [];
-      if (args.project) parts.push(`project=${inQuery(args.project)}`);
+      if (args.project) parts.push(`project=${onlySysId(args.project, 'project')}`);
       if (args.state) parts.push(await filterByLabel(client, epicTable, 'state', args.state));
       const resp = await client.queryRecords({ table: epicTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
       return listAnswer(resp, 'epics');

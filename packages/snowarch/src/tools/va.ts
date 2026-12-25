@@ -12,11 +12,13 @@
  * ServiceNow tables: sys_cs_topic, sys_cs_conversation, sys_cs_topic_block
  * API: /api/sn_cs/topic, /api/sn_cs/bot/integration
  */
+import { mustShow } from '../utils/record-values.js';
+import { USER, refersTo } from './references.js';
+import { onlySysId, nameOrNone, idByName, type Named } from './one-record.js';
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
-import { inQuery } from '../utils/query-value.js';
 import { fromEach, inOneOf, pointsTo, type Source } from './other-tables.js';
 import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -92,7 +94,7 @@ export function vaToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          conversation_id: { type: 'string', description: 'Conversation sys_id or session ID' },
+          conversation_id: { type: 'string', description: 'Conversation sys_id, as snow_va_va_conversations_index lists them' },
           limit: { type: 'number', description: 'Max messages (default 50)' },
         },
         required: ['conversation_id'],
@@ -102,7 +104,7 @@ export function vaToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_va_va_conversations_index',
-      description: 'List recent Virtual Agent conversations',
+      description: 'List recent Virtual Agent conversations, the newest first',
       inputSchema: {
         type: 'object',
         properties: {
@@ -131,6 +133,8 @@ export function vaToolManifest(): ToolDefinition[] {
   ];
 }
 
+const CATEGORY: Named = { table: 'sys_cb_topic_category', what: 'topic category', by: ['name'], apart: [] };
+
 /** The topic as it was designed, and the copy that runs (`markdown/conversational-interfaces/virtual-agent/installed-wth-virtual-agent.md:451-471`). */
 const TOPICS = ['sys_cb_topic', 'sys_cs_topic'] as const;
 
@@ -138,8 +142,8 @@ export async function topics(client: ServiceNowClient, args: Record<string, any>
   const source = (table: string, is: string): Source => ({ table, is, query: async () => {
     const own = args.active !== false ? ['active=true'] : [];
     if (args.category) {
-      const [category] = await pointsTo(client, table, ['sys_cb_topic_category'], `Leave category out for all topics. ${NOTHING_READ}`) as [string];
-      own.push(`${category}.name=${inQuery(args.category)}`);
+      const [category] = await pointsTo(client, table, ['sys_cb_topic_category'], `A topic can have several categories, and a column that holds a list is not found this way. Leave category out for all topics. ${NOTHING_READ}`) as [string];
+      own.push(`${category}=${await idByName(client, args.category, CATEGORY, NOTHING_READ)}`);
     }
     return { query: inEveryPart(args.query, own), asked: args.query, fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on' };
   } });
@@ -181,33 +185,39 @@ export async function dispatchVaAction(
     case 'snow_va_va_conversation_read': {
       if (!args.conversation_id) throw new ServiceNowError('conversation_id is required', 'INVALID_REQUEST');
       const resp = await client.queryRecords({
-        table: 'sys_cs_conversation_message',
-        query: `conversation=${inQuery(args.conversation_id)}`,
+        table: 'sys_cs_message',
+        orderBy: 'sys_created_on',
+        query: `conversation=${onlySysId(args.conversation_id, 'conversation_id')}`,
         limit: args.limit || 50,
         fields: 'sys_id,message,speaker,sys_created_on',
       });
-      return listAnswer(resp, 'messages', { conversation_id: args.conversation_id, message_count: resp.count });
+      return listAnswer(resp, 'messages', { conversation_id: args.conversation_id, message_count: resp.total ?? null });
     }
 
     case 'snow_va_va_conversations_index': {
-      let query = '';
-      if (args.topic_sys_id) query = `topic=${inQuery(args.topic_sys_id)}`;
-      if (args.user_sys_id) query = query ? `${query}^user=${inQuery(args.user_sys_id)}` : `user=${inQuery(args.user_sys_id)}`;
+      const own: string[] = [];
+      if (args.topic_sys_id) own.push(`topic=${onlySysId(args.topic_sys_id, 'topic_sys_id')}`);
+      if (args.user_sys_id) own.push(refersTo('user', args.user_sys_id, USER));
       const resp = await client.queryRecords({
         table: 'sys_cs_conversation',
-        query: query || undefined,
+        query: own.join('^') || undefined,
+        orderBy: '-sys_created_on',
         limit: args.limit || 25,
         fields: 'sys_id,topic,user,state,sys_created_on,sys_updated_on',
       });
+      await nameOrNone(client, resp, args.user_sys_id, USER);
       return listAnswer(resp, 'conversations');
     }
 
     case 'snow_va_va_categories_index': {
       const resp = await client.queryRecords({
-        table: 'sys_cs_category',
+        table: CATEGORY.table,
+        orderBy: 'name',
         limit: args.limit || 25,
-        fields: 'sys_id,title,active,description,order',
+        // The form has Name and Description (`markdown/conversational-interfaces/virtual-agent/create-topic-category.md:49-53`).
+        fields: 'sys_id,name,description,sys_scope,sys_updated_on',
       });
+      mustShow(resp.records, CATEGORY.table, ['name']);
       return listAnswer(resp, 'categories');
     }
 

@@ -11,6 +11,7 @@
  * ServiceNow tables: sys_update_xml, sys_remote_update_set, sys_app,
  *   sys_store_app, sn_devops_artifact
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -110,7 +111,7 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_data_quality_analyze',
-      description: 'Analyse data quality for a table — completeness, duplicates, stale records',
+      description: 'Count the records of a table that were not updated for days_stale days and, for each field in required_fields, the empty ones. Duplicates are not looked for (for CIs: snow_cmdb_duplicates_query)',
       inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Table to analyse' }, required_fields: { type: 'string', description: 'Comma-separated fields that should be populated' }, days_stale: { type: 'number', description: 'Consider records stale after N days without update (default 180)' } }, required: ['table'] },
       gate: 'none',
       mutates: false,
@@ -132,18 +133,19 @@ export async function dispatchDeploymentAction(
       }
       const table = args.type ? tableMap[args.type]! : 'sys_metadata';
       // Every artifact extends sys_metadata, which has no column "name".
-      const named = args.type ? 'name' : 'sys_name';
-      if (!args.type) await client.checkField(table, named, 'Pass a type.');
+      const named = !args.type ? 'sys_name' : args.type === 'ui_policy' ? 'short_description' : 'name';
+      await client.checkField(table, named, args.type ? undefined : 'Pass a type.');
       let query = `${named}LIKE${inQuery(args.name)}`;
       if (args.scope) query += `^sys_scope.name=${inQuery(args.scope)}`;
       const resp = await client.queryRecords({ table, query, limit: args.limit || 25, fields: `sys_id,${named},sys_class_name,sys_scope,active,sys_updated_on` });
+      if (resp.count === 0 && !resp.rows_left_out) await client.confirmNothing(table, named);
       return listAnswer(resp, 'artifacts');
     }
 
     case 'snow_deploy_artifact_validate': {
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       const record = await client.getRecord(args.table, args.sys_id);
-      const read = Object.entries(record).map(([field, value]) => [field, plain(value) ?? ''] as const).filter(([field, text]) => /script|^condition$/.test(field) && text !== '' && !/^(true|false)$/.test(text));
+      const read = Object.entries(record).map(([field, value]) => [field, plain(value) ?? ''] as const).filter(([field, text]) => /(^|_)script(_|$)|^condition$/.test(field) && text !== '' && !/^(true|false)$/.test(text));
       const issues = read.flatMap(([field, text]) => [
         text.includes('current.update()') && `WARN: current.update() in ${field} can cause infinite loops`,
         text.includes('eval(') && `SECURITY: eval() in ${field}`,
@@ -198,7 +200,7 @@ export async function dispatchDeploymentAction(
       if (!args.update_set_sys_id && !args.app_sys_id) throw new ServiceNowError('update_set_sys_id or app_sys_id required', 'INVALID_REQUEST');
       if (args.update_set_sys_id) {
         const us = await client.getRecord('sys_update_set', args.update_set_sys_id);
-        const changes = await client.queryRecords({ table: 'sys_update_xml', query: `update_set=${inQuery(args.update_set_sys_id)}`, limit: 500, fields: 'sys_id,name,type,action' });
+        const changes = await client.queryRecords({ table: 'sys_update_xml', query: `update_set=${onlySysId(args.update_set_sys_id, 'update_set_sys_id')}`, limit: 500, fields: 'sys_id,name,type,action' });
         return { update_set: us.name, state: us.state, total_changes: changes.total ?? null, rows_read: pageOf(changes), changes_summary: changes.records.slice(0, 20),
           summary: `The state is "${plain(us.state)}". Conflicts and missing dependencies were not checked: retrieve the set on the target instance and select Preview Update Set there.` };
       }
@@ -260,7 +262,8 @@ export async function dispatchDeploymentAction(
           else if (total > 0) await client.confirmNothing(args.table, field);
         }
       }
-      return { table: args.table, total_records: total, stale_records: stale, stale_threshold_days: daysStale, completeness_issues: issues, quality_score: total > 0 ? `${Math.round(((total - stale) / total) * 100)}%` : 'N/A' };
+      return { table: args.table, total_records: total, stale_records: stale, stale_threshold_days: daysStale, completeness_issues: args.required_fields ? issues : null, quality_score: total > 0 ? `${Math.round(((total - stale) / total) * 100)}%` : 'N/A',
+        note: 'quality_score is only the share of records that are not stale. Duplicates were not looked for.' };
     }
 
     default:

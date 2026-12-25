@@ -1,5 +1,6 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+import { ownColumnsIn } from './own-columns.js';
 import type {
   AuthMode,
   CicdResult,
@@ -755,7 +756,7 @@ export class ServiceNowClient {
       const query = queryParams.get('sysparm_query');
       const count = response.result.length;
       const checked = await this.checkFilter(params.table, params.asked === true ? query : params.asked,
-        { nothing: count === 0 && !total, rows: response.result });
+        { nothing: count === 0 && !total, rows: response.result, more: ownColumnsIn(params.table, params.query) });
 
       // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
       return {

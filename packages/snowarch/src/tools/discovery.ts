@@ -133,18 +133,26 @@ export async function tableChain(client: ServiceNowClient, table: string): Promi
  * instance's own total is; without a total no page proves it, so the walk ends at an empty one and says that columns may be missing.
  * `hidden`: the instance counts rows, and none came.
  */
-async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promise<{ rows: Array<Record<string, any>>; gap?: string; hidden?: boolean }> {
+async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promise<{ rows: Array<Record<string, any>>; gap?: string; hidden?: boolean; unread?: boolean }> {
   const where = tables.length === 1 ? `name=${tables[0]}` : `nameIN${tables.join(',')}`;
   const rows: Array<Record<string, any>> = [];
   for (let page = 0; page < MAX_PAGES; page++) {
-    const { records, total } = await client.queryRecords({
-      table: 'sys_dictionary',
-      query: `${where}^elementISNOTEMPTY^internal_type!=collection`,
-      fields: 'name,element,internal_type,column_label,max_length,mandatory,reference,read_only,default_value',
-      limit: PAGE,
-      offset: page * PAGE,
-      orderBy: 'element,name',
-    });
+    let read;
+    try {
+      read = await client.queryRecords({
+        table: 'sys_dictionary',
+        query: `${where}^elementISNOTEMPTY^internal_type!=collection`,
+        fields: 'name,element,internal_type,column_label,max_length,mandatory,reference,read_only,default_value',
+        limit: PAGE,
+        offset: page * PAGE,
+        orderBy: 'element,name',
+      });
+    } catch (e) {
+      // An account may read a table and not the dictionary: then a record of the table shows the names at least (ARC-09-C351).
+      if (!(e instanceof ServiceNowError) || e.code !== 'INSUFFICIENT_PRIVILEGES') throw e;
+      return { rows, unread: true, gap: `The dictionary could not be read (${e.code}: sys_dictionary).` };
+    }
+    const { records, total } = read;
     rows.push(...(records as Array<Record<string, any>>));
     if (typeof total !== 'number') {
       if (records.length === 0) {
@@ -195,7 +203,7 @@ export async function dispatchDiscoveryAction(
   }
 
   const chain = await tableChain(client, table);
-  const { rows, gap, hidden } = await dictionaryRows(client, chain.tables);
+  const { rows, gap, hidden, unread } = await dictionaryRows(client, chain.tables);
 
   // What makes this result less than the whole schema. Such a result is returned with the reason and
   // NOT cached: half an hour of a partial answer standing in for the real one is worse than a
@@ -213,7 +221,7 @@ export async function dispatchDiscoveryAction(
       const probe = await client.queryRecords({ table, limit: 1 });
       if (probe.count === 0 && probe.records.length === 0) {
         // Rows that the instance counts are no table that is not there (ARC-09-C329).
-        if (hidden) {
+        if (hidden || unread) {
           throw new ServiceNowError(`The columns of "${table}" cannot be named. ${gaps.join(' ')} And no record of the table came that would show `
             + 'their names.', 'INSUFFICIENT_PRIVILEGES');
         }

@@ -6,7 +6,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { oneByNumber } from './one-record.js';
+import { oneByNumber, onlySysId } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
 import { CI, GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, choiceByLabel, tellState } from './states.js';
@@ -120,6 +120,7 @@ export async function dispatchProblemAction(
     }
     case 'snow_prb_problem_resolve': {
       requireWrite();
+      if (args.sys_id) onlySysId(args.sys_id, 'sys_id', 'Nothing was sent.');
       if (!args.sys_id || !args.root_cause || !args.resolution_notes)
         throw new ServiceNowError('sys_id, root_cause, and resolution_notes are required', 'INVALID_REQUEST');
       const asked = args.resolution_code ?? RESOLUTIONS[0];

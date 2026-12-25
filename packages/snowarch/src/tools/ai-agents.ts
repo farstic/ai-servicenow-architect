@@ -21,6 +21,7 @@
  * warning; a failure after the first record rethrows naming the step it stopped at and every record created
  * (ARC-09-C174), and nothing is deleted — a delete is a write that needs its own approval.
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import { mayBeDone, ServiceNowError } from '../utils/errors.js';
@@ -447,7 +448,8 @@ async function indexAgents(client: ServiceNowClient, args: Row): Promise<Row> {
 
 async function readAgent(client: ServiceNowClient, args: Row): Promise<Row> {
   const sysId = args.sys_id;
-  if (typeof sysId !== 'string' || !SYS_ID.test(sysId)) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
+  if (typeof sysId !== 'string' || sysId === '') throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
+  onlySysId(sysId, 'sys_id');
   const agent = await client.getRecord(AGENT, sysId);
   if (!plain(agent?.sys_id)) throw new ServiceNowError(`${sysId} is not a ${AGENT} record on this instance`, 'NOT_FOUND');
   const config = await first(client, CONFIG, `agent=${sysId}`);

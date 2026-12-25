@@ -9,7 +9,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 
 import { requireWrite } from '../utils/permissions.js';
-import { oneByName } from './one-record.js';
+import { oneByName, onlySysId } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
 import { textOf } from '../utils/record-values.js';
 import { pageOf } from '../utils/list-page.js';
@@ -278,6 +278,9 @@ export async function dispatchPortalAction(
     // ── Service Portal ──────────────────────────────────────────────────────
     case 'snow_portal_portal_add': {
       requireWrite();
+      if (args.default_homepage) onlySysId(args.default_homepage, 'default_homepage', 'Nothing was sent.');
+      if (args.theme) onlySysId(args.theme, 'theme', 'Nothing was sent.');
+      if (args.logo) onlySysId(args.logo, 'logo', 'Nothing was sent.');
       if (!args.title || !args.url_suffix)
         throw new ServiceNowError('title and url_suffix are required', 'INVALID_REQUEST');
       const data: Record<string, any> = {
@@ -293,6 +296,7 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_portal_page_add': {
       requireWrite();
+      if (args.portal_sys_id) onlySysId(args.portal_sys_id, 'portal_sys_id', 'Nothing was sent.');
       if (!args.title || !args.id || !args.portal_sys_id)
         throw new ServiceNowError('title, id, and portal_sys_id are required', 'INVALID_REQUEST');
       const data: Record<string, any> = {
@@ -381,7 +385,7 @@ export async function dispatchPortalAction(
       if (!args.widget_sys_id) throw new ServiceNowError('widget_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sp_instance',
-        query: `sp_widget=${inQuery(args.widget_sys_id)}`,
+        query: `sp_widget=${onlySysId(args.widget_sys_id, 'widget_sys_id')}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,sp_widget,sp_container,sp_page,sys_updated_on',
       });
@@ -403,7 +407,7 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_ux_pages_index': {
       if (!args.app_sys_id) throw new ServiceNowError('app_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`ux_app_config=${inQuery(args.app_sys_id)}`];
+      const parts = [`ux_app_config=${onlySysId(args.app_sys_id, 'app_sys_id')}`];
       if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_ux_page',

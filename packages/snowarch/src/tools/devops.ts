@@ -10,6 +10,7 @@
  * ServiceNow tables: sn_devops_pipeline, sn_devops_artifact, sn_devops_deploy_task,
  *                    sn_devops_change_request
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -52,7 +53,7 @@ export function devopsToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_devops_deployments_index',
-      description: 'List recent application deployments tracked in ServiceNow',
+      description: 'List recent application deployments tracked in ServiceNow, the newest first',
       inputSchema: {
         type: 'object',
         properties: {
@@ -160,12 +161,13 @@ export async function dispatchDevopsAction(
 
     case 'snow_devops_deployments_index': {
       let query = '';
-      if (args.pipeline_sys_id) query = `pipeline=${inQuery(args.pipeline_sys_id)}`;
+      if (args.pipeline_sys_id) query = `pipeline=${onlySysId(args.pipeline_sys_id, 'pipeline_sys_id')}`;
       if (args.environment) query = query ? `${query}^stage=${inQuery(args.environment)}` : `stage=${inQuery(args.environment)}`;
       if (args.state) query = query ? `${query}^status=${inQuery(args.state)}` : `status=${inQuery(args.state)}`;
       const resp = await client.queryRecords({
         table: 'sn_devops_deploy_task',
         query: query || undefined,
+        orderBy: '-sys_created_on',
         limit: args.limit || 25,
         fields: 'sys_id,name,pipeline,stage,status,artifact_name,artifact_version,sys_created_on,sys_updated_on',
       });
@@ -222,7 +224,7 @@ export async function dispatchDevopsAction(
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
-      if (args.pipeline_sys_id) query += `^pipeline=${inQuery(args.pipeline_sys_id)}`;
+      if (args.pipeline_sys_id) query += `^pipeline=${onlySysId(args.pipeline_sys_id, 'pipeline_sys_id')}`;
       const table = 'sn_devops_deploy_task';
       await client.checkField(table, 'status', 'So there is no share of successful deployments to tell.');
       const total = await client.countRecords(table, query);

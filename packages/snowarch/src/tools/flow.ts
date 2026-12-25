@@ -10,7 +10,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { plain } from './atf-author.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
-import { oneByName } from './one-record.js';
+import { oneByName, onlySysId } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
@@ -247,7 +247,7 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_error_log_read',
-      description: 'Get detailed error logs for failed flow executions',
+      description: 'The runs of a flow that ended in error, the newest first. The messages of the flow engine stand in sys_flow_log and are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -293,10 +293,12 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_flow_executions_index': {
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`flow=${inQuery(args.flow_sys_id)}`];
+      const parts = [`flow=${onlySysId(args.flow_sys_id, 'flow_sys_id')}`];
       if (args.status) parts.push(`status=${inQuery(args.status)}`);
       if (args.status) await client.checkField('sys_flow_context', 'status', 'Leave status out.');
-      return { ...await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), orderBy: '-sys_created_on', limit: args.limit ?? 25 }), kept: RUNS_KEPT };
+      const runs = await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), orderBy: '-sys_created_on', limit: args.limit ?? 25 });
+      if (args.status && runs.count === 0 && !runs.rows_left_out) await client.confirmNothing('sys_flow_context', 'status', 'Leave status out.');
+      return { ...runs, kept: RUNS_KEPT };
     }
     case 'snow_flow_subflows_index': {
       const parts: string[] = [];
@@ -361,7 +363,9 @@ export async function dispatchFlowAction(
       const days = args.days || 7;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       await client.checkField('sys_flow_context', 'status', 'So the runs that failed cannot be told from the others: read all of them with snow_flow_flow_executions_index.');
-      return { ...await client.queryRecords({ table: 'sys_flow_context', query: `flow=${inQuery(args.flow_sys_id)}^status=error^sys_created_on>=${since}`, orderBy: '-sys_created_on', limit: args.limit ?? 25 }), kept: RUNS_KEPT };
+      const runs = await client.queryRecords({ table: 'sys_flow_context', query: `flow=${onlySysId(args.flow_sys_id, 'flow_sys_id')}^status=error^sys_created_on>=${since}`, orderBy: '-sys_created_on', limit: args.limit ?? 25 });
+      if (runs.count === 0 && !runs.rows_left_out) await client.confirmNothing('sys_flow_context', 'status', 'So it is not known whether a run failed.');
+      return { ...runs, kept: RUNS_KEPT };
     }
     default:
       return null;

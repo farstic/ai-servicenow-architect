@@ -15,6 +15,8 @@ import { nothingCame } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 
 export const SYS_ID = /^[0-9a-f]{32}$/i;
+/** The account that has signed in, where a user is meant (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). */
+export const ME = 'javascript:gs.getUserID()';
 
 /** How a kind of record is named, and what tells two with the same name apart. */
 export interface Named {
@@ -59,12 +61,29 @@ export async function candidates(client: ServiceNowClient, table: string, query:
   return { count, list: `${records.map(one).join('; ')}${count > records.length ? `; and ${count - records.length} more` : ''}` };
 }
 
+/** An argument that takes a sys_id and nothing else, as it stands in a condition: a name would find nothing, and that reads as "there is none" (ARC-09-C338). */
+export function onlySysId(given: unknown, argument: string, end = 'Nothing was read.'): string {
+  const id = String(given).trim();
+  if (!SYS_ID.test(id)) throw new ServiceNowError(`${argument} takes a sys_id (got "${id.slice(0, 80)}"). ${end}`, 'INVALID_REQUEST');
+  return id;
+}
+
+/** The sys_id of the record with this name, or with this number: one that is a sys_id already goes on as it is, without a request. */
+export async function idByName(client: ServiceNowClient, asked: unknown, kind: Named, end: string): Promise<string> {
+  const id = String(asked).trim();
+  return SYS_ID.test(id) ? id : textOf((await oneByName(client, asked, kind, end, ['sys_id', ...kind.by].join(','))).sys_id);
+}
+export async function idByNumber(client: ServiceNowClient, table: string, what: string, asked: unknown, end: string): Promise<string> {
+  const id = String(asked).trim();
+  return SYS_ID.test(id) ? id : textOf((await oneByNumber(client, table, what, asked, end)).sys_id);
+}
+
 /**
  * A list by a name that came back empty: is there anything that is called so? Only "there is none" is thrown, with the candidates. Several of one name are lawful for a
  * list, and what cannot be looked up leaves the empty list as it is.
  */
 export async function nameOrNone(client: ServiceNowClient, page: { count: number; total?: number | null; rows_left_out?: true }, asked: unknown, kind: Named): Promise<void> {
-  if (asked === undefined || page.count > 0 || page.total || page.rows_left_out || SYS_ID.test(String(asked).trim())) return;
+  if (['', ME].includes(String(asked ?? '').trim()) || page.count > 0 || page.total || page.rows_left_out || SYS_ID.test(String(asked).trim())) return;
   try { await oneByName(client, asked, kind, 'Nothing was listed.', ['sys_id', ...kind.by].join(',')); } catch (e) {
     if (!(e instanceof ServiceNowError) || e.code === 'NOT_FOUND' || e.code === 'AUTHENTICATION_FAILED') throw e;
   }

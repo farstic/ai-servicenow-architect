@@ -5,11 +5,12 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  * Inspired by servicenow-helper's direct script deployment and snow-flow's artifact management.
  */
+import { USER, refersTo } from './references.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 
 import { requireWrite } from '../utils/permissions.js';
-import { oneByName } from './one-record.js';
+import { oneByName, onlySysId, nameOrNone } from './one-record.js';
 import { word } from './states.js';
 import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
@@ -342,7 +343,7 @@ export async function dispatchNotificationAction(
       }
       return await client.queryRecords({
         table: 'sys_attachment',
-        query: `table_name=${inQuery(args.table)}^table_sys_id=${inQuery(args.record_sys_id)}`,
+        query: `table_name=${inQuery(args.table)}^table_sys_id=${onlySysId(args.record_sys_id, 'record_sys_id')}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,file_name,content_type,size_bytes,table_name,table_sys_id,sys_created_on',
       });
@@ -359,6 +360,7 @@ export async function dispatchNotificationAction(
     }
     case 'snow_ntf_attachment_upload': {
       requireWrite();
+      if (args.record_sys_id) onlySysId(args.record_sys_id, 'record_sys_id', 'Nothing was sent.');
       if (!args.table || !args.record_sys_id || !args.file_name || !args.content_type || !args.content_base64) {
         throw new ServiceNowError(
           'table, record_sys_id, file_name, content_type, and content_base64 are required',
@@ -391,14 +393,16 @@ export async function dispatchNotificationAction(
     // ── Subscriptions ────────────────────────────────────────────────────────
     case 'snow_ntf_notification_subscriptions_index': {
       const parts: string[] = [];
-      if (args.user_sys_id) parts.push(`user=${inQuery(args.user_sys_id)}`);
-      if (args.notification_sys_id) parts.push(`notification=${inQuery(args.notification_sys_id)}`);
-      return await client.queryRecords({
+      if (args.user_sys_id) parts.push(refersTo('user', args.user_sys_id, USER));
+      if (args.notification_sys_id) parts.push(`notification=${onlySysId(args.notification_sys_id, 'notification_sys_id')}`);
+      const resp = await client.queryRecords({
         table: 'sys_notif_subscription',
         query: parts.join('^') || undefined,
         limit: args.limit ?? 25,
         fields: 'sys_id,user,notification,receive_emails,sys_updated_on',
       });
+      await nameOrNone(client, resp, args.user_sys_id, USER);
+      return resp;
     }
     case 'snow_ntf_emergency_broadcast_send': {
       requireWrite();

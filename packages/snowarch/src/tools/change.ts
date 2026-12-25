@@ -8,8 +8,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
-import { textOf } from '../utils/record-values.js';
-import { SYS_ID, oneByNumber } from './one-record.js';
+import { SYS_ID, oneByNumber, idByNumber } from './one-record.js';
 import { plain } from './atf-author.js';
 import { CI, GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, choiceOf, shown, stateWords, tellState } from './states.js';
@@ -275,7 +274,7 @@ export async function dispatchChangeAction(
       if (!args.change_id || !args.date)
         throw new ServiceNowError('change_id and date are required', 'INVALID_REQUEST');
       let sysId = args.change_id;
-      if (!SYS_ID.test(args.change_id)) sysId = textOf((await oneByNumber(client, 'change_request', 'change request', args.change_id, 'Nothing was written.')).sys_id);
+      if (!SYS_ID.test(args.change_id)) sysId = await idByNumber(client, 'change_request', 'change request', args.change_id, 'Nothing was written.');
       const planned = [args.duration_minutes && `${args.duration_minutes} minutes`, args.attendees && `with ${args.attendees}`].filter(Boolean).join(', ');
       const result = await client.updateRecord('change_request', sysId, {
         cab_date: args.date,

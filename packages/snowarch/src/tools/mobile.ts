@@ -7,11 +7,11 @@
  * ServiceNow tables: sys_sg_mobile_app_config, sys_sg_mobile_layout,
  *   sys_sg_mobile_applet, sys_sg_push_notification, sys_sg_offline_sync
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
-import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
@@ -116,11 +116,12 @@ export async function dispatchMobileAction(
       return { action: 'created', ...result };
     }
     case 'snow_mob_mobile_applets_index': {
-      const resp = await client.queryRecords({ table: 'sys_sg_mobile_applet', query: args.app_config ? `app_config=${inQuery(args.app_config)}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,icon,app_config,order,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'sys_sg_mobile_applet', query: args.app_config ? `app_config=${onlySysId(args.app_config, 'app_config')}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,icon,app_config,order,sys_updated_on' });
       return listAnswer(resp, 'applets');
     }
     case 'snow_mob_mobile_applet_add': {
       requireWrite();
+      if (args.app_config) onlySysId(args.app_config, 'app_config', 'Nothing was sent.');
       if (!args.name || !args.table) throw new ServiceNowError('name and table are required', 'INVALID_REQUEST');
       const result = await client.createRecord('sys_sg_mobile_applet', { name: args.name, table: args.table, ...(args.icon ? { icon: args.icon } : {}), ...(args.app_config ? { app_config: args.app_config } : {}) });
       return { action: 'created', ...result };

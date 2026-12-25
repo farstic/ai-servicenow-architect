@@ -29,7 +29,7 @@ import { logger } from './utils/logging.js';
 import { toolErrorText } from './utils/tool-error.js';
 import { ServiceNowError } from './utils/errors.js';
 import { getPackageVersion } from './utils/version.js';
-import { capResult, resolveCap } from './utils/result-size.js';
+import { capResult, resolveCap, wroteSomething } from './utils/result-size.js';
 import { auditCall } from './audit/line.js';
 import { auditDisabled, resolveAuditPath } from './audit/writer.js';
 import {
@@ -157,7 +157,7 @@ export function createServer(): Server {
       // P-27: capped HERE rather than in each tool. A per-tool cap is a rule 397 authors have
       // to remember; this is the single place every result already passes through, so a new
       // tool is capped by existing, not by its author having read this comment.
-      const capped = capResult(result, cap);
+      const capped = capResult(result, cap, wroteSomething(collectToolCatalog().find((t) => t.name === name), args, result));
       if (capped.truncated) {
         logger.warn(`${name}: result truncated to ${cap} chars (${capped.strategy})`);
       }

@@ -14,6 +14,7 @@
  *
  * ServiceNow tables: sys_update_set, sys_update_xml, sys_remote_update_set
  */
+import { onlySysId } from './one-record.js';
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { markMayBeDone, mayBeDone, ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
@@ -322,7 +323,7 @@ export async function dispatchUpdateSetAction(
       // List all update XML records for this update set
       const resp = await client.queryRecords({
         table: 'sys_update_xml',
-        query: `update_set=${inQuery(args.sys_id)}`,
+        query: `update_set=${onlySysId(args.sys_id, 'sys_id')}`,
         orderBy: NEWEST_FIRST,
         limit: args.limit || 100,
         offset: args.offset,
@@ -347,7 +348,7 @@ export async function dispatchUpdateSetAction(
       const updateSet = await client.getRecord('sys_update_set', args.sys_id);
       const xmlRecords = await client.queryRecords({
         table: 'sys_update_xml',
-        query: `update_set=${inQuery(args.sys_id)}`,
+        query: `update_set=${onlySysId(args.sys_id, 'sys_id')}`,
         orderBy: NEWEST_FIRST,
         limit: 500,
         offset: args.offset,

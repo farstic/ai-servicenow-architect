@@ -248,13 +248,26 @@ function closedGates(tool: ToolDefinition, families: Family[]): GateResult[] {
 }
 const flagsOf = (closed: GateResult[]): FlagName[] => [...new Set(closed.flatMap((held) => held.missing ?? []))];
 
+/** The arguments with what the context of the call holds: only what an earlier step gives is not known yet. A reference that finds nothing stays as it is. */
+function withContext(value: unknown, context: unknown): unknown {
+  if (typeof value === 'string') {
+    const held = (text: string): unknown => { const ref = parseReference(text); return ref && ref.step === undefined ? valueAt(context, ref.path) : undefined; };
+    // A text that is one reference is what the context holds, also a list or an object.
+    const whole = /^\s*\{\{([^{}]*)\}\}\s*$/.exec(value);
+    if (whole) return held(whole[1]!) ?? value;
+    return value.replace(/\{\{([^{}]*)\}\}/g, (all, text: string) => { const found = held(text); return found === undefined || typeof found === 'object' ? all : String(found); });
+  }
+  if (Array.isArray(value)) return value.map((one) => withContext(one, context));
+  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, withContext(one, context)])) : value;
+}
+
 /**
  * The steps, each of them checked. Called before anything is sent, so what it refuses has changed nothing: a tool that
  * does not exist, cannot work over REST, would move the session to another instance or is a playbook itself; an argument
  * that the tool does not declare, or of another type; a reference or a condition that is not understood. A flag that a step needs and that is
  * off is for the caller to decide on: a run is refused, and a dry run shows the plan with a mark on the step.
  */
-async function checkPlaybook(steps: unknown): Promise<PlaybookStep[]> {
+async function checkPlaybook(steps: unknown, context: unknown = {}): Promise<PlaybookStep[]> {
   if (!Array.isArray(steps) || steps.length === 0) return refuse('steps must be a list with at least one step.');
   const { toolByName } = await import('./index.js');                       // the two modules need each other, so not at the top
   return steps.map((step: unknown, i): PlaybookStep => {
@@ -278,7 +291,7 @@ async function checkPlaybook(steps: unknown): Promise<PlaybookStep[]> {
       throw err;
     }
     checkReferences(args, i, `${at}.args_template`);
-    const { families, later } = switchesFor(tool.name, args);
+    const { families, later } = switchesFor(tool.name, withContext(args, context) as Record<string, unknown>);
     return {
       tool, tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'], closed: closedGates(tool, families), ...(later ? { later } : {}),
       ...(condition === undefined || condition === '' ? {} : { when: checkCondition(condition, i, `${at}.condition`) }),
@@ -401,8 +414,8 @@ export async function dispatchOrchestrationAction(
 
     case 'snow_orch_playbook_exec': {
       requireNowAssist();
-      const steps = await checkPlaybook(args.playbook?.steps);
       const context: unknown = args.context ?? {};
+      const steps = await checkPlaybook(args.playbook?.steps, context);
       const dryRun = args.dry_run !== false;
       const blocked = steps.findIndex((step) => step.closed.length > 0);
       if (!dryRun && blocked >= 0) {
@@ -447,7 +460,10 @@ export async function dispatchOrchestrationAction(
             step_index: i, tool_name: step.tool_name, status: 'error', ...(condition ? { condition } : {}),
             error: `${err instanceof Error ? err.message : String(err)} This step sent nothing.`,
           });
-          if (onError === 'stop') break;
+          if (onError === 'stop') {
+            halted = { step: i, reason: `Step ${i} (${step.tool_name}) sent nothing: ${err instanceof Error ? err.message : String(err)}` };
+            break;
+          }
           continue;
         }
 
@@ -456,7 +472,7 @@ export async function dispatchOrchestrationAction(
           stepResults.push({
             step_index: i, tool_name: step.tool_name, status: 'dry_run', writes: step.tool.mutates, ...(condition ? { condition } : {}),
             ...(off.length > 0 ? { not_allowed: `needs ${off.join(' and ')}, which ${off.length > 1 ? 'are' : 'is'} off on this instance` } : {}),
-            ...(step.later ? { not_checked: 'The table of this step comes from an earlier one: whether its switch is on is known only when that has run.' } : {}),
+            ...(step.later ? { not_checked: 'What this step writes is known only when it runs, and so is whether the switch for it is on.' } : {}),
             result: { resolved_args: resolvedArgs },
           });
           continue;

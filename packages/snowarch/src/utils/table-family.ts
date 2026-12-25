@@ -86,7 +86,8 @@ function requireFamily(family: Family | undefined, what: string): void {
     if (family) SWITCHES[family]();
   } catch (error) {
     const { code, message } = error as ServiceNowError;
-    throw new ServiceNowError(`${what} needs ${code.replace('_NOT_', '_')}, so nothing was sent. ${message}`, code);
+    const flag = code.replace('_NOT_', '_');
+    throw new ServiceNowError(`${what} needs ${flag}, so nothing was sent. ${message}`, code);
   }
 }
 
@@ -145,6 +146,11 @@ export function switchesFor(tool: string, args: Record<string, unknown>): { fami
   }
   if (tool === 'snow_rpt_scheduled_job_modify') {
     return { families: Object.keys((args.fields ?? {}) as object).some((field) => /^(script|condition)$/i.test(field)) ? ['scripting'] : [], later: isLater(args.fields) };
+  }
+  if (tool === 'snow_atf_atf_step_add') {
+    // The step that runs a server script asks for SCRIPTING; by a sys_id only the instance says which step it is.
+    const config = String(args.step_config ?? '').trim();
+    return { families: /^run server side script$/i.test(config) ? ['scripting'] : [], later: isLater(args.step_config) || /^[0-9a-f]{32}$/i.test(config) };
   }
   const table = BY_TABLE[tool] === undefined ? undefined : args[BY_TABLE[tool]];
   return isLater(table) ? { families: [], later: true } : { families: table === undefined ? [] : known([familyOf(table)]), later: false };

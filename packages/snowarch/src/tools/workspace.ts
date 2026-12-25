@@ -12,6 +12,7 @@
  *   sys_ux_data_broker, sys_ux_client_script, sys_ux_client_state_parameter,
  *   sys_aw_workspace, sys_aw_list, sys_aw_form, aw_agent_workspace
  */
+import { onlySysId, SYS_ID } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
@@ -165,7 +166,7 @@ export async function dispatchWorkspaceAction(
   switch (name) {
     case 'snow_ws_uib_pages_index': {
       let query = '';
-      if (args.app) query = `application=${inQuery(args.app)}`;
+      if (args.app) query = `application=${onlySysId(args.app, 'app')}`;
       const resp = await client.queryRecords({ table: 'sys_ux_page', query: query || undefined, limit: args.limit || 25, fields: 'sys_id,title,path,application,sys_updated_on' });
       return listAnswer(resp, 'pages');
     }
@@ -175,6 +176,7 @@ export async function dispatchWorkspaceAction(
     }
     case 'snow_ws_uib_page_add': {
       requireWrite();
+      if (args.app) onlySysId(args.app, 'app', 'Nothing was sent.');
       if (!args.title || !args.path) throw new ServiceNowError('title and path are required', 'INVALID_REQUEST');
       const result = await client.createRecord('sys_ux_page', { title: args.title, path: args.path, ...(args.app ? { application: args.app } : {}) });
       return { action: 'created', ...result };
@@ -194,7 +196,7 @@ export async function dispatchWorkspaceAction(
       return { action: 'deleted', sys_id: args.sys_id };
     }
     case 'snow_ws_uib_components_index': {
-      const resp = await client.queryRecords({ table: 'sys_ux_macroponent', query: args.scope ? `sys_scope=${inQuery(args.scope)}` : undefined, limit: args.limit || 50, fields: 'sys_id,name,label,category,sys_scope,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'sys_ux_macroponent', query: args.scope ? (SYS_ID.test(args.scope) ? `sys_scope=${args.scope}` : `sys_scope.scope=${inQuery(args.scope)}^ORsys_scope.name=${inQuery(args.scope)}`) : undefined, limit: args.limit || 50, fields: 'sys_id,name,label,category,sys_scope,sys_updated_on' });
       return listAnswer(resp, 'components');
     }
     case 'snow_ws_uib_component_add': {
@@ -210,11 +212,12 @@ export async function dispatchWorkspaceAction(
       return { action: 'updated', ...result };
     }
     case 'snow_ws_uib_data_brokers_index': {
-      const resp = await client.queryRecords({ table: 'sys_ux_data_broker_transform', query: args.page_sys_id ? `page=${inQuery(args.page_sys_id)}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,page,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'sys_ux_data_broker_transform', query: args.page_sys_id ? `page=${onlySysId(args.page_sys_id, 'page_sys_id')}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,page,sys_updated_on' });
       return listAnswer(resp, 'data_brokers');
     }
     case 'snow_ws_uib_data_broker_add': {
       requireScripting();
+      if (args.page) onlySysId(args.page, 'page', 'Nothing was sent.');
       if (!args.name || !args.table) throw new ServiceNowError('name and table are required', 'INVALID_REQUEST');
       const result = await client.createRecord('sys_ux_data_broker_transform', { name: args.name, table: args.table, ...(args.query ? { query: args.query } : {}), ...(args.page ? { page: args.page } : {}) });
       return { action: 'created', ...result };
@@ -226,7 +229,7 @@ export async function dispatchWorkspaceAction(
     case 'snow_ws_workspace_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
       const ws = await client.getRecord('sys_aw_workspace', args.sys_id);
-      const lists = await client.queryRecords({ table: 'sys_aw_list', query: `workspace=${inQuery(args.sys_id)}`, limit: 50, fields: 'sys_id,title,table,query,columns' });
+      const lists = await client.queryRecords({ table: 'sys_aw_list', query: `workspace=${onlySysId(args.sys_id, 'sys_id')}`, limit: 50, fields: 'sys_id,title,table,query,columns' });
       return { ...ws, lists_read: pageOf(lists), lists: lists.records };
     }
     case 'snow_ws_workspace_add': {
@@ -237,6 +240,7 @@ export async function dispatchWorkspaceAction(
     }
     case 'snow_ws_workspace_list_configure': {
       requireWrite();
+      if (args.workspace_sys_id) onlySysId(args.workspace_sys_id, 'workspace_sys_id', 'Nothing was sent.');
       if (!args.workspace_sys_id || !args.table || !args.title) throw new ServiceNowError('workspace_sys_id, table, and title are required', 'INVALID_REQUEST');
       if (String(args.title).includes('^')) throw new ServiceNowError('title cannot hold ^, because an existing list is looked up by it. Nothing was sent.', 'INVALID_REQUEST');
       const key: Record<string, string> = { workspace: args.workspace_sys_id, table: args.table, title: args.title };
@@ -254,12 +258,16 @@ export async function dispatchWorkspaceAction(
     }
     case 'snow_ws_ux_app_route_add': {
       requireWrite();
+      if (args.app_sys_id) onlySysId(args.app_sys_id, 'app_sys_id', 'Nothing was sent.');
+      if (args.page_sys_id) onlySysId(args.page_sys_id, 'page_sys_id', 'Nothing was sent.');
       if (!args.app_sys_id || !args.path || !args.page_sys_id) throw new ServiceNowError('app_sys_id, path, and page_sys_id required', 'INVALID_REQUEST');
       const result = await client.createRecord('sys_ux_app_route', { application: args.app_sys_id, path: args.path, page: args.page_sys_id, ...(args.title ? { title: args.title } : {}) });
       return { action: 'created', ...result };
     }
     case 'snow_ws_ux_experience_add': {
       requireWrite();
+      if (args.landing_page) onlySysId(args.landing_page, 'landing_page', 'Nothing was sent.');
+      if (args.app_sys_id) onlySysId(args.app_sys_id, 'app_sys_id', 'Nothing was sent.');
       if (!args.name || !args.app_sys_id) throw new ServiceNowError('name and app_sys_id are required', 'INVALID_REQUEST');
       const result = await client.createRecord('sys_ux_app_config', { name: args.name, application: args.app_sys_id, ...(args.landing_page ? { landing_page: args.landing_page } : {}) });
       return { action: 'created', ...result };

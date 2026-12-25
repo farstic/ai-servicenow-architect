@@ -9,7 +9,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
-import { SYS_ID, candidates, nameOrNone, oneByName, oneByNumber } from './one-record.js';
+import { SYS_ID, candidates, nameOrNone, oneByName, oneByNumber, idByName, idByNumber } from './one-record.js';
 import { DEPARTMENT, GROUP, HR_SERVICE, LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import { inQuery } from '../utils/query-value.js';
@@ -294,7 +294,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
 
 /** The sys_id of an HR case by its number: the tool that adds a task to it takes the number too. */
 const caseOf = async (client: ServiceNowClient, asked: unknown): Promise<string> =>
-  (SYS_ID.test(String(asked).trim()) ? String(asked).trim() : textOf((await oneByNumber(client, 'sn_hr_core_case', 'HR case', asked, NOTHING_READ)).sys_id));
+  (SYS_ID.test(String(asked).trim()) ? String(asked).trim() : await idByNumber(client, 'sn_hr_core_case', 'HR case', asked, NOTHING_READ));
 
 export async function dispatchHrsdAction(
   client: ServiceNowClient,
@@ -350,8 +350,7 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_services_index': {
       const q = args.query ? `nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}` : '';
-      const active = args.active !== false ? 'active=true^' : '';
-      const resp = await client.queryRecords({ table: 'sn_hr_core_service', query: `${active}${q}`, limit: args.limit ?? 50 });
+      const resp = await client.queryRecords({ table: 'sn_hr_core_service', query: [args.active !== false ? 'active=true' : '', q].filter(Boolean).join('^') || undefined, limit: args.limit ?? 50 });
       return resp;
     }
     case 'snow_hr_hr_service_read': {
@@ -445,14 +444,16 @@ export async function dispatchHrsdAction(
       if (!args.employee_sys_id) throw new ServiceNowError('employee_sys_id is required', 'INVALID_REQUEST');
       let query = refersTo('employee', args.employee_sys_id, USER);
       if (args.event_type) query += `^type=${inQuery(args.event_type)}`;
-      return await client.queryRecords({ table: 'sn_hr_le_lifecycle_event', query, limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table: 'sn_hr_le_lifecycle_event', query, limit: args.limit ?? 25 });
+      await nameOrNone(client, resp, args.employee_sys_id, USER);
+      return resp;
     }
     case 'snow_hr_hr_document_templates_index': {
       const source = (table: string, is: string, kind: string): Source => ({ table, is, query: async () => {
         const own = args.active !== false ? ['active=true'] : [];
         if (args.category) {
           const [column] = await pointsTo(client, table, [kind], `Leave category out for all templates. ${NOTHING_READ}`) as [string];
-          own.push(SYS_ID.test(args.category) ? `${column}=${args.category}` : `${column}.name=${inQuery(args.category)}`);
+          own.push(`${column}=${await idByName(client, args.category, { table: kind, what: 'category of templates', by: ['name'], apart: [] }, NOTHING_READ)}`);
         }
         return { query: own.join('^') || undefined, fields: '' };
       } });

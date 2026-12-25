@@ -255,6 +255,11 @@ function conditionOf(given: unknown, at: string): string {
   const size = (given as unknown[]).length;
   if (typeof field !== 'string' || !/^[a-z][\w.]*$/i.test(field)) throw refused(`begins with ${JSON.stringify(field)}, which is no name of a field`);
   const word = String(second).toUpperCase().trim();
+  const several = (v: unknown, op: string): void => { if (Array.isArray(v)) throw refused(`has several values for ${op}, which takes one: for several use IN or NOT IN`); };
+  if (size === 2 && !WITHOUT_VALUE.includes(word)) {
+    several(second, '=');
+    if (second === null) throw refused('has null as its value: for an empty field use ISEMPTY');
+  }
   if (size === 2) return WITHOUT_VALUE.includes(word) ? `${field}${word}` : `${field}=${inQuery(second)}`;
   const operator = OPERATORS[word];
   if (!operator) throw refused(`has the operator ${JSON.stringify(second)}, and there are ${Object.keys(OPERATORS).join(', ')}`);
@@ -264,6 +269,7 @@ function conditionOf(given: unknown, at: string): string {
     return `${field}BETWEEN${third.map(inQuery).join('@')}`;
   }
   if (third === undefined || third === null) throw refused(`has no value for ${operator}`);
+  if (!['IN', 'NOT IN'].includes(operator)) several(third, operator);
   return `${field}${operator}${inQuery(Array.isArray(third) ? third.join(',') : third)}`;
 }
 
