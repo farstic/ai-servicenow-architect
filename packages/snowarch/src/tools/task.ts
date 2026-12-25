@@ -8,7 +8,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { hideName, listAnswer, nothingCame } from '../utils/list-page.js';
-import { choiceByLabel, classLine, tellState } from './states.js';
+import { choiceByLabel, classLine, ownTable, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 const NO_TOOL = 'No tool completes one. Set its state with snow_tsk_task_modify, fields.state: the numbers stand '
@@ -108,7 +108,7 @@ export async function dispatchTaskAction(
     case 'snow_tsk_task_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('task', args.sys_id, args.fields);
+      const result = await client.updateRecord(await ownTable(client, 'task', args.sys_id), args.sys_id, args.fields);
       return { ...result, summary: `Updated task ${args.sys_id}` };
     }
     case 'snow_tsk_my_tasks_index': {

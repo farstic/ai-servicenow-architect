@@ -11,7 +11,7 @@ import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
-import { NOTHING_READ, choiceByLabel } from './states.js';
+import { NOTHING_READ, choiceByLabel, ownTable, withOwnColumns } from './states.js';
 
 /**
  * A word where a filter asks for the level of a log row. The level is a choice and is stored as a number, so a word finds nothing, which reads like
@@ -420,11 +420,11 @@ export async function dispatchReportingAction(
     case 'snow_rpt_scheduled_job_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
       if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sysauto', args.sys_id_or_name);
+        return await withOwnColumns(client, 'sysauto', await client.getRecord('sysauto', args.sys_id_or_name));
       }
       const resp = await client.queryRecords({ table: 'sysauto', query: `name=${args.sys_id_or_name}`, limit: 1 });
       if (resp.count === 0) throw nothingCame(resp, `Scheduled job not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await withOwnColumns(client, 'sysauto', resp.records[0]!);
     }
     case 'snow_rpt_scheduled_job_add': {
       requireWrite();
@@ -444,7 +444,7 @@ export async function dispatchReportingAction(
     case 'snow_rpt_scheduled_job_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sysauto', args.sys_id, args.fields);
+      const result = await client.updateRecord(await ownTable(client, 'sysauto', args.sys_id), args.sys_id, args.fields);
       return { ...result, summary: `Updated scheduled job ${args.sys_id}` };
     }
     case 'snow_rpt_scheduled_job_trigger': {

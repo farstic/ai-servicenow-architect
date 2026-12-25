@@ -88,6 +88,33 @@ export async function classLine(client: ServiceNowClient, table: string, sysId: 
 }
 
 /**
+ * ARC-09-C336 - the table to write a record in that was found through `parent`, a table it extends. "Fields on the parent
+ * table also appear" in the child (`markdown/platform-administration/table-administration-and-data-management/r_GlobalDefaultFields.md`),
+ * and not the other way round: the script of a scheduled job has no place in `sysauto`. The parent itself, where this
+ * account may not read the class.
+ */
+export async function ownTable(client: ServiceNowClient, parent: string, sysId: string): Promise<string> {
+  try {
+    return plain((await client.getRecord(parent, sysId, 'sys_class_name'))?.sys_class_name) ?? parent;
+  } catch (e) {
+    if (e instanceof ServiceNowError && e.code === 'INSUFFICIENT_PRIVILEGES') return parent;
+    throw e;
+  }
+}
+
+/** A record that was read through `parent`, with the columns that only its own table has. */
+export async function withOwnColumns(client: ServiceNowClient, parent: string, record: ServiceNowRecord): Promise<ServiceNowRecord> {
+  const [own, sysId] = [plain(record?.sys_class_name), plain(record?.sys_id)];
+  if (!own || !sysId || own === parent) return record;
+  try {
+    return await client.getRecord(own, sysId);
+  } catch (e) {
+    if (!(e instanceof ServiceNowError) || !['INSUFFICIENT_PRIVILEGES', 'NOT_FOUND'].includes(e.code)) throw e;
+    return { ...record, note: `This is the record as ${parent} shows it: the columns that only ${own} has could not be read (${e.code}).` };
+  }
+}
+
+/**
  * The choice of this instance that has the label; a number is taken as it is. The first of `tables` that has choices
  * for the field is the one that counts. The columns are those of docs/PLATFORM-NOTES.md PN-25 and of
  * `markdown/api-reference/server-api-reference/ChangeSuccessScopedAPI.md:8616-8619`. Without one single match it is
