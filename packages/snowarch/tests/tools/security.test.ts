@@ -76,11 +76,14 @@ describe('Security Operations tools', () => {
       }));
     });
 
-    it('applies type filter when provided', async () => {
-      mockClient.queryRecords.mockResolvedValue({ count: 0, records: [] });
-      await dispatchSecurityAction(mockClient, 'snow_sec_threat_intelligence_read', { query: '1.2.3.4', type: 'ip_address' });
-      expect(mockClient.queryRecords).toHaveBeenCalledWith(expect.objectContaining({
-        query: 'type=ip_address^valueCONTAINS1.2.3.4',
+    // ARC-09-C346: a type is a record of its own. This case held `type=ip_address`, which no record can match.
+    it('applies the type by its record', async () => {
+      mockClient.queryRecords.mockResolvedValueOnce({ count: 1, records: [{ sys_id: 'type1', name: 'IPv4 address' }] })
+        .mockResolvedValueOnce({ count: 0, records: [] });
+      await dispatchSecurityAction(mockClient, 'snow_sec_threat_intelligence_read', { query: '1.2.3.4', type: 'ip' });
+      expect(mockClient.queryRecords).toHaveBeenLastCalledWith(expect.objectContaining({
+        table: 'sn_ti_observable',
+        query: 'typeINtype1^valueCONTAINS1.2.3.4',
       }));
     });
   });

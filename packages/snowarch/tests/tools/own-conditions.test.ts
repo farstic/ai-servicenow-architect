@@ -53,6 +53,8 @@ describe('ARC-09-C352 — both parts of a query', () => {
   const valueOf = (name: string, s: Schema): unknown => s.enum?.[0]
     ?? (name === 'aggregate' ? 'COUNT' : s.type === 'array' ? [valueOf(name, s.items ?? {})] : s.type === 'number' ? 1 : s.type === 'boolean' ? true
       : /sys_?ids?$|_id$/.test(name) ? ID : /table|_class$/.test(name) ? 'incident' : '1');
+  /** An argument that is looked up first: in an instance without records there is nothing that is called so. Cases of their own have it. */
+  const LOOKED_UP: Record<string, string> = { snow_sec_threat_intelligence_read: 'type', snow_cfg_system_properties_index: 'category', snow_cfg_properties_export: 'category' };
   /** Without a query of their caller these two list what is active. With one they have no condition of their own. */
   const DEFAULTS = ['snow_usr_users_index', 'snow_usr_groups_index'];
 
@@ -66,7 +68,7 @@ describe('ARC-09-C352 — both parts of a query', () => {
     for (const t of collectToolCatalog().filter((d) => !d.mutates && !d.unsupported)) {
       const { properties = {} } = t.inputSchema as Schema;
       if (!properties.query || t.name === 'snow_rpt_query_trend') continue;
-      const args = Object.fromEntries(Object.entries(properties).filter(([name]) => name !== 'query').map(([name, s]) => [name, valueOf(name, s)]));
+      const args = Object.fromEntries(Object.entries(properties).filter(([name]) => name !== 'query' && name !== LOOKED_UP[t.name]).map(([name, s]) => [name, valueOf(name, s)]));
       const sentWith = async (more: Record<string, unknown>): Promise<string[]> => {
         instance.calls.length = 0;
         await tool(t.name, { ...args, ...more }).catch(() => undefined);

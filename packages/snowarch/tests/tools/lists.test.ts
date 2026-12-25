@@ -160,7 +160,6 @@ describe('ARC-09-C329 — every list answers so', () => {
   const LEFT_OUT: Record<string, string> = {
     snow_core_analysis_impact: 'two walks over relationships, level by level; what was not read stands in not_read',
     snow_cmdb_orphans_query: 'a class that is read on, page by page: one description for all that was read',
-    snow_disco_table_discover: 'the columns of a table, read to the end; what is missing stands in its note',
   };
 
   /** Where an answer describes a page: in itself, or under `..._read` beside a part or a figure that was made from it. */
@@ -177,9 +176,14 @@ describe('ARC-09-C329 — every list answers so', () => {
       for (const args of [given(properties, required), given(properties, Object.keys(properties))]) {
         http.calls.length = 0;
         const answer = await tool(t.name, args).catch((e: Error) => ({ error: e.message }));
-        // One row is asked for to find a record by its name: that is no list. Nor is a read of the records behind the rows of a list.
-        const reads = http.calls.filter((u) => /^\/api\/now\/table\/[^/]+$/.test(u.pathname) && u.searchParams.get('sysparm_limit') !== '1'
-          && !/(^|\^)(sys_id|agent)IN/.test(u.searchParams.get('sysparm_query') ?? ''));
+        const queryOf = (u: URL): string => u.searchParams.get('sysparm_query') ?? '';
+        const limitOf = (u: URL): number => Number(u.searchParams.get('sysparm_limit'));
+        const all = http.calls.filter((u) => /^\/api\/now\/table\/[^/]+$/.test(u.pathname));
+        // A lookup is no list: one or two rows are asked for to find a record by its name (and then those that are called alike), the choices and the
+        // columns of the instance, the kinds of an observable, the records behind the rows of a list, and a first look at the columns that a score has.
+        const byName = new Set(all.filter((u) => limitOf(u) === 2).map((u) => u.pathname));
+        const reads = all.filter((u) => limitOf(u) !== 1 && !byName.has(u.pathname) && !/\/(sys_choice|sys_dictionary|sys_db_object|sn_ti_observable_type)$/.test(u.pathname)
+          && !/(^|\^)(sys_id|agent)IN/.test(queryOf(u)) && !(u.pathname.endsWith('/pa_scores') && !queryOf(u).includes('ORDERBY')));
         if (reads.length > 0) lists.add(t.name);
         if (LEFT_OUT[t.name]) continue;
         const pages = pagesIn(answer);

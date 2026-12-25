@@ -26,6 +26,8 @@ export interface SmallInstance {
   noTotal?: boolean;
   /** Columns that this account may not read: they are filtered by and do not come. */
   unreadable?: string[];
+  /** The sys_id of the account that has signed in, for `javascript:gs.getUserID()` in a query. */
+  me?: string;
 }
 
 export const ref = (to: string, value: string, text = value): Reference => ({ to, value, text });
@@ -71,8 +73,9 @@ function matching(instance: SmallInstance, table: string, query: string): Array<
       const or = term.startsWith('OR');
       const [, column, operator, value] = CONDITION.exec(or ? term.slice(2) : term) ?? [];
       if (!column || !columns.has(column)) { unread = true; continue; }
-      if (or && all.length > 0) all.at(-1)!.push([column, operator!, value!]);
-      else all.push([[column, operator!, value!]]);
+      const is = value === 'javascript:gs.getUserID()' ? instance.me ?? '' : value!;
+      if (or && all.length > 0) all.at(-1)!.push([column, operator!, is]);
+      else all.push([[column, operator!, is]]);
     }
     return all;
   });
