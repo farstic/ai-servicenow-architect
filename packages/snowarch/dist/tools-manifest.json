@@ -1,7 +1,7 @@
 [
   {
     "name": "snow_core_records_query",
-    "description": "Query ServiceNow records with filtering, field selection, pagination, and sorting. The answer says whether the read was cut: count is this page's length, total the records the query matches (X-Total-Count, null when the instance does not send it), and truncated is true when more remain past this page. With no total, truncated means the page reached the limit, not that the list is proven cut.",
+    "description": "Query ServiceNow records with filtering, field selection, pagination, and sorting. The answer says whether there is more, as the answer of every other list does: count is the rows in this answer, total how many the query matches, truncated is true when more remain past this page, and next_offset is where to read on. total and truncated are null when the instance does not say how many there are: then neither a short page nor an empty one is the end, so count the table with the same query (snow_perf_table_record_count_read) and read on to that number. rows_left_out is true when fewer rows came than the instance counts: this account may not read some of them. read_from is the table and the query that were sent. A filter or a sort by a column that the table does not have is refused: the instance would leave that part out and answer with the rest. filter_not_checked names the parts that could not be checked.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -23,7 +23,7 @@
         },
         "offset": {
           "type": "number",
-          "description": "Records to skip before the first one returned (default 0). To read the next page of a truncated answer, repeat the call with offset set to this answer's offset + count, until truncated is false."
+          "description": "Records to skip before the first one returned (default 0). To read the next page, repeat the call with offset set to this answer's next_offset, until the answer has none."
         },
         "orderBy": {
           "type": "string",
@@ -48,7 +48,7 @@
   },
   {
     "name": "snow_core_table_schema_read",
-    "description": "Get the structure and field information for a ServiceNow table",
+    "description": "Read the columns of a table (element, type, label, max_length, mandatory, reference, read_only), the inherited ones too: the same answer as snow_disco_table_discover",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -103,7 +103,7 @@
   },
   {
     "name": "snow_core_record_add",
-    "description": "Create a new record in any ServiceNow table (requires WRITE_ENABLED=true)",
+    "description": "Create a new record in any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -127,7 +127,7 @@
   },
   {
     "name": "snow_core_record_modify",
-    "description": "Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true)",
+    "description": "Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -156,7 +156,7 @@
   },
   {
     "name": "snow_core_record_remove",
-    "description": "Delete a record from any ServiceNow table (requires WRITE_ENABLED=true)",
+    "description": "Delete a record from any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -315,7 +315,7 @@
   },
   {
     "name": "snow_core_active_events_index",
-    "description": "Monitor critical infrastructure events",
+    "description": "List raw events of Event Management (em_event), the newest first. What needs attention stands in alerts (em_alert): read those with snow_core_records_query",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -348,13 +348,13 @@
   },
   {
     "name": "snow_core_service_mapping_summary_read",
-    "description": "View service dependencies and related CIs for impact analysis",
+    "description": "The CIs that make up a mapped application service (svc_ci_assoc), and beside them the direct relationships of the service record",
     "inputSchema": {
       "type": "object",
       "properties": {
         "service_sys_id": {
           "type": "string",
-          "description": "System ID of the business service"
+          "description": "System ID of the application service"
         }
       },
       "required": [
@@ -367,7 +367,7 @@
   },
   {
     "name": "snow_core_natural_language_query",
-    "description": "Search ServiceNow using plain English (experimental)",
+    "description": "[Unsupported] This tool does not understand plain English: it looked for the whole sentence in the texts of incidents, and nowhere else. Name the table and the filter: snow_core_records_query, for example { table: \"incident\", query: \"active=true^priority=1\" }.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -386,7 +386,8 @@
       "additionalProperties": false
     },
     "gate": "none",
-    "mutates": false
+    "mutates": false,
+    "unsupported": true
   },
   {
     "name": "snow_core_natural_language_modify",
@@ -494,21 +495,21 @@
   },
   {
     "name": "snow_core_ci_relationship_add",
-    "description": "[Write] Create a relationship between two CMDB Configuration Items",
+    "description": "[Write] Create a relationship between two CMDB Configuration Items, unless the same one is there already (requires CMDB_WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
         "parent": {
           "type": "string",
-          "description": "Parent CI sys_id"
+          "description": "Parent CI: name or sys_id"
         },
         "child": {
           "type": "string",
-          "description": "Child CI sys_id"
+          "description": "Child CI: name or sys_id"
         },
         "type": {
           "type": "string",
-          "description": "Relationship type (e.g. \"Runs on::Runs\")"
+          "description": "Relationship type: name (e.g. \"Runs on::Runs\") or sys_id"
         }
       },
       "required": [
@@ -518,12 +519,13 @@
       ],
       "additionalProperties": false
     },
-    "gate": "write",
-    "mutates": true
+    "gate": "cmdb_write",
+    "mutates": true,
+    "table": "cmdb_rel_ci"
   },
   {
     "name": "snow_core_analysis_impact",
-    "description": "Analyze the downstream impact of a Configuration Item change or outage",
+    "description": "List the CIs that a change or an outage of a configuration item may affect (impacted), and those that it stands on (depends_on), from the relationships in cmdb_rel_ci, each with its type and its distance. In \"Depends on\", \"Runs on\" and \"Hosted on\" the parent stands on the child, so the impact goes from a child to its parents. A CI that any other type (\"Contains\", \"Manages\") ties to this one or to an impacted one stands in connected_direction_not_known. total_impacted is null when there is such a CI, or when a level was not read to its end",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -533,7 +535,7 @@
         },
         "depth": {
           "type": "number",
-          "description": "Relationship depth to traverse (default: 2)"
+          "description": "How many relationships away from the CI to look (default: 2)"
         }
       },
       "required": [
@@ -546,7 +548,7 @@
   },
   {
     "name": "snow_core_discovery_scan_exec",
-    "description": "[Write] Trigger a ServiceNow Discovery scan for network/infrastructure",
+    "description": "[Unsupported] Not available over REST: starting a discovery. Open the discovery schedule and select Discover now.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -565,7 +567,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_inc_incident_add",
@@ -599,7 +602,7 @@
         },
         "caller_id": {
           "type": "string",
-          "description": "Caller user name or sys_id"
+          "description": "Caller: user name, e-mail address or sys_id"
         },
         "category": {
           "type": "string",
@@ -849,7 +852,7 @@
   },
   {
     "name": "snow_prb_problem_resolve",
-    "description": "Resolve a problem with root cause and resolution notes (requires WRITE_ENABLED=true)",
+    "description": "Resolve a problem with root cause, resolution notes and a resolution code. Its state is then Resolved, not Closed (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -864,6 +867,14 @@
         "resolution_notes": {
           "type": "string",
           "description": "How the problem was resolved"
+        },
+        "resolution_code": {
+          "type": "string",
+          "enum": [
+            "Fix Applied",
+            "Risk Accepted"
+          ],
+          "description": "Default: Fix Applied, as Resolve on the form"
         }
       },
       "required": [
@@ -901,7 +912,7 @@
         },
         "risk": {
           "type": "string",
-          "description": "Risk level: \"1\"=High, \"2\"=Medium, \"3\"=Low, \"4\"=Very Low"
+          "description": "Risk, as the number that this instance stores (sys_choice, name=change_request, element=risk): it differs between instances"
         },
         "impact": {
           "type": "string",
@@ -917,7 +928,7 @@
         },
         "assigned_to": {
           "type": "string",
-          "description": "Assignee username or sys_id"
+          "description": "Assignee: user name, e-mail address or sys_id"
         },
         "start_date": {
           "type": "string",
@@ -941,7 +952,7 @@
         },
         "cmdb_ci": {
           "type": "string",
-          "description": "Affected CI sys_id"
+          "description": "Affected CI: name or sys_id"
         }
       },
       "required": [
@@ -1010,7 +1021,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Change state (e.g., \"-5\"=Requested, \"-4\"=Draft, \"0\"=Open)"
+          "description": "Filter by state: new, assess, authorize, scheduled, implement, review, closed, canceled, open (active=true), or a number"
         },
         "limit": {
           "type": "number",
@@ -1025,7 +1036,7 @@
   },
   {
     "name": "snow_chg_change_for_approval_submit",
-    "description": "Move a change request to \"Requested\" state for approval (requires WRITE_ENABLED=true)",
+    "description": "Submit a change request in New for approval: a normal one goes to Assess, an emergency to Authorize, a standard one to Scheduled. Reports the state and the approvals that are waiting (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1040,7 +1051,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "change_request"
   },
   {
     "name": "snow_chg_change_request_close",
@@ -1074,7 +1086,7 @@
   },
   {
     "name": "snow_chg_cab_meeting_schedule",
-    "description": "[Write] Schedule a Change Advisory Board (CAB) meeting",
+    "description": "[Write] Set the CAB date of a change and mark that it needs the CAB. No meeting is created and nobody is invited: a meeting is made in Change > Change Advisory Board > My CAB Meetings.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1084,15 +1096,15 @@
         },
         "date": {
           "type": "string",
-          "description": "ISO date for the CAB meeting"
+          "description": "CAB date (ISO)"
         },
         "duration_minutes": {
           "type": "number",
-          "description": "Meeting duration in minutes"
+          "description": "Planned minutes, for the work note"
         },
         "attendees": {
           "type": "string",
-          "description": "Comma-separated group names"
+          "description": "Comma-separated group names, for the work note"
         }
       },
       "required": [
@@ -1102,7 +1114,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "change_request"
   },
   {
     "name": "snow_tsk_task_read",
@@ -1145,11 +1158,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "task"
   },
   {
     "name": "snow_tsk_my_tasks_index",
-    "description": "List tasks assigned to the currently configured user",
+    "description": "List the active tasks that are assigned to the account that this server signs in as",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1166,7 +1180,7 @@
   },
   {
     "name": "snow_tsk_task_complete",
-    "description": "Mark a task as complete (requires WRITE_ENABLED=true)",
+    "description": "Complete a task: sets its state to Closed Complete. An incident, a problem, a change, a task of one of them, or a case is refused, with the tool to use (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1185,7 +1199,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "task"
   },
   {
     "name": "snow_kb_knowledge_bases_index",
@@ -1233,7 +1248,7 @@
   },
   {
     "name": "snow_kb_knowledge_article_read",
-    "description": "Get the full content of a knowledge article by number (KB...) or sys_id",
+    "description": "Get the full content of a knowledge article: by number the published version, with the other versions listed beside it; by sys_id that version",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1311,13 +1326,13 @@
   },
   {
     "name": "snow_kb_knowledge_article_publish",
-    "description": "Publish a draft knowledge article (requires WRITE_ENABLED=true)",
+    "description": "Publish the draft of a knowledge article, by its number or the sys_id of that version. The state is written directly: the approval workflow of the knowledge base is not started (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id": {
           "type": "string",
-          "description": "System ID of the article to publish"
+          "description": "The sys_id of the draft, or the article number (KB...) when it has one draft"
         }
       },
       "required": [
@@ -1331,7 +1346,7 @@
   },
   {
     "name": "snow_kb_knowledge_article_retire",
-    "description": "[Write] Retire a knowledge article (mark as outdated)",
+    "description": "[Write] Retire the published version of a knowledge article. Refused while a version is open (a draft, or one in review), as on the form. The state is written directly: the retirement workflow of the knowledge base is not started",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1351,7 +1366,7 @@
   },
   {
     "name": "snow_cat_catalog_items_index",
-    "description": "List available service catalog items",
+    "description": "List the active items of the service catalog, or those of one category: an item can stand in several",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1395,13 +1410,13 @@
   },
   {
     "name": "snow_cat_catalog_item_read",
-    "description": "Get full details of a catalog item including its variables",
+    "description": "Get a catalog item by its exact name or its sys_id, with its variables (item_option_new), those of its variable sets too",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Catalog item sys_id or name"
+          "description": "Catalog item sys_id or exact name"
         }
       },
       "required": [
@@ -1458,7 +1473,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sc_cat_item"
   },
   {
     "name": "snow_cat_catalog_item_modify",
@@ -1482,7 +1498,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sc_cat_item"
   },
   {
     "name": "snow_cat_catalog_item_order",
@@ -1555,11 +1572,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sysapproval_rule"
   },
   {
     "name": "snow_cat_my_approvals_read",
-    "description": "List approvals pending for the currently configured user",
+    "description": "List the approvals that wait for the account that this server signs in as",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1586,7 +1604,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Approval state filter"
+          "description": "State: requested (pending and waiting are taken as it), approved or rejected"
         },
         "limit": {
           "type": "number",
@@ -1601,7 +1619,7 @@
   },
   {
     "name": "snow_cat_request_approve",
-    "description": "Approve a pending approval request (requires WRITE_ENABLED=true)",
+    "description": "Approve an approval request that waits for the account that this server signs in as. One that waits for somebody else, or no longer waits, is refused (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1620,11 +1638,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sysapproval_approver"
   },
   {
     "name": "snow_cat_request_reject",
-    "description": "Reject a pending approval request (requires WRITE_ENABLED=true)",
+    "description": "Reject an approval request that waits for the account that this server signs in as. One that waits for somebody else, or no longer waits, is refused (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1644,7 +1663,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sysapproval_approver"
   },
   {
     "name": "snow_cat_sla_details_read",
@@ -1654,7 +1674,7 @@
       "properties": {
         "task_sys_id": {
           "type": "string",
-          "description": "System ID of the task/incident"
+          "description": "The task: sys_id or number"
         }
       },
       "required": [
@@ -1706,7 +1726,7 @@
         },
         "type": {
           "type": "string",
-          "description": "Variable type: string/reference/select_box/checkbox/date/date_time/integer/multi_line_text/email"
+          "description": "Variable type: string, reference, select_box, checkbox, date, date_time, multi_line_text, email, or the number that the instance stores for the type"
         },
         "order": {
           "type": "number",
@@ -1726,7 +1746,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "item_option_new"
   },
   {
     "name": "snow_cat_catalog_ui_policy_add",
@@ -1758,7 +1779,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "catalog_ui_policy"
   },
   {
     "name": "snow_usr_users_index",
@@ -1886,7 +1908,7 @@
         },
         "manager": {
           "type": "string",
-          "description": "Manager user_name or sys_id"
+          "description": "Manager: user name, e-mail address or sys_id"
         }
       },
       "required": [
@@ -1931,11 +1953,11 @@
       "properties": {
         "user_sys_id": {
           "type": "string",
-          "description": "System ID of the user"
+          "description": "The user: sys_id, user name or e-mail address"
         },
         "group_sys_id": {
           "type": "string",
-          "description": "System ID of the group"
+          "description": "The group: sys_id or name"
         }
       },
       "required": [
@@ -1945,7 +1967,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_user_grmember"
   },
   {
     "name": "snow_usr_user_group_unassign",
@@ -1964,21 +1987,22 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_user_grmember"
   },
   {
     "name": "snow_rpt_reports_index",
-    "description": "List saved reports in the instance (latest release: /api/now/reporting)",
+    "description": "List saved reports by title: those of the Core UI (sys_report) and the visualizations of the Platform Analytics experience (par_visualization). record_table says where each stands",
     "inputSchema": {
       "type": "object",
       "properties": {
         "search": {
           "type": "string",
-          "description": "Search reports by name (uses sysparm_contains)"
+          "description": "Words in the title"
         },
         "category": {
           "type": "string",
-          "description": "Filter by report category"
+          "description": "Filter by report category; only reports of the Core UI have one, so the others are left out then"
         },
         "limit": {
           "type": "number",
@@ -2143,13 +2167,13 @@
   },
   {
     "name": "snow_rpt_sys_log_read",
-    "description": "Retrieve system log entries for debugging or auditing",
+    "description": "Retrieve system log entries for debugging or auditing, newest first",
     "inputSchema": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
-          "description": "Filter (e.g., \"level=error^sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()\")"
+          "description": "Filter (e.g., \"sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()\"). The level is stored as a number: a word after level= is refused, with the number that this instance has for it"
         },
         "limit": {
           "type": "number",
@@ -2208,7 +2232,7 @@
   },
   {
     "name": "snow_rpt_scheduled_job_add",
-    "description": "Create a new scheduled script execution job (requires WRITE_ENABLED=true)",
+    "description": "Create a new scheduled script execution job (requires SCRIPTING_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2244,12 +2268,13 @@
       ],
       "additionalProperties": false
     },
-    "gate": "write",
-    "mutates": true
+    "gate": "scripting",
+    "mutates": true,
+    "table": "sysauto_script"
   },
   {
     "name": "snow_rpt_scheduled_job_modify",
-    "description": "Update a scheduled job (requires WRITE_ENABLED=true)",
+    "description": "Update a scheduled job (requires WRITE_ENABLED=true, and SCRIPTING_ENABLED=true to change its script or its condition)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2269,11 +2294,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sysauto"
   },
   {
     "name": "snow_rpt_scheduled_job_trigger",
-    "description": "Immediately execute a scheduled job on-demand (requires WRITE_ENABLED=true)",
+    "description": "[Unsupported] Not available over REST: running a scheduled job at once. Open the job in System Definition > Scheduled Jobs and select Execute Now.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2288,7 +2314,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_rpt_report_add",
@@ -2337,11 +2364,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_report"
   },
   {
     "name": "snow_rpt_report_modify",
-    "description": "Update an existing saved report definition (requires WRITE_ENABLED=true)",
+    "description": "Update a report of the Core UI (sys_report). A visualization of the Platform Analytics experience is not changed here (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2361,7 +2389,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_report"
   },
   {
     "name": "snow_rpt_job_run_history_index",
@@ -2427,11 +2456,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_report_schedule"
   },
   {
     "name": "snow_rpt_kpi_add",
-    "description": "[Write] Create a Key Performance Indicator from ServiceNow data",
+    "description": "[Write] Create a Key Performance Indicator. It collects nothing before a data collection job includes it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2468,7 +2498,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "pa_indicators"
   },
   {
     "name": "snow_atf_atf_suites_index",
@@ -2497,13 +2528,13 @@
   },
   {
     "name": "snow_atf_atf_suite_read",
-    "description": "Get details of a test suite including test count",
+    "description": "Get a test suite by its exact name or its sys_id, with the number of its own tests and of the suites below it",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Test suite sys_id or name"
+          "description": "Test suite sys_id or exact name"
         }
       },
       "required": [
@@ -2630,7 +2661,8 @@
     },
     "gate": "atf",
     "mutates": true,
-    "alsoRequires": "write"
+    "alsoRequires": "write",
+    "table": "sys_atf_test"
   },
   {
     "name": "snow_atf_atf_step_add",
@@ -2853,7 +2885,7 @@
   },
   {
     "name": "snow_na_virtual_agent_topics_read",
-    "description": "List Virtual Agent topics available in the instance (latest release: streaming VA API)",
+    "description": "List Virtual Agent topics: as they were designed (sys_cb_topic), and beside them the copies that are live (sys_cs_topic). record_table says which of the two each is",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2958,13 +2990,13 @@
   },
   {
     "name": "snow_scr_business_rules_index",
-    "description": "List business rules (requires SCRIPTING_ENABLED=true)",
+    "description": "List business rules; for a table these are its own, and in inherited_or_global those of the tables it extends and the global ones, marked in applies",
     "inputSchema": {
       "type": "object",
       "properties": {
         "table": {
           "type": "string",
-          "description": "Filter by table name"
+          "description": "Table name, for example incident, or global"
         },
         "active": {
           "type": "boolean",
@@ -2972,7 +3004,7 @@
         },
         "limit": {
           "type": "number",
-          "description": "Max results (default: 20)"
+          "description": "Max results of each list (default: 20)"
         }
       },
       "required": [],
@@ -3135,7 +3167,7 @@
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Script include sys_id or api_name"
+          "description": "Script include sys_id, or its exact api_name or name"
         }
       },
       "required": [
@@ -3210,13 +3242,13 @@
   },
   {
     "name": "snow_scr_client_scripts_index",
-    "description": "List client scripts (requires SCRIPTING_ENABLED=true)",
+    "description": "List client scripts; for a table these are its own, and in inherited_or_global those of the tables it extends (they apply only with their Inherited switch) and the global ones, marked in applies",
     "inputSchema": {
       "type": "object",
       "properties": {
         "table": {
           "type": "string",
-          "description": "Filter by table name"
+          "description": "Table name, for example incident, or global"
         },
         "type": {
           "type": "string",
@@ -3228,7 +3260,7 @@
         },
         "limit": {
           "type": "number",
-          "description": "Max results (default: 20)"
+          "description": "Max results of each list (default: 20)"
         }
       },
       "required": [],
@@ -3285,7 +3317,7 @@
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Update set sys_id or name"
+          "description": "Update set sys_id or exact name"
         }
       },
       "required": [
@@ -3298,7 +3330,7 @@
   },
   {
     "name": "snow_scr_changeset_commit",
-    "description": "[Scripting] Commit an update set (requires SCRIPTING_ENABLED=true)",
+    "description": "[Scripting] Mark an update set complete, as snow_us_update_set_complete does (requires SCRIPTING_ENABLED=true). It exports nothing, and a complete set must not be reopened.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3313,11 +3345,12 @@
       "additionalProperties": false
     },
     "gate": "scripting",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_update_set"
   },
   {
     "name": "snow_scr_changeset_publish",
-    "description": "[Scripting] Publish/export an update set to XML for deployment (requires SCRIPTING_ENABLED=true)",
+    "description": "[Scripting] Mark an update set complete, as snow_us_update_set_complete does (requires SCRIPTING_ENABLED=true). It exports nothing, and a complete set must not be reopened.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3332,7 +3365,8 @@
       "additionalProperties": false
     },
     "gate": "scripting",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_update_set"
   },
   {
     "name": "snow_scr_client_script_add",
@@ -3408,13 +3442,13 @@
   },
   {
     "name": "snow_scr_ui_policies_index",
-    "description": "List UI Policies for a table (field visibility, mandatory, read-only rules) (requires SCRIPTING_ENABLED=true)",
+    "description": "List UI policies (field visibility, mandatory, read-only rules); for a table these are its own, and in inherited_or_global those of the tables it extends (they apply only with their Inherit switch), marked in applies",
     "inputSchema": {
       "type": "object",
       "properties": {
         "table": {
           "type": "string",
-          "description": "Filter by table name"
+          "description": "Table name, for example incident"
         },
         "active": {
           "type": "boolean",
@@ -3422,7 +3456,7 @@
         },
         "limit": {
           "type": "number",
-          "description": "Max results (default: 25)"
+          "description": "Max results of each list (default: 25)"
         }
       },
       "required": [],
@@ -3493,13 +3527,13 @@
   },
   {
     "name": "snow_scr_ui_actions_index",
-    "description": "List UI Actions (buttons, context menus, related links) for a table (requires SCRIPTING_ENABLED=true)",
+    "description": "List UI actions (buttons, context menus, related links); for a table these are its own, and in inherited_or_global those of the tables it extends and the global ones, marked in applies",
     "inputSchema": {
       "type": "object",
       "properties": {
         "table": {
           "type": "string",
-          "description": "Filter by table name"
+          "description": "Table name, for example incident, or global"
         },
         "type": {
           "type": "string",
@@ -3511,7 +3545,7 @@
         },
         "limit": {
           "type": "number",
-          "description": "Max results (default: 25)"
+          "description": "Max results of each list (default: 25)"
         }
       },
       "required": [],
@@ -3620,13 +3654,13 @@
   },
   {
     "name": "snow_scr_acls_index",
-    "description": "List Access Control rules (ACLs) — who can read/write/create/delete records (requires SCRIPTING_ENABLED=true)",
+    "description": "List access control rules (ACLs); for a table these are the rules of the table and of its fields (acls) and, in the order of evaluation, those of the tables it extends and of * (also_evaluated, at most 100)",
     "inputSchema": {
       "type": "object",
       "properties": {
         "table": {
           "type": "string",
-          "description": "Filter ACLs by table name"
+          "description": "Table name, for example incident, or *"
         },
         "operation": {
           "type": "string",
@@ -3649,7 +3683,7 @@
   },
   {
     "name": "snow_scr_acl_read",
-    "description": "Get full details of an ACL rule including its script and role requirements (requires SCRIPTING_ENABLED=true)",
+    "description": "Read one access control rule (ACL) with its script, and the names of the roles that it requires (required_roles)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3668,7 +3702,7 @@
   },
   {
     "name": "snow_scr_acl_add",
-    "description": "[Scripting] Create a new ACL rule to control access to a table or field (requires SCRIPTING_ENABLED=true)",
+    "description": "[Scripting] Create a new ACL rule to control access to a table or field (requires SCRIPTING_ENABLED=true). Its roles are records of their own in sys_security_acl_role: create the rule with active: false, add its roles, then activate it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3698,7 +3732,7 @@
         },
         "roles": {
           "type": "string",
-          "description": "Comma-separated roles required (e.g. \"admin,itil\")"
+          "description": "Refused: a role of an access rule is a record of its own in sys_security_acl_role"
         },
         "description": {
           "type": "string",
@@ -3717,7 +3751,7 @@
   },
   {
     "name": "snow_scr_acl_modify",
-    "description": "[Scripting] Update an existing ACL rule (requires SCRIPTING_ENABLED=true)",
+    "description": "[Scripting] Update an existing ACL rule (requires SCRIPTING_ENABLED=true). Its roles are records of their own in sys_security_acl_role.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3727,7 +3761,7 @@
         },
         "fields": {
           "type": "object",
-          "description": "Fields to update (active, script, roles, condition, etc.)"
+          "description": "Fields to update (active, script, condition, etc.)"
         }
       },
       "required": [
@@ -3756,11 +3790,11 @@
         },
         "sprint": {
           "type": "string",
-          "description": "Sprint sys_id or name"
+          "description": "Sprint: name, number or sys_id"
         },
         "epic": {
           "type": "string",
-          "description": "Epic sys_id"
+          "description": "Epic: name, number or sys_id"
         },
         "description": {
           "type": "string",
@@ -3768,7 +3802,7 @@
         },
         "assigned_to": {
           "type": "string",
-          "description": "User sys_id or username"
+          "description": "User name, e-mail address or sys_id"
         }
       },
       "required": [
@@ -3777,7 +3811,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "rm_story"
   },
   {
     "name": "snow_agile_story_modify",
@@ -3801,7 +3836,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "rm_story"
   },
   {
     "name": "snow_agile_stories_index",
@@ -3811,11 +3847,11 @@
       "properties": {
         "sprint": {
           "type": "string",
-          "description": "Filter by sprint sys_id"
+          "description": "Filter by sprint: name, number or sys_id"
         },
         "state": {
           "type": "string",
-          "description": "Filter by state (e.g., \"1\"=Open, \"2\"=Work in Progress, \"3\"=Complete)"
+          "description": "Filter by state: draft, ready, work_in_progress, ready_for_testing, testing, complete, open (every active story), or the number that is stored"
         },
         "limit": {
           "type": "number",
@@ -3853,7 +3889,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "rm_epic"
   },
   {
     "name": "snow_agile_epic_modify",
@@ -3877,7 +3914,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "rm_epic"
   },
   {
     "name": "snow_agile_epics_index",
@@ -3891,7 +3929,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Filter by state"
+          "description": "Filter by state: its label on this instance, or the number that is stored"
         },
         "limit": {
           "type": "number",
@@ -3916,11 +3954,11 @@
         },
         "story_sys_id": {
           "type": "string",
-          "description": "Parent story sys_id"
+          "description": "Parent story: sys_id or number"
         },
         "assigned_to": {
           "type": "string",
-          "description": "Assignee user_name or sys_id"
+          "description": "Assignee: user name, e-mail address or sys_id"
         }
       },
       "required": [
@@ -3929,7 +3967,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "rm_scrum_task"
   },
   {
     "name": "snow_agile_scrum_task_modify",
@@ -3953,7 +3992,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "rm_scrum_task"
   },
   {
     "name": "snow_agile_scrum_tasks_index",
@@ -3967,7 +4007,7 @@
         },
         "assigned_to": {
           "type": "string",
-          "description": "Filter by assignee"
+          "description": "Filter by assignee: user name, e-mail address or sys_id"
         },
         "limit": {
           "type": "number",
@@ -3992,11 +4032,11 @@
         },
         "hr_service": {
           "type": "string",
-          "description": "HR service sys_id or name (e.g. \"Onboarding\", \"Offboarding\")"
+          "description": "HR service: sys_id or name, as snow_hr_hr_services_index lists them"
         },
         "subject_person": {
           "type": "string",
-          "description": "User sys_id or username the case is about"
+          "description": "Whom the case is about: user name, e-mail address or sys_id"
         },
         "description": {
           "type": "string",
@@ -4018,7 +4058,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_hr_core_case"
   },
   {
     "name": "snow_hr_hr_case_read",
@@ -4061,7 +4102,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_hr_core_case"
   },
   {
     "name": "snow_hr_hr_cases_index",
@@ -4071,7 +4113,7 @@
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by state: open, work_in_progress, closed_complete, closed_incomplete"
+          "description": "Filter by state: open, closed, or its number on this instance"
         },
         "subject_person": {
           "type": "string",
@@ -4122,7 +4164,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_hr_core_case"
   },
   {
     "name": "snow_hr_hr_services_index",
@@ -4151,7 +4194,7 @@
   },
   {
     "name": "snow_hr_hr_service_read",
-    "description": "Get details of a specific HR service including its tasks and SLAs",
+    "description": "Get the record of an HR service by its exact name or its sys_id",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4199,7 +4242,7 @@
         },
         "fields": {
           "type": "object",
-          "description": "HR profile fields to update (e.g., {\"department\": \"Engineering\"})"
+          "description": "HR profile fields to update "
         }
       },
       "required": [
@@ -4209,7 +4252,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_hr_core_profile"
   },
   {
     "name": "snow_hr_hr_tasks_index",
@@ -4219,11 +4263,11 @@
       "properties": {
         "hr_case_sysid": {
           "type": "string",
-          "description": "sys_id of the parent HR case"
+          "description": "HR case: sys_id or number"
         },
         "state": {
           "type": "string",
-          "description": "Filter by task state (open, closed)"
+          "description": "Filter by task state: open, closed, or its number on this instance"
         }
       },
       "required": [
@@ -4242,7 +4286,7 @@
       "properties": {
         "hr_case_sysid": {
           "type": "string",
-          "description": "sys_id of the parent HR case"
+          "description": "Parent HR case: sys_id or number"
         },
         "short_description": {
           "type": "string",
@@ -4250,7 +4294,7 @@
         },
         "assigned_to": {
           "type": "string",
-          "description": "User sys_id or username to assign the task to"
+          "description": "Whom to assign the task to: user name, e-mail address or sys_id"
         },
         "due_date": {
           "type": "string",
@@ -4264,17 +4308,22 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_hr_core_task"
   },
   {
     "name": "snow_hr_hr_case_activity_read",
-    "description": "Get the full activity log and journal entries for an HR case",
+    "description": "Get the journal entries (comments and work notes) of an HR case, the newest first",
     "inputSchema": {
       "type": "object",
       "properties": {
         "hr_case_sysid": {
           "type": "string",
-          "description": "sys_id of the HR case"
+          "description": "HR case: sys_id or number"
+        },
+        "limit": {
+          "type": "number",
+          "description": "Max entries (default 100)"
         }
       },
       "required": [
@@ -4287,13 +4336,17 @@
   },
   {
     "name": "snow_hr_onboarding_case_add",
-    "description": "Create an employee onboarding case with all standard tasks. **[Write]**",
+    "description": "Create one HR case for an onboarding. No tasks are created: a lifecycle event case, with its activities, is made on the instance. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
         "employee_sys_id": {
           "type": "string",
-          "description": "New employee user sys_id"
+          "description": "New employee: sys_id, user name or e-mail address"
+        },
+        "hr_service": {
+          "type": "string",
+          "description": "HR service of the case: sys_id or name (default: the one called New Hire Onboarding)"
         },
         "start_date": {
           "type": "string",
@@ -4305,15 +4358,15 @@
         },
         "manager": {
           "type": "string",
-          "description": "Manager user sys_id"
+          "description": "Manager user sys_id, for the description of the case; the manager is not made the assignee"
         },
         "location": {
           "type": "string",
-          "description": "Office location"
+          "description": "Office location: name or sys_id"
         },
         "job_title": {
           "type": "string",
-          "description": "Job title"
+          "description": "Job title, for the description of the case"
         }
       },
       "required": [
@@ -4323,17 +4376,22 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_hr_core_case"
   },
   {
     "name": "snow_hr_offboarding_case_add",
-    "description": "Create an employee offboarding case with exit tasks. **[Write]**",
+    "description": "Create one HR case for an offboarding. The employee is the subject person of the case and may see it, with its title \"Employee Offboarding - <last day>\"; reason and manager go into the work notes, which the subject person does not see. No tasks are created: a lifecycle event case, with its activities, is made on the instance. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
         "employee_sys_id": {
           "type": "string",
-          "description": "Departing employee user sys_id"
+          "description": "Departing employee: sys_id, user name or e-mail address"
+        },
+        "hr_service": {
+          "type": "string",
+          "description": "HR service of the case: sys_id or name. Without it the case has none, and the answer says so"
         },
         "last_day": {
           "type": "string",
@@ -4341,11 +4399,11 @@
         },
         "reason": {
           "type": "string",
-          "description": "Offboarding reason (resignation, termination, retirement)"
+          "description": "Offboarding reason (resignation, termination, retirement), for the work notes of the case"
         },
         "manager": {
           "type": "string",
-          "description": "Manager user sys_id"
+          "description": "Manager user sys_id, for the work notes of the case; the manager is not made the assignee"
         }
       },
       "required": [
@@ -4355,7 +4413,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_hr_core_case"
   },
   {
     "name": "snow_hr_hr_lifecycle_events_read",
@@ -4386,13 +4445,13 @@
   },
   {
     "name": "snow_hr_hr_document_templates_index",
-    "description": "List available HR document templates (offer letters, contracts, policies)",
+    "description": "List document templates: those of Document Templates (sn_doc_template) and those of the older HR Document Templates (sn_hr_core_document_template). record_table says where each stands",
     "inputSchema": {
       "type": "object",
       "properties": {
         "category": {
           "type": "string",
-          "description": "Filter by category: onboarding, offboarding, benefits, policy"
+          "description": "Name or sys_id of the category (Document Templates) or of the document type (HR Document Templates)"
         },
         "active": {
           "type": "boolean",
@@ -4425,7 +4484,7 @@
         },
         "contact": {
           "type": "string",
-          "description": "Contact name or sys_id (the person raising the case)"
+          "description": "Contact name, e-mail address or sys_id (the person raising the case)"
         },
         "category": {
           "type": "string",
@@ -4449,7 +4508,7 @@
         },
         "assignment_group": {
           "type": "string",
-          "description": "CSM assignment group"
+          "description": "Assignment group name or sys_id"
         }
       },
       "required": [
@@ -4458,7 +4517,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_customerservice_case"
   },
   {
     "name": "snow_csm_csm_case_read",
@@ -4501,7 +4561,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_customerservice_case"
   },
   {
     "name": "snow_csm_csm_cases_index",
@@ -4519,7 +4580,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Filter by state (open, resolved, closed)"
+          "description": "Filter by state: new, awaiting_info, resolved, closed, open (active=true, every case that is not closed), or a number (10 is the state Open)"
         },
         "priority": {
           "type": "number",
@@ -4552,7 +4613,7 @@
         },
         "resolution_code": {
           "type": "string",
-          "description": "How the case was resolved"
+          "description": "Resolution code: one of the labels that the instance has for a case, or the value that is stored"
         },
         "resolution_notes": {
           "type": "string",
@@ -4566,17 +4627,18 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_customerservice_case"
   },
   {
     "name": "snow_csm_csm_account_read",
-    "description": "Get details of a customer account including contacts and open cases count",
+    "description": "Get a customer account by its exact name or its sys_id, with the number of its contacts and of its open cases",
     "inputSchema": {
       "type": "object",
       "properties": {
         "name_or_sysid": {
           "type": "string",
-          "description": "Account name or sys_id"
+          "description": "Exact name of the account, or its sys_id"
         }
       },
       "required": [
@@ -4620,7 +4682,7 @@
       "properties": {
         "name_or_sysid": {
           "type": "string",
-          "description": "Contact name, email, or sys_id"
+          "description": "Exact name or e-mail address of the contact, or its sys_id"
         }
       },
       "required": [
@@ -4639,7 +4701,7 @@
       "properties": {
         "account_sysid": {
           "type": "string",
-          "description": "Filter contacts by account sys_id"
+          "description": "The account: sys_id or exact name"
         },
         "query": {
           "type": "string",
@@ -4658,13 +4720,17 @@
   },
   {
     "name": "snow_csm_csm_case_sla_read",
-    "description": "Get SLA details and remaining time for a CSM case",
+    "description": "Get the SLAs of a CSM case (task_sla), the newest first: stage, breach and remaining time",
     "inputSchema": {
       "type": "object",
       "properties": {
         "case_sysid": {
           "type": "string",
-          "description": "sys_id of the CSM case"
+          "description": "The case: sys_id or number"
+        },
+        "limit": {
+          "type": "number",
+          "description": "Max records (default 10)"
         }
       },
       "required": [
@@ -4677,7 +4743,7 @@
   },
   {
     "name": "snow_csm_csm_products_index",
-    "description": "List products and services available in the CSM catalog",
+    "description": "List product models (cmdb_model), by name. What an account or a consumer has bought are sold products (sn_install_base_sold_product), which this tool does not read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4727,11 +4793,11 @@
           "items": {
             "type": "string"
           },
-          "description": "List of affected CI sys_ids"
+          "description": "The affected CIs: sys_ids or exact names"
         },
         "assignment_group": {
           "type": "string",
-          "description": "SOC team or assignment group"
+          "description": "Assignment group (SOC team): name or sys_id"
         }
       },
       "required": [
@@ -4741,7 +4807,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_si_incident"
   },
   {
     "name": "snow_sec_security_incident_read",
@@ -4784,7 +4851,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_si_incident"
   },
   {
     "name": "snow_sec_security_incidents_index",
@@ -4821,7 +4889,7 @@
   },
   {
     "name": "snow_sec_vulnerabilities_index",
-    "description": "List vulnerability entries from the Vulnerability Response module",
+    "description": "With ci_sysid: the active vulnerable items of that CI (sn_vul_vulnerable_item). Without it: the library of known vulnerabilities (sn_vul_entry), which says nothing about your CIs. `what` in the answer says which of the two it is",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4835,7 +4903,7 @@
         },
         "ci_sysid": {
           "type": "string",
-          "description": "Filter by affected CI sys_id"
+          "description": "The affected CI: sys_id or exact name"
         },
         "limit": {
           "type": "number",
@@ -4854,13 +4922,13 @@
   },
   {
     "name": "snow_sec_vulnerability_read",
-    "description": "Get details of a specific vulnerability entry including CVSS score and affected CIs",
+    "description": "Get a vulnerable item (one vulnerability on one CI, VIT number) or an entry of the vulnerability library. `table` says which of the two it is",
     "inputSchema": {
       "type": "object",
       "properties": {
         "number_or_sysid": {
           "type": "string",
-          "description": "Vulnerability number (VIT...) or sys_id"
+          "description": "Number of the vulnerable item (VIT...), the CVE of a library entry, or the sys_id of either"
         }
       },
       "required": [
@@ -4873,13 +4941,13 @@
   },
   {
     "name": "snow_sec_vulnerability_modify",
-    "description": "Update a vulnerability entry (state, risk acceptance notes, remediation date) (requires WRITE_ENABLED=true)",
+    "description": "Update a vulnerable item (sn_vul_vulnerable_item), or an entry of the library (sn_vul_entry), which all items of that vulnerability refer to: the answer says which (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id": {
           "type": "string",
-          "description": "System ID of the vulnerability entry"
+          "description": "System ID of the vulnerable item, or of the library entry"
         },
         "fields": {
           "type": "object",
@@ -4903,7 +4971,7 @@
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by risk state (draft, assess, review, accepted, closed)"
+          "description": "Filter by state: its label on this instance, or the number that is stored"
         },
         "category": {
           "type": "string",
@@ -4922,7 +4990,7 @@
   },
   {
     "name": "snow_sec_grc_risk_read",
-    "description": "Get details of a GRC risk including impact, likelihood, and controls",
+    "description": "Get the record of a GRC risk by its number or its sys_id. Its controls: snow_sec_grc_controls_index with risk_sysid",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4941,17 +5009,21 @@
   },
   {
     "name": "snow_sec_grc_controls_index",
-    "description": "List GRC controls with optional filter by risk or policy",
+    "description": "List GRC controls with optional filter by risk, state or status",
     "inputSchema": {
       "type": "object",
       "properties": {
         "risk_sysid": {
           "type": "string",
-          "description": "Filter controls by related risk sys_id"
+          "description": "Only the controls of one risk: its sys_id or number"
         },
         "state": {
           "type": "string",
-          "description": "Filter by control state (draft, attest, review, exception, compliant, non_compliant)"
+          "description": "Where the control stands: Draft, Attest, Review, Monitor, Retired, or the number that is stored"
+        },
+        "status": {
+          "type": "string",
+          "description": "What the control was found to be: Compliant, Non-compliant, Not applicable, or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -4966,17 +5038,17 @@
   },
   {
     "name": "snow_sec_threat_intelligence_read",
-    "description": "Query threat intelligence data — IOCs, threat actors, and campaigns",
+    "description": "Search the observables of Threat Intelligence (addresses, domains, hashes, URLs) by their value. Observables only: threat actors and campaigns are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
-          "description": "Search term (IP, domain, hash, actor name)"
+          "description": "The value or a part of it (IP address, domain, hash, URL)"
         },
         "type": {
           "type": "string",
-          "description": "Filter by IOC type: ip_address, domain, file_hash, url, email"
+          "description": "Only the types with this word in their name on this instance (for example URL)"
         },
         "limit": {
           "type": "number",
@@ -5018,7 +5090,7 @@
   },
   {
     "name": "snow_sec_security_playbook_exec",
-    "description": "Execute a security response playbook against an incident. **[Write]**",
+    "description": "Record the execution of a security response playbook for an incident. Whether the playbook runs is not checked. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5028,11 +5100,11 @@
         },
         "incident_sys_id": {
           "type": "string",
-          "description": "Security incident sys_id to run against"
+          "description": "Security incident to run against: sys_id or number"
         },
         "parameters": {
           "type": "object",
-          "description": "Optional playbook input parameters"
+          "description": "Optional playbook input parameters; none may be named incident or playbook"
         }
       },
       "required": [
@@ -5042,7 +5114,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_si_playbook_execution"
   },
   {
     "name": "snow_sec_security_dashboard_read",
@@ -5087,7 +5160,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_vul_scan_request"
   },
   {
     "name": "snow_sec_grc_risk_add",
@@ -5117,7 +5191,7 @@
         },
         "owner": {
           "type": "string",
-          "description": "Risk owner user sys_id"
+          "description": "Risk owner: user name, e-mail address or sys_id"
         }
       },
       "required": [
@@ -5127,7 +5201,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_risk_risk"
   },
   {
     "name": "snow_sec_compliance_policies_index",
@@ -5137,7 +5212,7 @@
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by state (draft, published, retired)"
+          "description": "Filter by state: its label on this instance (for example Draft, Published, Retired), or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -5179,11 +5254,11 @@
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by state (open, in_progress, closed)"
+          "description": "Filter by state: its label on this instance, or the value that is stored"
         },
         "severity": {
           "type": "string",
-          "description": "Filter by severity (critical, high, medium, low)"
+          "description": "Filter by severity: its label on this instance, or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -5227,13 +5302,13 @@
   },
   {
     "name": "snow_flow_flow_read",
-    "description": "Get full details of a Flow Designer flow including its actions and trigger",
+    "description": "Get the record of a flow by its exact name or its sys_id. Its trigger and its actions are records of their own and are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
         "name_or_sysid": {
           "type": "string",
-          "description": "Flow name or sys_id"
+          "description": "Exact name of the flow, or its sys_id"
         }
       },
       "required": [
@@ -5246,7 +5321,7 @@
   },
   {
     "name": "snow_flow_flow_trigger",
-    "description": "Trigger a Flow Designer flow with optional input parameters (requires WRITE_ENABLED=true)",
+    "description": "[Unsupported] Not available over REST: starting a flow by its sys_id. A flow starts when its trigger fires; one with a REST API trigger has an endpoint of its own. To try a flow, open it in Workflow Studio and select Test; a script on the server starts it through the FlowAPI.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5265,7 +5340,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_flow_flow_execution_read",
@@ -5340,13 +5416,13 @@
   },
   {
     "name": "snow_flow_subflow_read",
-    "description": "Get full details of a subflow including its inputs, outputs, and actions",
+    "description": "Get the record of a subflow by its exact name or its sys_id. Its inputs, outputs and actions are records of their own and are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
         "name_or_sysid": {
           "type": "string",
-          "description": "Subflow name or sys_id"
+          "description": "Exact name of the subflow, or its sys_id"
         }
       },
       "required": [
@@ -5390,7 +5466,7 @@
       "properties": {
         "name_or_sysid": {
           "type": "string",
-          "description": "Playbook or process name or sys_id"
+          "description": "Exact name of the playbook or process, or its sys_id"
         }
       },
       "required": [
@@ -5459,7 +5535,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_hub_flow"
   },
   {
     "name": "snow_flow_subflow_add",
@@ -5493,7 +5570,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_hub_subflow"
   },
   {
     "name": "snow_flow_flow_action_add",
@@ -5534,17 +5612,18 @@
       "additionalProperties": false
     },
     "gate": "scripting",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_hub_action_type_definition"
   },
   {
     "name": "snow_flow_flow_publish",
-    "description": "Publish (activate) a draft flow or subflow. **[Write]**",
+    "description": "Set active to true on the record of a flow or subflow. Whether that does what Activate in Workflow Studio does was not checked. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
         "flow_sys_id": {
           "type": "string",
-          "description": "Flow or subflow sys_id to publish"
+          "description": "Flow or subflow sys_id"
         },
         "type": {
           "type": "string",
@@ -5561,7 +5640,7 @@
   },
   {
     "name": "snow_flow_flow_test",
-    "description": "Execute a flow in test mode with sample inputs. **[Write]**",
+    "description": "[Unsupported] Not available over REST: testing a flow. Open it in Workflow Studio and select Test, on an instance that is not production: a test creates and changes records.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5580,11 +5659,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_flow_flow_error_log_read",
-    "description": "Get detailed error logs for failed flow executions",
+    "description": "The runs of a flow that ended in error, the newest first. The messages of the flow engine stand in sys_flow_log and are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5668,7 +5748,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sp_portal"
   },
   {
     "name": "snow_portal_portal_page_add",
@@ -5701,7 +5782,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sp_page"
   },
   {
     "name": "snow_portal_portal_read",
@@ -5724,7 +5806,7 @@
   },
   {
     "name": "snow_portal_portal_pages_index",
-    "description": "List pages that belong to a Service Portal",
+    "description": "List the pages that a portal record names (home page, login page and the like). A page belongs to no single portal: every portal can show every page",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5751,7 +5833,7 @@
   },
   {
     "name": "snow_portal_portal_page_read",
-    "description": "Get details of a specific Service Portal page including its layout",
+    "description": "Get the record of a Service Portal page. Its containers, rows and widgets are records of their own and are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5854,7 +5936,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sp_widget"
   },
   {
     "name": "snow_portal_portal_widget_modify",
@@ -5878,7 +5961,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sp_widget"
   },
   {
     "name": "snow_portal_widget_instances_index",
@@ -5932,7 +6016,7 @@
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "App sys_id or name"
+          "description": "App sys_id or exact name"
         }
       },
       "required": [
@@ -5989,7 +6073,7 @@
   },
   {
     "name": "snow_portal_portal_theme_read",
-    "description": "Get full details of a Service Portal theme including CSS variables",
+    "description": "Get the record of a Service Portal theme with all columns that this account may read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6029,13 +6113,13 @@
   },
   {
     "name": "snow_intg_rest_message_read",
-    "description": "Get full configuration of an outbound REST Message including its endpoints",
+    "description": "Get the record of an outbound REST message by its exact name or its sys_id. Its methods, each with an endpoint of its own, are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "REST Message sys_id or name"
+          "description": "REST Message sys_id or exact name"
         }
       },
       "required": [
@@ -6103,7 +6187,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_rest_message"
   },
   {
     "name": "snow_intg_transform_maps_index",
@@ -6132,13 +6217,13 @@
   },
   {
     "name": "snow_intg_transform_map_read",
-    "description": "Get details of a Transform Map including its field mappings",
+    "description": "Get the record of a transform map by its exact name or its sys_id. Its field maps are records of their own and are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Transform Map sys_id or name"
+          "description": "Transform Map sys_id or exact name"
         }
       },
       "required": [
@@ -6151,7 +6236,7 @@
   },
   {
     "name": "snow_intg_transform_map_exec",
-    "description": "Execute a Transform Map on an Import Set to load data (requires WRITE_ENABLED=true)",
+    "description": "[Unsupported] Not available over REST: running a transform map on an import set. Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6171,7 +6256,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_intg_transform_field_maps_index",
@@ -6198,13 +6284,13 @@
   },
   {
     "name": "snow_intg_import_sets_index",
-    "description": "List Import Sets with optional filter by state or staging table",
+    "description": "List import sets with an optional filter. What a transformation came to stands on the runs of an import set: state \"failed\" lists the runs (sys_import_set_run) that ended with errors or did not complete",
     "inputSchema": {
       "type": "object",
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by state: loaded, partial, transform_failed, complete"
+          "description": "State of the import set, by its label on this instance (Loading, Loaded, Processed; Pending, Running, Error for concurrent imports), or failed for the runs"
         },
         "query": {
           "type": "string",
@@ -6223,7 +6309,7 @@
   },
   {
     "name": "snow_intg_import_set_read",
-    "description": "Get details of a specific Import Set including row count and transform status",
+    "description": "Get the record of an import set. Its rows are not counted",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6359,7 +6445,8 @@
       "additionalProperties": false
     },
     "gate": "scripting",
-    "mutates": true
+    "mutates": true,
+    "table": "sysevent_register"
   },
   {
     "name": "snow_intg_event_fire",
@@ -6396,7 +6483,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sysevent"
   },
   {
     "name": "snow_intg_event_log_index",
@@ -6456,7 +6544,7 @@
         },
         "type": {
           "type": "string",
-          "description": "Filter by type: basic, oauth2, api_key, certificate"
+          "description": "Filter by type: Credential, or Connection and Credential. The kind of sign-in stands on the credential record"
         },
         "limit": {
           "type": "number",
@@ -6504,13 +6592,13 @@
   },
   {
     "name": "snow_ntf_notification_read",
-    "description": "Get full details of an email notification definition including template and conditions",
+    "description": "Get the record of an email notification by its exact name or its sys_id, with its own conditions and texts. A template that it uses is a record of its own and is not read",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Notification sys_id or name"
+          "description": "Notification sys_id or exact name"
         }
       },
       "required": [
@@ -6567,7 +6655,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sysevent_email_action"
   },
   {
     "name": "snow_ntf_notification_modify",
@@ -6591,17 +6680,18 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sysevent_email_action"
   },
   {
     "name": "snow_ntf_email_logs_index",
-    "description": "List outbound email log entries to track sent/failed emails",
+    "description": "List the email log, newest first: what was sent, what failed and what came in, with the type, the recipients and the error of each",
     "inputSchema": {
       "type": "object",
       "properties": {
         "state": {
           "type": "string",
-          "description": "Filter by state: sent, failed, ready, sending, ignored"
+          "description": "What became of the email: sent, send-failed, send-ignored, send-ready, received, received-ignored; failed means send-failed"
         },
         "recipient": {
           "type": "string",
@@ -6624,7 +6714,7 @@
   },
   {
     "name": "snow_ntf_email_log_read",
-    "description": "Get full details of an email log entry including body and headers",
+    "description": "Get the record of an email, sent or received, with all columns that this account may read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6705,7 +6795,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_attachment"
   },
   {
     "name": "snow_ntf_attachment_upload",
@@ -6744,7 +6835,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_attachment"
   },
   {
     "name": "snow_ntf_email_templates_index",
@@ -6794,7 +6886,7 @@
   },
   {
     "name": "snow_ntf_emergency_broadcast_send",
-    "description": "[Write] Send emergency broadcast notification to users or groups",
+    "description": "[Write] Queue an emergency e-mail for users and for the members of groups. It goes to every active one with an address; the answer names who is not reached.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6808,11 +6900,11 @@
         },
         "recipients": {
           "type": "string",
-          "description": "Comma-separated user/group sys_ids"
+          "description": "Comma-separated: the sys_ids of users and of groups, and e-mail addresses"
         },
         "channels": {
           "type": "string",
-          "description": "Delivery channels: email,sms,push"
+          "description": "Only \"email\", which is the default: this tool sends no sms and no push message"
         }
       },
       "required": [
@@ -6823,11 +6915,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_email"
   },
   {
     "name": "snow_ntf_notification_schedule",
-    "description": "[Write] Schedule a notification for future delivery",
+    "description": "[Unsupported] Not available over REST: a send time for a notification. A notification goes out when its condition or event occurs; to send at a set time, use a scheduled job or a flow with a scheduled trigger.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6851,7 +6944,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_perf_pa_indicators_index",
@@ -6884,13 +6978,13 @@
   },
   {
     "name": "snow_perf_pa_indicator_read",
-    "description": "Get details of a specific Performance Analytics indicator including its formula",
+    "description": "Get the record of a Performance Analytics indicator by its exact name or its sys_id",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Indicator sys_id or name"
+          "description": "Indicator sys_id or exact name"
         }
       },
       "required": [
@@ -6903,7 +6997,7 @@
   },
   {
     "name": "snow_perf_pa_scorecard_read",
-    "description": "Get current scorecard data for a PA indicator — returns current value, target, trend direction",
+    "description": "The latest score of a Performance Analytics indicator, the one before it, and whether it went up or down. Without two scores there is no trend. For the scores of a period: snow_perf_pa_time_series_read. An indicator with a Default time series gives its aggregated values",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6913,11 +7007,11 @@
         },
         "breakdown_sys_id": {
           "type": "string",
-          "description": "Optional breakdown (dimension) sys_id to segment data by group"
+          "description": "The sys_id of a breakdown (pa_breakdowns), together with element_sys_id: only the scores of that element"
         },
-        "period": {
+        "element_sys_id": {
           "type": "string",
-          "description": "Time period: last_7_days, last_30_days, last_quarter, last_year (default: last_30_days)"
+          "description": "With breakdown_sys_id: the sys_id of one element of the breakdown, for example of a group"
         },
         "include_scores": {
           "type": "boolean",
@@ -6934,7 +7028,7 @@
   },
   {
     "name": "snow_perf_pa_time_series_read",
-    "description": "Get historical time-series data for a PA indicator to identify trends",
+    "description": "The scores of a Performance Analytics indicator over time, the oldest first, or those of one breakdown element. An indicator with a Default time series gives its aggregated values",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6942,13 +7036,21 @@
           "type": "string",
           "description": "PA indicator sys_id"
         },
+        "breakdown_sys_id": {
+          "type": "string",
+          "description": "The sys_id of a breakdown (pa_breakdowns), together with element_sys_id: only the scores of that element"
+        },
+        "element_sys_id": {
+          "type": "string",
+          "description": "With breakdown_sys_id: the sys_id of one element of the breakdown, for example of a group"
+        },
         "start_date": {
           "type": "string",
-          "description": "Start date in YYYY-MM-DD format (default: 30 days ago)"
+          "description": "Start date in YYYY-MM-DD format (default: 30 days ago; with an end_date alone, the first score)"
         },
         "end_date": {
           "type": "string",
-          "description": "End date in YYYY-MM-DD format (default: today)"
+          "description": "End date in YYYY-MM-DD format (default: the latest score)"
         },
         "limit": {
           "type": "number",
@@ -6986,7 +7088,7 @@
   },
   {
     "name": "snow_perf_pa_dashboards_index",
-    "description": "List Performance Analytics dashboards",
+    "description": "List dashboards by name: those of the Platform Analytics experience (par_dashboard) and those of the Core UI (pa_dashboards). record_table says where each stands",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7007,13 +7109,13 @@
   },
   {
     "name": "snow_perf_pa_dashboard_read",
-    "description": "Get details of a PA dashboard including its widgets/tabs",
+    "description": "Get the record of a dashboard: of the Platform Analytics experience by its sys_id, of the Core UI by its sys_id or its name. Its widgets and tabs are records of their own and are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id_or_name": {
           "type": "string",
-          "description": "Dashboard sys_id or name"
+          "description": "Dashboard sys_id or exact name"
         }
       },
       "required": [
@@ -7091,7 +7193,7 @@
   },
   {
     "name": "snow_perf_dashboard_add",
-    "description": "Create a new Performance Analytics dashboard (requires WRITE_ENABLED=true)",
+    "description": "Create a new Performance Analytics dashboard (requires WRITE_ENABLED=true). Only its owner and dashboard administrators see it until it is shared.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7105,7 +7207,7 @@
         },
         "roles": {
           "type": "string",
-          "description": "Comma-separated roles that can view this dashboard (leave blank for all)"
+          "description": "Comma-separated roles. They only restrict who may see a dashboard that is shared, and share it with nobody."
         },
         "active": {
           "type": "boolean",
@@ -7118,11 +7220,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "pa_dashboards"
   },
   {
     "name": "snow_perf_dashboard_modify",
-    "description": "Update an existing PA dashboard (requires WRITE_ENABLED=true)",
+    "description": "Update a dashboard of the Core UI (pa_dashboards). One of the Platform Analytics experience is not changed here (requires WRITE_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7142,11 +7245,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "pa_dashboards"
   },
   {
     "name": "snow_perf_table_completeness_check",
-    "description": "Analyze data quality and field completeness for a ServiceNow table — returns percentage of non-empty values per field",
+    "description": "How full the fields of a table are: for each field the number of records with a value and its share of all records, or of those that a query matches, counted by the instance. \"0\" is a value. A field that the table does not have is refused by name",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7161,10 +7265,6 @@
         "query": {
           "type": "string",
           "description": "Optional encoded query to scope the analysis (e.g. \"active=true\")"
-        },
-        "sample_size": {
-          "type": "number",
-          "description": "Number of records to sample (default 100, max 500)"
         }
       },
       "required": [
@@ -7289,7 +7389,7 @@
         },
         "category": {
           "type": "string",
-          "description": "Filter by category (e.g. \"email\", \"security\")"
+          "description": "Only the properties of this category: its name, as snow_cfg_property_categories_index lists it, or its sys_id"
         },
         "type": {
           "type": "string",
@@ -7373,7 +7473,7 @@
   },
   {
     "name": "snow_cfg_set_properties_bulk",
-    "description": "Create or update multiple system properties in a single operation. **[Write]**",
+    "description": "Create or update several system properties. All of them are checked before the first is written, the first failure ends it, and the answer has of each what became of it and the value it had before. Each change makes the instance flush its caches. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7406,17 +7506,18 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_properties"
   },
   {
     "name": "snow_cfg_properties_export",
-    "description": "Export system properties matching a query to a JSON object (useful for environment snapshots)",
+    "description": "Export the system properties that match a query as one JSON object, at most 500, by name. An export that is cut says so, also inside the object, and snow_cfg_properties_import refuses it",
     "inputSchema": {
       "type": "object",
       "properties": {
         "category": {
           "type": "string",
-          "description": "Filter by category"
+          "description": "Only the properties of this category: its name or its sys_id"
         },
         "query": {
           "type": "string",
@@ -7431,7 +7532,7 @@
   },
   {
     "name": "snow_cfg_properties_import",
-    "description": "Import (create or update) system properties from a JSON object. **[Write]**",
+    "description": "Import (create or update) system properties from a JSON object. All of them are checked before the first is written, the first failure ends it, and the answer has of each what became of it and the value it had before. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7450,7 +7551,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_properties"
   },
   {
     "name": "snow_cfg_property_validate",
@@ -7490,7 +7592,7 @@
   },
   {
     "name": "snow_cfg_property_history_read",
-    "description": "Get audit history of changes to a system property",
+    "description": "The audited changes to the value of a system property, the newest first. Without audit rows it is not known whether it was ever changed: the table may not be audited",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7550,7 +7652,7 @@
   },
   {
     "name": "snow_us_update_set_add",
-    "description": "Create a new Update Set and optionally switch to it. **[Scripting]**",
+    "description": "Create a new Update Set, in progress. It does not become the default set unless switch_to is true. **[Scripting]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7562,13 +7664,9 @@
           "type": "string",
           "description": "Purpose or description"
         },
-        "release": {
-          "type": "string",
-          "description": "Target release label"
-        },
         "switch_to": {
           "type": "boolean",
-          "description": "Switch to this Update Set after creation (default true)"
+          "description": "Make it the default set of its scope, for every user (default false). API writes do not follow the default: snow_us_capture_target_set moves them."
         }
       },
       "required": [
@@ -7602,7 +7700,7 @@
   },
   {
     "name": "snow_us_update_set_complete",
-    "description": "Mark an Update Set as complete (ready for migration). **[Scripting]**",
+    "description": "Mark an Update Set as complete (ready for migration). It exports nothing, and a complete set must not be reopened. **[Scripting]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7622,7 +7720,7 @@
   },
   {
     "name": "snow_us_update_set_preview",
-    "description": "Preview all changes contained in an Update Set",
+    "description": "Preview the changes contained in an Update Set, the newest first, page by page: `total` says how many there are",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7633,6 +7731,10 @@
         "limit": {
           "type": "number",
           "description": "Max records to list (default 100)"
+        },
+        "offset": {
+          "type": "number",
+          "description": "Where the page begins; the answer before it gives the next one as `next_offset`"
         }
       },
       "required": [
@@ -7645,13 +7747,17 @@
   },
   {
     "name": "snow_us_update_set_export",
-    "description": "Get the XML export payload for an Update Set (as used in migration). **[Scripting]**",
+    "description": "List what an update set holds: name, type and action of each change, the newest first, 500 on a page. It makes no file: for one, open the set and select Export to XML.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sys_id": {
           "type": "string",
           "description": "Update Set sys_id"
+        },
+        "offset": {
+          "type": "number",
+          "description": "Where the page begins; the answer before it gives the next one as `next_offset`"
         }
       },
       "required": [
@@ -7708,7 +7814,7 @@
   },
   {
     "name": "snow_va_va_topic_add",
-    "description": "Create a new Virtual Agent conversation topic. **[Write]**",
+    "description": "[Unsupported] Not available over REST: a Virtual Agent topic. Build and publish it in Conversational Interfaces > Virtual Agent > Designer.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7739,11 +7845,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_va_va_topic_modify",
-    "description": "Update a Virtual Agent topic properties. **[Write]**",
+    "description": "Update a designed Virtual Agent topic (sys_cb_topic). A live copy (sys_cs_topic) is refused: it is cleaned every 12 hours and the design stays as it was. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7763,11 +7870,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_cb_topic"
   },
   {
     "name": "snow_va_va_topic_read",
-    "description": "Get Virtual Agent topic details including intent and trigger phrases",
+    "description": "Get the record of a Virtual Agent topic: the designed one (sys_cb_topic), or a live copy (sys_cs_topic). Its blocks and trigger phrases are records of their own and are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7786,7 +7894,7 @@
   },
   {
     "name": "snow_va_va_topics_full_index",
-    "description": "List all Virtual Agent topics with category and status details",
+    "description": "List Virtual Agent topics: as they were designed (sys_cb_topic), and beside them the copies that are live (sys_cs_topic, cleaned every 12 hours). record_table says which of the two each is",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7821,7 +7929,7 @@
       "properties": {
         "conversation_id": {
           "type": "string",
-          "description": "Conversation sys_id or session ID"
+          "description": "Conversation sys_id, as snow_va_va_conversations_index lists them"
         },
         "limit": {
           "type": "number",
@@ -7838,7 +7946,7 @@
   },
   {
     "name": "snow_va_va_conversations_index",
-    "description": "List recent Virtual Agent conversations",
+    "description": "List recent Virtual Agent conversations, the newest first",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7890,7 +7998,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Asset state: \"in_use\", \"in_stock\", \"retired\", \"missing\""
+          "description": "Asset state: its label on this instance (\"In use\", \"In stock\", \"Retired\", \"Missing\"), or the number that is stored"
         },
         "assigned_to": {
           "type": "string",
@@ -7917,7 +8025,7 @@
   },
   {
     "name": "snow_itam_asset_read",
-    "description": "Get full details of an IT asset including financial and lifecycle data",
+    "description": "Get the record of an asset with all columns that this account may read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8017,7 +8125,7 @@
   },
   {
     "name": "snow_itam_asset_retire",
-    "description": "Retire an IT asset (mark as disposed/retired). **[Write]**",
+    "description": "Retire an IT asset: sets its state to Retired. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8045,7 +8153,7 @@
   },
   {
     "name": "snow_itam_software_licenses_index",
-    "description": "List software license records with compliance status",
+    "description": "List software license records (entitlements, alm_license). Owned against used rights: snow_itam_license_compliance_read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8066,13 +8174,13 @@
   },
   {
     "name": "snow_itam_license_compliance_read",
-    "description": "Get license compliance summary — purchased vs. installed vs. in use counts",
+    "description": "Owned against used rights for each software model and license metric, as Software Asset Management Professional left them (samp_license_metric_result; newest first, rows of several reconciliation runs may be among them): \"under-licensed\" when \"Rights needed\" or \"Unlicensed installs\" is above 0 or more is used than owned, \"unknown\" when the figures for that are missing",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "license_sys_id": {
+        "software_name": {
           "type": "string",
-          "description": "Software license sys_id (optional — omit for all)"
+          "description": "Optional filter by software name"
         }
       },
       "required": [],
@@ -8083,13 +8191,13 @@
   },
   {
     "name": "snow_itam_asset_contracts_index",
-    "description": "List asset maintenance and support contracts",
+    "description": "List contracts, or those that cover one asset: the link between the two stands in a table of its own (clm_m2m_contract_asset)",
     "inputSchema": {
       "type": "object",
       "properties": {
         "asset_sys_id": {
           "type": "string",
-          "description": "Filter by linked asset"
+          "description": "Only the contracts that cover one asset: its sys_id or asset tag"
         },
         "active": {
           "type": "boolean",
@@ -8118,7 +8226,7 @@
         },
         "new_stage": {
           "type": "string",
-          "description": "Lifecycle stage: in_stock/in_use/in_maintenance/retired/disposed"
+          "description": "Asset state, by its label on this instance (in_stock, in_use, in_maintenance, retired) or its number"
         },
         "notes": {
           "type": "string",
@@ -8132,11 +8240,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "alm_asset"
   },
   {
     "name": "snow_itam_license_optimization_read",
-    "description": "Analyze software license usage and recommend optimizations",
+    "description": "How much of the owned rights is used, for each software model and license metric (samp_license_metric_result, Software Asset Management Professional; newest first, rows of several reconciliation runs may be among them): marks what is under-licensed (rights needed, unlicensed installs, or more used than owned) and what stays below a threshold; \"unknown\" when the figures for that are missing",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8197,7 +8306,7 @@
   },
   {
     "name": "snow_devops_deployments_index",
-    "description": "List recent application deployments tracked in ServiceNow",
+    "description": "List recent application deployments tracked in ServiceNow, the newest first",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8245,7 +8354,7 @@
   },
   {
     "name": "snow_devops_devops_change_add",
-    "description": "Create a change request linked to a DevOps deployment for change governance. **[Write]**",
+    "description": "Create a change request for a DevOps deployment, type normal unless type says emergency. Environment, artifact and pipeline stand in its description; the record is not linked to the pipeline. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8267,15 +8376,15 @@
         },
         "type": {
           "type": "string",
-          "description": "Change type: normal, standard, emergency"
+          "description": "Change type: normal (default) or emergency. A standard change comes from its template and is refused"
         },
         "assigned_to": {
           "type": "string",
-          "description": "User sys_id"
+          "description": "User name, e-mail address or sys_id"
         },
         "assignment_group": {
           "type": "string",
-          "description": "Group sys_id"
+          "description": "Group name or sys_id"
         }
       },
       "required": [
@@ -8285,7 +8394,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "change_request"
   },
   {
     "name": "snow_devops_deployment_track",
@@ -8326,7 +8436,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sn_devops_deploy_task"
   },
   {
     "name": "snow_devops_devops_insights_read",
@@ -8439,7 +8550,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_app"
   },
   {
     "name": "snow_studio_scoped_app_modify",
@@ -8463,11 +8575,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_app"
   },
   {
     "name": "snow_ml_change_risk_predict",
-    "description": "Predict the risk level of a change request using historical ML analysis",
+    "description": "The risk of a change request: with change_sys_id its own, else the one that most of the newest 100 changes of the same type and category have, with the count of each",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8492,7 +8605,7 @@
   },
   {
     "name": "snow_ml_anomalies_detect",
-    "description": "Run anomaly detection on operational metrics (alert volume, incident trends, etc.)",
+    "description": "Run anomaly detection on operational metrics (alert volume, incident trends, etc.): the mean and the standard deviation of the newest 1,000 records that were created in the period, and the records that lie beyond the threshold",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8583,7 +8696,7 @@
   },
   {
     "name": "snow_ml_anomaly_detector_train",
-    "description": "Trigger training of an anomaly detection model for a specific table/field. **[Write]**",
+    "description": "[Unsupported] Not available over REST: training an anomaly model. Metric Intelligence builds its models itself, in a daily job, from the metrics that it collects; snow_ml_anomalies_detect compares the values of one field and trains nothing.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8603,7 +8716,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_ml_model_evaluate",
@@ -8649,7 +8763,7 @@
   },
   {
     "name": "snow_ml_virtual_agent_nlu_exec",
-    "description": "Analyse Virtual Agent NLU performance — conversation completion rates and fallback metrics",
+    "description": "The share of the newest 500 Virtual Agent conversations of a period whose state is completed or resolved. No figures on fallback and on NLU",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8670,7 +8784,7 @@
   },
   {
     "name": "snow_ml_process_optimization_read",
-    "description": "Identify process bottlenecks using analysis of task durations and reassignment patterns",
+    "description": "How long the tasks of a table took and how often they were reassigned: the average of the newest 1,000 that were created in the period and have ended. The level says how high the average of the reassignments is (over 2 HIGH, over 1 MODERATE) and names no cause",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8693,7 +8807,7 @@
   },
   {
     "name": "snow_ml_similar_incidents_query",
-    "description": "Find similar past incidents using keyword-based matching. Provide either an incident sys_id (to find similar incidents) or a short_description (for free-text matching). Returns resolved incidents ranked by keyword match count.",
+    "description": "Find similar past incidents using keyword-based matching. Provide either an incident sys_id (to find similar incidents) or a short_description (for free-text matching). Of the newest 200 resolved incidents that hold at least one of the words it returns those that hold the most, the latest resolved first among equals.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8718,7 +8832,7 @@
   },
   {
     "name": "snow_ml_auto_categorize",
-    "description": "Auto-categorize a record based on its description by analysing resolved records of the same table. Queries the last 500 resolved records, groups by category, and matches input keywords to suggest a category.",
+    "description": "Suggest a category for a record from its description: counts the words it shares with the newest 500 resolved or closed records of the same table, by category. A count of words, not a trained model: a suggestion for a person to confirm.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8766,7 +8880,7 @@
   },
   {
     "name": "snow_ws_uib_page_read",
-    "description": "Get details of a specific UI Builder page including layout and child elements",
+    "description": "Get the record of a UI Builder page. Its elements are not read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8813,7 +8927,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_page"
   },
   {
     "name": "snow_ws_uib_page_modify",
@@ -8844,7 +8959,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_page"
   },
   {
     "name": "snow_ws_uib_page_remove",
@@ -8863,7 +8979,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_page"
   },
   {
     "name": "snow_ws_uib_components_index",
@@ -8915,7 +9032,8 @@
       "additionalProperties": false
     },
     "gate": "scripting",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_macroponent"
   },
   {
     "name": "snow_ws_uib_component_modify",
@@ -8942,7 +9060,8 @@
       "additionalProperties": false
     },
     "gate": "scripting",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_macroponent"
   },
   {
     "name": "snow_ws_uib_data_brokers_index",
@@ -8994,11 +9113,12 @@
       "additionalProperties": false
     },
     "gate": "scripting",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_data_broker_transform"
   },
   {
     "name": "snow_ws_workspaces_index",
-    "description": "List all configurable agent workspaces",
+    "description": "List the workspaces of the legacy Agent Workspace (sys_aw_workspace). Configurable workspaces are not in this list",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9018,7 +9138,7 @@
   },
   {
     "name": "snow_ws_workspace_read",
-    "description": "Get details of a configurable agent workspace including tabs and lists",
+    "description": "Get the record of a workspace of the legacy Agent Workspace (sys_aw_workspace) with its lists. A configurable workspace is not found here",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9037,7 +9157,7 @@
   },
   {
     "name": "snow_ws_workspace_add",
-    "description": "Create a new configurable agent workspace. **[Write]**",
+    "description": "Create a workspace of the legacy Agent Workspace (sys_aw_workspace), active at once. A configurable workspace is built in UI Builder. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9064,11 +9184,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_aw_workspace"
   },
   {
     "name": "snow_ws_workspace_list_configure",
-    "description": "Add or update a list view in an agent workspace. **[Write]**",
+    "description": "Add a list to a workspace of the legacy Agent Workspace (sys_aw_list), or update the one that has the same table and title. A configurable workspace has its own lists and does not show this one. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9101,7 +9222,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_aw_list"
   },
   {
     "name": "snow_ws_ux_app_route_add",
@@ -9134,7 +9256,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_app_route"
   },
   {
     "name": "snow_ws_ux_experience_add",
@@ -9162,7 +9285,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_ux_app_config"
   },
   {
     "name": "snow_mob_mobile_app_configs_index",
@@ -9227,7 +9351,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_sg_mobile_app_config"
   },
   {
     "name": "snow_mob_mobile_applets_index",
@@ -9279,7 +9404,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_sg_mobile_applet"
   },
   {
     "name": "snow_mob_mobile_layouts_index",
@@ -9323,7 +9449,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_sg_mobile_layout"
   },
   {
     "name": "snow_mob_offline_sync_configure",
@@ -9350,11 +9477,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "table": "sys_sg_offline_sync"
   },
   {
     "name": "snow_mob_push_notification_send",
-    "description": "Send a push notification to mobile app users. **[Write]**",
+    "description": "[Unsupported] Not available over REST: sending a push message. A push message goes out with a notification, when its condition or event occurs: System Notification > Create Push Notification.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9386,11 +9514,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_mob_mobile_analytics_read",
-    "description": "Get mobile app usage analytics — sessions, active users, popular applets",
+    "description": "The number of mobile sessions in a period, and the active app configurations",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9437,7 +9566,7 @@
   },
   {
     "name": "snow_deploy_artifact_validate",
-    "description": "Validate an artifact for best practices, security issues, and performance concerns",
+    "description": "Look through the scripts of one record for four patterns (current.update(), eval, a GlideRecord without a filter, gs.sleep). It says which fields were read; finding nothing is no proof that the script is right",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9461,7 +9590,7 @@
   },
   {
     "name": "snow_deploy_artifact_clone",
-    "description": "Clone a platform artifact to a new name/scope. **[Scripting]**",
+    "description": "Copy one platform artifact under a new name. The copy is inactive unless active is true; related records, such as the roles of an access rule, are not copied. **[Scripting]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9479,7 +9608,11 @@
         },
         "target_scope": {
           "type": "string",
-          "description": "Target application scope (optional)"
+          "description": "Target application (optional): its sys_id, or global"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Make the copy active at once (default false)"
         }
       },
       "required": [
@@ -9494,7 +9627,7 @@
   },
   {
     "name": "snow_deploy_deployment_validate",
-    "description": "Pre-validate an update set or app before deployment — check for conflicts and missing dependencies",
+    "description": "Read the state of an update set, or the version of an app, before a deployment. It reads the state only: conflicts and missing dependencies are not checked.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9515,7 +9648,7 @@
   },
   {
     "name": "snow_deploy_deployment_rollback",
-    "description": "Rollback a deployment by reverting an update set. **[Write]**",
+    "description": "[Unsupported] This tool does not back out an update set. Use Back Out on the form (System Update Sets > Local Update Sets; the set complete, with a Release date, never the Default set, and a parent takes its children along), or the CI/CD API: POST /api/sn_cicd/update_set/back_out, with its plugin and role.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9534,11 +9667,12 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_deploy_deployment_history_index",
-    "description": "List deployment history — committed update sets and app installs over time",
+    "description": "List the update sets that were marked complete in a period, the newest first. Complete is a state of the set on this instance and no proof of a deployment elsewhere; app installs are not included",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9558,7 +9692,7 @@
   },
   {
     "name": "snow_deploy_solution_package_add",
-    "description": "Create a solution package from selected update sets for distribution. **[Write]**",
+    "description": "[Unsupported] Not available over REST: a package of update sets. Give the update sets a common parent, which keeps them together as a batch, then open each complete set and select Export to XML.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9584,7 +9718,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_deploy_background_script_exec",
@@ -9608,24 +9743,33 @@
     },
     "gate": "scripting",
     "mutates": true,
-    "unsupported": true
+    "unsupported": true,
+    "runsServerScript": true
   },
   {
     "name": "snow_deploy_cmdb_data_import",
-    "description": "Import CI data into CMDB via import set. **[Write]**",
+    "description": "Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true). Rows of a class of configuration items go through identification and reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created one by one. The answer says of each row what became of it. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
         "table": {
           "type": "string",
-          "description": "Target CMDB table (e.g. cmdb_ci_server)"
+          "description": "Target table, as a rule a class of CIs (e.g. cmdb_ci_server)"
         },
         "data": {
           "type": "array",
           "items": {
             "type": "object"
           },
-          "description": "Array of records to import"
+          "description": "The rows, at most 50, each an object of column names and values"
+        },
+        "data_source": {
+          "type": "string",
+          "description": "Required for a class of CIs: the source that the rows come from, a choice of the field discovery_source of cmdb_ci, by its value or its label. The instance weighs the sources of a CI against each other"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Ask the instance what it would do with the rows, and write nothing (default false)"
         }
       },
       "required": [
@@ -9634,12 +9778,12 @@
       ],
       "additionalProperties": false
     },
-    "gate": "write",
+    "gate": "cmdb_write",
     "mutates": true
   },
   {
     "name": "snow_deploy_data_quality_analyze",
-    "description": "Analyse data quality for a table — completeness, duplicates, stale records",
+    "description": "Count the records of a table that were not updated for days_stale days and, for each field in required_fields, the empty ones. Duplicates are not looked for (for CIs: snow_cmdb_duplicates_query)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9676,7 +9820,7 @@
         },
         "where": {
           "type": "array",
-          "description": "Array of conditions: [field, operator, value]. Operators: =, !=, >, >=, <, <=, LIKE, STARTSWITH, CONTAINS, IN, NOT IN, ISEMPTY, ISNOTEMPTY",
+          "description": "Array of conditions: [field, operator, value]. Operators: =, !=, >, >=, <, <=, LIKE, CONTAINS, NOT LIKE, STARTSWITH, ENDSWITH, IN, NOT IN, BETWEEN (value: [from, to]), ISEMPTY and ISNOTEMPTY (no value). Two entries mean equality: [field, value]",
           "items": {
             "type": "array",
             "items": {},
@@ -9686,7 +9830,7 @@
         },
         "orWhere": {
           "type": "array",
-          "description": "Array of OR conditions (same format as where)",
+          "description": "Alternatives to the LAST condition of where (same format): where [a, b] with orWhere [c] means a and (b or c). Without where it is refused",
           "items": {
             "type": "array",
             "items": {},
@@ -9730,7 +9874,7 @@
         },
         "displayValue": {
           "type": "boolean",
-          "description": "Return display values instead of internal values (default: false)"
+          "description": "Give each field as { value, display_value }: what is stored and what a person reads (default false)"
         }
       },
       "required": [
@@ -9743,7 +9887,7 @@
   },
   {
     "name": "snow_fluent_request_batch",
-    "description": "Execute multiple ServiceNow REST API operations in a single HTTP call (the Batch API). Each operation specifies id, method, URL path (relative, with its query) and an optional body; the body is sent Base64 encoded, as the Batch API requires, and each result body comes back decoded (parsed when it is JSON). This tool accepts at most 50 operations. If the platform reached a size or processing limit, the operations it did not process are listed in `unserviced` with a `note`: they have NOT been run.",
+    "description": "Execute multiple ServiceNow REST API operations in a single HTTP call (the Batch API). Each operation specifies id, method, URL path (relative, with its query) and an optional body; the body is sent Base64 encoded, as the Batch API requires, and each result body comes back decoded (parsed when it is JSON). This tool accepts at most 50 operations. The answer begins with how many succeeded and which did not: `failed`, and `unserviced` with a `note` for those that the platform did not process because of a size or processing limit: they have NOT been run. A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills. One such operation refuses the whole batch before anything is sent.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9816,7 +9960,8 @@
     },
     "gate": "scripting",
     "mutates": true,
-    "unsupported": true
+    "unsupported": true,
+    "runsServerScript": true
   },
   {
     "name": "snow_fluent_explain",
@@ -9942,7 +10087,8 @@
     },
     "gate": "now_assist",
     "mutates": true,
-    "alsoRequires": "write"
+    "alsoRequires": "write",
+    "table": "sn_now_assist_skill"
   },
   {
     "name": "snow_nas_now_assist_skills_index",
@@ -10183,7 +10329,7 @@
   },
   {
     "name": "snow_cmdb_duplicates_query",
-    "description": "Find duplicate CIs by matching on specified fields (in-memory grouping)",
+    "description": "Find duplicate CIs: records of a class with the same value in every match field. Compares the first `limit` records in the order of those fields; the answer says how many that is out of how many. A group names the match fields that are empty in it (empty_fields). Records that share the name and nothing else that was compared are no duplicates: they stand in same_name_only",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10196,11 +10342,11 @@
           "items": {
             "type": "string"
           },
-          "description": "Fields to match on for duplicate detection (default: name, serial_number, ip_address)"
+          "description": "Fields to match on for duplicate detection (default: name, serial_number, ip_address). The name alone finds no duplicates, only same_name_only"
         },
         "limit": {
           "type": "number",
-          "description": "Max CIs to scan (default 100)"
+          "description": "How many CIs to compare (default 100, max 1000)"
         }
       },
       "required": [],
@@ -10211,7 +10357,7 @@
   },
   {
     "name": "snow_cmdb_orphans_query",
-    "description": "Find CIs with no relationships in cmdb_rel_ci",
+    "description": "Find CIs with no relationships in cmdb_rel_ci. Reads the class on until `limit` orphans are found or it ends, up to 2,000 records in a call; `next_offset` says where to go on",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10222,6 +10368,10 @@
         "limit": {
           "type": "number",
           "description": "Max orphan CIs to return (default 50)"
+        },
+        "offset": {
+          "type": "number",
+          "description": "Where in the class to begin: next_offset of the call before (default 0)"
         }
       },
       "required": [],
@@ -10257,7 +10407,7 @@
   },
   {
     "name": "snow_cmdb_reconcile",
-    "description": "Act on duplicate, stale, or orphan CIs — merge, retire, or remove (requires CMDB_WRITE_ENABLED). Supports dry_run mode.",
+    "description": "Act on duplicate, stale or orphan CIs (requires CMDB_WRITE_ENABLED). merge_duplicates moves the relationships of the other targets to the first one and retires them; retire_stale and remove_orphans retire each target that is stale or an orphan at that moment, and skip the others with the reason. Nothing is deleted. A dry run, which is the default, asks the same questions and writes nothing",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10275,7 +10425,11 @@
           "items": {
             "type": "string"
           },
-          "description": "Array of CI sys_ids to act on"
+          "description": "Array of CI sys_ids to act on; for merge_duplicates the first one is kept"
+        },
+        "days_threshold": {
+          "type": "number",
+          "description": "For retire_stale: days without an update that make a CI stale (default 90, as in snow_cmdb_stale_query)"
         },
         "dry_run": {
           "type": "boolean",
@@ -10293,7 +10447,7 @@
   },
   {
     "name": "snow_orch_playbook_add",
-    "description": "Create a playbook definition with ordered steps that chain tool calls (requires NOW_ASSIST_ENABLED + WRITE_ENABLED)",
+    "description": "Check a playbook (ordered steps that chain tool calls) and return its definition (requires NOW_ASSIST_ENABLED). Nothing is stored on the instance: keep the definition and pass it to snow_orch_playbook_exec as `playbook`.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10317,11 +10471,11 @@
               },
               "args_template": {
                 "type": "object",
-                "description": "Arguments template — can reference {{context.key}} or {{steps[N].result.key}}"
+                "description": "The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. A reference field of a record (its group, its caller) is handed on as its sys_id."
               },
               "condition": {
                 "type": "string",
-                "description": "Optional JS-like condition expression. Step runs only when truthy."
+                "description": "The step runs only when this holds: one comparison (==, !=, >, <, >=, <=) or one reference, where each side is a reference such as context.count or steps[0].result.count, a number, true, false, null (an empty value) or a text in quotes."
               },
               "on_error": {
                 "type": "string",
@@ -10348,12 +10502,11 @@
       "additionalProperties": false
     },
     "gate": "now_assist",
-    "mutates": true,
-    "alsoRequires": "write"
+    "mutates": false
   },
   {
     "name": "snow_orch_playbook_exec",
-    "description": "Execute a playbook step by step, passing results forward through context (requires NOW_ASSIST_ENABLED). Supports dry_run. A step whose writes stored a cut value, or whose result carries a warning, shows it on the step (`warnings`, tagged with the step) and on the playbook result; under on_error \"stop\" (the default) the playbook halts there and says so in halted_at_step / halt_reason.",
+    "description": "Execute a playbook step by step, passing results forward to later steps (requires NOW_ASSIST_ENABLED). Show the dry run first; the approval covers the writes that it lists and no other. The whole playbook is checked before its first step: a tool, reference or condition that is not understood is refused and nothing is sent. A step whose writes stored a cut value, or whose result carries a warning, shows it on the step (`warnings`, tagged with the step) and on the playbook result; under on_error \"stop\" (the default) the playbook halts there and says so in halted_at_step / halt_reason.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10376,10 +10529,12 @@
                     "type": "string"
                   },
                   "args_template": {
-                    "type": "object"
+                    "type": "object",
+                    "description": "The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. A reference field of a record (its group, its caller) is handed on as its sys_id."
                   },
                   "condition": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The step runs only when this holds: one comparison (==, !=, >, <, >=, <=) or one reference, where each side is a reference such as context.count or steps[0].result.count, a number, true, false, null (an empty value) or a text in quotes."
                   },
                   "on_error": {
                     "type": "string",
@@ -10422,7 +10577,7 @@
   },
   {
     "name": "snow_orch_playbooks_index",
-    "description": "List stored playbook definitions from sys_hub_action_type_definition",
+    "description": "List the active Workflow Studio actions of the instance itself (sys_hub_action_type_definition). They are not playbooks of this server, which stores none.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10439,7 +10594,7 @@
   },
   {
     "name": "snow_disco_table_discover",
-    "description": "Read a ServiceNow table schema and return its columns (element, type, label, max_length, mandatory, reference, read_only, default_value), including the columns the table inherits from the tables it extends. max_length is null when the dictionary states none: unknown, not a default. A result that is not the whole schema (the hierarchy was unreadable, or the table is very wide) carries a note saying so and is not cached. Use the result to build calls to snow_core_records_query / snow_core_record_read / snow_core_record_add. Schemas are cached for 30 minutes, per instance.",
+    "description": "Read a ServiceNow table schema and return its columns (element, type, label, max_length, mandatory, reference, read_only, default_value), including the columns the table inherits from the tables it extends. max_length is null when the dictionary states none: unknown, not a default. Where the dictionary cannot be read, the names of one record are given and the rest is null. A result that is not the whole schema (the hierarchy was unreadable, or the table is very wide) carries a note saying so and is not cached. Use the result to build calls to snow_core_records_query / snow_core_record_read / snow_core_record_add. Schemas are cached for 30 minutes, per instance.",
     "inputSchema": {
       "type": "object",
       "properties": {

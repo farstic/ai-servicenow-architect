@@ -30,6 +30,8 @@ export declare const ROLE_BUNDLE_MAP: Record<string, string[]>;
  * behaviour that was removed.
  */
 export declare function selectPackage(all: ToolDefinition[], packageName: string): ToolDefinition[];
+/** One tool of the whole catalogue, with its schema closed; undefined for a name that no tool has. A playbook checks its steps with it. */
+export declare const toolByName: (name: string) => ToolDefinition | undefined;
 export declare function collectToolCatalog(): ToolDefinition[];
 /**
  * Every tool invocation passes through here, so this is where a write is checked against what the
@@ -44,4 +46,4 @@ export declare function collectToolCatalog(): ToolDefinition[];
  * tools arrive with no client and are dispatched as they were. An invocation that arrives holding an
  * already wrapped client (an orchestration step) joins the outer one, which reports for all of them.
  */
-export declare function routeToolInvocation(client: ServiceNowClient, name: string, args: Record<string, unknown>): Promise<any>;
+export declare function routeToolInvocation(client: ServiceNowClient, name: string, given: Record<string, unknown>): Promise<any>;

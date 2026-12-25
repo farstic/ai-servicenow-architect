@@ -5,22 +5,32 @@
  * All tools are Tier 0 (read-only) unless noted.
  * ServiceNow API: GET /api/now/reporting, /api/now/stats/{table}, /api/now/pa/widget/{sys_id}
  */
-import { aggregateAsked } from '../servicenow/client.js';
+import { aggregateAsked, inEveryPart } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { requireWrite } from '../utils/permissions.js';
-import { glideDateTime } from '../utils/glide-time.js';
+import { requireScripting, requireWrite } from '../utils/permissions.js';
+import { oneByName, onlySysId, SYS_ID } from './one-record.js';
+import { columnName, inQuery } from '../utils/query-value.js';
+import { firstColumn, fromEach, inOneOf } from './other-tables.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
+import { listAnswer } from '../utils/list-page.js';
+import { NOTHING_READ, choiceByLabel, ownTable, withOwnColumns } from './states.js';
+/**
+ * A word where a filter asks for the level of a log row. The level is a choice and is stored as a number, so a word finds nothing, which reads like
+ * "no errors" (`markdown/platform-user-interface/c_EncodedQueryStrings.md:63`; ARC-09-C346).
+ */
+const LEVEL_WORD = /(?:^|\^(?:OR|NQ)?)level\s*(?:NOT IN|IN|!=|[<>]=?|=|STARTSWITH|LIKE|CONTAINS)\s*([^^]*[a-z][^^]*)/i;
 /** The groups an aggregate answers with when the caller gives no limit. */
 const DEFAULT_GROUPS = 20;
 export function reportingToolManifest() {
     return [
         {
             name: 'snow_rpt_reports_index',
-            description: 'List saved reports in the instance (latest release: /api/now/reporting)',
+            description: 'List saved reports by title: those of the Core UI (sys_report) and the visualizations of the Platform Analytics experience (par_visualization). record_table says where each stands',
             inputSchema: {
                 type: 'object',
                 properties: {
-                    search: { type: 'string', description: 'Search reports by name (uses sysparm_contains)' },
-                    category: { type: 'string', description: 'Filter by report category' },
+                    search: { type: 'string', description: 'Words in the title' },
+                    category: { type: 'string', description: 'Filter by report category; only reports of the Core UI have one, so the others are left out then' },
                     limit: { type: 'number', description: 'Max results (default: 20)' },
                 },
                 required: [],
@@ -108,11 +118,11 @@ export function reportingToolManifest() {
         },
         {
             name: 'snow_rpt_sys_log_read',
-            description: 'Retrieve system log entries for debugging or auditing',
+            description: 'Retrieve system log entries for debugging or auditing, newest first',
             inputSchema: {
                 type: 'object',
                 properties: {
-                    query: { type: 'string', description: 'Filter (e.g., "level=error^sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()")' },
+                    query: { type: 'string', description: 'Filter (e.g., "sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()"). The level is stored as a number: a word after level= is refused, with the number that this instance has for it' },
                     limit: { type: 'number', description: 'Max entries (default: 20)' },
                 },
                 required: [],
@@ -150,7 +160,7 @@ export function reportingToolManifest() {
         },
         {
             name: 'snow_rpt_scheduled_job_add',
-            description: 'Create a new scheduled script execution job (requires WRITE_ENABLED=true)',
+            description: 'Create a new scheduled script execution job (requires SCRIPTING_ENABLED=true)',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -172,12 +182,13 @@ export function reportingToolManifest() {
                 },
                 required: ['name', 'script', 'run_type'],
             },
-            gate: 'write',
+            gate: 'scripting',
             mutates: true,
+            table: 'sysauto_script',
         },
         {
             name: 'snow_rpt_scheduled_job_modify',
-            description: 'Update a scheduled job (requires WRITE_ENABLED=true)',
+            description: 'Update a scheduled job (requires WRITE_ENABLED=true, and SCRIPTING_ENABLED=true to change its script or its condition)',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -191,10 +202,11 @@ export function reportingToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            table: 'sysauto',
         },
         {
             name: 'snow_rpt_scheduled_job_trigger',
-            description: 'Immediately execute a scheduled job on-demand (requires WRITE_ENABLED=true)',
+            description: notOverRestText('snow_rpt_scheduled_job_trigger'),
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -204,6 +216,7 @@ export function reportingToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            unsupported: true,
         },
         {
             name: 'snow_rpt_report_add',
@@ -230,10 +243,11 @@ export function reportingToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            table: 'sys_report',
         },
         {
             name: 'snow_rpt_report_modify',
-            description: 'Update an existing saved report definition (requires WRITE_ENABLED=true)',
+            description: 'Update a report of the Core UI (sys_report). A visualization of the Platform Analytics experience is not changed here (requires WRITE_ENABLED=true)',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -247,6 +261,7 @@ export function reportingToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            table: 'sys_report',
         },
         {
             name: 'snow_rpt_job_run_history_index',
@@ -280,10 +295,11 @@ export function reportingToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            table: 'sys_report_schedule',
         },
         {
             name: 'snow_rpt_kpi_add',
-            description: '[Write] Create a Key Performance Indicator from ServiceNow data',
+            description: '[Write] Create a Key Performance Indicator. It collects nothing before a data collection job includes it.',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -298,31 +314,30 @@ export function reportingToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            table: 'pa_indicators',
         },
     ];
 }
 export async function dispatchReportingAction(client, name, args) {
     switch (name) {
         case 'snow_rpt_reports_index': {
-            // Latest release: /api/now/reporting supports sysparm_contains for name search
-            let query = '';
-            if (args.search)
-                query = `nameLIKE${args.search}`;
-            if (args.category)
-                query = query ? `${query}^categoryLIKE${args.category}` : `categoryLIKE${args.category}`;
-            const resp = await client.queryRecords({ table: 'sys_report', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,title,table,type,category,sys_updated_on,user' });
-            return { count: resp.count, reports: resp.records };
+            const core = { table: 'sys_report', is: 'Core UI', query: async () => ({
+                    query: [args.search ? `titleLIKE${inQuery(args.search)}` : '', args.category ? `categoryLIKE${inQuery(args.category)}` : ''].filter(Boolean).join('^') || undefined,
+                    fields: 'sys_id,title,table,type,category,sys_updated_on,user'
+                }) };
+            const newer = { table: 'par_visualization', is: 'Platform Analytics', query: async () => ({
+                    query: args.search ? `${await firstColumn(client, 'par_visualization', ['title', 'name'])}LIKE${inQuery(args.search)}` : undefined, fields: 'sys_id,title,name,type,sys_updated_on'
+                }) };
+            return await fromEach(client, 'reports', args.category ? [core] : [core, newer], args.limit || 20);
         }
         case 'snow_rpt_report_read': {
             if (!args.sys_id_or_name)
                 throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-            if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-                return await client.getRecord('sys_report', args.sys_id_or_name);
+            if (SYS_ID.test(String(args.sys_id_or_name).trim())) {
+                const { table, record } = await inOneOf(client, ['par_visualization', 'sys_report'], String(args.sys_id_or_name).trim());
+                return { record_table: table, ...record };
             }
-            const resp = await client.queryRecords({ table: 'sys_report', query: `title=${args.sys_id_or_name}^ORname=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-            if (resp.count === 0)
-                throw new ServiceNowError(`Report not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
-            return resp.records[0];
+            return { record_table: 'sys_report', ...await oneByName(client, args.sys_id_or_name, { table: 'sys_report', what: 'report of the Core UI', by: ['title'], apart: ['table', 'sys_updated_on'] }, 'Nothing was opened. One of the Platform Analytics experience is read by its sys_id: snow_rpt_reports_index lists both.') };
         }
         case 'snow_rpt_aggregate_query_exec': {
             if (!args.table || !args.group_by)
@@ -334,6 +349,7 @@ export async function dispatchReportingAction(client, name, args) {
             const leftOut = Array.isArray(groups) ? Math.max(0, groups.length - limit) : 0;
             return {
                 table: args.table, group_by: args.group_by, aggregate, ...(field ? { aggregate_field: field } : {}),
+                ...await client.checkFigure(args.table, args.query, groups, [args.group_by, field]),
                 results: leftOut ? groups.slice(0, limit) : groups,
                 ...(leftOut ? {
                     groups_left_out: leftOut,
@@ -345,6 +361,7 @@ export async function dispatchReportingAction(client, name, args) {
         case 'snow_rpt_query_trend': {
             if (!args.table || !args.date_field || !args.group_by)
                 throw new ServiceNowError('table, date_field, and group_by are required', 'INVALID_REQUEST');
+            columnName(args.date_field);
             if (String(args.query ?? '').includes('^NQ')) {
                 throw new ServiceNowError('The query has several parts (^NQ), and the month would apply only to the last one, so every '
                     + 'count would be too high. Ask for the trend of each part on its own.', 'INVALID_REQUEST');
@@ -364,52 +381,42 @@ export async function dispatchReportingAction(client, name, args) {
             }
             if (results.every(({ data }) => Array.isArray(data) && data.length === 0))
                 await client.confirmNothing(args.table, args.date_field);
-            return { table: args.table, date_field: args.date_field, group_by: args.group_by, periods: results };
+            const checked = await client.checkFigure(args.table, args.query, results.map(({ data }) => data), [args.group_by]);
+            return { table: args.table, date_field: args.date_field, group_by: args.group_by, ...checked, periods: results };
         }
         case 'snow_rpt_performance_analytics_read': {
             if (!args.widget_sys_id)
                 throw new ServiceNowError('widget_sys_id is required', 'INVALID_REQUEST');
-            // ServiceNow PA API: GET /api/now/pa/widget/{sys_id}
-            try {
-                const result = await client.callNowAssist(`/api/now/pa/widget/${args.widget_sys_id}`, {});
-                return { widget_sys_id: args.widget_sys_id, data: result };
-            }
-            catch {
-                // Fallback: query PA data table
-                const resp = await client.queryRecords({ table: 'pa_job_log', query: `sys_id=${args.widget_sys_id}`, limit: 1 });
-                return { widget_sys_id: args.widget_sys_id, data: resp.records[0] || {} };
-            }
+            // A read, so a GET; and what the instance refuses is an error. Until ARC-09-C340 it was a widget without data.
+            return { widget_sys_id: args.widget_sys_id, data: await client.readAddress(`/api/now/pa/widget/${encodeURIComponent(String(args.widget_sys_id))}`) };
         }
         case 'snow_rpt_report_data_export': {
             if (!args.table)
                 throw new ServiceNowError('table is required', 'INVALID_REQUEST');
-            const resp = await client.queryRecords({ table: args.table, query: args.query, fields: args.fields, limit: Math.min(args.limit || 100, 1000) });
-            return { table: args.table, count: resp.count, records: resp.records, exported_at: new Date().toISOString() };
+            const resp = await client.queryRecords({ table: args.table, query: args.query, asked: args.query, fields: args.fields, limit: Math.min(args.limit || 100, 1000) });
+            return listAnswer(resp, 'records', { table: args.table, exported_at: new Date().toISOString() });
         }
         case 'snow_rpt_sys_log_read': {
-            const resp = await client.queryRecords({ table: 'syslog', query: args.query || undefined, limit: args.limit || 20, orderBy: '-sys_created_on' });
-            return { count: resp.count, entries: resp.records };
+            const level = LEVEL_WORD.exec(args.query ?? '')?.[1];
+            if (level) {
+                const { value, label } = await choiceByLabel(client, ['syslog'], 'level', level, 'Write the number into the filter.', NOTHING_READ);
+                throw new ServiceNowError(`level "${level}" is no stored value: this instance stores ${value} for ${label}. Write ${value} in the place of the word. ${NOTHING_READ}`, 'INVALID_REQUEST');
+            }
+            const resp = await client.queryRecords({ table: 'syslog', query: args.query || undefined, asked: args.query, limit: args.limit || 20, orderBy: '-sys_created_on' });
+            return listAnswer(resp, 'entries');
         }
         case 'snow_rpt_scheduled_jobs_index': {
-            let query = args.active !== false ? 'active=true' : '';
-            if (args.query)
-                query = query ? `${query}^${args.query}` : args.query;
-            const resp = await client.queryRecords({ table: 'sysauto', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
-            return { count: resp.count, jobs: resp.records };
+            const query = inEveryPart(args.query, args.active !== false ? 'active=true' : '');
+            const resp = await client.queryRecords({ table: 'sysauto', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
+            return listAnswer(resp, 'jobs');
         }
         case 'snow_rpt_scheduled_job_read': {
             if (!args.sys_id_or_name)
                 throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-            if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-                return await client.getRecord('sysauto', args.sys_id_or_name);
-            }
-            const resp = await client.queryRecords({ table: 'sysauto', query: `name=${args.sys_id_or_name}`, limit: 1 });
-            if (resp.count === 0)
-                throw new ServiceNowError(`Scheduled job not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
-            return resp.records[0];
+            return await withOwnColumns(client, 'sysauto', await oneByName(client, args.sys_id_or_name, { table: 'sysauto', what: 'scheduled job', by: ['name'], apart: ['sys_class_name', 'active'] }));
         }
         case 'snow_rpt_scheduled_job_add': {
-            requireWrite();
+            requireScripting();
             if (!args.name || !args.script || !args.run_type)
                 throw new ServiceNowError('name, script, and run_type are required', 'INVALID_REQUEST');
             const data = {
@@ -427,18 +434,18 @@ export async function dispatchReportingAction(client, name, args) {
         }
         case 'snow_rpt_scheduled_job_modify': {
             requireWrite();
+            // ARC-09-C341: the condition of a job is a script too
+            // (platform-administration/time-configuration/t_ScheduleAScriptExecution.md).
+            if (Object.keys(args.fields ?? {}).some((field) => /^(script|condition)$/i.test(field)))
+                requireScripting();
             if (!args.sys_id || !args.fields)
                 throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-            const result = await client.updateRecord('sysauto', args.sys_id, args.fields);
+            const result = await client.updateRecord(await ownTable(client, 'sysauto', args.sys_id), args.sys_id, args.fields);
             return { ...result, summary: `Updated scheduled job ${args.sys_id}` };
         }
         case 'snow_rpt_scheduled_job_trigger': {
             requireWrite();
-            if (!args.sys_id)
-                throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-            // Trigger by setting next_action to now and ensuring it's active
-            const result = await client.updateRecord('sysauto', args.sys_id, { next_action: glideDateTime(), active: true });
-            return { ...result, summary: `Triggered scheduled job ${args.sys_id} — set next_action to now` };
+            throw notOverRest('snow_rpt_scheduled_job_trigger');
         }
         case 'snow_rpt_report_add': {
             requireWrite();
@@ -471,9 +478,9 @@ export async function dispatchReportingAction(client, name, args) {
         case 'snow_rpt_job_run_history_index': {
             const parts = [];
             if (args.job_sys_id)
-                parts.push(`sysauto=${args.job_sys_id}`);
+                parts.push(`sysauto=${onlySysId(args.job_sys_id, 'job_sys_id')}`);
             if (args.status)
-                parts.push(`status=${args.status}`);
+                parts.push(`status=${inQuery(args.status)}`);
             const resp = await client.queryRecords({
                 table: 'sysauto_trigger_log',
                 query: parts.join('^') || undefined,
@@ -481,10 +488,12 @@ export async function dispatchReportingAction(client, name, args) {
                 orderBy: '-sys_created_on',
                 fields: 'sys_id,sysauto,status,run_time,error_message,sys_created_on',
             });
-            return { count: resp.count, history: resp.records };
+            return listAnswer(resp, 'history');
         }
         case 'snow_rpt_scheduled_report_add': {
             requireWrite();
+            if (args.report_id)
+                onlySysId(args.report_id, 'report_id', 'Nothing was sent.');
             if (!args.report_id || !args.frequency || !args.recipients)
                 throw new ServiceNowError('report_id, frequency, and recipients are required', 'INVALID_REQUEST');
             const result = await client.createRecord('sys_report_schedule', {
@@ -510,7 +519,7 @@ export async function dispatchReportingAction(client, name, args) {
                 field: args.field || '',
                 unit: args.unit || '',
             });
-            return { ...result, summary: `Created KPI "${args.name}" (${args.aggregate} on ${args.table})` };
+            return { ...result, summary: `Created KPI "${args.name}" (${args.aggregate} on ${args.table}). It collects nothing before a data collection job includes it.` };
         }
         default:
             return null;

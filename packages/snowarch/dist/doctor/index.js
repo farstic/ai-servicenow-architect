@@ -34,6 +34,7 @@ export async function runServerDoctor(opts = {}) {
         env,
         probes: opts.probes ?? (configured ? makeProbes({ platform, env }) : stubProbesFor({ platform, env })),
         ...(opts.fluent ? { fluent: opts.fluent } : {}),
+        ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}),
     };
     const checks = [];
     for (const check of ALL_CHECKS) {

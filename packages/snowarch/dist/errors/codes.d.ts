@@ -232,14 +232,19 @@ export declare const ERROR_CODES: readonly [{
     readonly remedy: "no answer from `<host>` in time. If this network needs a proxy, set `HTTPS_PROXY=http://proxy:port` (and `NO_PROXY` for internal hosts) and run again. An idle PDI may be hibernating — wake it at developer.servicenow.com";
     readonly showInRule: true;
 }, {
+    readonly code: "INSTANCE_SENT_WEB_PAGE";
+    readonly meaning: "The instance answered with a web page and not with data. A developer instance that is asleep does this.";
+    readonly remedy: "open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com";
+    readonly showInRule: false;
+}, {
     readonly code: "NETWORK_ERROR";
     readonly meaning: "The instance was unreachable and the cause did not match a more specific classification.";
     readonly remedy: "the message carries the underlying cause";
     readonly showInRule: false;
 }, {
     readonly code: "UNSUPPORTED_ON_THIS_INSTANCE";
-    readonly meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance. The two script-execution stubs stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.";
-    readonly remedy: "take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning";
+    readonly meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance, or this server does not offer it. These tools stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.";
+    readonly remedy: "take the route that the message names. For a server-side script: run it in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning";
     readonly showInRule: false;
 }, {
     readonly code: "UNKNOWN_TOOL";
@@ -308,8 +313,8 @@ export declare const ERROR_CODES: readonly [{
     readonly showInRule: false;
 }, {
     readonly code: "ATTACHMENT_UPLOAD_FAILED";
-    readonly meaning: "The attachment was not stored.";
-    readonly remedy: "check the file size and that the target record exists";
+    readonly meaning: "The instance did not confirm that the attachment is stored. A plain refusal has a code of its own.";
+    readonly remedy: "look in sys_attachment before you send the file again: a second upload makes a second attachment";
     readonly showInRule: false;
 }, {
     readonly code: "SCRIPT_FAILED";
@@ -450,7 +455,7 @@ export declare const ERROR_CODES: readonly [{
     readonly warning: true;
 }, {
     readonly code: "FIELD_NOT_STORED";
-    readonly meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the platform's response (for `snow_scr_business_rule_add`: `filter_condition` or `advanced`), or, for the ATF authoring tools, in the record read back after the write — a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result.";
+    readonly meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the record that came back — the table has no such column (the message says so where the dictionary could be read), the instance did not store it, or this account may not read it. For the ATF authoring tools it is the record read back after the write, a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result (or as a note on the error of a tool that failed after it wrote).";
     readonly remedy: "read the record back; if the field is not set, set it with a modify rather than adding the record again, and if the record is active set `active` to false first. If it is set, the response did not echo it: the column names are not documented in the bundled corpus, so check them on the instance";
     readonly showInRule: true;
     readonly warning: true;
@@ -461,7 +466,7 @@ export declare const ERROR_CODES: readonly [{
     readonly showInRule: false;
 }, {
     readonly code: "VALUE_NOT_AS_SENT";
-    readonly meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent reads back with a different value — neither missing nor a cut prefix — once line endings are normalised (the ATF authoring tools, ARC-09-C95). It names the field, the first differing offset and both lengths, never the values. Also raised when more than one row holds a step input that should be held once.";
+    readonly meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent holds a different value in the record that came back — neither missing nor cut at its column. A rule of the instance set it, the write to that field was not taken, or a reference was given a text that is no sys_id. Values that are the same in another form (`true` and `1`, `1.50` and `1.5`, line endings) are not told, and journal, password, date and HTML columns are not compared. The message has both values, or for long ones both lengths and where they first differ; for the ATF authoring tools never the values. Also raised when more than one row holds a step input that should be held once.";
     readonly remedy: "the record exists with the stored value: read it back and, if that value is wrong, correct it with a modify — do not add it again, which would make a second record";
     readonly showInRule: true;
     readonly warning: true;

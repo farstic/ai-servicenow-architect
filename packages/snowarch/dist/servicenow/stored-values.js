@@ -1,7 +1,9 @@
 import { currentInstanceOrNull } from './context.js';
 import { logger } from '../utils/logging.js';
 import { ServiceNowError } from '../utils/errors.js';
-/** The most warnings a result carries: nine whole ones and a roll-up, or ten whole ones. */
+import { nearest } from './filter-names.js';
+import { deviations, warningOf } from './not-as-sent.js';
+/** The most warnings a result carries: ten whole ones, or fewer and a roll-up for each code of the rest. */
 export const MAX_WARNINGS = 10;
 /** Count code points without allocating an array — a script field can be tens of kilobytes. */
 export function lengthOf(s) {
@@ -506,11 +508,11 @@ function mandatoryRefusal(perTable, written) {
         written: written.map((w) => ({ ...w })),
     });
 }
-/** Run `work` under the pre-check budget; `null` when the budget ran out first. */
-async function withinBudget(work) {
+/** Run `work` under a budget, the pre-check's unless another is given; `null` when the budget ran out first. */
+async function withinBudget(work, ms = PRECHECK_BUDGET_MS) {
     const budget = { closed: false };
     let timer;
-    const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve(null), PRECHECK_BUDGET_MS); });
+    const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); });
     try {
         return await Promise.race([work(budget), deadline]);
     }
@@ -563,18 +565,23 @@ const wrapped = new WeakMap();
 const key = (table, field) => `${table}\u0000${field}`;
 /**
  * Read the limits for every cut column in `batch`: one request per table, all under `budgetMs`, the
- * first failure ends the reading. Never rejects. What was not read stays absent from the map.
+ * first failure ends the reading (`stopped`). Never rejects. What was not read stays absent from the map.
  */
 async function readLimits(client, batch, budgetMs) {
     const byTable = new Map();
     for (const p of batch) {
+        if (p.cuts.length === 0)
+            continue;
         const fields = byTable.get(p.table) ?? new Set();
         for (const c of p.cuts)
             fields.add(c.field);
         byTable.set(p.table, fields);
     }
     const limits = new Map();
+    if (byTable.size === 0)
+        return { limits, stopped: false };
     let closed = false;
+    let stopped = false;
     const work = (async () => {
         for (const [table, fields] of byTable) {
             if (closed)
@@ -587,6 +594,7 @@ async function readLimits(client, batch, budgetMs) {
                 // Any failure, authentication included, ends the reading: nothing else is asked of an
                 // instance that just refused, and the warnings go out unconfirmed.
                 logger.warn(`dictionary lookup stopped after a failure on ${table}: ${e instanceof Error ? e.message : String(e)}`);
+                stopped = true;
                 return;
             }
             if (closed)
@@ -599,6 +607,7 @@ async function readLimits(client, batch, budgetMs) {
     const deadline = new Promise((resolve) => {
         timer = setTimeout(() => {
             logger.warn(`dictionary lookup abandoned after ${budgetMs}ms; the cut values are reported unconfirmed`);
+            stopped = true;
             resolve();
         }, budgetMs);
     });
@@ -610,10 +619,72 @@ async function readLimits(client, batch, budgetMs) {
         if (timer !== undefined)
             clearTimeout(timer);
     }
-    return limits;
+    return { limits, stopped };
+}
+/** How many texts in references one `settle` looks for. */
+const MAX_LOOKUPS = 5;
+/**
+ * ARC-09-C336 — what settles a doubt about the fields that are not as they were sent, into `known`. For the missing
+ * ones the dictionary, once per table: that the table has no such column is said only when the same answer shows
+ * a column that is certainly there. For a text in a reference one look for the record that has it as its sys_id: an ACL
+ * operation is `read` by its sys_id. The first request that fails ends it, and what was not read stays open.
+ */
+async function askAbout(client, batch, known, budget) {
+    const rt = currentInstanceOrNull();
+    const dict = rt ? instanceDict(rt) : undefined;
+    const missing = new Map();
+    for (const { table, whole, odd = [] } of batch) {
+        for (const one of odd.filter(({ kind }) => kind === 'missing')) {
+            if (whole && IDENT.test(one.field))
+                missing.set(table, { whole, odd: [...(missing.get(table)?.odd ?? []), one] });
+        }
+    }
+    try {
+        for (const [table, { whole, odd }] of missing) {
+            if (!dict || dict.unreadable || !IDENT.test(table))
+                break;
+            const chain = await chainOf(client, dict, table, budget);
+            if (budget.closed)
+                return;
+            const names = [...new Set(odd.map(({ field }) => field))];
+            const { records } = await client.queryRecords({
+                table: 'sys_dictionary', query: `nameIN${chain.join(',')}^elementIN${[...names, whole].join(',')}`,
+                fields: 'element', limit: (names.length + 1) * chain.length, retries: 0,
+            });
+            if (budget.closed)
+                return;
+            const there = new Set((records ?? []).map((row) => plainValue(row.element)));
+            if (there.has(whole))
+                for (const one of odd)
+                    known.set(one, { column: there.has(one.field) ? 'there' : 'none' });
+        }
+        const texts = batch.flatMap(({ odd = [] }) => odd.filter(({ kind }) => kind === 'text'));
+        for (const one of texts.slice(0, MAX_LOOKUPS)) {
+            // No sys_id holds a caret, and in a query it would begin another condition.
+            if (one.given.includes('^')) {
+                known.set(one, { record: 'none' });
+                continue;
+            }
+            const { count, rows_left_out } = await client.queryRecords({
+                table: one.table, query: `sys_id=${one.given}`, fields: 'sys_id', limit: 1, retries: 0,
+            });
+            if (budget.closed)
+                return;
+            known.set(one, { record: count > 0 || rows_left_out ? 'there' : 'none' });
+        }
+    }
+    catch (e) {
+        logger.warn(`the look at what was not stored as sent stopped after a failure: ${e instanceof Error ? e.message : String(e)}`);
+    }
 }
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTrue = (v) => v === true || v === 'true';
+/** The type of a column of `table`, where the read before the write has cached it. */
+function typesOf(table) {
+    const rt = currentInstanceOrNull();
+    const columns = rt ? instanceDict(rt).columns : undefined;
+    return (field) => columns?.get(key(table, field))?.type ?? undefined;
+}
 /**
  * Wrap `client` for ONE tool invocation so `createRecord` and `updateRecord` are checked.
  *
@@ -643,7 +714,7 @@ export function withWriteVerification(client) {
         state.warnings.push(...warnings);
         // A trace for the server's own log; tables and counts only, never a value.
         if (state.warnings.length > 0) {
-            logger.warn(`${state.warnings.length} write(s) stored a cut value (tables: ${[...new Set(state.warnings.map((w) => w.table))].join(', ')})`);
+            logger.warn(`${state.warnings.length} field(s) were not stored as sent (tables: ${[...new Set(state.warnings.map((w) => w.table))].join(', ')})`);
         }
         if (explainedAway > 0) {
             logger.info(`${explainedAway} shorter stored value(s) were explained by the dictionary limit and not reported`);
@@ -652,16 +723,26 @@ export function withWriteVerification(client) {
     };
     return { client: proxy, owner: true, settle, notes: () => state.notes };
 }
-/** Compare what a write sent with what the platform answered, and queue a cut for `settle`. Never throws. */
-function record(state, operation, table, sysId, sent, stored) {
+/** Compare what a write sent with what the platform answered, and queue what differs for `settle`. Never throws. */
+function record(state, operation, table, sysId, sent, stored, displayValues = false, onlyCuts = false) {
     try {
         if (!isObject(sent) || !isObject(stored))
             return;
         const cuts = findCuts(sent, stored);
-        if (cuts.length === 0)
+        // Only cuts of an upload: a file can get another name, and its tool says which (ARC-09-C342).
+        // The value of a property of the type password or password2 may be stored encrypted, and no message repeats a secret.
+        const secret = table === 'sys_properties' && [sent.type, stored.type].some((type) => /^password/i.test(String(plainValue(type) ?? '')));
+        const compared = secret ? Object.fromEntries(Object.entries(sent).filter(([field]) => field !== 'value')) : sent;
+        const { odd, whole } = deviations(onlyCuts ? {} : compared, stored, {
+            update: operation === 'update', typeOf: typesOf(table), cut: new Set(cuts.map(({ field }) => field)), displayValues,
+        });
+        if (cuts.length + odd.length === 0)
             return;
         const id = sysId ?? (typeof stored.sys_id === 'string' ? stored.sys_id : undefined);
-        state.pending.push({ operation, table, sysId: id, live: isTrue(sent.active) || isTrue(stored.active), cuts });
+        state.pending.push({
+            operation, table, sysId: id, live: isTrue(sent.active) || isTrue(stored.active), cuts,
+            ...(odd.length > 0 ? { odd, whole, columns: Object.keys(stored) } : {}),
+        });
     }
     catch (e) {
         // A check on a write that SUCCEEDED must never turn it into a failure.
@@ -675,7 +756,7 @@ function remember(state, operation, table, sysId, stored) {
 }
 /** `/api/now/table/<table>` or `/api/now/table/<table>/<sys_id>`, with an optional version and query. */
 const TABLE_PATH = /^\/?api\/now(?:\/v\d+)?\/table\/([A-Za-z][A-Za-z0-9_]*)(?:\/([0-9a-f]{32}))?\/?$/i;
-function tableTarget(url) {
+export function tableTarget(url) {
     if (typeof url !== 'string')
         return null;
     const m = TABLE_PATH.exec(url.split('#')[0].split('?')[0]);
@@ -732,7 +813,7 @@ function recordBatch(state, operations, answer) {
             if (!operation)
                 continue;
             const stored = batchBody(r.body)?.result;
-            record(state, operation, target.table, target.sysId, op.body, stored);
+            record(state, operation, target.table, target.sysId, op.body, stored, /[?&]sysparm_(?:input_)?display_value=(?!false)/i.test(String(op.url)));
             remember(state, operation, target.table, target.sysId, stored);
         }
     }
@@ -779,7 +860,7 @@ function wrapClient(client, state) {
             if (prop === 'uploadAttachment') {
                 return async (...args) => {
                     const stored = await value.apply(target, args);
-                    record(state, 'create', 'sys_attachment', undefined, { file_name: args[2] }, stored);
+                    record(state, 'create', 'sys_attachment', undefined, { file_name: args[2] }, stored, false, true);
                     remember(state, 'create', 'sys_attachment', undefined, stored);
                     return stored;
                 };
@@ -802,18 +883,34 @@ function wrapClient(client, state) {
     wrapped.set(proxy, state);
     return proxy;
 }
-/** Read the limits for a batch of pending cuts and reconcile each. Never rejects. */
+/** Read what is needed for a batch of pending writes, all under one budget, and word each warning. Never rejects. */
 async function reconcileBatch(client, batch, budgetMs) {
-    const limits = await readLimits(client, batch, budgetMs);
+    const started = Date.now();
+    const { limits, stopped } = await readLimits(client, batch, budgetMs);
+    const known = new Map();
+    const left = budgetMs - (Date.now() - started);
+    if (!stopped && left > 0 && batch.some(({ odd }) => odd?.some(({ kind }) => kind === 'missing' || kind === 'text'))) {
+        await withinBudget((budget) => askAbout(client, batch, known, budget), left);
+    }
     const warnings = [];
     let explainedAway = 0;
     for (const p of batch) {
+        const told = new Set();
         for (const cut of p.cuts) {
             const w = reconcile(p, cut, limits.get(key(p.table, cut.field)) ?? null);
+            if (w)
+                told.add(cut.field);
             if (w)
                 warnings.push(w);
             else
                 explainedAway += 1;
+        }
+        for (const one of p.odd ?? []) {
+            const settled = known.get(one) ?? {};
+            // A value that the column cut is told as that, and a text that is the sys_id of a record is a good reference.
+            if (told.has(one.field) || settled.record === 'there')
+                continue;
+            warnings.push(warningOf(p, one, settled, one.kind === 'missing' ? nearest(one.field, p.columns ?? []) : []));
         }
     }
     return { warnings, explainedAway };
@@ -840,7 +937,7 @@ export function beginStep(client) {
                 return [];
             try {
                 const { warnings } = await reconcileBatch(client, batch, budgetMs);
-                const tagged = warnings.map((w) => ({ ...w, step: meta.step, tool: meta.tool }));
+                const tagged = notToldBy(meta.answer, warnings).map((w) => ({ ...w, step: meta.step, tool: meta.tool }));
                 state.warnings.push(...tagged);
                 return tagged;
             }
@@ -869,7 +966,7 @@ const countOf = (w) => {
     return typeof c === 'number' && Number.isInteger(c) && c > 0 ? c : 1;
 };
 /**
- * At most `MAX_WARNINGS` entries: the first nine whole, then ONE roll-up for everything after them
+ * At most `MAX_WARNINGS` entries: the first ones whole, then for each code of the rest ONE roll-up
  * (how many writes, on which tables and fields). A bulk tool can store a cut value in every record it
  * writes - `snow_deploy_cmdb_data_import` takes 50 - and a whole warning is about 700 characters, so
  * fifty of them put ~36 KB ahead of the result the caller asked for, in the first key, which is the
@@ -879,8 +976,20 @@ const countOf = (w) => {
 export function capWarnings(warnings) {
     if (warnings.length <= MAX_WARNINGS)
         return [...warnings];
-    const kept = warnings.slice(0, MAX_WARNINGS - 1);
-    const rest = warnings.slice(MAX_WARNINGS - 1);
+    const codesAfter = (whole) => [...new Set(warnings.slice(whole).map((w) => w.code))];
+    let whole = MAX_WARNINGS - 1;
+    while (whole + codesAfter(whole).length > MAX_WARNINGS)
+        whole -= 1;
+    return [...warnings.slice(0, whole), ...codesAfter(whole).map((code) => rollUp(code, warnings.slice(whole).filter((w) => w.code === code)))];
+}
+/** How a roll-up begins, what it leaves out and what to do about it. */
+const ROLLED_UP = {
+    VALUE_TRUNCATED: ['write(s) stored a cut value', 'correct the cut values'],
+    FIELD_NOT_STORED: ['field(s) are not shown as stored', 'set what is missing'],
+    VALUE_NOT_AS_SENT: ['field(s) hold another value than was sent', 'correct what is wrong'],
+};
+/** One entry for all of `rest`, which have one code. */
+function rollUp(code, rest) {
     const tables = new Set();
     const fields = new Set();
     let count = 0;
@@ -901,19 +1010,28 @@ export function capWarnings(warnings) {
     }
     const tableList = [...tables].slice(0, 5);
     const fieldList = [...fields].slice(0, 10);
-    const rollup = {
-        code: 'VALUE_TRUNCATED', rollup: true, count,
+    const [what, correct] = ROLLED_UP[code] ?? ROLLED_UP.VALUE_NOT_AS_SENT;
+    return {
+        code, rollup: true, count,
         ...(tableList.length === 1 && tables.size === 1 ? { table: tableList[0] } : {}),
         tables: tableList, fields: fieldList,
-        message: `${count} more write(s) stored a cut value and are not listed here`
+        message: `${count} more ${what} and are not listed here`
             + `${tableList.length ? ` (tables: ${tableList.join(', ')}${tables.size > tableList.length ? ', …' : ''}` : ''}`
             + `${tableList.length ? `; fields: ${fieldList.join(', ')}${fields.size > fieldList.length ? ', …' : ''})` : ''}. `
-            + 'Read each record back and correct the cut values with a modify; do not re-add the records.',
+            + `Read each record back and ${correct} with a modify; do not re-add the records.`,
     };
-    return [...kept, rollup];
 }
 /** A list of things shaped like warnings — each an object with a string `code`. */
 const isWarningList = (v) => Array.isArray(v) && v.every((x) => isObject(x) && typeof x.code === 'string');
+/**
+ * The warnings of `all` that the tool has not given itself: it knows more about its own field (`sys_script.advanced`), and
+ * a field that is told twice looks like two faults. A cut is told by both on purpose, with the limit of the column.
+ */
+function notToldBy(answer, all) {
+    const own = isPlain(answer) && isWarningList(answer.warnings) ? answer.warnings : [];
+    return all.filter((w) => w.code === 'VALUE_TRUNCATED'
+        || !own.some((o) => o.table === w.table && o.field === w.field && (!o.sys_id || !w.sys_id || o.sys_id === w.sys_id)));
+}
 /**
  * Put the warnings on the result the caller reads. A plain-object result gains a `warnings` array
  * (any warnings the tool already produced stay ahead of ours). Anything else — an array, a string, a
@@ -926,9 +1044,9 @@ const isWarningList = (v) => Array.isArray(v) && v.every((x) => isObject(x) && t
  * a large result loses — and a large result is the script body whose cut matters most.
  */
 export function attachWarnings(result, all) {
-    if (all.length === 0)
+    const warnings = capWarnings(notToldBy(result, all));
+    if (warnings.length === 0)
         return result;
-    const warnings = capWarnings(all);
     if (isPlain(result)) {
         const { warnings: prior, ...rest } = result;
         if (prior === undefined)
@@ -972,19 +1090,29 @@ export function carriedWarnings(error) {
     return Array.isArray(carried) ? carried : [];
 }
 /**
- * One sentence about cuts that happened before a tool threw, or `''`. Server-built from the warnings;
- * it never repeats the error's own text and never contains a `(Code: …)` marker, which the session
- * rules read as the error's code.
+ * One sentence for each code about what an earlier write of the call stored before the tool threw, or `''`. Server-built
+ * from the warnings; it never repeats the error's own text, nor a value from the instance, and never contains a `(Code: …)`
+ * marker, which the session rules read as the error's code.
  */
 export function describeCutsOnError(error) {
     const carried = carriedWarnings(error);
-    if (carried.length === 0)
-        return '';
-    const total = carried.reduce((n, w) => n + countOf(w), 0);
-    const whole = carried.filter((w) => !('rollup' in w));
-    const listed = whole.slice(0, 5)
-        .map((w) => `${w.table}.${w.field}${w.sys_id ? ` (${w.sys_id})` : ''}: ${w.sent_length} characters sent, ${w.stored_length} stored`);
-    const more = total > listed.length ? `; and ${total - listed.length} more` : '';
-    return `Note: before this error, ${total} write(s) in the same call stored a cut value — ${listed.join('; ')}${more}. `
-        + 'Those records exist with the cut value: correct them with a modify, do not re-add them.';
+    const list = (code, each) => {
+        const of = carried.filter((w) => w.code === code);
+        const total = of.reduce((n, w) => n + countOf(w), 0);
+        const listed = of.filter((w) => !('rollup' in w)).slice(0, 5)
+            // The name of a missing column is the caller's own text.
+            .map((w) => `${w.table}.${IDENT.test(w.field) ? w.field : '(a name that no column has)'}${w.sys_id ? ` (${w.sys_id})` : ''}${each(w)}`);
+        return [total, `${listed.join('; ')}${total > listed.length ? `; and ${total - listed.length} more` : ''}`];
+    };
+    const [cut, cuts] = list('VALUE_TRUNCATED', (w) => `: ${w.sent_length} characters sent, ${w.stored_length} stored`);
+    const [missing, missed] = list('FIELD_NOT_STORED', () => '');
+    const [other, others] = list('VALUE_NOT_AS_SENT', () => '');
+    return [
+        cut > 0 && `Note: before this error, ${cut} write(s) in the same call stored a cut value — ${cuts}. `
+            + 'Those records exist with the cut value: correct them with a modify, do not re-add them.',
+        missing > 0 && `Note: before this error, ${missing} field(s) written in the same call are not shown as stored — ${missed}. `
+            + 'Those records exist: read them back and set what is missing with a modify, do not re-add them.',
+        other > 0 && `Note: before this error, ${other} field(s) written in the same call hold another value than was sent — ${others}. `
+            + 'Those records exist: read them back and correct what is wrong with a modify, do not re-add them.',
+    ].filter(Boolean).join(' ');
 }

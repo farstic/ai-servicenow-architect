@@ -1,5 +1,5 @@
 import { ServiceNowError } from '../utils/errors.js';
-import { closeTool, refuseUndeclared } from './arguments.js';
+import { closeTool, refuseUndeclared, typedArguments } from './arguments.js';
 import { assertIntegrity, assertLicensed } from '../licence/session.js';
 // Core (existing 15 tools)
 import { coreToolManifest, dispatchCoreAction } from './core.js';
@@ -124,7 +124,6 @@ export const ROLE_BUNDLE_MAP = {
         // Tasks
         'snow_tsk_task_read', 'snow_tsk_my_tasks_index', 'snow_tsk_task_complete',
         // Natural language
-        'snow_core_natural_language_query',
     ],
     change_coordinator: [
         'snow_core_records_query', 'snow_core_record_read', 'snow_core_user_read', 'snow_core_group_read',
@@ -203,7 +202,7 @@ export const ROLE_BUNDLE_MAP = {
         'snow_usr_users_index',
     ],
     ai_developer: [
-        'snow_core_records_query', 'snow_core_record_read', 'snow_core_natural_language_query', 'snow_core_record_add', 'snow_core_record_modify', 'snow_core_record_remove',
+        'snow_core_records_query', 'snow_core_record_read', 'snow_core_record_add', 'snow_core_record_modify', 'snow_core_record_remove',
         'snow_na_nlq_query', 'snow_na_ai_query', 'snow_na_summary_generate', 'snow_na_resolution_suggest', 'snow_na_incident_categorize',
         'snow_na_virtual_agent_topics_read', 'snow_na_agentic_playbook_trigger', 'snow_na_ms_copilot_topics_read', 'snow_na_work_notes_generate', 'snow_na_pi_models_read',
         'snow_kb_knowledge_query', 'snow_kb_knowledge_article_read',
@@ -291,6 +290,8 @@ export function selectPackage(all, packageName) {
 // ARC-09-C121: every schema is advertised closed, and the router refuses what one does not declare.
 const CLOSED_TOOLS = ALL_TOOLS.map(closeTool);
 const TOOLS_BY_NAME = new Map(CLOSED_TOOLS.map((t) => [t.name, t]));
+/** One tool of the whole catalogue, with its schema closed; undefined for a name that no tool has. A playbook checks its steps with it. */
+export const toolByName = (name) => TOOLS_BY_NAME.get(name);
 const CATALOGUE = selectPackage(CLOSED_TOOLS, process.env.MCP_TOOL_PACKAGE || 'full');
 export function collectToolCatalog() {
     return CATALOGUE;
@@ -356,7 +357,7 @@ async function dispatchTool(client, name, args) {
  * tools arrive with no client and are dispatched as they were. An invocation that arrives holding an
  * already wrapped client (an orchestration step) joins the outer one, which reports for all of them.
  */
-export async function routeToolInvocation(client, name, args) {
+export async function routeToolInvocation(client, name, given) {
     // ARC-11-C1, ruling R1, on every build (C6): no valid licence, no tool — the instance-free ones and a
     // playbook's steps included. First, so a refused session learns nothing about any tool's arguments.
     assertLicensed();
@@ -365,7 +366,9 @@ export async function routeToolInvocation(client, name, args) {
     // ARC-09-C121: before anything else, so an instance-free tool and a playbook's step are checked too.
     const tool = TOOLS_BY_NAME.get(name);
     if (tool)
-        refuseUndeclared(tool, args);
+        refuseUndeclared(tool, given);
+    // ARC-09-C336: and each argument is of the type that the tool declares, before the tool sees it.
+    const args = tool ? typedArguments(tool, given) : given;
     if (!client)
         return dispatchTool(client, name, args);
     const verified = withWriteVerification(client);

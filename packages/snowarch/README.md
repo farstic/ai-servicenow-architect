@@ -231,7 +231,7 @@ what the AI ServiceNow Architect needs** — a bundle hides tools the engine cit
 |---|---:|
 | `full` | 399 |
 | `agile_manager` | 13 |
-| `ai_developer` | 35 |
+| `ai_developer` | 34 |
 | `catalog_builder` | 14 |
 | `change_coordinator` | 19 |
 | `devops_engineer` | 24 |
@@ -241,7 +241,7 @@ what the AI ServiceNow Architect needs** — a bundle hides tools the engine cit
 | `knowledge_author` | 13 |
 | `platform_developer` | 56 |
 | `portal_developer` | 37 |
-| `service_desk` | 23 |
+| `service_desk` | 22 |
 | `system_administrator` | 78 |
 
 The value is read once, at start-up: the catalogue is fixed for the life of the process, so
@@ -367,13 +367,13 @@ Its output is written to be pasted: masked paths, no clear usernames, no secret 
 
 <!-- generated:error-codes -->
 
-Every code the server can throw (75), with what to do about it.
+Every code the server can throw (76), with what to do about it.
 Generated from `src/errors/codes.ts` via `dist/contract.json`.
 
 | Code | Remedy |
 |---|---|
 | `ATF_NOT_ENABLED` | raise the preset; a `prod` instance additionally needs `--ack-prod` |
-| `ATTACHMENT_UPLOAD_FAILED` | check the file size and that the target record exists |
+| `ATTACHMENT_UPLOAD_FAILED` | look in sys_attachment before you send the file again: a second upload makes a second attachment |
 | `AUTHENTICATION_FAILED` | If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login |
 | `BATCH_FAILED` | the message lists which |
 | `CMDB_WRITE_NOT_ENABLED` | raise the preset; a `prod` instance additionally needs `--ack-prod` |
@@ -397,6 +397,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `FLUENT_NOT_INSTALLED` | install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there |
 | `INSTANCE_NOT_LOADED` | read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement |
 | `INSTANCE_REFUSED` | the instance's own rule refused the record — read the message, correct the fields it names and send the write again, as a new write with its own approval; do not change roles |
+| `INSTANCE_SENT_WEB_PAGE` | open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com |
 | `INSTANCE_UNUSABLE` | the message says which field is impossible |
 | `INSUFFICIENT_PRIVILEGES` | The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it |
 | `INTEGRITY_NOT_VERIFIED` | Run <cli> doctor: its Integrity line names the reason. <cli> licence check --refresh fetches a missing manifest; a checkout that cannot be restored is reinstalled from a signed release tag. A running Claude Code session keeps what its server read at start, so restart it afterwards |
@@ -435,7 +436,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `UNKNOWN_GATE` | report it; no user action can help |
 | `UNKNOWN_INSTANCE` | the listing prints the labels that exist |
 | `UNKNOWN_TOOL` | use the `snow_*` name from `governance/mcp-protocols.md`; maintainers: `npm run lint:contract` |
-| `UNSUPPORTED_ON_THIS_INSTANCE` | take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning |
+| `UNSUPPORTED_ON_THIS_INSTANCE` | take the route that the message names. For a server-side script: run it in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning |
 | `UPDATE_FAILED` | the message carries the instance response |
 | `URL_HAS_CREDENTIALS` | remove them; the wizard asks for credentials separately |
 | `URL_HAS_PATH` | drop everything after the host |

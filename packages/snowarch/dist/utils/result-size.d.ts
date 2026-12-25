@@ -44,6 +44,11 @@ export interface CappedResult {
  * the one outcome this module exists to prevent.
  */
 export declare function resolveCap(meta?: unknown, env?: NodeJS.ProcessEnv): number;
+/** Whether this call wrote something, for the words under a cut answer: not in a dry run, and not when a batch only read. */
+export declare function wroteSomething(tool: {
+    name: string;
+    mutates: boolean;
+} | undefined, args: unknown, answer: unknown): boolean;
 /**
  * Fit a tool result under `cap`.
  *
@@ -52,4 +57,4 @@ export declare function resolveCap(meta?: unknown, env?: NodeJS.ProcessEnv): num
  * a small result that grew a new field would change the shape of every ordinary response to
  * describe something that did not happen.
  */
-export declare function capResult(result: unknown, cap: number): CappedResult;
+export declare function capResult(result: unknown, cap: number, mutates?: boolean): CappedResult;

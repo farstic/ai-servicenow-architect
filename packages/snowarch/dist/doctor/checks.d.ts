@@ -13,6 +13,8 @@ export declare const svNodeFloor: Check;
 export declare const svDist: Check;
 export declare const svStore: Check;
 export declare const svInstances: Check;
+/** How long SV-04 waits for the instance before it tells the caller that it is waiting. */
+export declare const WAITING_AFTER_MS = 10000;
 export declare const svProbes: Check;
 interface Handshake {
     tools: string[];

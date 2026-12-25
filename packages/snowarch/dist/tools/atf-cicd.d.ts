@@ -25,6 +25,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
+import { pageOf } from '../utils/list-page.js';
 export declare const CICD_PAGE = "vendor/ServiceNowDocs/markdown/api-reference/rest-apis/cicd-api.md";
 /** How long a run is waited for when the caller does not say, in seconds. */
 export declare const DEFAULT_BUDGET_SECONDS = 300;
@@ -85,11 +86,11 @@ export declare function suitesHolding(client: ServiceNowClient, test: string): P
 /**
  * The tests a suite holds, read from its `sys_atf_test_suite_test` rows (ARC-09-C113), in the order the
  * rows came and each test once. A row counts only when the suite it carries IS this suite — the guard
- * `suitesHolding` has, for the same reason. `capped` says the read stopped at SUITE_ROWS rows.
+ * `suitesHolding` has, for the same reason. `page` says whether the read stopped at SUITE_ROWS rows.
  */
 export declare function testsOfSuite(client: ServiceNowClient, suite: string): Promise<{
     tests: string[];
-    capped: boolean;
+    page: ReturnType<typeof pageOf>;
 }>;
 /**
  * `snow_atf_atf_tests_index` for one suite (ARC-09-C113). It used to query `sys_atf_test` on
@@ -103,6 +104,7 @@ export declare function testsOfSuite(client: ServiceNowClient, suite: string): P
  */
 export declare function listSuiteTests(client: ServiceNowClient, suite: string, activeOnly: boolean, limit: number): Promise<{
     count: number;
+    suite_tests_read: ReturnType<typeof pageOf>;
     tests: ServiceNowRecord[];
     summary: string;
 }>;

@@ -1,4 +1,5 @@
 import { ServiceNowError } from '../utils/errors.js';
+import { pageOf } from '../utils/list-page.js';
 export const CICD_PAGE = 'vendor/ServiceNowDocs/markdown/api-reference/rest-apis/cicd-api.md';
 const SPOKE_PAGE = 'vendor/ServiceNowDocs/markdown/integrate-applications/integration-hub/cicd-spoke.md';
 /** How long a run is waited for when the caller does not say, in seconds. */
@@ -215,7 +216,7 @@ const IDS_PER_QUERY = 100;
 /**
  * The tests a suite holds, read from its `sys_atf_test_suite_test` rows (ARC-09-C113), in the order the
  * rows came and each test once. A row counts only when the suite it carries IS this suite — the guard
- * `suitesHolding` has, for the same reason. `capped` says the read stopped at SUITE_ROWS rows.
+ * `suitesHolding` has, for the same reason. `page` says whether the read stopped at SUITE_ROWS rows.
  */
 export async function testsOfSuite(client, suite) {
     const resp = await client.queryRecords({
@@ -225,7 +226,7 @@ export async function testsOfSuite(client, suite) {
         .filter((row) => refValue(row.test_suite) === suite)
         .map((row) => refValue(row.test))
         .filter((t) => typeof t === 'string' && t !== '');
-    return { tests: [...new Set(tests)], capped: resp.records.length >= SUITE_ROWS };
+    return { tests: [...new Set(tests)], page: pageOf(resp) };
 }
 /**
  * `snow_atf_atf_tests_index` for one suite (ARC-09-C113). It used to query `sys_atf_test` on
@@ -238,23 +239,27 @@ export async function testsOfSuite(client, suite) {
  * nothing; it never falls back to every test.
  */
 export async function listSuiteTests(client, suite, activeOnly, limit) {
-    const { tests: ids, capped } = await testsOfSuite(client, suite);
+    const { tests: ids, page } = await testsOfSuite(client, suite);
     if (ids.length === 0) {
-        return { count: 0, tests: [], summary: `Test suite ${suite} holds no tests: no sys_atf_test_suite_test row names it.` };
+        const none = page.rows_left_out || page.total === null ? `: ${page.summary}` : ' holds no tests: no sys_atf_test_suite_test row names it';
+        return { count: 0, suite_tests_read: page, tests: [], summary: `Test suite ${suite}${none}.` };
     }
     const tests = [];
+    let hidden = false;
     for (let i = 0; i < ids.length && tests.length < limit; i += IDS_PER_QUERY) {
         const batch = ids.slice(i, i + IDS_PER_QUERY);
         const query = `${activeOnly ? 'active=true^' : ''}sys_idIN${batch.join(',')}`;
         const resp = await client.queryRecords({ table: 'sys_atf_test', query, limit: limit - tests.length });
+        hidden ||= resp.rows_left_out === true;
         tests.push(...resp.records);
     }
     return {
         count: tests.length,
+        suite_tests_read: page,
         tests,
-        summary: `Test suite ${suite} holds ${ids.length} test(s)${capped ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
+        summary: `Test suite ${suite} holds ${ids.length} test(s)${page.truncated ?? page.count >= SUITE_ROWS ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
             + `its sys_atf_test_suite_test rows; ${tests.length} listed${activeOnly ? ', active only' : ''}`
-            + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.`,
+            + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.${hidden ? ' Not every one of them came: this account may not read some.' : ''}`,
     };
 }
 /** Names for a list of suites, for a refusal that asks the caller to pick one. */

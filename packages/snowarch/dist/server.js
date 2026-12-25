@@ -15,17 +15,16 @@ import { instanceManager } from './servicenow/instances.js';
 import { runWithInstance } from './servicenow/context.js';
 import { CORE_TOOLS_UNCONFIGURED, setAdvertisedCount, setFullCatalogueSize, unconfiguredRefusal, setToolListChangedNotifier, } from './tools/status.js';
 import { isUnderCloudSyncFolder, maskPath } from './store/index.js';
-import { collectToolCatalog } from './tools/index.js';
+import { collectToolCatalog, routeToolInvocation } from './tools/index.js';
 import { getResources, readResource } from './resources/index.js';
 import { logger } from './utils/logging.js';
 import { toolErrorText } from './utils/tool-error.js';
-import { summariseWarnings, warningsOfResult } from './audit/warnings.js';
-import { carriedWarnings } from './servicenow/stored-values.js';
 import { ServiceNowError } from './utils/errors.js';
 import { getPackageVersion } from './utils/version.js';
-import { capResult, resolveCap } from './utils/result-size.js';
-import { appendAudit, auditDisabled, resolveAuditPath } from './audit/writer.js';
-import { currentLicence, initIntegrity, integrityRefusalFields, licenceAuditField, licenceRefusalFields, startLicence, takeIntegrityNotice, takeLicenceNotice, } from './licence/session.js';
+import { capResult, resolveCap, wroteSomething } from './utils/result-size.js';
+import { auditCall } from './audit/line.js';
+import { auditDisabled, resolveAuditPath } from './audit/writer.js';
+import { currentLicence, initIntegrity, startLicence, takeIntegrityNotice, takeLicenceNotice, } from './licence/session.js';
 import { licenceLine } from './licence/state.js';
 // dotenv ONLY when asked, and only for a file that exists. A bare `dotenv.config()` reads
 // the .env of whatever directory the server happens to start in — for an MCP server that is
@@ -81,133 +80,43 @@ export function createServer() {
         return [...content, ...notices.map((text) => ({ type: 'text', text }))];
     };
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
-        const { name, arguments: args } = request.params;
+        const { name, arguments: args = {} } = request.params;
         logger.info(`Tool called: ${name}`);
-        // Audit state, gathered as the call proceeds and written once at the end. Declared out here
-        // because a REFUSAL is as audit-worthy as a success — arguably more so, since "a write was
-        // attempted under read-only" is exactly what an after-the-fact reviewer looks for — and
-        // refusals leave through the catch block below.
         const started = performance.now();
-        let auditTool;
-        let auditResult = 'ok';
-        let auditSysId = null;
-        // What the call came back with besides its result (ARC-09-C101): a write that stored a cut value
-        // is not a plain `ok`. Codes, table, field names and a count, summarised by `audit/warnings.ts`.
-        let auditWarnings = [];
-        // The instance as it was when the call STARTED. It matters for exactly one tool: after
-        // snow_core_instance_switch has run, `current()` is the destination, so reading it at the
-        // end produced `instance: "other", note: "switch -> other"` — which says the same thing
-        // twice and loses the one fact a reviewer needs, namely what it switched FROM. Every other
-        // tool leaves it unchanged, so taking it here costs nothing and is right in both cases.
-        const startInstance = instanceManager.loadedCount() > 0 ? instanceManager.current() : null;
-        const writeAudit = () => {
-            // Only declared mutating tools. `mutates` is the ServiceNow-write claim; `sessionMutates`
-            // is snow_core_instance_switch, which writes nothing but redirects where every subsequent
-            // write lands — the one line a reviewer most needs when a later entry names a different
-            // instance. A read appends nothing at all: a trail that logged everything would be a
-            // request log, and nobody reads a request log to answer "was this write approved".
-            if (!auditTool || !(auditTool.mutates || auditTool.sessionMutates))
-                return;
-            const a = (args ?? {});
-            const str = (v) => (typeof v === 'string' && v !== '' ? v : null);
-            const rt = startInstance;
-            const session = auditTool.sessionMutates === true;
-            appendAudit({
-                ts: new Date().toISOString(),
-                // The label, never the URL: this file gets pasted into tickets.
-                instance: rt?.label ?? '(none)',
-                environment: rt?.environment ?? '(none)',
-                tool: name,
-                gate: auditTool.gate,
-                // `table` from the argument, else the tool's FIXED declaration. Never a guess — a table
-                // name invented for an audit record is worse than a null.
-                table: session ? null : (str(a.table) ?? auditTool.table ?? null),
-                sysId: session ? null : (str(a.sys_id) ?? auditSysId),
-                // A query is a filter, not a payload. It can carry personal data and is recorded
-                // knowingly — see the writer's header and the README.
-                query: session ? null : (str(a.query) ?? str(a.sysparm_query)),
-                result: auditResult,
-                ...(auditWarnings.length > 0 ? { warnings: auditWarnings } : {}),
-                ms: Math.round(performance.now() - started),
-                source: 'mcp',
-                // Free text built from SERVER-side state, never from the arguments.
-                //
-                // This first read `args.name`, and the no-secrets sweep — which passes the payload
-                // marker as every argument, including `name` — found the marker in the audit file
-                // through it. A caller-supplied string in an audit line is a payload channel however
-                // innocuous the field sounds. On success the destination is read back from the manager
-                // as a store-defined label; on a refusal nothing is echoed at all, because the result
-                // code already says what happened.
-                ...(session
-                    ? { note: auditResult === 'ok'
-                            ? `switch → ${instanceManager.loadedCount() > 0 ? instanceManager.current().label : '(none)'}`
-                            : 'switch refused' }
-                    : {}),
-                // ARC-11-C1 — the licence id, LAST and only from a licence whose signature holds, so a checkout
-                // without one writes exactly the line it always wrote.
-                ...licenceAuditField(),
-            });
-        };
-        // ARC-11-C1 polish 2 — the router's licence refusal, for a read and a write alike, in place of the line
-        // above: the call reached no instance, so it records no argument and no value, only what was refused
-        // and why. A name no tool declares never gets here (UNKNOWN_TOOL is thrown first), so `name` is a
-        // declared tool's.
-        const writeLicenceRefusal = () => {
-            if (!auditTool)
-                return;
-            appendAudit({
-                ts: new Date().toISOString(),
-                instance: startInstance?.label ?? '(none)',
-                tool: name,
-                gate: 'licence',
-                result: 'LICENCE_NOT_VALID',
-                ...licenceRefusalFields(),
-            });
-        };
-        // ARC-11-C141 — the router's integrity refusal, in the licence refusal's shape (Q8): what was refused, the tree's
-        // state and the release it claims, and nothing that was sent.
-        const writeIntegrityRefusal = () => {
-            if (!auditTool)
-                return;
-            appendAudit({
-                ts: new Date().toISOString(),
-                instance: startInstance?.label ?? '(none)',
-                tool: name,
-                gate: 'integrity',
-                result: 'INTEGRITY_NOT_VERIFIED',
-                ...integrityRefusalFields(),
-            });
+        const tool = tools.find(t => t.name === name);
+        // ARC-09-C342: the instance of this call, read once: the call runs on it and its line names it. They were two reads
+        // with an `await` between them, and a switch that arrived at the same time made the line name the instance that the
+        // session had just left. For the switch itself this is where the session came FROM, the one fact that its line needs.
+        const runtime = instanceManager.loadedCount() > 0 ? instanceManager.current() : null;
+        // One line in the audit trail for a call that ended, a refusal as well as a success (`audit/line.ts` says which calls
+        // have one). A name that exists in no configuration has none: it reached no instance and changed nothing, there is no
+        // declaration to say what it would have done, and a line for it would record a typo as an attempted write.
+        const audit = (end) => {
+            if (tool)
+                auditCall({ runtime, tool, args, ms: Math.round(performance.now() - started), ...end });
         };
         try {
-            const tool = tools.find(t => t.name === name);
-            if (!tool) {
-                // Left un-audited on purpose: a name that exists in no configuration reached no
-                // instance and changed nothing, and there is no declaration to say what it would have
-                // done. An audit line for it would record a typo as an attempted write.
+            if (!tool)
                 throw new ServiceNowError(`Unknown tool: ${name}`, 'UNKNOWN_TOOL');
+            // The client's own ceiling, if it named one, else SNOW_MAX_RESULT_CHARS, else 100000.
+            const cap = resolveCap(request.params._meta);
+            // The instance-free core tools are dispatched WITHOUT resolving a client or entering a
+            // runtime. Resolving one first would throw "no instance is configured" from inside the
+            // very tools whose job is to report that — which is what happened the first time this
+            // ran, and is why the probe exercises them rather than trusting the guard below.
+            if (CORE_TOOLS_UNCONFIGURED.includes(name)) {
+                const result = await routeToolInvocation(null, name, args);
+                audit({ answer: result });
+                return { content: withNotice([{ type: 'text', text: capResult(result, cap).text }]) };
             }
-            auditTool = tool;
             // A tool that exists but needs an instance we do not have. UNKNOWN_TOOL is reserved
             // for names that exist in no configuration — telling a user their tool does not exist,
             // when it does and is merely unusable right now, sends them looking in the wrong place.
-            if (instanceManager.loadedCount() === 0
-                && !CORE_TOOLS_UNCONFIGURED.includes(name)) {
+            if (!runtime) {
                 // The refusal carries the STORE's reason when the store had one (ARC-09-S06): a v1 file
                 // against a v2 build is not "no instance configured", it is one command away from working.
                 const refusal = unconfiguredRefusal(instanceManager.getReport().configErrors);
                 throw new ServiceNowError(refusal.message, refusal.code);
-            }
-            const { routeToolInvocation } = await import('./tools/index.js');
-            // The instance-free core tools are dispatched WITHOUT resolving a client or entering a
-            // runtime. Resolving one first would throw "no instance is configured" from inside the
-            // very tools whose job is to report that — which is what happened the first time this
-            // ran, and is why the probe exercises them rather than trusting the guard above.
-            // The client's own ceiling, if it named one, else SNOW_MAX_RESULT_CHARS, else 100000.
-            const cap = resolveCap(request.params._meta);
-            if (CORE_TOOLS_UNCONFIGURED.includes(name)) {
-                const result = await routeToolInvocation(null, name, args || {});
-                writeAudit();
-                return { content: withNotice([{ type: 'text', text: capResult(result, cap).text }]) };
             }
             // The CURRENT instance, always. A per-call `instance` argument used to route here, and
             // no tool's inputSchema declares one — so it was an undocumented side channel that could
@@ -216,21 +125,12 @@ export function createServer() {
             // ARC-04-S08 ignored an `instance` argument silently, because it was never advertised.
             // ARC-09-C121 refuses it in the router, with its own message: a write the caller believes
             // goes to another instance would land on this one, which is worse than a refusal.
-            const runtime = instanceManager.current();
-            const client = instanceManager.getClient();
-            const result = await runWithInstance(runtime, () => routeToolInvocation(client, name, args || {}));
+            const result = await runWithInstance(runtime, () => routeToolInvocation(runtime.client, name, args));
+            audit({ answer: result });
             // P-27: capped HERE rather than in each tool. A per-tool cap is a rule 397 authors have
             // to remember; this is the single place every result already passes through, so a new
             // tool is capped by existing, not by its author having read this comment.
-            // The sys_id the instance assigned, for a create that did not carry one in. Read from
-            // the result rather than the arguments, and only this one field — the rest of the
-            // response body never reaches the line.
-            const created = result?.sys_id;
-            if (typeof created === 'string')
-                auditSysId = created;
-            auditWarnings = summariseWarnings(warningsOfResult(result));
-            writeAudit();
-            const capped = capResult(result, cap);
+            const capped = capResult(result, cap, wroteSomething(collectToolCatalog().find((t) => t.name === name), args, result));
             if (capped.truncated) {
                 logger.warn(`${name}: result truncated to ${cap} chars (${capped.strategy})`);
             }
@@ -238,17 +138,7 @@ export function createServer() {
         }
         catch (error) {
             logger.error(`Tool execution error: ${name}`, error);
-            auditResult = error instanceof ServiceNowError ? error.code : 'ERROR';
-            // A tool that wrote and then failed: the failure is the headline, the cut it left is the rest.
-            auditWarnings = summariseWarnings(carriedWarnings(error));
-            // Only the router's `assertLicensed` raises LICENCE_NOT_VALID, so this is the refusal and nothing else.
-            if (auditResult === 'LICENCE_NOT_VALID')
-                writeLicenceRefusal();
-            // ...and only its `assertIntegrity` raises INTEGRITY_NOT_VERIFIED.
-            else if (auditResult === 'INTEGRITY_NOT_VERIFIED')
-                writeIntegrityRefusal();
-            else
-                writeAudit();
+            audit({ error });
             // Includes a sentence about cut values when the tool had already written some before it threw
             // (ARC-09-C93); the text itself is built, and tested, in utils/tool-error.ts.
             return {

@@ -10,7 +10,7 @@
  * only one of them is the user's typo, so a first live session that fails with `fetch failed`
  * sends people to the wrong place — usually to their credentials, which are fine.
  */
-/** The six codes this classifier can produce. Registered in `src/errors/codes.ts`. */
+/** The six codes this classifier can produce, and the one that the client finds in an answer. Registered in `src/errors/codes.ts`. */
 import { ERROR_CODES, remedyFor } from '../errors/codes.js';
 import { bootstrapSpelling, cliSpelling } from '../cli/tty.js';
 const DNS = new Set(['ENOTFOUND', 'EAI_AGAIN']);
@@ -25,6 +25,10 @@ const TLS_UNTRUSTED = new Set([
 const TIMEOUT = new Set([
     'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
 ]);
+/** The codes above, for an error that has been classified already. */
+export const CLASSIFIED = [
+    'DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'PROXY_UNREACHABLE', 'CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE', 'NETWORK_ERROR',
+];
 /**
  * A proxy URL with its userinfo removed.
  *
@@ -54,7 +58,7 @@ export function maskProxyUrl(raw) {
 }
 /** Walk `cause` to the deepest system code. undici nests the real reason two levels down. */
 /** A request that was aborted — by our own deadline, or by a caller's signal. */
-function isAbort(err) {
+export function isAbort(err) {
     const seen = new Set();
     let node = err;
     while (node && typeof node === 'object' && !seen.has(node)) {
@@ -62,6 +66,27 @@ function isAbort(err) {
         const name = node.name;
         if (name === 'TimeoutError' || name === 'AbortError')
             return true;
+        node = node.cause;
+    }
+    return false;
+}
+/** No name, no connection, no trust. A certificate is refused before the first byte of a request. */
+const NEVER_LEFT = new Set([...DNS, ...TLS_UNTRUSTED, 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_PRX_TLS']);
+/**
+ * ARC-09-C332 — whether a failed request surely never left for the instance, so that a change may be sent again. What can also happen on an open connection
+ * (a reset, a timeout) counts only when it happened while connecting, and an error that nobody here knows does not count.
+ */
+export function neverLeft(err) {
+    let node = err;
+    for (let depth = 0; node && depth < 8; depth += 1) {
+        if (Array.isArray(node.errors) && node.errors.length > 0)
+            return node.errors.every(neverLeft); // one for each address of the host
+        if (node.syscall === 'connect' || node.syscall === 'getaddrinfo')
+            return true;
+        if (NEVER_LEFT.has(String(node.code)))
+            return true;
+        if (/ when HTTP Tunneling$/.test(String(node.message)))
+            return true; // the proxy did not open the way
         node = node.cause;
     }
     return false;
@@ -145,6 +170,11 @@ export function classifyNetworkError(err, env = process.env, { host } = {}) {
     const proxy = env.HTTPS_PROXY ?? env.https_proxy ?? env.HTTP_PROXY ?? env.http_proxy;
     const proxyVar = (env.HTTPS_PROXY ?? env.https_proxy) ? 'HTTPS_PROXY' : 'HTTP_PROXY';
     const remedyFor = (code, issuer) => fillRemedy(code, { host, proxy, proxyVar, issuer });
+    // ARC-09-C322 — the client throws its error with one of these codes, and the probes classify what the client threw. Read as a system code it was unknown,
+    // so a refused connection and a name that does not resolve both reached the user as `NETWORK_ERROR`, "the system code was CONNECTION_REFUSED".
+    if (cause && CLASSIFIED.includes(cause)) {
+        return { code: cause, cause: null, remedy: remedyFor(cause) };
+    }
     if (cause && DNS.has(cause)) {
         return { code: 'DNS_FAILURE', cause, remedy: remedyFor('DNS_FAILURE') };
     }

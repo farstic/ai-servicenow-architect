@@ -27,6 +27,11 @@ export interface ServiceNowConfig {
     maxRetries?: number;
     retryDelayMs?: number;
     requestTimeoutMs?: number;
+    /**
+     * ARC-09-C322 — `requestTimeoutMs` is the time until the headers of an answer. A probe sets this and holds the body to it as well: it asks whether the
+     * instance speaks. For any other request a body that is still arriving is no silence, however large it is.
+     */
+    limitBody?: boolean;
 }
 export interface QueryRecordsParams {
     table: string;
@@ -51,6 +56,11 @@ export interface QueryRecordsParams {
      * dictionary lookup). A 403 is never retried, with or without this (ARC-09-C99).
      */
     retries?: number;
+    /**
+     * ARC-09-C344 — the part of `query` that the caller of the tool wrote; `true` when all of it is, the sort included. Its names are
+     * held against the instance (`checkFilter`), which would leave out one that it does not have and answer with the rest.
+     */
+    asked?: string | true;
 }
 export interface QueryRecordsResponse {
     /** The page's length, not the query's: a list cut at the limit has `count` equal to `limit`. */
@@ -62,6 +72,21 @@ export interface QueryRecordsResponse {
     offset?: number;
     /** ARC-09-C125: X-Total-Count, the records the query matches; null when the instance does not send it. */
     total?: number | null;
+    /** ARC-09-C329: whether more match beyond this page; null without a total, because a short page is not the last one. */
+    truncated?: boolean | null;
+    /** ARC-09-C329: where the next page begins, `offset + limit`; absent at the end of the list. */
+    next_offset?: number;
+    /** ARC-09-C329: fewer rows came than the instance counts, so this account may not read some of them. */
+    rows_left_out?: true;
+    /** ARC-09-C329: the table and the encoded query that were sent, the sort included; null when no query was. */
+    read_from?: {
+        table: string;
+        query: string | null;
+    };
+    /** ARC-09-C344: the parts of the caller's filter of which nobody knows whether the instance could read them. */
+    filter_not_checked?: string[];
+    /** ARC-09-C329: all of this in one sentence. */
+    summary?: string;
 }
 export interface ServiceNowRecord {
     [key: string]: string | number | boolean | ServiceNowReference | null | undefined;

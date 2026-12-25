@@ -13,3 +13,10 @@ export declare class ServiceNowError extends Error {
     details?: unknown | undefined;
     constructor(message: string, code: ErrorCodeName, details?: unknown | undefined);
 }
+/**
+ * Whether this is the error of a change that nobody here knows the end of: it got no answer, or one that does not say what was done.
+ * The client sets the mark (ARC-09-C332); its sentence tells the reader, and this tells the code that would send the change again.
+ */
+export declare const mayBeDone: (error: unknown) => boolean;
+/** Sets that mark on an error; with `because`, only when the error that it stands for has it. */
+export declare const markMayBeDone: <E extends object>(error: E, because?: unknown) => E;

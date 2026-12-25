@@ -7,7 +7,7 @@
  *
  * ServiceNow tables: alm_asset, alm_hardware, alm_license, ast_contract
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { type ServiceNowClient } from '../servicenow/client.js';
 import type { ToolDefinition } from './types.js';
 export declare function itamToolManifest(): ToolDefinition[];
 export declare function dispatchItamAction(client: ServiceNowClient, name: string, args: Record<string, any>): Promise<any>;

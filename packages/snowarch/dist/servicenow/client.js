@@ -1,7 +1,15 @@
-import { ServiceNowError } from '../utils/errors.js';
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+import { ownColumnsIn } from './own-columns.js';
+import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import { logger } from '../utils/logging.js';
+import { columnName, inQuery } from '../utils/query-value.js';
+import { describePage, listAnswer } from '../utils/list-page.js';
 import { snFetch } from './http.js';
-import { classifyNetworkError } from './net-errors.js';
+import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
+import { namesIn, nearest, refusal } from './filter-names.js';
+import { textOf } from '../utils/record-values.js';
+import { schemaCache } from '../tools/schema-cache.js';
 /** The host, for a message; the raw value when it cannot be parsed — this never throws. */
 const hostOfUrl = (url) => { try {
     return new URL(url).host;
@@ -15,7 +23,20 @@ import { currentInstanceOrNull } from './context.js';
  * answer. `INSUFFICIENT_PRIVILEGES` (a 403) is an access decision, not a fault (ARC-09-C99).
  */
 const NOT_RETRIED = ['AUTHENTICATION_FAILED', 'INVALID_REQUEST', 'NOT_FOUND', 'INSUFFICIENT_PRIVILEGES',
-    'INSTANCE_REFUSED'];
+    'INSTANCE_REFUSED', 'INSTANCE_SENT_WEB_PAGE'];
+/**
+ * ARC-09-C322 — a page for a browser in place of an answer: what an instance sends while it is asleep
+ * (`markdown/intelligent-experiences/troubleshoot-arc.md`, "returned a web page instead of a response"). It used to reach the
+ * caller as if it were the data.
+ */
+const isWebPage = (contentType, body) => /text\/html/i.test(contentType ?? '') || /<html[\s>]/i.test(body.slice(0, 2_000));
+/** ARC-09-C332 — after a request that changes something and got no answer that says how it ended. */
+const LOOK_FIRST = ' Read the record before you send this again: it may have been done.';
+/** The error for such a page. */
+function webPageError(status, instanceUrl, look = '') {
+    return new ServiceNowError(`The instance answered with a web page and not with data (HTTP ${status}) — `
+        + `${fillRemedy('INSTANCE_SENT_WEB_PAGE', { host: hostOfUrl(instanceUrl) })}.${look}`, 'INSTANCE_SENT_WEB_PAGE');
+}
 /**
  * ARC-09-C182 — what refused a 403, read from its text (the message and the detail). The ACL wording is an access
  * decision and decides first; a data policy or a business rule is the instance's own rule, whose remedy is the record,
@@ -28,6 +49,18 @@ function refusalCode(text) {
     if (ACL_REFUSAL.test(t))
         return 'INSUFFICIENT_PRIVILEGES';
     return RULE_REFUSAL.test(t) ? 'INSTANCE_REFUSED' : 'INSUFFICIENT_PRIVILEGES';
+}
+/** The code of an answer that is not 2xx: of a request, and of one item of a batch (ARC-09-C342). `text` is what the answer says. */
+export function codeOfStatus(status, text) {
+    if (status === 401)
+        return 'AUTHENTICATION_FAILED';
+    if (status === 403)
+        return refusalCode(text);
+    if (status === 404)
+        return 'NOT_FOUND';
+    if (status === 400)
+        return 'INVALID_REQUEST';
+    return status === 429 || status === 503 ? 'RATE_LIMITED' : 'REQUEST_FAILED';
 }
 /** How much of a refusal's non-JSON body the message shows (ARC-09-C176): enough to name a gateway, not a page. */
 const NON_JSON_BODY_SHOWN = 200;
@@ -75,6 +108,28 @@ function decodeBatchBody(body) {
         return text;
     }
 }
+/**
+ * ARC-09-C342: the bytes of a file that is handed over as base64, or a refusal before anything is sent. `Buffer.from`
+ * decodes whatever it is given: the head of a data URL became bytes of the file, and a plain text became a damaged one.
+ * White space is taken out (a wrapped text); the round trip is the test of the rest, as in `decodeBatchBody`.
+ */
+function fileBytes(content) {
+    const refuse = (why) => { throw new ServiceNowError(`content_base64 ${why} Nothing was sent.`, 'INVALID_REQUEST'); };
+    if (typeof content !== 'string')
+        return refuse('is not a text.');
+    const text = content.trim();
+    const head = /^data:/i.test(text) ? text.slice(0, text.indexOf(',') + 1) : '';
+    if (head !== '' && !/;base64,$/i.test(head))
+        refuse('is a data URL without ;base64 in its head.');
+    const base64 = text.slice(head.length).replace(/\s+/g, '');
+    if (base64 === '')
+        refuse('is empty.');
+    const bytes = Buffer.from(base64, 'base64');
+    if (bytes.toString('base64') !== base64) {
+        refuse('is not base64. It takes the bytes of the file in standard base64, filled up with =, and not a text or a path.');
+    }
+    return bytes;
+}
 // ─── Input validation helpers ────────────────────────────────────────────────
 /** Validate and sanitize ServiceNow table names (alphanumeric + underscores only) */
 function validateTableName(table) {
@@ -120,12 +175,38 @@ export function aggregateAsked(asked, field, argument) {
     }
     return aggregate;
 }
+/** Whether an answer of the Aggregate API holds no figure other than 0, at any depth: no group, or an empty sum (ARC-09-C344). */
+const noFigure = (result) => (result !== null && typeof result === 'object' ? Object.values(result).every(noFigure) : !Number(result));
 /**
  * A query for a count, without the terms that sort and group a list (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`). The
  * Aggregate API has parameters of its own for both, and no page says what such a term does to a count (ARC-09-C186). A double
  * caret stands for a caret in a value and separates nothing.
  */
 const withoutOrder = (query = '') => (query.match(/(?:\^\^|[^^])+/g) ?? []).filter((term) => !/^(?:ORDERBY|GROUPBY)/.test(term)).join('^');
+/**
+ * A tool's own conditions in every part of a caller's query. `^NQ` begins a new query, so a condition at one end holds for the first part, or for the
+ * last, only; `^^` is a caret in a value. In front, they stand before `^EQ` and before the sort (ARC-09-C349). `^OR` belongs to the condition before
+ * it: a part that begins with it would make the last of them one of two alternatives, so it is refused. `ORDERBY` begins with the same two letters
+ * and is a sort. Without a condition of its own the query goes out as it is (ARC-09-C352).
+ */
+export function inEveryPart(query, own) {
+    const conditions = [own].flat().filter(Boolean).join('^');
+    if (!conditions)
+        return query || undefined;
+    const parts = [''];
+    for (const piece of (query ?? '').replace(/^\^(?!\^)/, '').split(/(\^\^|\^NQ)/)) {
+        if (piece === '^NQ')
+            parts.push('');
+        else
+            parts[parts.length - 1] += piece;
+    }
+    const or = parts.find((part) => /^OR(?!DERBY)/.test(part));
+    if (or) {
+        throw new ServiceNowError(`"${or.slice(0, 80)}" begins with OR, which belongs to the condition before it, and there is none: what this tool filters by `
+            + 'itself holds for every part of a query. For a filter without it use snow_core_records_query.', 'INVALID_REQUEST');
+    }
+    return parts.map((part) => (part ? `${conditions}^${part}` : conditions)).join('^NQ');
+}
 /** Validate and sanitize ServiceNow encoded query strings */
 export function validateQuery(query) {
     if (!query)
@@ -154,6 +235,42 @@ export function validateQuery(query) {
  */
 export const DEFAULT_MAX_RECORDS = 100;
 export const MAX_PAGE = 1000;
+/** ARC-09-C344 — the check of a caller's filter: how many new names in one call, and how long each count is waited for. */
+const NAMES_A_CALL = 6;
+const CHECK_LIMIT_MS = 5_000;
+/** A column that no table has, and the refusals after which the same count is not asked for again. */
+const NO_COLUMN = 'snowarch_no_such_column';
+const BARS = ['INSUFFICIENT_PRIVILEGES', 'AUTHENTICATION_FAILED'];
+/**
+ * Whether a count of the records that are empty and not empty in one field is that of the whole table, which it is when the instance left the
+ * name out. A few such records prove nothing: a page has one line for "is empty" and one for "is empty string" and does not say how they
+ * differ (`markdown/platform-user-interface/r_OpAvailableFiltersQueries.md`), so a record may be both. Nine tenths of the table, because
+ * records come and go between the two counts (ARC-09-C344).
+ */
+const isWhole = (both, all) => both >= all * 0.9;
+/** The dictionary's column of that name, as `snow_disco_table_discover` read it; one through a reference when the columns of its table were read too. */
+function columnOf(table, name) {
+    const [first, ...rest] = name.split('.');
+    const schema = schemaCache.get(currentInstanceOrNull()?.label ?? '', table);
+    const column = schema?.columns.find(({ element }) => element === first);
+    return !column || rest.length === 0 ? column : columnOf(textOf(column.reference), rest.join('.'));
+}
+/** The columns that hold a journal, for a table whose dictionary was not read. */
+const JOURNALS = ['work_notes', 'comments', 'comments_and_work_notes'];
+/**
+ * What is said of a journal in a filter; undefined for any other column. Its entries are records of another table
+ * (`markdown/api-reference/web-services/retrieving-journal-entries.md`), so the column is shown empty, and no page says what an instance does
+ * with a condition on it: it is neither counted nor refused (ARC-09-C344).
+ */
+function journalNote(table, name) {
+    const last = name.split('.').at(-1);
+    const type = textOf(columnOf(table, name)?.internal_type);
+    if (type ? !type.startsWith('journal') : !JOURNALS.includes(last))
+        return undefined;
+    // A journal_list shows the entries of other fields (`markdown/platform-administration/c_JournalFields.md`).
+    const element = last === 'comments_and_work_notes' ? 'elementINcomments,work_notes^' : type === 'journal_list' ? '' : `element=${last}^`;
+    return `${name} (a journal: its entries are records of sys_journal_field, to be searched there with ${element}valueLIKE...)`;
+}
 export class ServiceNowClient {
     baseUrl;
     authMethod;
@@ -163,12 +280,17 @@ export class ServiceNowClient {
     maxRetries;
     retryDelayMs;
     requestTimeoutMs;
+    limitBody;
     /** For impersonation mode: user sys_id to pass in X-Sn-Impersonate */
     impersonateUserSysId;
     /** For per-user mode: pre-loaded token overrides service-account auth */
     perUserBearerToken;
     accessToken;
     tokenExpiry;
+    /** ARC-09-C344 — `table name`: the instance has the name, or this account may not ask. Lasts as long as the session with the instance. */
+    filterNames = new Map();
+    /** ARC-09-C344 — what `leavesOut` found, or is about to find. */
+    unreadLeftOut;
     constructor(config) {
         this.baseUrl = config.instanceUrl.replace(/\/$/, ''); // Remove trailing slash
         this.authMethod = config.authMethod;
@@ -182,6 +304,7 @@ export class ServiceNowClient {
         this.maxRetries = config.maxRetries ?? 3;
         this.retryDelayMs = config.retryDelayMs ?? 1000;
         this.requestTimeoutMs = config.requestTimeoutMs ?? 30000;
+        this.limitBody = config.limitBody ?? false;
         this.impersonateUserSysId = config.impersonateUserSysId;
         this.perUserBearerToken = config.perUserBearerToken;
     }
@@ -229,6 +352,10 @@ export class ServiceNowClient {
             username: this.oauthConfig.username,
             password: this.oauthConfig.password,
         });
+        // ARC-09-C322 — the limit that every other request has. This one had none of ours, so an instance that did not answer held the first call for as long
+        // as the HTTP library waits (minutes), and then read as a refused sign-in.
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
         try {
             const response = await snFetch(tokenUrl, {
                 method: 'POST',
@@ -236,11 +363,27 @@ export class ServiceNowClient {
                     'Content-Type': 'application/x-www-form-urlencoded',
                 },
                 body: body.toString(),
+                signal: controller.signal,
             });
             if (!response.ok) {
-                throw new ServiceNowError(`OAuth authentication failed: ${response.status} ${response.statusText}`, 'AUTHENTICATION_FAILED');
+                // ARC-09-C322 — three statuses refuse the sign-in. Any other one says nothing about the credentials, and read as a refusal it ended an
+                // installation in a failure and sent the user to change a password that works.
+                const code = [400, 401, 403].includes(response.status) ? 'AUTHENTICATION_FAILED'
+                    : [429, 503].includes(response.status) ? 'RATE_LIMITED' : 'REQUEST_FAILED';
+                throw new ServiceNowError(`OAuth authentication failed: ${response.status} ${response.statusText}`, code, { status: response.status });
             }
-            const tokenData = await response.json();
+            const answer = await response.text();
+            let tokenData;
+            try {
+                tokenData = JSON.parse(answer);
+            }
+            catch {
+                if (isWebPage(response.headers?.get?.('content-type'), answer))
+                    throw webPageError(response.status, this.baseUrl);
+                throw new ServiceNowError(`OAuth authentication failed: the answer to the sign-in was no JSON (HTTP ${response.status})`, 'REQUEST_FAILED', { status: response.status });
+            }
+            if (!tokenData?.access_token)
+                throw new ServiceNowError('OAuth authentication failed: the answer holds no access token', 'AUTHENTICATION_FAILED');
             this.accessToken = tokenData.access_token;
             // Set expiry to 90% of actual expiry time for safety margin
             this.tokenExpiry = Date.now() + (tokenData.expires_in * 1000 * 0.9);
@@ -250,7 +393,13 @@ export class ServiceNowClient {
             if (error instanceof ServiceNowError) {
                 throw error;
             }
-            throw new ServiceNowError(`OAuth authentication error: ${error instanceof Error ? error.message : 'Unknown error'}`, 'AUTHENTICATION_FAILED');
+            // ARC-09-C322 — a request that got no answer says nothing about the credentials either, so it keeps the network's code.
+            const diagnosis = classifyNetworkError(error, process.env, { host: hostOfUrl(this.baseUrl) });
+            throw new ServiceNowError(`OAuth authentication error: ${error instanceof Error ? error.message : 'Unknown error'} — ${diagnosis.remedy}`, diagnosis.code);
+        }
+        finally {
+            clearTimeout(timeout);
+            controller.abort(); // the body of a refused answer is not read, and a request that stays open keeps the process alive
         }
     }
     /**
@@ -294,41 +443,58 @@ export class ServiceNowClient {
      * from a tool argument (`QueryRecordsParams.retries`), so a value that raised it, or that was not
      * a count at all (`NaN`, `Infinity`, a string), would let a caller pick how many times this
      * client hammers an instance. Anything that is not a non-negative integer is ignored.
+     *
+     * ARC-09-C332 — a request that changes something is sent again only when it surely was not carried out. Until then a create that timed out was sent up to
+     * three times more, and an instance that was only slow made a record of each. A caller that sets `requestedRetries` for a change (the start of a CI/CD
+     * run) says in its own words where to look.
      */
-    async request(url, options = {}, requestedRetries = this.maxRetries, onResponse) {
+    async request(url, options = {}, requestedRetries, onResponse, limitMs = this.requestTimeoutMs, changes = (options.method ?? 'GET').toUpperCase() !== 'GET') {
         let lastError;
-        const maxRetries = Number.isInteger(requestedRetries) && requestedRetries >= 0
+        const maxRetries = requestedRetries !== undefined && Number.isInteger(requestedRetries) && requestedRetries >= 0
             ? Math.min(requestedRetries, this.maxRetries)
             : this.maxRetries;
+        const look = changes && requestedRetries === undefined ? LOOK_FIRST : '';
+        let mayBeDone = false;
         for (let attempt = 0; attempt <= maxRetries; attempt++) {
             let retryAfterMs; // set from a 429/503 Retry-After header
+            let status = 0; // of the answer; 0 as long as there is none
             try {
-                const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
                 const extraHeaders = {};
                 const impersonateHeader = this.getImpersonateHeader();
                 if (impersonateHeader) {
                     extraHeaders['X-Sn-Impersonate'] = impersonateHeader;
                 }
-                const response = await snFetch(url, {
-                    ...options,
-                    signal: controller.signal,
-                    headers: {
-                        'Accept': 'application/json',
-                        'Content-Type': 'application/json',
-                        'Authorization': this.getAuthHeader(),
-                        ...extraHeaders,
-                        ...options.headers,
-                    },
-                });
-                clearTimeout(timeout);
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), limitMs);
+                let response;
+                let body = '';
+                try {
+                    response = await snFetch(url, {
+                        ...options,
+                        signal: controller.signal,
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'Authorization': this.getAuthHeader(),
+                            ...extraHeaders,
+                            ...options.headers,
+                        },
+                    });
+                    status = response.status;
+                    if (!this.limitBody)
+                        clearTimeout(timeout); // ARC-09-C322: from here on an ordinary answer may take its time (see `limitBody`)
+                    if (status !== 204)
+                        body = await response.text();
+                }
+                finally {
+                    clearTimeout(timeout);
+                }
                 // Handle HTTP errors
                 if (!response.ok) {
-                    const errorText = await response.text();
                     let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
                     let errorDetail;
                     try {
-                        const errorJson = JSON.parse(errorText);
+                        const errorJson = JSON.parse(body);
                         if (errorJson.error?.message) {
                             errorMessage = errorJson.error.message;
                         }
@@ -339,10 +505,13 @@ export class ServiceNowClient {
                     }
                     catch {
                         // Not JSON (a gateway's page, say): its own text, shortened, after the status line.
-                        const body = errorText.replace(/\s+/g, ' ').trim();
-                        if (body)
-                            errorMessage = `${errorMessage}: ${body.slice(0, NON_JSON_BODY_SHOWN)}`;
+                        const text = body.replace(/\s+/g, ' ').trim();
+                        if (text)
+                            errorMessage = `${errorMessage}: ${text.slice(0, NON_JSON_BODY_SHOWN)}`;
                     }
+                    // ARC-09-C347 — whether a product is installed is not what the instance says here.
+                    if (/^Invalid table \S+$/.test(errorMessage))
+                        errorMessage = `${errorMessage}: the instance does not have this table, or this account may not read it`;
                     // ARC-09-C176 — the detail is where a refusal says what refused it (an ACL, a Business Rule, a
                     // scope), so it is part of the message the caller reads, not only of `details`.
                     if (errorDetail && !errorMessage.includes(errorDetail))
@@ -352,21 +521,8 @@ export class ServiceNowClient {
                     // invisible until `ServiceNowError` took the registry's union as its code type.
                     // `REQUEST_FAILED` is the registered code for exactly this case: the instance
                     // refused and its response is the only information there is.
-                    let errorCode = 'REQUEST_FAILED';
-                    if (response.status === 401) {
-                        errorCode = 'AUTHENTICATION_FAILED';
-                    }
-                    else if (response.status === 403) {
-                        errorCode = refusalCode(`${errorMessage} ${errorDetail ?? ''}`);
-                    }
-                    else if (response.status === 404) {
-                        errorCode = 'NOT_FOUND';
-                    }
-                    else if (response.status === 400) {
-                        errorCode = 'INVALID_REQUEST';
-                    }
-                    else if (response.status === 429 || response.status === 503) {
-                        errorCode = 'RATE_LIMITED';
+                    const errorCode = codeOfStatus(response.status, `${errorMessage} ${errorDetail ?? ''}`);
+                    if (errorCode === 'RATE_LIMITED') {
                         // Honor Retry-After (delta-seconds or HTTP-date) for the backoff below.
                         const ra = response.headers.get('retry-after');
                         if (ra) {
@@ -386,17 +542,15 @@ export class ServiceNowClient {
                 // whose second DELETE then 404s — making a successful delete report NOT_FOUND.
                 // ARC-09-C125: a caller that needs a header of a successful answer (X-Total-Count) reads it here.
                 onResponse?.(response);
-                if (response.status === 204)
-                    return undefined;
-                const body = await response.text();
                 if (!body)
                     return undefined;
                 try {
                     return JSON.parse(body);
                 }
-                catch {
-                    return body;
-                }
+                catch { /* a page, or a text that its caller expects */ }
+                if (isWebPage(response.headers?.get?.('content-type'), body))
+                    throw webPageError(response.status, this.baseUrl, look);
+                return body;
             }
             catch (error) {
                 lastError = error instanceof Error ? error : new Error('Unknown error');
@@ -407,8 +561,17 @@ export class ServiceNowClient {
                 // is what can clear: a rate limit, a server error, a request that never arrived.
                 if (error instanceof ServiceNowError) {
                     if (NOT_RETRIED.includes(error.code)) {
-                        throw error;
+                        // A page in place of an answer does not say how a change ended.
+                        throw changes && error.code === 'INSTANCE_SENT_WEB_PAGE' ? markMayBeDone(error) : error;
                     }
+                }
+                // ARC-09-C332 — a change is put off (429, 503) or never left, and is sent again; or it is refused (405, 409), and the answer would be the same; or
+                // nobody here knows how it ended.
+                if (changes) {
+                    const notDone = status === 0 ? neverLeft(error) : status === 429 || status === 503;
+                    mayBeDone = !notDone && !(status >= 400 && status < 500);
+                    if (!notDone)
+                        break;
                 }
                 // Retry on network errors, rate limits, or server errors
                 if (attempt < maxRetries) {
@@ -430,13 +593,18 @@ export class ServiceNowClient {
         // reach for first (their credentials) is the one that is fine.
         if (lastError) {
             const cause = lastError.cause;
-            if (cause) {
+            const after = mayBeDone && look ? `.${look}` : '';
+            // ARC-09-C322 — an abort is this client's own limit and carries no cause: the instance took the connection and did not answer. It ended as an
+            // error without a name.
+            if (cause || isAbort(lastError)) {
                 // The host is passed, so the server-facing message names the instance the request was
                 // for rather than the registry's `<host>` placeholder.
                 const diagnosis = classifyNetworkError(lastError, process.env, { host: hostOfUrl(this.baseUrl) });
-                throw new ServiceNowError(`Failed to query records: ${cause.message} — ${diagnosis.remedy}`, diagnosis.code);
+                throw markMayBeDone(new ServiceNowError(`${changes ? 'The request failed' : 'Failed to query records'}: ${(cause ?? lastError).message} — ${diagnosis.remedy}${after}`, diagnosis.code), { mayBeDone });
             }
-            throw lastError;
+            if (after)
+                lastError.message = lastError.message.replace(/\.?$/, after);
+            throw markMayBeDone(lastError, { mayBeDone });
         }
         throw new Error('Request failed after retries');
     }
@@ -448,6 +616,8 @@ export class ServiceNowClient {
         validateTableName(params.table);
         if (params.query)
             validateQuery(params.query);
+        if (params.orderBy)
+            columnName(params.orderBy);
         // Authenticate before making API calls
         await this.authenticate();
         // Build query parameters
@@ -512,14 +682,20 @@ export class ServiceNowClient {
             // (markdown/api-reference/rest-apis/c_TableAPI.md:463), is how a caller tells a page from the
             // whole list: `count` is the page's length. Null when the instance does not send it.
             let totalHeader = null;
-            const response = await this.request(url, {}, params.retries, (r) => { totalHeader = r.headers?.get?.('x-total-count') ?? null; });
+            let status;
+            const response = await this.request(url, {}, params.retries, (r) => { status = r.status; totalHeader = r.headers?.get?.('x-total-count') ?? null; });
+            // ARC-09-C322 — nothing, or a text, is no list. It ended in a sentence of JavaScript, which a probe took for a failure of the network.
+            if (typeof response !== 'object' || !response?.result) {
+                throw new ServiceNowError(`Failed to query records: the instance answered without data (HTTP ${status ?? 'unknown'})`, 'REQUEST_FAILED', { status });
+            }
             const total = totalHeader !== null && /^\d+$/.test(String(totalHeader).trim()) ? Number(totalHeader) : null;
+            const query = queryParams.get('sysparm_query');
+            const count = response.result.length;
+            const checked = await this.checkFilter(params.table, params.asked === true ? query : params.asked, { nothing: count === 0 && !total, rows: response.result, more: ownColumnsIn(params.table, params.query) });
+            // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
             return {
-                count: response.result.length,
+                ...describePage({ count, total, limit, offset: params.offset ?? 0, table: params.table, query, ...checked }),
                 records: response.result,
-                limit,
-                offset: params.offset ?? 0,
-                total,
             };
         }
         catch (error) {
@@ -527,40 +703,6 @@ export class ServiceNowClient {
                 throw error;
             }
             throw new ServiceNowError(`Failed to query records: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
-    }
-    /**
-     * Get table schema/structure
-     */
-    async getTableSchema(tableName) {
-        await this.authenticate();
-        const url = `${this.baseUrl}/api/now/table/${tableName}?sysparm_exclude_reference_link=true&sysparm_limit=1`;
-        logger.info(`Getting schema for table: ${tableName}`);
-        try {
-            // Get table structure by querying with limit=1
-            const response = await this.request(url);
-            // Extract field names and types from the result
-            if (response.result && response.result.length > 0) {
-                const sample = response.result[0];
-                const columns = Object.keys(sample).map(key => ({
-                    element: key,
-                    value_sample: sample[key],
-                }));
-                return {
-                    table: tableName,
-                    columns,
-                };
-            }
-            return {
-                table: tableName,
-                columns: [],
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to get table schema: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
         }
     }
     /**
@@ -623,80 +765,11 @@ export class ServiceNowClient {
         }
     }
     /**
-     * Get user details by email or username
-     */
-    async getUser(userIdentifier) {
-        await this.authenticate();
-        // Try user_name, email, or sys_id
-        if (/^[0-9a-f]{32}$/i.test(userIdentifier)) {
-            return await this.getRecord('sys_user', userIdentifier);
-        }
-        const query = `user_name=${userIdentifier}^ORemail=${userIdentifier}`;
-        const url = `${this.baseUrl}/api/now/table/sys_user?sysparm_query=${query}&sysparm_limit=1`;
-        logger.info(`Looking up user: ${userIdentifier}`);
-        try {
-            const response = await this.request(url);
-            if (response.result.length === 0) {
-                throw new ServiceNowError(`User not found: ${userIdentifier}`, 'NOT_FOUND');
-            }
-            return response.result[0];
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to get user: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
-    }
-    /**
-     * Get group details by name or sys_id
-     */
-    async getGroup(groupIdentifier) {
-        await this.authenticate();
-        // Check if it's a sys_id (32 hex chars) or name
-        const isSysId = /^[0-9a-f]{32}$/i.test(groupIdentifier);
-        const query = isSysId ? `sys_id=${groupIdentifier}` : `name=${groupIdentifier}`;
-        const url = `${this.baseUrl}/api/now/table/sys_user_group?sysparm_query=${query}&sysparm_limit=1`;
-        logger.info(`Looking up group: ${groupIdentifier}`);
-        try {
-            const response = await this.request(url);
-            if (response.result.length === 0) {
-                throw new ServiceNowError(`Group not found: ${groupIdentifier}`, 'NOT_FOUND');
-            }
-            return response.result[0];
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to get group: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
-    }
-    /**
      * Search CMDB configuration items
      */
     async searchCmdbCi(query, limit = 10) {
-        await this.authenticate();
-        const queryParams = new URLSearchParams();
-        if (query) {
-            queryParams.set('sysparm_query', query);
-        }
-        queryParams.set('sysparm_limit', Math.min(limit, 100).toString());
-        const url = `${this.baseUrl}/api/now/table/cmdb_ci?${queryParams.toString()}`;
         logger.info('Searching CMDB CIs');
-        try {
-            const response = await this.request(url);
-            return {
-                count: response.result.length,
-                records: response.result,
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to search CMDB CIs: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
+        return this.queryRecords({ table: 'cmdb_ci', query, asked: query, limit: Math.min(limit, 100) });
     }
     /**
      * Get a specific CMDB configuration item
@@ -704,168 +777,62 @@ export class ServiceNowClient {
     async getCmdbCi(ciSysId, fields) {
         return this.getRecord('cmdb_ci', ciSysId, fields);
     }
+    // ARC-09-C329: these four lists were asked for without a limit, so the instance sent up to 10,000 rows
+    // (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_limit) and nothing said that there were more. A page of theirs is as
+    // large as a page can be, and names the next one.
     /**
      * List relationships for a CI
      */
     async listRelationships(ciSysId) {
-        await this.authenticate();
-        const query = `parent=${ciSysId}^ORchild=${ciSysId}`;
-        const url = `${this.baseUrl}/api/now/table/cmdb_rel_ci?sysparm_query=${query}`;
         logger.info(`Listing relationships for CI: ${ciSysId}`);
-        try {
-            const response = await this.request(url);
-            return {
-                count: response.result.length,
-                relationships: response.result,
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to list relationships: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
+        return listAnswer(await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${inQuery(ciSysId)}^ORchild=${inQuery(ciSysId)}`, limit: MAX_PAGE }), 'relationships');
     }
     /**
      * List discovery schedules
      */
     async listDiscoverySchedules(activeOnly = false) {
-        await this.authenticate();
-        const query = activeOnly ? 'active=true' : '';
-        const url = `${this.baseUrl}/api/now/table/discovery_schedule${query ? '?sysparm_query=' + query : ''}`;
         logger.info('Listing discovery schedules');
-        try {
-            const response = await this.request(url);
-            return {
-                count: response.result.length,
-                schedules: response.result,
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to list discovery schedules: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
+        return listAnswer(await this.queryRecords({ table: 'discovery_schedule', query: activeOnly ? 'active=true' : undefined, limit: MAX_PAGE }), 'schedules');
     }
     /**
      * List MID servers
      */
     async listMidServers(activeOnly = false) {
-        await this.authenticate();
-        const query = activeOnly ? 'status=Up' : '';
-        const url = `${this.baseUrl}/api/now/table/ecc_agent${query ? '?sysparm_query=' + query : ''}`;
         logger.info('Listing MID servers');
-        try {
-            const response = await this.request(url);
-            return {
-                count: response.result.length,
-                mid_servers: response.result,
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to list MID servers: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
+        return listAnswer(await this.queryRecords({ table: 'ecc_agent', query: activeOnly ? 'status=Up' : undefined, limit: MAX_PAGE }), 'mid_servers');
     }
     /**
      * List active events
      */
     async listActiveEvents(query, limit = 10) {
-        await this.authenticate();
-        const queryParams = new URLSearchParams();
-        if (query) {
-            queryParams.set('sysparm_query', query);
-        }
-        queryParams.set('sysparm_limit', limit.toString());
-        const url = `${this.baseUrl}/api/now/table/em_event?${queryParams.toString()}`;
         logger.info('Listing active events');
-        try {
-            const response = await this.request(url);
-            return {
-                count: response.result.length,
-                records: response.result,
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to list events: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
+        return this.queryRecords({ table: 'em_event', query, asked: query, orderBy: '-time_of_event', limit });
     }
     /**
-     * Get CMDB health dashboard metrics
+     * Get CMDB health dashboard metrics: counts of the instance, never of the rows of a page (ARC-09-C329).
      */
     async cmdbHealthDashboard() {
-        await this.authenticate();
         logger.info('Getting CMDB health metrics');
-        try {
-            // Get server metrics
-            const serversUrl = `${this.baseUrl}/api/now/table/cmdb_ci_server?sysparm_fields=sys_id,ip_address,os,serial_number`;
-            const serversResponse = await this.request(serversUrl);
-            const servers = serversResponse.result;
-            const serversWithIp = servers.filter(s => s.ip_address).length;
-            const serversWithOs = servers.filter(s => s.os).length;
-            const serversWithSerial = servers.filter(s => s.serial_number).length;
-            // Get network device metrics
-            const networkUrl = `${this.baseUrl}/api/now/table/cmdb_ci_network_adapter?sysparm_fields=sys_id,ip_address,mac_address&sysparm_limit=100`;
-            const networkResponse = await this.request(networkUrl);
-            const network = networkResponse.result;
-            const networkWithIp = network.filter(n => n.ip_address).length;
-            const networkWithMac = network.filter(n => n.mac_address).length;
-            return {
-                server_metrics: {
-                    total: servers.length,
-                    with_ip: serversWithIp,
-                    with_os: serversWithOs,
-                    with_serial: serversWithSerial,
-                    ip_completeness: servers.length > 0 ? ((serversWithIp / servers.length) * 100).toFixed(2) : '0',
-                    os_completeness: servers.length > 0 ? ((serversWithOs / servers.length) * 100).toFixed(2) : '0',
-                },
-                network_metrics: {
-                    total: network.length,
-                    with_ip: networkWithIp,
-                    with_mac: networkWithMac,
-                    ip_completeness: network.length > 0 ? ((networkWithIp / network.length) * 100).toFixed(2) : '0',
-                    mac_completeness: network.length > 0 ? ((networkWithMac / network.length) * 100).toFixed(2) : '0',
-                },
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to get CMDB health: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
-    }
-    /**
-     * Get service mapping summary
-     */
-    async serviceMappingSummary(serviceSysId) {
-        await this.authenticate();
-        logger.info(`Getting service mapping summary for: ${serviceSysId}`);
-        try {
-            // Get service details
-            const serviceUrl = `${this.baseUrl}/api/now/table/cmdb_ci_service/${serviceSysId}`;
-            const serviceResponse = await this.request(serviceUrl);
-            // Get related CIs
-            const relatedUrl = `${this.baseUrl}/api/now/table/cmdb_rel_ci?sysparm_query=parent=${serviceSysId}^ORchild=${serviceSysId}`;
-            const relatedResponse = await this.request(relatedUrl);
-            return {
-                service: serviceResponse.result,
-                related_cis_count: relatedResponse.result.length,
-                related_cis: relatedResponse.result,
-            };
-        }
-        catch (error) {
-            if (error instanceof ServiceNowError) {
-                throw error;
-            }
-            throw new ServiceNowError(`Failed to get service mapping: ${error instanceof Error ? error.message : 'Unknown error'}`, 'QUERY_FAILED');
-        }
+        // One after the other, so that a refused sign-in is met once; the counts by field follow together.
+        const servers = await this.countRecords('cmdb_ci_server');
+        const adapters = await this.countRecords('cmdb_ci_network_adapter');
+        const having = async (field, table, all) => (all === 0 ? 0 : this.countRecords(table, `${field}ISNOTEMPTY`));
+        const [ip, os, serial, adapterIp, mac] = await Promise.all([
+            ...['ip_address', 'os', 'serial_number'].map((field) => having(field, 'cmdb_ci_server', servers)),
+            ...['ip_address', 'mac_address'].map((field) => having(field, 'cmdb_ci_network_adapter', adapters)),
+        ]);
+        const share = (part, all) => (all > 0 ? ((part / all) * 100).toFixed(2) : '0');
+        return {
+            server_metrics: {
+                total: servers, with_ip: ip, with_os: os, with_serial: serial,
+                ip_completeness: share(ip, servers), os_completeness: share(os, servers), read_from: { table: 'cmdb_ci_server', query: null },
+            },
+            network_metrics: {
+                total: adapters, with_ip: adapterIp, with_mac: mac,
+                ip_completeness: share(adapterIp, adapters), mac_completeness: share(mac, adapters),
+                read_from: { table: 'cmdb_ci_network_adapter', query: null },
+            },
+        };
     }
     /**
      * Create a change request
@@ -901,20 +868,20 @@ export class ServiceNowClient {
             const response = await this.request(url, {
                 method: 'POST',
                 body: JSON.stringify(data),
-            }, this.maxRetries, (r) => { status = r.status; });
+            }, undefined, (r) => { status = r.status; });
             // ARC-09-C179 — an answer with no record in it is not a created record, whatever its status: the instance may
             // have discarded the insert. Refused here, with the status and the body, so no caller reports it as created.
             const record = typeof response === 'object' && response !== null ? response.result : undefined;
             if (!record || typeof record !== 'object' || !record.sys_id) {
-                throw new ServiceNowError(`No record returned for the create on ${table} (HTTP ${status ?? 'unknown'}); body: `
-                    + `${shownBody(response)}. The instance may have discarded the insert: read ${table} before adding it again.`, 'CREATE_FAILED', { status, table });
+                throw markMayBeDone(new ServiceNowError(`No record returned for the create on ${table} (HTTP ${status ?? 'unknown'}); body: `
+                    + `${shownBody(response)}. The instance may have discarded the insert: read ${table} before adding it again.`, 'CREATE_FAILED', { status, table }));
             }
             return record;
         }
         catch (error) {
             if (error instanceof ServiceNowError)
                 throw error;
-            throw new ServiceNowError(`Failed to create record in ${table}: ${error instanceof Error ? error.message : 'Unknown error'}`, 'CREATE_FAILED');
+            throw markMayBeDone(new ServiceNowError(`Failed to create record in ${table}: ${error instanceof Error ? error.message : 'Unknown error'}`, 'CREATE_FAILED'), error);
         }
     }
     /**
@@ -936,7 +903,7 @@ export class ServiceNowClient {
         catch (error) {
             if (error instanceof ServiceNowError)
                 throw error;
-            throw new ServiceNowError(`Failed to update record ${sysId} in ${table}: ${error instanceof Error ? error.message : 'Unknown error'}`, 'UPDATE_FAILED');
+            throw markMayBeDone(new ServiceNowError(`Failed to update record ${sysId} in ${table}: ${error instanceof Error ? error.message : 'Unknown error'}`, 'UPDATE_FAILED'), error);
         }
     }
     /**
@@ -958,18 +925,21 @@ export class ServiceNowClient {
             await this.request(url, { method: 'DELETE' });
         }
         catch (error) {
+            // ARC-09-C322 — no answer, or a web page in place of one, refuses nothing. The classification reads the words of a refusal, and "aborted" is one of them.
+            if (error instanceof ServiceNowError && (CLASSIFIED.includes(error.code) || error.code === 'AUTHENTICATION_FAILED'))
+                throw error;
             const { code, message } = this.classifyDeleteFailure(error, table, sysId);
             const sn = error instanceof ServiceNowError ? error : undefined;
             const detail = sn && sn.details && typeof sn.details === 'object'
                 ? sn.details.detail
                 : undefined;
             logger.warn(`Delete failed (${code}) for ${table}/${sysId}: ${message}`);
-            throw new ServiceNowError(message, code, {
+            throw markMayBeDone(new ServiceNowError(message, code, {
                 table,
                 sysId,
                 originalMessage: error instanceof Error ? error.message : 'Unknown error',
                 detail,
-            });
+            }), error);
         }
     }
     /**
@@ -1017,9 +987,9 @@ export class ServiceNowClient {
         };
     }
     /**
-     * Call Now Assist / Generative AI endpoints (latest release)
+     * Call Now Assist / Generative AI endpoints (latest release). `changes`: false for a question, which is sent with POST and may be asked again.
      */
-    async callNowAssist(endpoint, payload) {
+    async callNowAssist(endpoint, payload, changes = true) {
         await this.authenticate();
         logger.info(`Calling Now Assist endpoint: ${endpoint}`);
         const url = `${this.baseUrl}${endpoint}`;
@@ -1027,7 +997,7 @@ export class ServiceNowClient {
             const response = await this.request(url, {
                 method: 'POST',
                 body: JSON.stringify(payload),
-            });
+            }, undefined, undefined, undefined, changes);
             return response;
         }
         catch (error) {
@@ -1035,6 +1005,26 @@ export class ServiceNowClient {
                 throw error;
             throw new ServiceNowError(`Now Assist call failed: ${error instanceof Error ? error.message : 'Unknown error'}`, 'NOW_ASSIST_ERROR');
         }
+    }
+    /** ARC-09-C340 - the answer of an address that is no table, read with a GET. */
+    async readAddress(path) {
+        await this.authenticate();
+        logger.info(`Reading ${path}`);
+        return await this.request(`${this.baseUrl}${path}`);
+    }
+    /**
+     * ARC-09-C340 - configuration items through identification and reconciliation, all of them with one request, and the engine's word for each
+     * (`markdown/api-reference/rest-apis/c_IdentifyReconcileAPI.md`). `simulate` asks what it would do: that commits nothing, so it may be sent again
+     * like a read.
+     */
+    async identifyAndReconcile(items, source, simulate = false) {
+        for (const { className } of items)
+            validateTableName(className);
+        await this.authenticate();
+        logger.info(`Sending ${items.length} item(s) through identification and reconciliation${simulate ? ' (simulated)' : ''}`);
+        const url = `${this.baseUrl}/api/now/identifyreconcile${simulate ? '/query' : ''}?sysparm_data_source=${encodeURIComponent(source)}`;
+        const answer = await this.request(url, { method: 'POST', body: JSON.stringify({ items }) }, undefined, undefined, undefined, !simulate);
+        return answer?.result ?? {};
     }
     /**
      * The CI/CD API, `/api/sn_cicd/<path>` (ARC-09-C94). Its endpoints take their arguments in the query
@@ -1057,8 +1047,9 @@ export class ServiceNowClient {
      * One aggregate over a table, for each value of `groupBy` when there is one (the Aggregate API,
      * `markdown/api-reference/rest-apis/c_AggregateAPI.md`). COUNT is a flag of its own there; the other four take the field
      * they are computed over (`aggregateAsked` refuses a call without one). ARC-09-C186: this always asked for the count.
+     * `within`: asked once, and waited for this many milliseconds.
      */
-    async runAggregateQuery(table, { groupBy, aggregate = 'COUNT', field, query } = {}) {
+    async runAggregateQuery(table, { groupBy, aggregate = 'COUNT', field, query, within } = {}) {
         validateTableName(table);
         if (query)
             validateQuery(query);
@@ -1075,7 +1066,7 @@ export class ServiceNowClient {
             params.set(`sysparm_${aggregate.toLowerCase()}_fields`, field ?? '');
         const url = `${this.baseUrl}/api/now/stats/${table}?${params.toString()}`;
         try {
-            const response = await this.request(url);
+            const response = await this.request(url, {}, within === undefined ? undefined : 0, undefined, within);
             // A page of a web server, or a body without a result, is no answer: taken for one, it would be a month without records.
             if (response?.result === undefined) {
                 throw new ServiceNowError(`The instance answered the aggregate over "${table}" without a result.`, 'QUERY_FAILED');
@@ -1093,10 +1084,10 @@ export class ServiceNowClient {
      * is the caller's to see, and so is an answer that holds no number. A figure can be made of several counts, so the error
      * says which table it was.
      */
-    async countRecords(table, query) {
+    async countRecords(table, query, within) {
         let result;
         try {
-            result = await this.runAggregateQuery(table, { query });
+            result = await this.runAggregateQuery(table, { query, within });
         }
         catch (error) {
             if (!(error instanceof ServiceNowError))
@@ -1112,12 +1103,14 @@ export class ServiceNowClient {
     /**
      * Refuses a field that the table does not have, before a figure is made with it. An instance ignores the part of a query
      * that it cannot read, a wrong field name for one, and answers with the rest
-     * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. No record is both
-     * empty and not empty in one field, so a count above 0 says that the name was ignored (ARC-09-C186). `advice` is for a
-     * tool that chose the name itself: its caller has none to check.
+     * (`markdown/api-reference/rest-api-explorer/c_RESTAPI.md`): the count would be that of the whole table. Asked for the records
+     * that are both empty and not empty in one field, it finds none or a few, and all of them when it ignored the name
+     * (ARC-09-C186, C344). `advice` is for a tool that chose the name itself: its caller has none to check.
      */
     async checkField(table, field, advice = 'Check the name.') {
-        if (await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`) > 0) {
+        columnName(field);
+        const both = await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`);
+        if (both > 0 && isWhole(both, await this.countRecords(table))) {
             throw new ServiceNowError(`The instance ignored the field "${field}": the table "${table}" does not seem to have it, and the `
                 + `answer would be made from the whole table. ${advice}`, 'INVALID_REQUEST');
         }
@@ -1134,59 +1127,160 @@ export class ServiceNowClient {
         }
     }
     /**
-     * Natural language search (simplified implementation)
+     * Whether this instance leaves out of a query what it cannot read, which is the default, or answers the whole of it with no rows
+     * (`glide.invalid_query.returns_no_rows`: `markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). Learnt once for the session, from a
+     * count with a name that no table has, on a table that holds somebody on every instance. Null: it could not be learnt (ARC-09-C344).
      */
-    async naturalLanguageSearch(query, limit = 10) {
-        // For now, search across incidents - in a full implementation,
-        // this would use NLP to determine the table and build the query
-        logger.info(`Natural language search: ${query}`);
-        const searchQuery = `short_descriptionLIKE${query}^ORdescriptionLIKE${query}`;
-        return this.queryRecords({
-            table: 'incident',
-            query: searchQuery,
-            limit,
+    leavesOut(limitMs) {
+        this.unreadLeftOut ??= (async () => {
+            const both = await this.countRecords('sys_user', `${NO_COLUMN}ISEMPTY^${NO_COLUMN}ISNOTEMPTY`, limitMs);
+            return both > 0 || (await this.countRecords('sys_user', undefined, limitMs) > 0 ? false : null);
+        })().catch((error) => {
+            if (!(error instanceof ServiceNowError) || !BARS.includes(error.code))
+                this.unreadLeftOut = undefined;
+            return null;
         });
+        return this.unreadLeftOut;
     }
     /**
-     * Upload a file attachment to a ServiceNow record via the Attachment API.
-     * Accepts base64-encoded content and uploads it as a multipart form.
+     * The part of a filter that came from the caller of a tool, held against the instance (ARC-09-C344): `checkField` and `confirmNothing` for each
+     * name in it, once for the session. All counts go out together, after the answer that they are about, so that a refused sign-in is met
+     * once. `nothing`: that answer came out as nothing. Then the table may be empty, a count says nothing about a name, and none is remembered.
+     * `rows`: what the answer shows. A name with a value in one of them needs no count; one that is empty in all of them may be a column that is
+     * shown and not filtered by. `more`: lists of names beside the filter.
+     *
+     * A name that is proven absent is refused. Whatever else happens to a count, the call goes on, and the part is named as not checked.
+     */
+    async checkFilter(table, asked, { nothing = false, rows = [], more = [] } = {}) {
+        const { names, unread } = namesIn(asked ?? '', more);
+        const key = (name) => `${table} ${name}`;
+        const unseen = names.filter((name) => this.filterNames.get(key(name)) !== 'there' && !rows.some((row) => textOf(row[name]) !== ''));
+        const journals = unseen.flatMap((name) => journalNote(table, name) ?? []);
+        const unknown = unseen.filter((name) => !columnOf(table, name) && !journalNote(table, name));
+        const barred = unknown.filter((name) => this.filterNames.has(key(name)));
+        const asking = unknown.filter((name) => !barred.includes(name));
+        const now = asking.slice(0, NAMES_A_CALL);
+        const limit = Math.min(CHECK_LIMIT_MS, this.requestTimeoutMs);
+        const counts = async (query, of) => {
+            const found = new Map();
+            await Promise.all(of.map(async (name) => {
+                try {
+                    found.set(name, await this.countRecords(table, query(name), limit));
+                }
+                catch (error) {
+                    if (error instanceof ServiceNowError && BARS.includes(error.code))
+                        this.filterNames.set(key(name), 'barred');
+                }
+            }));
+            return found;
+        };
+        /** The records of the table, for a refusal only; null when they could not be counted. */
+        const ofTable = () => this.countRecords(table, undefined, limit).catch(() => null);
+        const both = await counts((name) => `${name}ISEMPTY^${name}ISNOTEMPTY`, now);
+        const some = now.filter((name) => both.get(name) > 0);
+        const size = some.length === 0 ? 0 : await ofTable();
+        let wrong = size === null ? [] : some.filter((name) => isWhole(both.get(name), size));
+        let open = now.filter((name) => !both.has(name) || (size === null && some.includes(name)));
+        let there = now.filter((name) => !wrong.includes(name) && !open.includes(name));
+        // Where an unreadable name is left out, 0 says that the table has it. Where it empties the answer, 0 says nothing, whatever figure came back:
+        // then every record has to be empty or not empty in the field.
+        const zero = there.filter((name) => both.get(name) === 0);
+        const noRows = wrong.length === 0 && zero.length > 0 && await this.leavesOut(limit) !== true;
+        if (noRows) {
+            const either = await counts((name) => `${name}ISEMPTY^OR${name}ISNOTEMPTY`, zero);
+            const none = zero.filter((name) => either.get(name) === 0);
+            open = [...open, ...zero.filter((name) => !either.has(name))];
+            there = there.filter((name) => !zero.includes(name) || either.get(name) > 0);
+            // A table without records says nothing about its columns, and nothing is what the filter finds there.
+            const held = none.length === 0 ? 0 : await ofTable();
+            // On which side a record without the reference stands is on no page, so a name through a reference is not proven absent.
+            wrong = held ? none.filter((name) => !name.includes('.')) : [];
+            if (held !== 0)
+                open = [...open, ...none.filter((name) => !wrong.includes(name))];
+        }
+        for (const name of there)
+            if (!nothing || noRows || !zero.includes(name))
+                this.filterNames.set(key(name), 'there');
+        if (wrong.length > 0) {
+            const named = [];
+            for (const name of wrong)
+                named.push({ name, ...await this.nearName(table, name, limit) });
+            throw new ServiceNowError(refusal(table, named, noRows), 'INVALID_REQUEST');
+        }
+        const left = [...unread, ...journals, ...barred, ...open, ...asking.slice(NAMES_A_CALL)];
+        return left.length > 0 ? { filter_not_checked: left } : {};
+    }
+    /** The same for a figure, which is not sorted: `result` is what came back, and `columns` are those that it is grouped by or made of. */
+    async checkFigure(table, asked, result, columns = []) {
+        return this.checkFilter(table, withoutOrder(asked), { nothing: noFigure(result), more: columns });
+    }
+    /** For the words of a refusal: the columns near a name, as one row of the table shows them; through a reference, the part that is wrong. */
+    async nearName(table, name, limitMs) {
+        const parts = name.split('.');
+        try {
+            for (let at = table, i = 0; i < parts.length; i += 1) {
+                const part = parts[i];
+                const last = i === parts.length - 1;
+                const query = new URLSearchParams({ sysparm_limit: '1', ...(last ? {} : { sysparm_query: `${part}ISNOTEMPTY` }) });
+                const { result: [row] = [] } = await this.request(`${this.baseUrl}/api/now/table/${at}?${query}`, {}, 0, undefined, limitMs);
+                if (!row)
+                    break;
+                /** The table that a reference points to. */
+                const to = (column) => /\/table\/(\w+)\//.exec(String(row[column]?.link))?.[1];
+                const path = parts.slice(0, i).map((before) => `${before}.`).join('');
+                if (!(part in row)) {
+                    return { near: nearest(part, Object.keys(row)).map((column) => `${path}${column}${to(column)
+                            ? ` (a reference to ${to(column)}; ${path}${column}.<column> filters by one of its columns)` : ''}`) };
+                }
+                if (last)
+                    return { near: [], shown: true };
+                if (!to(part))
+                    break;
+                at = to(part);
+            }
+        }
+        catch { /* The refusal stands without them. */ }
+        return { near: [] };
+    }
+    /**
+     * Upload a file to a record (the Attachment API, `markdown/api-reference/rest-apis/c_AttachmentAPI.md`). The content is
+     * base64, with or without `data:<type>;base64,` in front; what goes out is the bytes. The answer is the stored record,
+     * with `warnings` when its size is not the size that was sent (ARC-09-C342).
      */
     async uploadAttachment(table, recordSysId, fileName, contentType, contentBase64) {
+        const bytes = fileBytes(contentBase64);
         await this.authenticate();
         const url = `${this.baseUrl}/api/now/attachment/file?table_name=${encodeURIComponent(table)}&table_sys_id=${encodeURIComponent(recordSysId)}&file_name=${encodeURIComponent(fileName)}`;
         logger.info(`Uploading attachment "${fileName}" to ${table}:${recordSysId}`);
         try {
-            // Decode base64 to binary
-            const binary = Buffer.from(contentBase64, 'base64');
-            const response = await snFetch(url, {
+            let status;
+            const answer = await this.request(url, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': contentType,
-                    'Authorization': this.getAuthHeader(),
-                    'Accept': 'application/json',
-                },
-                body: binary,
-            });
-            if (!response.ok) {
-                const errorText = await response.text();
-                let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
-                try {
-                    const errorJson = JSON.parse(errorText);
-                    if (errorJson.error?.message)
-                        errorMessage = errorJson.error.message;
-                }
-                catch {
-                    // ignore parse error
-                }
-                throw new ServiceNowError(errorMessage, 'ATTACHMENT_UPLOAD_FAILED');
+                headers: { 'Content-Type': contentType },
+                body: bytes,
+            }, 0, (r) => { status = r.status; });
+            const record = typeof answer === 'object' && answer !== null ? answer.result : undefined;
+            if (!record?.sys_id) {
+                throw markMayBeDone(new ServiceNowError(`No attachment returned for the upload to ${table}:${recordSysId} (HTTP ${status ?? 'unknown'}); body: `
+                    + shownBody(answer), 'ATTACHMENT_UPLOAD_FAILED', { status }));
             }
-            const data = await response.json();
-            return data.result ?? data;
+            const size = String(record.size_bytes ?? '');
+            return size === String(bytes.length) ? record : { ...record, warnings: [{
+                        code: 'VALUE_NOT_AS_SENT', table: 'sys_attachment', sys_id: record.sys_id, field: 'size_bytes',
+                        message: `sys_attachment.size_bytes is ${size || 'not shown in the answer'}, and ${bytes.length} bytes were sent. The `
+                            + 'attachment exists: look at it and, if the file is not whole, remove it and upload the file again: a second upload '
+                            + 'does not replace the first.',
+                    }] };
         }
         catch (error) {
-            if (error instanceof ServiceNowError)
-                throw error;
-            throw new ServiceNowError(`Failed to upload attachment: ${error instanceof Error ? error.message : 'Unknown error'}`, 'ATTACHMENT_UPLOAD_FAILED');
+            const failed = error instanceof ServiceNowError ? error : markMayBeDone(new ServiceNowError(`Failed to upload attachment: ${error instanceof Error ? error.message : 'Unknown error'}`, 'ATTACHMENT_UPLOAD_FAILED'), error);
+            const { status = 0 } = (failed.details ?? {});
+            // An answer 4xx is a plain no. After anything else the file may be there, which is why it is sent once.
+            if (!(status >= 400 && status < 500)) {
+                failed.message = `${failed.message.replace(/\.?$/, '.')} Look in sys_attachment before you send the file again: a second `
+                    + 'upload makes a second attachment.';
+            }
+            throw failed;
         }
     }
     /**
@@ -1217,7 +1311,7 @@ export class ServiceNowClient {
             const response = await this.request(url, {
                 method: 'POST',
                 body: JSON.stringify(batchPayload),
-            });
+            }, undefined, undefined, undefined, operations.some(({ method }) => String(method).toUpperCase() !== 'GET'));
             // Each item's body is Base64 (see decodeBatchBody); `id` and `status_code` are kept as they were.
             const results = (response.serviced_requests || []).map((r) => ({
                 id: r.id,
@@ -1246,7 +1340,7 @@ export class ServiceNowClient {
         catch (error) {
             if (error instanceof ServiceNowError)
                 throw error;
-            throw new ServiceNowError(`Batch request failed: ${error instanceof Error ? error.message : 'Unknown error'}`, 'BATCH_FAILED');
+            throw markMayBeDone(new ServiceNowError(`Batch request failed: ${error instanceof Error ? error.message : 'Unknown error'}`, 'BATCH_FAILED'), error);
         }
     }
     // client.executeScript was removed by ARC-04-S08. It posted to sys_script_execution, an

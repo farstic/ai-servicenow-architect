@@ -361,12 +361,14 @@ function fromClientError(err, env) {
     }
     if (httpStatus !== undefined) {
         return { status: 'error', ...(e.code ? { code: e.code } : {}), httpStatus,
-            detail: `the instance answered ${httpStatus}` };
+            detail: `the instance answered ${httpStatus}${httpStatus < 300 ? ' without data' : ''}` };
     }
     return unreachable(err, env);
 }
 /** A network failure: S02's classification, not a second opinion. */
 function unreachable(err, env) {
     const diagnosis = classifyNetworkError(err, env);
-    return { status: 'unreachable', code: diagnosis.code, detail: diagnosis.remedy };
+    // ARC-09-C322 — the remedy of `NETWORK_ERROR` says that the message carries the cause, and the client's message does: so that is what is handed on.
+    const { code, message } = (err ?? {});
+    return { status: 'unreachable', code: diagnosis.code, detail: code === 'NETWORK_ERROR' && message ? message : diagnosis.remedy };
 }

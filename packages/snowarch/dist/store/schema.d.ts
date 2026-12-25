@@ -62,7 +62,7 @@ export declare const instanceSchema: z.ZodObject<{
     }, z.ZodTypeAny, "passthrough">>>;
 }, "strict", z.ZodTypeAny, {
     url: string;
-    environment: "pdi" | "dev" | "test" | "prod";
+    environment: "test" | "pdi" | "dev" | "prod";
     auth: {
         username: string;
         password: string;
@@ -84,7 +84,7 @@ export declare const instanceSchema: z.ZodObject<{
     }, z.ZodTypeAny, "passthrough"> | undefined;
 }, {
     url: string;
-    environment: "pdi" | "dev" | "test" | "prod";
+    environment: "test" | "pdi" | "dev" | "prod";
     auth: {
         username: string;
         password: string;
@@ -156,7 +156,7 @@ export declare const storeSchema: z.ZodObject<{
         }, z.ZodTypeAny, "passthrough">>>;
     }, "strict", z.ZodTypeAny, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
@@ -178,7 +178,7 @@ export declare const storeSchema: z.ZodObject<{
         }, z.ZodTypeAny, "passthrough"> | undefined;
     }, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
@@ -203,7 +203,7 @@ export declare const storeSchema: z.ZodObject<{
     version: 1;
     instances: Record<string, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
@@ -229,7 +229,7 @@ export declare const storeSchema: z.ZodObject<{
     version: 1;
     instances: Record<string, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
