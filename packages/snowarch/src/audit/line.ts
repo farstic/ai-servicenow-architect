@@ -37,6 +37,23 @@ export interface EndedCall {
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const SYS_ID = /^[0-9a-f]{32}$/i;
 
+const count = (v: unknown): number => (Array.isArray(v) ? v.length : Number.isInteger(v) ? Number(v) : 0);
+
+/**
+ * How far a call came that has parts, in numbers only. A playbook that stopped and a batch whose items were refused end without
+ * an error, so their line read `ok`; and what stopped a playbook can be a read or a value that was not there, which has no line.
+ */
+const PARTS: Record<string, (answer: Record<string, unknown>) => string | undefined> = {
+  snow_orch_playbook_exec: ({ executed, skipped, errors, not_tried: notTried, total_steps: all }) => (count(errors) + count(notTried) === 0 ? undefined
+    : `${count(executed)} done, ${count(skipped) > 0 ? `${count(skipped)} skipped, ` : ''}${count(errors)} error${count(errors) === 1 ? '' : 's'}, `
+      + `${count(notTried)} not tried of ${count(all)}`),
+  snow_fluent_request_batch: ({ results, unserviced }) => {
+    const refused = Array.isArray(results) ? results.filter((r) => !(Number(r?.status_code) >= 200 && Number(r?.status_code) < 300)).length : 0;
+    const said = [...(refused > 0 ? [`${refused} refused`] : []), ...(count(unserviced) > 0 ? [`${count(unserviced)} not processed`] : [])];
+    return said.length === 0 ? undefined : `${said.join(', ')} of ${count(results) + count(unserviced)}`;
+  },
+};
+
 export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [], calledBy, note }: EndedCall): void {
   const ts = new Date().toISOString();
   // The label, never the URL: this file gets pasted into tickets.
@@ -90,7 +107,8 @@ export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [
     source: 'mcp',
     // Where a switch went is the label that the manager gave back, never `args.name`: the no-secrets sweep passes the payload
     // marker as every argument, and it found the marker in the file through this field. On a refusal nothing is echoed.
-    note: session ? (error === undefined ? `switch → ${ended.active_instance}` : 'switch refused') : note,
+    note: session ? (error === undefined ? `switch → ${ended.active_instance}` : 'switch refused')
+      : note ?? (ended.dry_run === true ? undefined : PARTS[tool.name]?.(ended)),
     // ARC-11-C1: the licence id, LAST and only from a licence whose signature holds, so a checkout without one writes
     // exactly the line it always wrote.
     ...licenceAuditField(),
