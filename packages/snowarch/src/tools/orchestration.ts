@@ -261,14 +261,20 @@ async function checkPlaybook(steps: unknown, { forRun }: { forRun: boolean }): P
   });
 }
 
-/** The value at `path`, own parts only: `context.constructor` is nothing that anybody put there. */
-function valueAt(root: unknown, path: string[]): unknown {
-  let at = root;
-  for (const part of path) {
-    if (typeof at !== 'object' || at === null || !Object.hasOwn(at, part)) return undefined;
-    at = (at as Record<string, unknown>)[part];
+/**
+ * The value at `path`, own parts only: `context.constructor` is nothing that anybody put there. A column that was asked for through a reference is ONE key
+ * that holds the dot, and the reference can stand beside it (`user` and `user.name`, `markdown/api-reference/rest-api-explorer/c_RESTAPI.md:218-243`), so the
+ * longest name is tried first.
+ */
+function valueAt(at: unknown, path: string[]): unknown {
+  if (path.length === 0) return at;
+  if (typeof at !== 'object' || at === null) return undefined;
+  for (let parts = path.length; parts > 0; parts -= 1) {
+    const key = path.slice(0, parts).join('.');
+    const found = Object.hasOwn(at, key) ? valueAt((at as Record<string, unknown>)[key], path.slice(parts)) : undefined;
+    if (found !== undefined) return found;
   }
-  return at;
+  return undefined;
 }
 
 type Look = (ref: Reference) => unknown;
