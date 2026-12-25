@@ -204,6 +204,7 @@ describe('ARC-09-C332 — a change that got no answer is not sent again', () => 
   beforeEach(() => { setEnv(); resetFetchMock(http); });
   afterEach(() => vi.restoreAllMocks());
 
+  const CHANGES = ['create', 'update', 'delete', 'batch'] as const;
   const ID = 'a'.repeat(32);
   const LOOK = /Read the record before you send this again: it may have been done\.$/;
   const answered = (status: number) => ({
@@ -216,7 +217,7 @@ describe('ARC-09-C332 — a change that got no answer is not sent again', () => 
   });
 
   /** One request of each kind, by a client that repeats three times, when every attempt meets the same: how many were sent, and how it ended. */
-  async function send(kind: 'read' | 'create' | 'update' | 'delete', meets: unknown) {
+  async function send(kind: 'read' | (typeof CHANGES)[number], meets: unknown) {
     const { ServiceNowClient } = await import('../../src/servicenow/client.js');
     const client = new ServiceNowClient({
       instanceUrl: 'https://dummy.service-now.com', authMethod: 'basic', basic: { username: 'd', password: 'd' }, maxRetries: 3, retryDelayMs: 0,
@@ -228,10 +229,11 @@ describe('ARC-09-C332 — a change that got no answer is not sent again', () => 
       create: () => client.createRecord('incident', { short_description: 'x' }),
       update: () => client.updateRecord('incident', ID, { work_notes: 'x' }),
       delete: () => client.deleteRecord('incident', ID),
+      batch: () => client.batchRequest([{ id: '1', method: 'POST', url: '/api/now/table/incident', body: { short_description: 'x' } }]),
     }[kind]();
-    const error = await work.then(() => null, (e: unknown) => e as { code: string; message: string });
+    const error = await work.then(() => null, (e: unknown) => e as { code: string; message: string; mayBeDone?: boolean });
     expect(error, 'it ended as if it had worked').not.toBeNull();
-    return { requests: http.calls.length, code: error!.code, message: error!.message };
+    return { requests: http.calls.length, code: error!.code, message: error!.message, marked: error!.mayBeDone === true };
   }
 
   const NOT_KNOWN = [
@@ -257,7 +259,7 @@ describe('ARC-09-C332 — a change that got no answer is not sent again', () => 
       cause: Object.assign(new Error('Proxy response (502) !== 200 when HTTP Tunneling'), { name: 'AbortError', code: 'UND_ERR_ABORTED' }) })],
   ] as const;
 
-  for (const kind of ['create', 'update', 'delete'] as const) {
+  for (const kind of CHANGES) {
     it.each(NOT_KNOWN)(`${kind}: %s is one request`, async (_what, meets) => {
       expect((await send(kind, meets())).requests).toBe(1);
     });
@@ -275,8 +277,21 @@ describe('ARC-09-C332 — a change that got no answer is not sent again', () => 
     });
   }
 
-  it.each(NOT_KNOWN)('%s: a create and an update end with their code and say that the record comes first', async (_what, meets, code) => {
-    for (const kind of ['create', 'update'] as const) {
+  // The sentence is for the reader. The code that would go on, or send the change again, reads the mark.
+  it('the error of a change that nobody knows the end of is marked, and no other is', async () => {
+    const kinds = ['read', ...CHANGES] as const;
+    const marked = async (meets: () => unknown) => {
+      const found: string[] = [];
+      for (const kind of kinds) if ((await send(kind, meets())).marked) found.push(kind);
+      return found;
+    };
+    for (const [what, meets] of NOT_KNOWN) expect(await marked(meets), what).toEqual([...CHANGES]);
+    for (const [what, meets] of NOT_DONE) expect(await marked(meets), what).toEqual([]);
+    for (const status of [400, 401, 403, 404, 405, 409, 413]) expect(await marked(() => answered(status)), String(status)).toEqual([]);
+  });
+
+  it.each(NOT_KNOWN)('%s: a create, an update and a batch end with their code and say that the record comes first', async (_what, meets, code) => {
+    for (const kind of ['create', 'update', 'batch'] as const) {
       const end = await send(kind, meets());
       expect(end.code).toBe(code);
       expect(end.message).toMatch(LOOK);

@@ -119,19 +119,21 @@ describe('ARC-09-C342: the upload is a request like the others', () => {
     expect(result).toMatchObject({ halted_at_step: 0, not_tried: [{ step_index: 1 }] });
   });
 
-  it.each<[string, unknown, string?]>([
+  it.each<[string, unknown, string]>([
     ['HTTP 503', refusal(503, 'down'), 'RATE_LIMITED'],
     ['HTTP 500', refusal(500, 'broken'), 'REQUEST_FAILED'],
     ['a connection that broke', Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) }), 'NETWORK_ERROR'],
-    ['no answer in time', Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })],
-    ['a web page', answer(200, '<html><title>Log in</title></html>')],
+    ['no answer in time', Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }), 'CONNECTION_TIMEOUT'],
+    ['a web page', answer(200, '<html><title>Log in</title></html>'), 'INSTANCE_SENT_WEB_PAGE'],
     ['an answer without a record', answer(201, { result: {} }), 'ATTACHMENT_UPLOAD_FAILED'],
     ['an empty answer', answer(201, ''), 'ATTACHMENT_UPLOAD_FAILED'],
-  ])('%s: sent once, and the error says where to look before it is sent again', async (_what, said, code) => {
+  ])('%s: sent once, and the error says where to look before it is sent again', async (what, said, code) => {
     const { error, result } = await upload(HELLO, [said, stored()]);
     expect(http.calls).toHaveLength(1);
     expect(result).toEqual({});
-    if (code) expect(error?.code).toBe(code);
+    expect(error?.code).toBe(code);
+    // A 503 puts the upload off; after the others nobody knows whether the file is there.
+    expect((error as { mayBeDone?: boolean }).mayBeDone).toBe(what === 'HTTP 503' ? undefined : true);
     expect(error?.message).toMatch(/Look in sys_attachment before you send the file again: a second upload makes a second attachment\.$/);
   });
 
