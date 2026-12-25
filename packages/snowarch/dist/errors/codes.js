@@ -1,3 +1,6 @@
+/** The way out of the restriction, once for the two notes that give it. */
+const BASIC_WAY_OUT = 'open All › Basic Auth Restriction › Properties and set "Maintain current login" for the account (this needs the security_admin role), '
+    + 'or connect with OAuth instead.';
 // `as const satisfies` and not `: ErrorCode[]`. The annotation would widen every `code` to
 // `string`, and `ErrorCodeName` — the whole point of the narrowing — would come out as `string`
 // too: a union that accepts everything, compiling happily over a typo. `satisfies` keeps the
@@ -105,11 +108,12 @@ export const ERROR_CODES = [
             + "The message says which: `<path> is not valid JSON`, or `<path> cannot be read (<error code>)` with the operating system's own "
             + "error code, for example `EACCES`. It never quotes what the file held.",
         // ARC-09-C316: two problems, two remedies, and the second line of every command that refuses the store says the one for the case.
-        remedy: "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` writes them; "
+        remedy: "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` and `store restore` write them; "
             + "`store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says "
             + "`cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns "
-            + "it; on Windows ask the owner or an administrator), and a backup is not the fix; a failed read that is not a permission error "
-            + "(`EISDIR`, `ENOENT`) means something else is at that path. No command that adds an instance saves over a store that cannot be read",
+            + "it; on Windows ask the owner or an administrator), and a backup is not the fix. `ENOENT` means that the store, or a folder on the way to it, is a "
+            + "link to a place that is not there now: connect the drive or repair the link. Any other code (`EISDIR`) means something else is at that path. "
+            + "No command that adds an instance saves over a store that cannot be read",
         command: "<cli> store backups",
         showInRule: false,
     },
@@ -165,6 +169,8 @@ export const ERROR_CODES = [
         // ARC-05's own test asserts both the count and the absence of a literal. A second, hard-coded
         // copy here would fail that test and would be wrong the day the key changes.
         remedy: "If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login",
+        basicNote: 'If the same user name and password work in the browser, do not type them again. The instance may block Basic authentication for this account. '
+            + `Ask its administrator to ${BASIC_WAY_OUT}`,
         showInRule: true,
         httpStatus: 401,
     },
@@ -172,6 +178,7 @@ export const ERROR_CODES = [
         code: 'INSUFFICIENT_PRIVILEGES',
         meaning: "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.",
         remedy: "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it",
+        basicNote: `Or the instance blocks Basic authentication for this account: ask its administrator to ${BASIC_WAY_OUT}`,
         showInRule: true,
         httpStatus: 403,
     },
@@ -236,6 +243,13 @@ export const ERROR_CODES = [
         meaning: "The connection timed out with no proxy configured.",
         remedy: "no answer from `<host>` in time. If this network needs a proxy, set `HTTPS_PROXY=http://proxy:port` (and `NO_PROXY` for internal hosts) and run again. An idle PDI may be hibernating — wake it at developer.servicenow.com",
         showInRule: true,
+    },
+    {
+        // ARC-09-C322. Not in the rule file: the message of the client carries this remedy already.
+        code: 'INSTANCE_SENT_WEB_PAGE',
+        meaning: "The instance answered with a web page and not with data. A developer instance that is asleep does this.",
+        remedy: "open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com",
+        showInRule: false,
     },
     {
         code: 'NETWORK_ERROR',

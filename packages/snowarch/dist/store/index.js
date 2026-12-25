@@ -4,12 +4,12 @@
  * Reading and writing the store. The server only ever reads; the wizard (ARC-07) and the
  * doctor's `--fix` (ARC-08) are the writers, through `saveStore` here.
  */
-import { chmodSync, closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync, } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isProductFolder, makePrivateDir, realAclTools } from './acl.js';
 import { parseStore, STORE_VERSION } from './schema.js';
-import { maskPath, shellRemedy } from './paths.js';
+import { errnoName, maskPath, pathToGiveBack, realStorePath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
 export * from './paths.js';
 export * from './schema.js';
@@ -70,18 +70,17 @@ export function checkFileModes(path) {
     }
     return {};
 }
-/**
- * The code of a failed system call (`EACCES`) and nothing else of it. The system's own sentence carries the path, unmasked, and a store's
- * path under a home folder names the account (ARC-09-C307).
- */
-export function errnoName(e) {
-    const code = e?.code;
-    return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : 'unknown error';
-}
+/** STORE_UNREADABLE for a store that is somewhere and could not be read: the path, masked, and the system's code. */
+const cannotRead = (path, errno) => ({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errno})`, reason: 'cannot-read', errno } });
 export function loadStore(path) {
-    if (!existsSync(path)) {
+    // Not found is only a path with nothing at it. A link that points nowhere and a folder that may not be searched are a store that cannot be
+    // seen, and "not found" sent the reader to make a new one (ARC-09-C323; the writers' rule since ARC-09-C307).
+    const at = standsAt(path);
+    if (at.state === 'missing') {
         return { error: { code: 'STORE_NOT_FOUND', message: `store not found: ${maskPath(path)}` } };
     }
+    if (at.state === 'unreachable')
+        return cannotRead(path, at.errno);
     const modes = checkFileModes(path);
     if (modes.error)
         return { error: modes.error };
@@ -94,7 +93,7 @@ export function loadStore(path) {
         text = readFileSync(path, 'utf8');
     }
     catch (e) {
-        return { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})`, reason: 'cannot-read', errno: errnoName(e) } };
+        return cannotRead(path, errnoName(e));
     }
     let raw;
     try {
@@ -118,21 +117,11 @@ export function loadStore(path) {
     return modes.warning ? { store: parsed.store, warning: modes.warning } : parsed;
 }
 export function openStoreForWrite(path) {
-    try {
-        lstatSync(path);
-    }
-    catch (e) {
-        if (e.code === 'ENOENT')
-            return { state: 'new', store: { version: STORE_VERSION, instances: {} } };
-        return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errnoName(e)})`, reason: 'cannot-read', errno: errnoName(e) } };
-    }
+    if (standsAt(path).state === 'missing')
+        return { state: 'new', store: { version: STORE_VERSION, instances: {} } };
     const loaded = loadStore(path);
     if ('store' in loaded)
         return { state: 'loaded', store: loaded.store, ...(loaded.warning ? { warning: loaded.warning } : {}) };
-    // `lstat` found something and the loader, which follows links, did not: a link that points nowhere.
-    if (loaded.error.code === 'STORE_NOT_FOUND') {
-        return { state: 'refused', error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (ENOENT)`, reason: 'cannot-read', errno: 'ENOENT' } };
-    }
     return { state: 'refused', error: loaded.error };
 }
 /**
@@ -199,8 +188,41 @@ const SEVERITY = { untouched: 0, 'not-windows': 0, private: 1, created: 2, locke
 const worst = (a, b) => (SEVERITY[b.state] > SEVERITY[a.state] ? b : a);
 const fromEnsure = (e) => (e.state === 'locked' ? { state: 'locked', was: e.was }
     : e.state === 'failed' ? { state: 'failed', reason: e.reason } : { state: 'private' });
-export function saveStore(path, store, options = {}) {
+/**
+ * Take away a file that may hold the saved passwords, and say whether it is gone (ARC-09-C323). A scanner that looks at a file which was just written
+ * refuses it for a moment on Windows, so it is tried again, for a second in all. By hand: `rmSync` has a `retryDelay`, but Node 24 cuts it to whole
+ * seconds, and 100 ms is no wait at all (measured).
+ */
+export function takeAway(file) {
+    for (let n = 1;; n += 1) {
+        try {
+            rmSync(file, { force: true });
+            return true;
+        }
+        catch {
+            if (n === 5)
+                return false;
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, n * 100);
+    }
+}
+/** What is said of such a file that is still there. */
+export const stillThere = (file) => `A file that may hold the saved passwords could not be removed: delete ${pathToGiveBack(file)}`;
+/** A save that failed and could not take its own new file away: `left` is the sentence that names it, and `code` is that of what failed first. */
+export class StoreFileLeft extends Error {
+    code;
+    left;
+    constructor(cause, file) {
+        super(`the store could not be written (${errnoName(cause)}). ${stillThere(file)}`);
+        this.name = 'StoreFileLeft';
+        this.code = errnoName(cause);
+        this.left = stillThere(file);
+    }
+}
+export function saveStore(at, store, options = {}) {
     const acl = options.acl ?? realAclTools();
+    // A store that is a link stays a link: from here on, the path is the file that it leads to (ARC-09-C323).
+    const path = realStorePath(at);
     const dir = dirname(path);
     const win = acl.platform === 'win32';
     const fileExisted = existsSync(path);
@@ -210,43 +232,44 @@ export function saveStore(path, store, options = {}) {
     if (win && made.created)
         outcome = made.lock && !made.lock.ok ? { state: 'failed', reason: made.lock.reason } : { state: 'created' };
     // A save REPLACES the file with one made in the folder, so it takes the folder's permissions: a file that was private in an open
-    // folder would come out open. Whether it was private is read before the replace, so the replacement can be made private again.
+    // folder would come out open. Whether it was private is read before the replace, so that the new one can be made private.
     const wasPrivate = win && !made.created && fileExisted && options.lock !== 'always'
         ? (() => { const r = acl.read(path); return r.ok && r.exposure.who.length === 0; })() : false;
     const tmp = join(dir, `.instances.json.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
+    // Made private while it is still EMPTY: it is about to hold every password, and the rename keeps the permissions it has (ARC-09-C323). A routine write
+    // into a file that is open leaves it open.
+    const lockNew = () => {
+        if (fileExisted && options.lock === 'always')
+            return fromEnsure(acl.ensurePrivate(tmp, { dir: false }));
+        if (fileExisted && !wasPrivate)
+            return outcome;
+        const l = acl.lock(tmp, { dir: false });
+        return l.ok ? { state: fileExisted ? 'private' : 'created' } : { state: 'failed', reason: l.reason };
+    };
     const fd = openSync(tmp, 'wx', 0o600);
     try {
-        writeSync(fd, `${JSON.stringify(store, null, 2)}\n`);
-        fsyncSync(fd);
-    }
-    finally {
-        closeSync(fd);
-    }
-    try {
+        try {
+            if (win && !made.created)
+                outcome = worst(outcome, lockNew());
+            writeFileSync(fd, `${JSON.stringify(store, null, 2)}\n`); // all of it: one `writeSync` may take a part of the bytes and say so in a number
+            fsyncSync(fd);
+        }
+        finally {
+            closeSync(fd);
+        }
         renameSync(tmp, path);
     }
     catch (e) {
-        rmSync(tmp, { force: true });
+        // It holds every password: whatever failed, a full disk above all, it does not stay behind, or it is named (ARC-09-C323).
+        if (!takeAway(tmp))
+            throw new StoreFileLeft(e, tmp);
         throw e;
     }
     if (!isWindows)
         chmodSync(path, 0o600);
-    if (win && !made.created) {
-        if (!fileExisted) {
-            const l = acl.lock(path, { dir: false });
-            outcome = worst(outcome, l.ok ? { state: 'created' } : { state: 'failed', reason: l.reason });
-        }
-        else if (wasPrivate) {
-            const l = acl.lock(path, { dir: false });
-            outcome = worst(outcome, l.ok ? { state: 'private' } : { state: 'failed', reason: l.reason });
-        }
-        if (options.lock === 'always') {
-            // The file only when it was just locked above; otherwise the file as it came out of the replace, then the folder if it is ours.
-            if (fileExisted)
-                outcome = worst(outcome, fromEnsure(acl.ensurePrivate(path, { dir: false })));
-            if (isProductFolder(dir))
-                outcome = worst(outcome, fromEnsure(acl.ensurePrivate(dir, { dir: true })));
-        }
+    // And the folder when a credential is being stored and the folder is ours.
+    if (win && !made.created && options.lock === 'always' && isProductFolder(dir)) {
+        outcome = worst(outcome, fromEnsure(acl.ensurePrivate(dir, { dir: true })));
     }
     return { acl: outcome };
 }

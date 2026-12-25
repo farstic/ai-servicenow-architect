@@ -8,13 +8,15 @@
  * only one of them is the user's typo, so a first live session that fails with `fetch failed`
  * sends people to the wrong place — usually to their credentials, which are fine.
  */
-export type NetworkErrorCode = 'DNS_FAILURE' | 'TLS_CA_UNTRUSTED' | 'PROXY_UNREACHABLE' | 'CONNECTION_REFUSED' | 'CONNECTION_TIMEOUT' | 'NETWORK_ERROR';
+export type NetworkErrorCode = 'DNS_FAILURE' | 'TLS_CA_UNTRUSTED' | 'PROXY_UNREACHABLE' | 'CONNECTION_REFUSED' | 'CONNECTION_TIMEOUT' | 'INSTANCE_SENT_WEB_PAGE' | 'NETWORK_ERROR';
 export interface NetworkDiagnosis {
     code: NetworkErrorCode;
     /** The underlying system code, e.g. `ENOTFOUND` — kept so a report can be traced back. */
     cause: string | null;
     remedy: string;
 }
+/** The codes above, for an error that has been classified already. */
+export declare const CLASSIFIED: readonly string[];
 /**
  * A proxy URL with its userinfo removed.
  *
@@ -25,6 +27,14 @@ export interface NetworkDiagnosis {
  * identify the user.
  */
 export declare function maskProxyUrl(raw: string | undefined): string;
+/** Walk `cause` to the deepest system code. undici nests the real reason two levels down. */
+/** A request that was aborted — by our own deadline, or by a caller's signal. */
+export declare function isAbort(err: unknown): boolean;
+/**
+ * ARC-09-C332 — whether a failed request surely never left for the instance, so that a change may be sent again. What can also happen on an open connection
+ * (a reset, a timeout) counts only when it happened while connecting, and an error that nobody here knows does not count.
+ */
+export declare function neverLeft(err: unknown): boolean;
 /**
  * Classify a thrown fetch error.
  *

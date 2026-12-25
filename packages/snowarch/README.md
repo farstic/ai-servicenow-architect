@@ -349,7 +349,7 @@ Its output is written to be pasted: masked paths, no clear usernames, no secret 
 
 <!-- generated:error-codes -->
 
-Every code the server can throw (75), with what to do about it.
+Every code the server can throw (76), with what to do about it.
 Generated from `src/errors/codes.ts` via `dist/contract.json`.
 
 | Code | Remedy |
@@ -379,6 +379,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `FLUENT_NOT_INSTALLED` | install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there |
 | `INSTANCE_NOT_LOADED` | read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement |
 | `INSTANCE_REFUSED` | the instance's own rule refused the record — read the message, correct the fields it names and send the write again, as a new write with its own approval; do not change roles |
+| `INSTANCE_SENT_WEB_PAGE` | open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com |
 | `INSTANCE_UNUSABLE` | the message says which field is impossible |
 | `INSUFFICIENT_PRIVILEGES` | The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it |
 | `INTEGRITY_NOT_VERIFIED` | Run <cli> doctor: its Integrity line names the reason. <cli> licence check --refresh fetches a missing manifest; a checkout that cannot be restored is reinstalled from a signed release tag. A running Claude Code session keeps what its server read at start, so restart it afterwards |
@@ -411,7 +412,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `STORE_SCHEMA_INVALID` | the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one (`store restore` with its file name), or move the file aside and add the instances again |
 | `STORE_SCHEMA_NEWER` | upgrade this checkout, rather than editing the store down; a backup can be restored if the newer server wrote one |
 | `STORE_SCHEMA_OUTDATED` | migrate it; a 0600 backup is written first and credential values are never touched |
-| `STORE_UNREADABLE` | if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` writes them; `store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says `cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns it; on Windows ask the owner or an administrator), and a backup is not the fix; a failed read that is not a permission error (`EISDIR`, `ENOENT`) means something else is at that path. No command that adds an instance saves over a store that cannot be read |
+| `STORE_UNREADABLE` | if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` and `store restore` write them; `store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says `cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns it; on Windows ask the owner or an administrator), and a backup is not the fix. `ENOENT` means that the store, or a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link. Any other code (`EISDIR`) means something else is at that path. No command that adds an instance saves over a store that cannot be read |
 | `TLS_CA_UNTRUSTED` | the certificate presented for `<host>` is not trusted by Node (issuer: `<issuer>`) — typically a TLS-intercepting gateway, or an expired certificate. Export the gateway root CA as PEM, point `NODE_EXTRA_CA_CERTS` at it for the shell that runs <cli> and in `.claude/settings.local.json` → `env` so the server gets it too, and restart — Node reads it once, at process start. Never `NODE_TLS_REJECT_UNAUTHORIZED=0`: it disables verification for the whole process, which on an intercepting network means trusting the interceptor and every other certificate with it |
 | `TLS_CERT_INVALID` | check the instance URL and the certificate; this is not a CA-trust problem |
 | `UNKNOWN_GATE` | report it; no user action can help |

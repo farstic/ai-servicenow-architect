@@ -22,6 +22,7 @@ export const probeClientFor = (entry) => new ServiceNowClient({
     // would be tempted to "just add a retry".
     maxRetries: 0,
     requestTimeoutMs: 15_000,
+    limitBody: true,
     ...(entry.auth.method === 'basic'
         ? { basic: { username: entry.auth.username, password: entry.auth.password } }
         : { oauth: { username: entry.auth.username, password: entry.auth.password,

@@ -62,7 +62,9 @@ class InstanceManager {
         this.report.source = resolved.source;
         this.report.path = resolved.path ? maskPath(resolved.path) : null;
         if (resolved.source === 'none') {
-            this.report.notes.push(`store: none (${resolved.candidates.map((c) => `${maskPath(c.path)} missing`).join('; ')})`);
+            this.report.notes.push(
+            // ARC-09-C323 — a place that could not be looked at is not called missing.
+            `store: none (${resolved.candidates.map((c) => `${maskPath(c.path)} ${c.unreachable === undefined ? 'missing' : `cannot be read (${c.unreachable})`}`).join('; ')})`);
             return this.report;
         }
         const result = loadStore(resolved.path);
