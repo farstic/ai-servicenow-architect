@@ -84,6 +84,16 @@ describe('ARC-09-C334 — a new update set is not made the default unless that w
     expect(writes).toHaveLength(on === 'query' ? 1 : 2);
   });
 
+  it('the update got no answer: whether the set is the default is not known, and that is what one reads', async () => {
+    class Silent extends FakeRestClient {
+      override async updateRecord(): Promise<never> { throw Object.assign(new ServiceNowError('no answer in time.', 'CONNECTION_TIMEOUT'), { mayBeDone: true }); }
+    }
+    const { error } = await call('snow_us_update_set_add', { name: 'ENG-1', switch_to: true }, new Silent(SET));
+    expect(error).toMatchObject({ code: 'CONNECTION_TIMEOUT', mayBeDone: true });
+    expect(error!.message).toContain(`Update set "ENG-1" (${NEW}) was created, and whether it became the default is not known: no answer in time.`);
+    expect(error!.message).not.toMatch(/is not the default/);
+  });
+
   it('an instance that does not keep the default is not told as switched', async () => {
     const { result } = await call('snow_us_update_set_add', { name: 'ENG-1', switch_to: true }, new FakeRestClient({ ...SET, updated: { sys_update_set: { sys_id: NEW, is_default: 'false' } } }));
     expect(result.action).toBe('created');
@@ -145,6 +155,31 @@ describe('ARC-09-C334 — a copy does not run beside its original', () => {
       expect(Object.keys(data!).filter((field) => /^sys_(package|name)$/.test(field))).toEqual([]);
       expect(data).toMatchObject({ name: 'Set priority (copy)', sys_scope: more.target_scope ?? SCOPE });
     }
+  });
+
+  it.each(['short_description', 'title'])('a record without a name is named in its %s, and nowhere else', async (field) => {
+    const { name: _name, ...row } = RULE;
+    const { result, writes } = await call('snow_deploy_artifact_clone', args, source({ ...row, [field]: 'Lock fields' }));
+    expect(writes[0].data).toMatchObject({ [field]: 'Set priority (copy)' });
+    expect(writes[0].data).not.toHaveProperty('name');
+    expect(result.new_name).toBe('Set priority (copy)');
+    expect(result.summary).toMatch(new RegExp(`^Copied to "Set priority \\(copy\\)" \\(${field}\\)\\. The copy is inactive\\.`));
+  });
+
+  it('a record without any title is not copied: nothing could tell the two apart', async () => {
+    const { name: _name, ...row } = RULE;
+    const { error, writes } = await call('snow_deploy_artifact_clone', args, source(row));
+    expect(error).toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/shows no name, no short_description and no title.*Nothing was sent\.$/) });
+    expect(writes).toEqual([]);
+  });
+
+  it('the answer names the copy as the instance stored it', async () => {
+    const stores = (name: Record<string, unknown>) => new FakeRestClient({ records: { [`sys_script/${ID}`]: RULE }, created: { sys_script: { sys_id: NEW, active: 'false', ...name } } });
+    const cut = await call('snow_deploy_artifact_clone', args, stores({ name: 'Set priority' }));
+    expect(cut.result).toMatchObject({ new_name: 'Set priority', summary: expect.stringMatching(/^Copied to "Set priority"\. /) });
+    const silent = await call('snow_deploy_artifact_clone', args, stores({}));
+    expect(silent.result.new_name).toBeUndefined();
+    expect(silent.result.summary).toMatch(/^Copied; the answer does not show the name of the copy\. /);
   });
 
   it('a record that is not there is not copied', async () => {

@@ -45,10 +45,12 @@ const NOT_OVER_REST: Array<[string, Record<string, unknown>, RegExp]> = [
   ['snow_va_va_topic_add', { name: 'Reset my VPN' }, /Virtual Agent > Designer/],
   ['snow_ntf_notification_schedule', { notification_id: ID, schedule: '2027-01-15 09:00:00' }, /scheduled job or a flow/],
   ['snow_rpt_scheduled_job_trigger', { sys_id: ID }, /Scheduled Jobs.*Execute Now/],
+  ['snow_flow_flow_trigger', { flow_sys_id: ID, inputs: { incident: OTHER } }, /when its trigger fires.*REST API trigger has an endpoint of its own.*Workflow Studio and select Test.*FlowAPI/],
+  ['snow_flow_flow_test', { flow_sys_id: ID }, /Workflow Studio and select Test.*not production/],
   ['snow_mob_push_notification_send', { user: ID, title: 'Outage', body: 'Call the desk' }, /goes out with a notification.*Create Push Notification/],
 ];
 
-/** Eight have no call on any instance. For a back out the platform has one, which this server does not make, and the tool may not say otherwise. */
+/** The others have no call on any instance. For a back out the platform has one, which this server does not make, and the tool may not say otherwise. */
 const cannot = (name: string): string => (name === 'snow_deploy_deployment_rollback' ? 'This tool does not back out an update set\\. ' : 'Not available over REST: ');
 
 describe('ARC-09-C335 — a tool that cannot do its work over REST refuses, and names the way that works', () => {
@@ -143,6 +145,21 @@ describe('ARC-09-C335 — a completed update set was completed, not published', 
     const kept = new FakeRestClient({ updated: { sys_update_set: { sys_id: ID, name: 'ENG-1', state: 'in progress' } } });
     const { result } = await call(TOOLS[1], { sys_id: ID }, kept);
     expect(result.summary).toMatch(/^Update set "ENG-1" is not complete: the instance shows the state "in progress"\./);
+  });
+});
+
+describe('ARC-09-C335 — a flow whose record reads active was not published by that', () => {
+  const TOOL = 'snow_flow_flow_publish';
+  it.each([['flow', 'sys_hub_flow'], ['subflow', 'sys_hub_subflow']])('a %s: the answer says what the record reads, and what was not checked', async (type, table) => {
+    const { result, writes } = await call(TOOL, { flow_sys_id: ID, type }, new FakeRestClient({ updated: { [table]: { sys_id: ID, active: 'true' } } }));
+    expect(writes).toEqual([{ op: 'update', table, arg: ID, data: { active: 'true' } }]);
+    expect(result).toMatchObject({ action: 'set_active', summary: 'The flow record now reads active: true. Whether that does what Activate in Workflow Studio does was not checked.' });
+    expect(JSON.stringify(result) + describeTool(TOOL).description).not.toMatch(/publish/i);
+  });
+
+  it('an instance that does not keep it is not told as active', async () => {
+    const { result } = await call(TOOL, { flow_sys_id: ID }, new FakeRestClient({ updated: { sys_hub_flow: { sys_id: ID, active: 'false' } } }));
+    expect(result).toMatchObject({ action: 'not_active', summary: expect.stringMatching(/does not read active: true: it reads "false"\. Open the flow in Workflow Studio and select Activate\.$/) });
   });
 });
 
