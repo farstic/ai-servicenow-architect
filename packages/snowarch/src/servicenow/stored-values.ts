@@ -860,7 +860,7 @@ function remember(state: State, operation: 'create' | 'update', table: string, s
 /** `/api/now/table/<table>` or `/api/now/table/<table>/<sys_id>`, with an optional version and query. */
 const TABLE_PATH = /^\/?api\/now(?:\/v\d+)?\/table\/([A-Za-z][A-Za-z0-9_]*)(?:\/([0-9a-f]{32}))?\/?$/i;
 
-function tableTarget(url: unknown): { table: string; sysId?: string } | null {
+export function tableTarget(url: unknown): { table: string; sysId?: string } | null {
   if (typeof url !== 'string') return null;
   const m = TABLE_PATH.exec(url.split('#')[0]!.split('?')[0]!);
   return m ? { table: m[1]!, ...(m[2] ? { sysId: m[2] } : {}) } : null;

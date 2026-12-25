@@ -312,6 +312,9 @@ export function selectPackage(all: ToolDefinition[], packageName: string): ToolD
 const CLOSED_TOOLS: ToolDefinition[] = ALL_TOOLS.map(closeTool);
 const TOOLS_BY_NAME = new Map(CLOSED_TOOLS.map((t) => [t.name, t]));
 
+/** One tool of the whole catalogue, with its schema closed; undefined for a name that no tool has. A playbook checks its steps with it. */
+export const toolByName = (name: string): ToolDefinition | undefined => TOOLS_BY_NAME.get(name);
+
 const CATALOGUE: ToolDefinition[] = selectPackage(CLOSED_TOOLS, process.env.MCP_TOOL_PACKAGE || 'full');
 
 export function collectToolCatalog(): ToolDefinition[] {

@@ -156,11 +156,11 @@ Instance "prod" is tagged prod and capped at read-only.
 Raising it requires: ./snowarch instance set-preset prod <preset> --ack-prod
 ```
 
-Every mutating call is recorded in the audit log, `audit.jsonl`, written beside the store the server reads (the
-§6 order): `.local/audit.jsonl` for a per-checkout store, `~/.config/snowarch/audit.jsonl`
-(`%APPDATA%\snowarch\audit.jsonl` on Windows) for a `--global` one, next to the file `SNOW_STORE` names when that
-is set, and `.local/audit.jsonl` when the instances come from the environment and no store exists.
-`SNOW_AUDIT_FILE=<path>` moves it; `SNOW_AUDIT_FILE=off` disables it — the server then prints
+Every mutating call, and each write that a playbook or a batch makes, is recorded in the audit log, `audit.jsonl`,
+written beside the store the server reads (the §6 order): `.local/audit.jsonl` for a per-checkout store,
+`~/.config/snowarch/audit.jsonl` (`%APPDATA%\snowarch\audit.jsonl` on Windows) for a `--global` one, next to the
+file `SNOW_STORE` names when that is set, and `.local/audit.jsonl` when the instances come from the environment and
+no store exists. `SNOW_AUDIT_FILE=<path>` moves it; `SNOW_AUDIT_FILE=off` disables it — the server then prints
 `[WARN] audit trail disabled` at start-up, and otherwise its start-up line `audit trail: …` names the file.
 
 A call the licence refuses is recorded too, a read or a write alike (ARC-11-C1). Each refused call writes one

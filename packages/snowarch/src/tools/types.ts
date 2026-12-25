@@ -47,7 +47,7 @@ export interface ToolDefinition {
   /**
    * A SECOND gate the tool enforces after `gate` has passed.
    *
-   * Six tools have a module-wide gate plus a case-level one — `now_assist` then `write`, or
+   * Seven tools have a module-wide gate plus a case-level one — `now_assist` then `write`, or
    * `fluent` then `write`. `gate` is the outer one, because that is what refuses first and
    * therefore what a consumer needs in order to predict the refusal; without this field the
    * write requirement would simply be absent from the contract, and §2.1's ask list would

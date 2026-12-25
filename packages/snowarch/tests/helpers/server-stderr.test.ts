@@ -15,7 +15,7 @@ import { serverStderr } from './server-stderr.js';
  * case, and the case read an empty stderr where the product writes STORE_NOT_FOUND at start. A module that logs
  * its end-of-startup line after 2 s stands in for that slow start.
  *
- * The stand-ins behave as the server does at stdin's end: they exit (server.ts:395). A helper that returned while
+ * The stand-ins behave as the server does at stdin's end: they exit (`onclose` in server.ts). A helper that returned while
  * its child still ran failed every Windows cell of run 38286365851, where a directory a live child holds cannot be
  * removed: "EPERM, Permission denied" on node 24, "EBUSY: resource busy or locked, rmdir" on node 22.
  */

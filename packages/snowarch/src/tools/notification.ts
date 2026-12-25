@@ -374,7 +374,7 @@ export async function dispatchNotificationAction(
       );
       return {
         ...result,
-        summary: `Uploaded attachment "${args.file_name}" to ${args.table}:${args.record_sys_id}`,
+        summary: `Uploaded attachment "${result.file_name ?? args.file_name}" to ${args.table}:${args.record_sys_id}`,
       };
     }
     // ── Templates ────────────────────────────────────────────────────────────

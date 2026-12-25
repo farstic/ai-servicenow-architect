@@ -16,7 +16,7 @@ export const STARTED = /\[INFO\] licence: /;
  * is, so a line that never comes fails the caller's assertion, not a hang.
  *
  * IT RETURNS ONLY ONCE THE CHILD HAS EXITED. At the line, or at the cap, it ends the child the way a client ends the
- * server: it closes stdin, and the server exits 0 at its end (server.ts:395). A child still there a cap later is killed.
+ * server: it closes stdin, and the server exits 0 at its end (`onclose` in server.ts). A child still there a cap later is killed.
  * Either way the promise settles on `close`, after the exit and with its pipes shut. On Windows a directory a live
  * child holds cannot be removed, and a helper that returned at the line failed every Windows cell of run
  * 38286365851 with EPERM and EBUSY.
@@ -28,7 +28,7 @@ export function serverStderr(module: string, env: Record<string, string | undefi
       `import(${JSON.stringify(pathToFileURL(module).href)}).catch((e) => { console.error(String(e)); process.exit(1); });`], {
       cwd,
       env: licensedEnv({ ...process.env, ...env, SNOW_LOG_LEVEL: 'info' }),
-      // stdin stays open until the line: at its end the server exits (server.ts:395), and an exit can cut stderr writes
+      // stdin stays open until the line: at its end the server exits (`onclose` in server.ts), and an exit can cut stderr writes
       // still pending on a Windows pipe.
       stdio: ['pipe', 'ignore', 'pipe'],
     });

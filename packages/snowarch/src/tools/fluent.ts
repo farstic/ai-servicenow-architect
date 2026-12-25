@@ -16,6 +16,7 @@ import { promisify } from 'util';
 import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
+import { auditItems } from '../audit/line.js';
 import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
@@ -363,7 +364,7 @@ export async function dispatchFluentAction(
     }
 
     case 'snow_fluent_request_batch': {
-        requireWrite();
+      requireWrite();
       const operations = args.operations;
       if (!operations || !Array.isArray(operations) || operations.length === 0) {
         throw new ServiceNowError('operations array is required', 'INVALID_REQUEST');
@@ -372,13 +373,18 @@ export async function dispatchFluentAction(
         throw new ServiceNowError('Maximum 50 operations per batch', 'INVALID_REQUEST');
       }
 
-      // Check for write operations
-      const hasWrites = operations.some((op: any) => op.method !== 'GET');
-      if (hasWrites) {
+      const started = performance.now();
+      let ended: { results?: unknown; error?: unknown } = {};
+      try {
+        const answer = await client.batchRequest(operations);
+        ended = { results: answer.results };
+        return answer;
+      } catch (error) {
+        ended = { error };
+        throw error;
+      } finally {
+        auditItems(name, operations, Math.round(performance.now() - started), ended);
       }
-
-      const result = await client.batchRequest(operations);
-      return result;
     }
 
     case 'snow_fluent_script_exec': {
