@@ -87,7 +87,7 @@ test('the run ends by its own stop before the runner gives up on the check that 
 });
 
 test('a check may name the time it needs, in whole milliseconds and nothing else', () => {
-  const check = { id: 'E-99', title: 'the case', section: 'engine', severity: 'warn', quick: true, network: false, spawns: false, fixable: false,
+  const check = { id: 'E-99', title: 'the case', section: 'repo', severity: 'warn', quick: true, network: false, spawns: false, fixable: false,
     run: () => ({ status: 'ok', detail: 'fine', data: {} }) };
   assert.doesNotThrow(() => registry.defineCheck(check));
   assert.doesNotThrow(() => registry.defineCheck({ ...check, budgetMs: 30_000 }));
