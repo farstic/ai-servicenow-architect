@@ -7,8 +7,17 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { STATES, choiceByLabel, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
+
+/**
+ * ARC-09-C337: the resolution codes of a problem in Resolved, by label; Canceled and Duplicate go with Closed. No
+ * page prints the values that are stored for them.
+ * `markdown/it-service-management/problem-management/resolve-and-complete-problem.md:30`
+ * `markdown/it-service-management/problem-management/quick-start-tests-pm.md:87`
+ */
+const RESOLUTIONS = ['Fix Applied', 'Risk Accepted'];
 
 export function problemToolManifest(): ToolDefinition[] {
   return [
@@ -59,13 +68,17 @@ export function problemToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_prb_problem_resolve',
-      description: 'Resolve a problem with root cause and resolution notes (requires WRITE_ENABLED=true)',
+      description: 'Resolve a problem with root cause, resolution notes and a resolution code. Its state is then '
+        + 'Resolved, not Closed (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
           sys_id: { type: 'string', description: 'System ID of the problem' },
           root_cause: { type: 'string', description: 'Root cause of the problem' },
           resolution_notes: { type: 'string', description: 'How the problem was resolved' },
+          resolution_code: {
+            type: 'string', enum: RESOLUTIONS, description: 'Default: Fix Applied, as Resolve on the form',
+          },
         },
         required: ['sys_id', 'root_cause', 'resolution_notes'],
       },
@@ -107,13 +120,24 @@ export async function dispatchProblemAction(
       requireWrite();
       if (!args.sys_id || !args.root_cause || !args.resolution_notes)
         throw new ServiceNowError('sys_id, root_cause, and resolution_notes are required', 'INVALID_REQUEST');
+      const asked = args.resolution_code ?? RESOLUTIONS[0];
+      if (!RESOLUTIONS.includes(asked)) {
+        throw new ServiceNowError('resolution_code is "Fix Applied" or "Risk Accepted": a problem that is canceled '
+          + 'or a duplicate is closed, not resolved. Nothing was changed.', 'INVALID_REQUEST');
+      }
+      const state = STATES.problem.Resolved;
+      const code = await choiceByLabel(client, ['problem'], 'resolution_code', asked,
+        `Resolve it with snow_prb_problem_modify: fields.state ${state}, and the right fields.resolution_code.`);
       const result = await client.updateRecord('problem', args.sys_id, {
-        state: '107',
+        state,
+        resolution_code: code.value,
         cause_notes: args.root_cause,
         fix_notes: args.resolution_notes,
         resolved_at: glideDateTime(),   // ARC-09-C184: the instance's format, in UTC — an ISO string was stored as the date alone
       });
-      return { ...result, summary: `Resolved problem ${args.sys_id}` };
+      return (await tellState(client, result, {
+        table: 'problem', sysId: args.sys_id, what: 'problem', value: state, label: 'Resolved',
+      })).answer;
     }
     default:
       return null;

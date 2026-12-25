@@ -16,13 +16,15 @@ import { requireWrite } from '../utils/permissions.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 import { mustShow, numberOf } from '../utils/record-values.js';
+import { STATES, choiceOf, type Choice } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 export function mlToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_ml_change_risk_predict',
-      description: 'Predict the risk level of a change request using historical ML analysis',
+      description: 'The risk of a change request: with change_sys_id its own, else the one that most of the newest 100 '
+        + 'changes of the same type and category have, with the count of each',
       inputSchema: {
         type: 'object',
         properties: {
@@ -212,18 +214,29 @@ export async function dispatchMlAction(
       }
       const resp = await client.queryRecords({
         table: 'change_request',
-        query: `type=${args.type || 'normal'}^category=${args.category || ''}^stateNOT INcancelled`,
+        query: `type=${args.type || 'normal'}${args.category ? `^category=${args.category}` : ''}`
+          + `^stateNOT IN${STATES.change_request.Canceled}`,
+        orderBy: '-sys_created_on',
         limit: 100,
-        fields: 'risk,state',
+        fields: 'risk',
+        displayValue: 'all',
       });
-      const total = resp.count;
-      const highRisk = resp.records.filter((r: any) => r.risk === 'high' || r.risk === '1').length;
+      // ARC-09-C337: a page does not agree with itself on the number of a moderate risk, 2 or 3
+      // (`markdown/api-reference/rest-apis/change-management-api.md:2922-2930`, and the example at :831). So the
+      // labels of the instance are counted, and no share of high risks is made up.
+      const met = new Map<string, Choice & { changes: number }>();
+      for (const { risk } of resp.records) {
+        const has = choiceOf(risk);
+        if (has) met.set(has.value, { ...has, changes: (met.get(has.value)?.changes ?? 0) + 1 });
+      }
+      const risks = [...met.values()].sort((a, b) => b.changes - a.changes);
+      const most = risks.filter((r) => r.changes === risks[0]!.changes);
       return {
         prediction_method: 'historical_analysis',
         rows_read: pageOf(resp),
-        total_similar_changes: total,
-        high_risk_rate: total > 0 ? `${Math.round((highRisk / total) * 100)}%` : 'N/A',
-        predicted_risk: highRisk / total > 0.3 ? 'high' : highRisk / total > 0.1 ? 'moderate' : 'low',
+        total_similar_changes: resp.total ?? null,
+        risks_met: risks,
+        predicted_risk: most.map((r) => r.label).join(' or ') || 'unknown',
       };
     }
 

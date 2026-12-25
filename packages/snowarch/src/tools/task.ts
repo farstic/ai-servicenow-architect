@@ -8,7 +8,25 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { hideName, listAnswer } from '../utils/list-page.js';
+import { choiceByLabel, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
+
+const NO_TOOL = 'No tool completes one. Set its state with snow_tsk_task_modify, fields.state: the numbers stand '
+  + 'in sys_choice, where name is the class and element is state.';
+/**
+ * ARC-09-C337: the classes whose states are not those of a plain task, with what completes a record of such a class,
+ * or of one that extends it.
+ */
+const OWN_STATES: Record<string, string> = {
+  incident: 'Use snow_inc_incident_resolve, then snow_inc_incident_close.',
+  problem: 'Use snow_prb_problem_resolve.',
+  change_request: 'Use snow_chg_change_request_close.',
+  sn_customerservice_case: 'Use snow_csm_csm_case_close.',
+  sn_hr_core_case: 'Use snow_hr_hr_case_close.',
+  incident_task: NO_TOOL,
+  problem_task: NO_TOOL,
+  change_task: NO_TOOL,
+};
 
 export function taskToolManifest(): ToolDefinition[] {
   return [
@@ -54,7 +72,8 @@ export function taskToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_tsk_task_complete',
-      description: 'Mark a task as complete (requires WRITE_ENABLED=true)',
+      description: 'Complete a task: sets its state to Closed Complete. An incident, a problem, a change, a task of '
+        + 'one of them, or a case is refused, with the tool to use (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -93,7 +112,7 @@ export async function dispatchTaskAction(
     case 'snow_tsk_my_tasks_index': {
       // Use the configured username from env vars
       const username = process.env.SERVICENOW_USERNAME || process.env.SERVICENOW_BASIC_USERNAME || '';
-      let query = 'active=true^state!=3';
+      let query = 'active=true';
       if (username) query += `^assigned_to.user_name=${username}`;
       const resp = await client.queryRecords({ table: 'task', query, limit: args.limit || 10, orderBy: '-sys_updated_on' });
       return listAnswer(hideName(resp, username), 'tasks');
@@ -101,10 +120,22 @@ export async function dispatchTaskAction(
     case 'snow_tsk_task_complete': {
       requireWrite();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const data: Record<string, any> = { state: '3' };
+      const { tables, problem } = await classLine(client, 'task', args.sys_id);
+      const own = tables.find((table) => OWN_STATES[table]);
+      if (own) {
+        throw new ServiceNowError(`Task ${args.sys_id} is of the class ${tables[0]}`
+          + `${own === tables[0] ? '' : `, which extends ${own}`}: its states are not those of a plain task. `
+          + `${OWN_STATES[own]} Nothing was changed.`, 'INVALID_REQUEST');
+      }
+      const complete = await choiceByLabel(client, tables, 'state', 'Closed Complete',
+        `${problem ? `What it extends is not known: ${problem}. ` : ''}`
+          + 'Pass the right number with snow_tsk_task_modify, fields.state.');
+      const data: Record<string, any> = { state: complete.value };
       if (args.close_notes) data.close_notes = args.close_notes;
       const result = await client.updateRecord('task', args.sys_id, data);
-      return { ...result, summary: `Completed task ${args.sys_id}` };
+      return (await tellState(client, result, {
+        table: tables[0]!, sysId: args.sys_id, what: 'task', did: 'Completed', ...complete,
+      })).answer;
     }
     default:
       return null;

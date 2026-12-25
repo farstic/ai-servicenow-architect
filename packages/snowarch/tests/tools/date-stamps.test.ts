@@ -21,7 +21,9 @@ const ID = 'a'.repeat(32);
 
 function fakeClient() {
   const updateRecord = vi.fn(async (_table: string, sysId: string, data: Record<string, unknown>) => ({ ...data, sys_id: sysId }));
-  return { client: { updateRecord } as unknown as ServiceNowClient, updateRecord };
+  // ARC-09-C337: the value of the resolution code of a problem is read from the choices of the instance.
+  const queryRecords = async () => ({ count: 1, records: [{ value: 'fixed', label: 'Fix Applied' }] });
+  return { client: { updateRecord, queryRecords } as unknown as ServiceNowClient, updateRecord };
 }
 const sent = (fn: ReturnType<typeof vi.fn>, field: string): unknown => (fn.mock.calls[0][2] as Record<string, unknown>)[field];
 

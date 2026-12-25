@@ -15,6 +15,7 @@ import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
 import { listAnswer } from '../utils/list-page.js';
 import { numberOf, shownOf } from '../utils/record-values.js';
+import { choiceByLabel, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 export function itamToolManifest(): ToolDefinition[] {
@@ -90,7 +91,7 @@ export function itamToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_itam_asset_retire',
-      description: 'Retire an IT asset (mark as disposed/retired). **[Write]**',
+      description: 'Retire an IT asset: sets its state to Retired. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
@@ -155,7 +156,11 @@ export function itamToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           asset_id: { type: 'string', description: 'Asset tag or sys_id' },
-          new_stage: { type: 'string', description: 'Lifecycle stage: in_stock/in_use/in_maintenance/retired/disposed' },
+          new_stage: {
+            type: 'string',
+            description: 'Asset state, by its label on this instance (in_stock, in_use, in_maintenance, retired) '
+              + 'or its number',
+          },
           notes: { type: 'string', description: 'Transition notes' },
         },
         required: ['asset_id', 'new_stage'],
@@ -224,6 +229,10 @@ Promise<{ page: QueryRecordsResponse; rows: LicenceResult[]; said: { note?: stri
     owned: numberOf(of(row, LABELS.owned)), in_use: numberOf(of(row, LABELS.in_use)), available: numberOf(of(row, LABELS.available)) })) };
 }
 
+/** The class of an asset and the tables it extends. No page prints the numbers of their states (ARC-09-C337). */
+const assetTables = async (client: ServiceNowClient, sysId: string): Promise<string[]> =>
+  [...(await classLine(client, 'alm_asset', sysId)).tables, 'alm_asset'];
+
 export async function dispatchItamAction(
   client: ServiceNowClient,
   name: string,
@@ -272,11 +281,18 @@ export async function dispatchItamAction(
     case 'snow_itam_asset_retire': {
       requireWrite();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const payload: Record<string, any> = { install_status: 'retired' };
+      const tables = await assetTables(client, args.sys_id);
+      const retired = await choiceByLabel(client, tables, 'install_status', 'Retired',
+        'Pass the right number with snow_itam_asset_lifecycle_track, new_stage.');
+      const payload: Record<string, any> = { install_status: retired.value };
       if (args.disposal_reason) payload.disposal_reason = args.disposal_reason;
       if (args.disposal_date) payload.disposal_date = args.disposal_date;
       const result = await client.updateRecord('alm_asset', args.sys_id, payload);
-      return { action: 'retired', sys_id: args.sys_id, ...result };
+      const { answer } = await tellState(client, result, {
+        table: tables[0]!, sysId: args.sys_id, field: 'install_status', what: 'asset', did: 'Retired', ...retired,
+      });
+      const action = answer.install_status === retired.value ? 'retired' : 'updated';
+      return { action, sys_id: args.sys_id, ...answer };
     }
 
     case 'snow_itam_software_licenses_index': {
@@ -312,20 +328,24 @@ export async function dispatchItamAction(
       requireWrite();
       if (!args.asset_id || !args.new_stage)
         throw new ServiceNowError('asset_id and new_stage are required', 'INVALID_REQUEST');
-      const stageMap: Record<string, string> = {
-        in_stock: '6', in_use: '1', in_maintenance: '7', retired: '8', disposed: '9',
-      };
       let sysId = args.asset_id;
       if (!/^[0-9a-f]{32}$/i.test(args.asset_id)) {
         const resp = await client.queryRecords({ table: 'alm_asset', query: `asset_tag=${args.asset_id}^ORsys_id=${args.asset_id}`, limit: 1 });
         if (resp.count === 0) throw new ServiceNowError(`Asset not found: ${args.asset_id}`, 'NOT_FOUND');
         sysId = resp.records[0].sys_id;
       }
+      const tables = await assetTables(client, sysId);
+      const stage = await choiceByLabel(client, tables, 'install_status', args.new_stage,
+        'Pass one of these, or its number, as new_stage.');
       const result = await client.updateRecord('alm_asset', sysId, {
-        install_status: stageMap[args.new_stage] || args.new_stage,
-        work_notes: args.notes || '',
+        install_status: stage.value,
+        ...(args.notes ? { work_notes: args.notes } : {}),
       });
-      return { action: 'lifecycle_updated', sys_id: sysId, new_stage: args.new_stage, ...result };
+      const { answer } = await tellState(client, result, {
+        table: tables[0]!, sysId, field: 'install_status', what: 'asset', did: 'Moved', ...stage,
+      });
+      if (answer.install_status !== stage.value) return { action: 'updated', sys_id: sysId, ...answer };
+      return { action: 'lifecycle_updated', sys_id: sysId, new_stage: args.new_stage, ...answer };
     }
 
     case 'snow_itam_license_optimization_read': {

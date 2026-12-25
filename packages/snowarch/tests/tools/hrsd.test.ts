@@ -76,7 +76,8 @@ describe('HRSD tools', () => {
     it('applies state filter', async () => {
       mockClient.queryRecords.mockResolvedValue({ count: 1, records: [{}] });
       await dispatchHrsdAction(mockClient, 'snow_hr_hr_cases_index', { state: 'open' });
-      expect(mockClient.queryRecords).toHaveBeenCalledWith(expect.objectContaining({ query: 'state=open' }));
+      // ARC-09-C337: a state is stored as a number, so the word went to the instance for nothing.
+      expect(mockClient.queryRecords).toHaveBeenCalledWith(expect.objectContaining({ query: 'active=true' }));
     });
   });
 

@@ -69,7 +69,8 @@ describe('the catalogue does not change when a table is discovered', () => {
 
   it('the removed dispatcher is gone from the module', async () => {
     const mod = await import('../../src/tools/discovery.js') as Record<string, unknown>;
-    expect(Object.keys(mod).sort()).toEqual(['discoveryToolManifest', 'dispatchDiscoveryAction']);
+    // ARC-09-C337: `tableChain` is a helper that `states.ts` shares, not a dispatcher.
+    expect(Object.keys(mod).sort()).toEqual(['discoveryToolManifest', 'dispatchDiscoveryAction', 'tableChain']);
   });
 });
 
