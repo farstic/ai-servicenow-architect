@@ -1,7 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
- * A small instance behind the one HTTP seam (`src/servicenow/http.ts`): records in tables, read and counted by an encoded query.
+ * A small instance behind the one HTTP seam (`src/servicenow/http.ts`): records in tables, read and counted by an encoded query, and written.
  *
  * A case holds what stands in the tables and what the tool says about it, and not which requests it sent. The instance does what the pages
  * say: a condition on a column that the table does not have is left out, or empties the answer with the property
@@ -28,6 +28,8 @@ export interface SmallInstance {
   unreadable?: string[];
   /** The sys_id of the account that has signed in, for `javascript:gs.getUserID()` in a query. */
   me?: string;
+  /** What was sent to be stored, in order. A create adds a record to its table and a change goes into the one it names, both as they were sent. */
+  written?: Array<{ table: string; sys_id?: string; body: Record<string, unknown> }>;
 }
 
 export const ref = (to: string, value: string, text = value): Reference => ({ to, value, text });
@@ -92,7 +94,7 @@ function matching(instance: SmallInstance, table: string, query: string): Array<
 
 export function smallInstance(instance: SmallInstance): Record<string, unknown> {
   return {
-    snFetch: async (address: string | URL) => {
+    snFetch: async (address: string | URL, { method = 'GET', body: sent }: { method?: string; body?: string } = {}) => {
       const url = new URL(String(address));
       const [, kind, table = '', sysId] = /^\/api\/now\/(table|stats)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
       const given = (name: string): string => url.searchParams.get(`sysparm_${name}`) ?? '';
@@ -116,7 +118,16 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
 
       const found = matching(instance, table, given('query'));
       let result: unknown;
-      if (sysId !== undefined) {
+      if (method !== 'GET' && !status) {
+        const data = JSON.parse(sent ?? '{}') as Record<string, unknown>;
+        (instance.written ??= []).push({ table, ...(sysId ? { sys_id: sysId } : {}), body: data });
+        const stored = Object.fromEntries(Object.entries(data).map(([name, v]) => [name, typeof v === 'object' ? JSON.stringify(v) : String(v)]));
+        const rows = instance.tables[table]!;
+        let row = rows.find((one) => raw(one.sys_id) === sysId);
+        if (row) Object.assign(row, stored);
+        else if (!sysId) rows.push(row = { sys_id: `${rows.length + 1}`.padStart(32, 'f'), ...stored });
+        if (row) result = show(row);
+      } else if (sysId !== undefined) {
         const one = (instance.tables[table] ?? []).find((row) => raw(row.sys_id) === sysId);
         if (one) result = show(one);
       } else if (kind === 'stats') {

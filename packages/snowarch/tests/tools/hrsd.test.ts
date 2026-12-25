@@ -24,6 +24,7 @@ describe('HRSD tools', () => {
 
     it('creates HR case when write is enabled', async () => {
       mockClient.createRecord.mockResolvedValue({ sys_id: 'abc123', number: 'HRCS0001' });
+      mockClient.queryRecords.mockResolvedValue({ count: 1, records: [{ sys_id: 'f'.repeat(32), name: 'Onboarding' }] });
       const result = await dispatchHrsdAction(mockClient, 'snow_hr_hr_case_add', {
         short_description: 'New employee onboarding',
         hr_service: 'Onboarding',
@@ -32,6 +33,7 @@ describe('HRSD tools', () => {
       expect(result.summary).toContain('HRCS0001');
       expect(mockClient.createRecord).toHaveBeenCalledWith('sn_hr_core_case', expect.objectContaining({
         short_description: 'New employee onboarding',
+        hr_service: 'f'.repeat(32),
       }));
     });
   });

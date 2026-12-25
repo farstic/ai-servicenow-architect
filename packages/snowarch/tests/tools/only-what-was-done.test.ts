@@ -195,26 +195,37 @@ describe('ARC-09-C335 — a state that was read is no validation', () => {
   });
 });
 
+/** The names in the cases below are looked up (ARC-09-C338): each table has the one record that is called so. */
+const NAMED: Record<string, string> = { cmn_department: 'd'.repeat(32), cmn_location: 'e'.repeat(32), sn_hr_core_service: 'f'.repeat(32) };
+class Named extends FakeRestClient {
+  override async queryRecords(p: { table: string; query?: string }) {
+    const name = /^name=([^^]*)/.exec(p.query ?? '')?.[1];
+    const records = name && NAMED[p.table] ? [{ sys_id: NAMED[p.table]!, name }] : [];
+    return { count: records.length, records };
+  }
+}
+
 describe('ARC-09-C335 — an HR case is one case', () => {
   const CASES: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
     ['snow_hr_onboarding_case_add', { employee_sys_id: ID, start_date: '2027-02-01', department: 'IT', location: 'Sofia', job_title: 'Analyst', manager: OTHER }, {
-      short_description: 'Employee Onboarding - 2027-02-01', hr_service: 'Onboarding', subject_person: ID, department: 'IT', location: 'Sofia',
+      short_description: 'Employee Onboarding - 2027-02-01', hr_service: NAMED.sn_hr_core_service, subject_person: ID, department: NAMED.cmn_department, location: NAMED.cmn_location,
       description: `Job title: Analyst\nManager: ${OTHER}` }],
     ['snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31', reason: 'termination', manager: OTHER }, {
-      short_description: 'Employee Offboarding - 2027-01-31', hr_service: 'Offboarding', subject_person: ID,
+      short_description: 'Employee Offboarding - 2027-01-31', subject_person: ID,
       work_notes: `Reason: termination\nManager: ${OTHER}` }],
   ];
 
   it.each(CASES)('%s: the manager is not the assignee, and nothing goes to a column that the instance may not have', async (tool, args, data) => {
-    const { result, writes } = await call(tool, args, new FakeRestClient({ created: { sn_hr_core_case: { sys_id: NEW, number: 'HRC0001' } } }));
+    const { result, writes } = await call(tool, args, new Named({ created: { sn_hr_core_case: { sys_id: NEW, number: 'HRC0001' } } }));
     expect(writes).toEqual([{ op: 'create', table: 'sn_hr_core_case', data }]);
     expect(result.summary).toMatch(/^Created one HR case, HRC0001\. No tasks were created and nobody was assigned by this tool\./);
     expect(describeTool(tool).description).toMatch(/one HR case.*No tasks/i);
   });
 
   it('without title, reason and manager there is no description and no note', async () => {
-    const { result, writes } = await call('snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31' });
-    expect(Object.keys(writes[0].data!).sort()).toEqual(['hr_service', 'short_description', 'subject_person']);
+    const { result, writes } = await call('snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31' }, new Named());
+    expect(Object.keys(writes[0].data!).sort()).toEqual(['short_description', 'subject_person']);
+    expect(result.summary).toMatch(/No HR service was set: pass hr_service/);
     expect(result.summary).not.toMatch(/work notes/);
   });
 
@@ -223,11 +234,11 @@ describe('ARC-09-C335 — an HR case is one case', () => {
     const tool = describeTool('snow_hr_offboarding_case_add');
     expect(tool.description).toMatch(/The employee is the subject person of the case and may see it, with its title "Employee Offboarding - <last day>"; reason and manager go into the work notes/);
     for (const name of ['reason', 'manager']) expect((tool.inputSchema.properties as Record<string, { description: string }>)[name]!.description).toMatch(/for the work notes of the case/);
-    const { result, writes } = await call('snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31', reason: 'termination' });
+    const { result, writes } = await call('snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31', reason: 'termination' }, new Named());
     const { work_notes: notes, ...seen } = writes[0].data!;
     expect(notes).toBe('Reason: termination');
     expect(JSON.stringify(seen)).not.toMatch(/termination/);
-    expect(result.summary).toMatch(/The employee is the subject person of the case and may see it, with its title\. Reason and manager stand in the work notes, which the subject person does not see\.$/);
+    expect(result.summary).toMatch(/The employee is the subject person of the case and may see it, with its title\. Reason and manager stand in the work notes, which the subject person does not see\./);
   });
 });
 
