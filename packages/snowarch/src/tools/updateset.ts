@@ -20,7 +20,7 @@ import { requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 import { cliSpelling } from '../cli/tty.js';
-import { listAnswer, pageOf } from '../utils/list-page.js';
+import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
 
 /**
  * The changes of a set, with the one that was written last on the first page: the preview is how a caller sees that a write was captured
@@ -453,6 +453,7 @@ export async function dispatchUpdateSetAction(
           'name is required; pass the update set name the engagement uses, e.g. "ENG-123 story 4"',
           'INVALID_REQUEST');
       }
+      if (String(args.name).includes('^')) throw new ServiceNowError('The name of an update set has no ^ here: it separates the conditions of a query. Nothing was sent.', 'INVALID_REQUEST');
       const ensureUser = client.getAuthUsername();
       if (!ensureUser) {
         throw new ServiceNowError(
@@ -468,6 +469,7 @@ export async function dispatchUpdateSetAction(
         limit: 1,
         fields: 'sys_id,name',
       });
+      if (resp.rows_left_out) throw nothingCame(resp, '');
       if (resp.count > 0) {
         return {
           action: 'existing_found',

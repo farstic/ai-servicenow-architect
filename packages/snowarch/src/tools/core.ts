@@ -27,7 +27,8 @@ import { currentCapabilities, reloadInstances, serverStatus } from './status.js'
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
-import { CI, RELATIONSHIP_TYPE, withSysIds } from './references.js';
+import { oneByName } from './one-record.js';
+import { CI, GROUP, RELATIONSHIP_TYPE, USER, withSysIds } from './references.js';
 
 /**
  * ARC-09-C205 — `display_value` on the two read tools, and the one presentation instruction the model gets.
@@ -573,11 +574,11 @@ export async function dispatchCoreAction(
 
     case 'snow_core_user_read':
       if (!args.user_identifier) throw new ServiceNowError('user_identifier is required', 'INVALID_REQUEST');
-      return await client.getUser(args.user_identifier);
+      return await oneByName(client, args.user_identifier, USER);
 
     case 'snow_core_group_read':
       if (!args.group_identifier) throw new ServiceNowError('group_identifier is required', 'INVALID_REQUEST');
-      return await client.getGroup(args.group_identifier);
+      return await oneByName(client, args.group_identifier, GROUP);
 
     case 'snow_core_cmdb_ci_query':
       return await client.searchCmdbCi((args as SearchCmdbCiParams).query, (args as SearchCmdbCiParams).limit);

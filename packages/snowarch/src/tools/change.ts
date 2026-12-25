@@ -7,7 +7,9 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
+import { textOf } from '../utils/record-values.js';
+import { SYS_ID, oneByNumber } from './one-record.js';
 import { plain } from './atf-author.js';
 import { CI, GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, choiceOf, shown, stateWords, tellState } from './states.js';
@@ -215,12 +217,7 @@ export async function dispatchChangeAction(
     }
     case 'snow_chg_change_request_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('change_request', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'change_request', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Change request not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      return await oneByNumber(client, 'change_request', 'change request', args.number_or_sysid);
     }
     case 'snow_chg_change_request_modify': {
       requireWrite();
@@ -277,11 +274,7 @@ export async function dispatchChangeAction(
       if (!args.change_id || !args.date)
         throw new ServiceNowError('change_id and date are required', 'INVALID_REQUEST');
       let sysId = args.change_id;
-      if (!/^[0-9a-f]{32}$/i.test(args.change_id)) {
-        const resp = await client.queryRecords({ table: 'change_request', query: `number=${args.change_id}^ORsys_id=${args.change_id}`, limit: 1 });
-        if (resp.count === 0) throw nothingCame(resp, `Change request not found: ${args.change_id}`);
-        sysId = resp.records[0].sys_id;
-      }
+      if (!SYS_ID.test(args.change_id)) sysId = textOf((await oneByNumber(client, 'change_request', 'change request', args.change_id, 'Nothing was written.')).sys_id);
       const planned = [args.duration_minutes && `${args.duration_minutes} minutes`, args.attendees && `with ${args.attendees}`].filter(Boolean).join(', ');
       const result = await client.updateRecord('change_request', sysId, {
         cab_date: args.date,

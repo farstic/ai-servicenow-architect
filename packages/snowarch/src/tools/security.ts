@@ -6,7 +6,7 @@
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+import { SYS_ID, oneByNumber } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
@@ -121,11 +121,11 @@ export function securityToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_sec_vulnerability_read',
-      description: 'Get details of a specific vulnerability entry including CVSS score and affected CIs',
+      description: 'Get a vulnerable item (one vulnerability on one CI, VIT number) or an entry of the vulnerability library. `table` says which of the two it is',
       inputSchema: {
         type: 'object',
         properties: {
-          number_or_sysid: { type: 'string', description: 'Vulnerability number (VIT...) or sys_id' },
+          number_or_sysid: { type: 'string', description: 'Number of the vulnerable item (VIT...), or the sys_id of an item or of a library entry' },
         },
         required: ['number_or_sysid'],
       },
@@ -134,18 +134,17 @@ export function securityToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_sec_vulnerability_modify',
-      description: 'Update a vulnerability entry (state, risk acceptance notes, remediation date) (requires WRITE_ENABLED=true)',
+      description: 'Update a vulnerable item (sn_vul_vulnerable_item), or an entry of the library (sn_vul_entry), which all items of that vulnerability refer to: the answer says which (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id: { type: 'string', description: 'System ID of the vulnerability entry' },
+          sys_id: { type: 'string', description: 'System ID of the vulnerable item, or of the library entry' },
           fields: { type: 'object', description: 'Fields to update (state, risk_acceptance_notes, remediation_date, etc.)' },
         },
         required: ['sys_id', 'fields'],
       },
       gate: 'write',
       mutates: true,
-      table: 'sn_vul_entry',
     },
     {
       name: 'snow_sec_grc_risks_index',
@@ -336,6 +335,19 @@ export function securityToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** One vulnerability on one CI, and the entry of the library that the items refer to (`markdown/security-management/vulnerability-response/installed-with-vr.md:1960, 1644`). */
+const [ITEMS, LIBRARY] = ['sn_vul_vulnerable_item', 'sn_vul_entry'] as const;
+
+/** The item or the library entry with this sys_id (ARC-09-C339): a change meant for one finding went to the entry that all of them share. */
+async function vulnerability(client: ServiceNowClient, sysId: string): Promise<{ table: string; [column: string]: unknown }> {
+  try {
+    return { table: ITEMS, ...await client.getRecord(ITEMS, sysId) };
+  } catch (e) {
+    if (!(e instanceof ServiceNowError) || e.code !== 'NOT_FOUND') throw e;
+    return { table: LIBRARY, ...await client.getRecord(LIBRARY, sysId) };
+  }
+}
+
 export async function dispatchSecurityAction(
   client: ServiceNowClient,
   name: string,
@@ -351,12 +363,7 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_security_incident_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('sn_si_incident', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sn_si_incident', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Security incident not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      return await oneByNumber(client, 'sn_si_incident', 'security incident', args.number_or_sysid);
     }
     case 'snow_sec_security_incident_modify': {
       requireWrite();
@@ -385,18 +392,17 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_vulnerability_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('sn_vul_entry', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sn_vul_entry', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Vulnerability not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      if (SYS_ID.test(String(args.number_or_sysid).trim())) return await vulnerability(client, args.number_or_sysid);
+      const table = /^VIT/i.test(String(args.number_or_sysid).trim()) ? ITEMS : LIBRARY;
+      return { table, ...await oneByNumber(client, table, table === ITEMS ? 'vulnerable item' : 'library entry', args.number_or_sysid) };
     }
     case 'snow_sec_vulnerability_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sn_vul_entry', args.sys_id, args.fields);
-      return { ...result, summary: `Updated vulnerability ${args.sys_id}` };
+      const { table } = await vulnerability(client, args.sys_id);
+      const result = await client.updateRecord(table, args.sys_id, args.fields);
+      return { ...result, summary: table === ITEMS ? `Updated the vulnerable item ${textOf(result.number) || args.sys_id}`
+        : `Updated ${args.sys_id} in the library of vulnerabilities: every vulnerable item that refers to it is affected, and none of them was changed itself` };
     }
     case 'snow_sec_grc_risks_index': {
       const parts: string[] = [];
@@ -406,12 +412,7 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_grc_risk_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('sn_risk_risk', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sn_risk_risk', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `GRC risk not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      return await oneByNumber(client, 'sn_risk_risk', 'risk', args.number_or_sysid);
     }
     case 'snow_sec_grc_controls_index': {
       const parts: string[] = [];

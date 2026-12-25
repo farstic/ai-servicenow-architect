@@ -8,7 +8,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
-import { SYS_ID, candidates, oneByName } from './one-record.js';
+import { SYS_ID, candidates, oneByName, oneByNumber } from './one-record.js';
 import { DEPARTMENT, GROUP, HR_SERVICE, LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -303,12 +303,7 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_case_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('sn_hr_core_case', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `HR case not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      return await oneByNumber(client, 'sn_hr_core_case', 'HR case', args.number_or_sysid);
     }
     case 'snow_hr_hr_case_modify': {
       requireWrite();

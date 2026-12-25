@@ -13,7 +13,7 @@ import type {
 import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
-import { describePage, listAnswer, nothingCame } from '../utils/list-page.js';
+import { describePage, listAnswer } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
 import { namesIn, nearest, refusal, type WrongName } from './filter-names.js';
@@ -842,35 +842,6 @@ export class ServiceNowClient {
         'QUERY_FAILED'
       );
     }
-  }
-
-  /** The one record that a user or a group is found by. */
-  private async findOne(table: string, query: string, notFound: string): Promise<ServiceNowRecord> {
-    const page = await this.queryRecords({ table, query, limit: 1 });
-    if (page.records.length === 0) throw nothingCame(page, notFound);
-    return page.records[0]!;
-  }
-
-  /**
-   * Get user details by email or username
-   */
-  async getUser(userIdentifier: string): Promise<ServiceNowRecord> {
-    // Try user_name, email, or sys_id
-    if (/^[0-9a-f]{32}$/i.test(userIdentifier)) {
-      return await this.getRecord('sys_user', userIdentifier);
-    }
-    logger.info(`Looking up user: ${userIdentifier}`);
-    return this.findOne('sys_user', `user_name=${userIdentifier}^ORemail=${userIdentifier}`, `User not found: ${userIdentifier}`);
-  }
-
-  /**
-   * Get group details by name or sys_id
-   */
-  async getGroup(groupIdentifier: string): Promise<ServiceNowRecord> {
-    // Check if it's a sys_id (32 hex chars) or name
-    const isSysId = /^[0-9a-f]{32}$/i.test(groupIdentifier);
-    logger.info(`Looking up group: ${groupIdentifier}`);
-    return this.findOne('sys_user_group', `${isSysId ? 'sys_id' : 'name'}=${groupIdentifier}`, `Group not found: ${groupIdentifier}`);
   }
 
   /**

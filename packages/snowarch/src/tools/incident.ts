@@ -7,7 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+import { oneByNumber } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
 import { GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, tellState } from './states.js';
@@ -150,12 +150,7 @@ export async function dispatchIncidentAction(
     }
     case 'snow_inc_incident_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('incident', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'incident', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Incident not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      return await oneByNumber(client, 'incident', 'incident', args.number_or_sysid);
     }
     case 'snow_inc_incident_modify': {
       requireWrite();

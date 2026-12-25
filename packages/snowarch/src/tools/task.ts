@@ -7,7 +7,8 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { hideName, listAnswer, nothingCame } from '../utils/list-page.js';
+import { listAnswer } from '../utils/list-page.js';
+import { oneByNumber } from './one-record.js';
 import { choiceByLabel, classLine, ownTable, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
@@ -60,7 +61,7 @@ export function taskToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_tsk_my_tasks_index',
-      description: 'List tasks assigned to the currently configured user',
+      description: 'List the active tasks that are assigned to the account that this server signs in as',
       inputSchema: {
         type: 'object',
         properties: {
@@ -98,12 +99,7 @@ export async function dispatchTaskAction(
   switch (name) {
     case 'snow_tsk_task_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('task', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'task', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Task not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      return await oneByNumber(client, 'task', 'task', args.number_or_sysid);
     }
     case 'snow_tsk_task_modify': {
       requireWrite();
@@ -112,12 +108,10 @@ export async function dispatchTaskAction(
       return { ...result, summary: `Updated task ${args.sys_id}` };
     }
     case 'snow_tsk_my_tasks_index': {
-      // Use the configured username from env vars
-      const username = process.env.SERVICENOW_USERNAME || process.env.SERVICENOW_BASIC_USERNAME || '';
-      let query = 'active=true';
-      if (username) query += `^assigned_to.user_name=${username}`;
-      const resp = await client.queryRecords({ table: 'task', query, limit: args.limit || 10, orderBy: '-sys_updated_on' });
-      return listAnswer(hideName(resp, username), 'tasks');
+      // ARC-09-C339: the instance puts in the account that has signed in (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). The name came
+      // from the environment, which an instance of the store does not set, and without it "my tasks" were everybody's.
+      const resp = await client.queryRecords({ table: 'task', query: 'active=true^assigned_to=javascript:gs.getUserID()', limit: args.limit || 10, orderBy: '-sys_updated_on' });
+      return listAnswer(resp, 'tasks');
     }
     case 'snow_tsk_task_complete': {
       requireWrite();

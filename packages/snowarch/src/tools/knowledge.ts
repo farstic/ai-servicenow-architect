@@ -54,6 +54,44 @@ async function publishedArticle(client: ServiceNowClient, number: string): Promi
   };
 }
 
+/** What an open version is not: `knowledge-article-states.md`, in the folder above. Draft, Review and Scheduled for publish are left. */
+const CLOSED = ['published', 'pending_retirement', 'retired', 'outdated'];
+
+/** `2.01 (draft, <sys_id>)`. */
+const named = (article: ServiceNowRecord): string => `${article.version ? `${shownOf(article.version)} ` : ''}(${textOf(article.workflow_state) || 'state not shown'}, ${textOf(article.sys_id)})`;
+
+/**
+ * ARC-09-C339 — writes the state of the ONE version that is in the state it comes from. All versions of an article have its number, so the first row for a number was
+ * any of them: an outdated one was retired, and the published one stayed.
+ */
+async function toState(client: ServiceNowClient, asked: unknown, from: 'draft' | 'published', to: 'published' | 'retired'): Promise<Record<string, unknown>> {
+  const refused = (why: string): ServiceNowError => new ServiceNowError(`${why} Nothing was written.`, 'INVALID_REQUEST');
+  const given = String(asked).trim();
+  if (given.includes('^')) throw refused(`"${given}" is no number of an article.`);
+  const fields = 'sys_id,number,version,workflow_state';
+  const one = SYS_ID.test(given) ? await client.getRecord('kb_knowledge', given, fields, 'all') : undefined;
+  const number = one ? textOf(one.number) : given;
+  const page = number ? await client.queryRecords({ table: 'kb_knowledge', query: `number=${number}`, displayValue: 'all', orderBy: '-sys_updated_on', limit: 100, fields }) : undefined;
+  const versions = (page?.records ?? [one!]).filter((article) => textOf(article.number).toLowerCase() === number.toLowerCase());
+  if (page && versions.length === 0) throw nothingCame(page, `There is no article "${number}" that this account can see. Nothing was written.`);
+  const list = versions.slice(0, 10).map(named).join('; ');
+  if (page?.rows_left_out) {
+    throw new ServiceNowError(`${number} has ${page.total} versions and this account is shown ${page.count}: ${list}. Which one is ${from} is not certain. Nothing was written.`, 'INSUFFICIENT_PRIVILEGES');
+  }
+  const right = (one ? [one] : versions).filter((article) => textOf(article.workflow_state) === from);
+  if (one && right.length === 0) throw refused(`Version ${named(one)} of ${number} is not ${from}. The article has: ${list}.`);
+  if (right.length !== 1) throw refused(`${number} has ${right.length || 'no'} version(s) in the state ${from}: ${list}.${right.length > 1 ? ' Pass the sys_id of the one you mean.' : ''}`);
+  if (to === 'retired') {
+    // "You can only retire an article, which has no checked out version" (`retire-versioned-article.md`): the form does not even show the button.
+    const open = versions.filter((article) => !CLOSED.includes(textOf(article.workflow_state)));
+    if (open.length > 0) throw refused(`${number} has an open version: ${open.map(named).join('; ')}. An article is retired when no version is checked out: publish that one or delete it, then retire.`);
+  }
+  const result = await client.updateRecord('kb_knowledge', textOf(right[0]!.sys_id), { workflow_state: to });
+  const kept = textOf(result.workflow_state);
+  return { ...result, summary: kept && kept !== to ? `The instance took the change and kept the state ${kept}: ${number}, version ${named(right[0]!)}, is not ${to}.`
+    : `${to === 'retired' ? 'Retired' : 'Published'} ${number}, version ${named(right[0]!).replace(`(${from}, `, '(')}. The ${to === 'retired' ? 'retirement' : 'approval'} workflow of the knowledge base was not started.` };
+}
+
 export function knowledgeToolManifest(): ToolDefinition[] {
   return [
     {
@@ -131,11 +169,11 @@ export function knowledgeToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_kb_knowledge_article_publish',
-      description: 'Publish a draft knowledge article (requires WRITE_ENABLED=true)',
+      description: 'Publish the draft of a knowledge article, by its number or the sys_id of that version. The state is written directly: the approval workflow of the knowledge base is not started (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id: { type: 'string', description: 'System ID of the article to publish' },
+          sys_id: { type: 'string', description: 'The sys_id of the draft, or the article number (KB...) when it has one draft' },
         },
         required: ['sys_id'],
       },
@@ -145,7 +183,7 @@ export function knowledgeToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_kb_knowledge_article_retire',
-      description: '[Write] Retire a knowledge article (mark as outdated)',
+      description: '[Write] Retire the published version of a knowledge article. Refused while a version is open (a draft, or one in review), as on the form. The state is written directly: the retirement workflow of the knowledge base is not started',
       inputSchema: {
         type: 'object',
         properties: {
@@ -204,20 +242,12 @@ export async function dispatchKnowledgeAction(
     case 'snow_kb_knowledge_article_publish': {
       requireWrite();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('kb_knowledge', args.sys_id, { workflow_state: 'published' });
-      return { ...result, summary: `Published knowledge article ${args.sys_id}` };
+      return await toState(client, args.sys_id, 'draft', 'published');
     }
     case 'snow_kb_knowledge_article_retire': {
       requireWrite();
       if (!args.article_id) throw new ServiceNowError('article_id is required', 'INVALID_REQUEST');
-      let sysId = args.article_id;
-      if (!/^[0-9a-f]{32}$/i.test(args.article_id)) {
-        const resp = await client.queryRecords({ table: 'kb_knowledge', query: `number=${args.article_id}^ORsys_id=${args.article_id}`, limit: 1 });
-        if (resp.count === 0) throw nothingCame(resp, `Article not found: ${args.article_id}`);
-        sysId = resp.records[0].sys_id;
-      }
-      const result = await client.updateRecord('kb_knowledge', sysId, { workflow_state: 'retired' });
-      return { ...result, summary: `Retired knowledge article ${args.article_id}` };
+      return await toState(client, args.article_id, 'published', 'retired');
     }
     default:
       return null;

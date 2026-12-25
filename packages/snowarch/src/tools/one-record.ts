@@ -31,6 +31,25 @@ export interface Named {
 /** The most candidates that a refusal lists. */
 const LISTED = 10;
 
+/**
+ * ARC-09-C339 — the record with this number, or with this sys_id. A class gives a number once, so the first row is the one, if it carries it: an instance
+ * leaves out a condition that it cannot read (`markdown/api-reference/rest-apis/c_TableAPI.md:347`), and then the first row is any record of the table.
+ */
+export async function oneByNumber(client: ServiceNowClient, table: string, what: string, asked: unknown, end = 'Nothing was opened.'): Promise<ServiceNowRecord> {
+  const number = String(asked).trim();
+  if (SYS_ID.test(number)) return await client.getRecord(table, number);
+  if (number.includes('^')) throw new ServiceNowError(`"${number}" is no number of a ${what}: ^ separates conditions. ${end}`, 'INVALID_REQUEST');
+  const page = await client.queryRecords({ table, query: `number=${number}`, limit: 1 });
+  const [record] = page.records;
+  if (!record) throw nothingCame(page, `There is no ${what} ${number} that this account can see. ${end}`);
+  const has = textOf(record.number);
+  if (has.toLowerCase() !== number.toLowerCase()) {
+    throw new ServiceNowError(`Asked for the ${what} ${number}, the instance answered with ${has ? `${has}, another one` : 'a record that shows no number'}, so it did not look for `
+      + `the number in "${table}". ${end}`, 'INVALID_REQUEST');
+  }
+  return record;
+}
+
 /** `<sys_id> (Default, Global, In progress)`, one after the other, as the instance shows them. */
 export async function candidates(client: ServiceNowClient, table: string, query: string, columns: string[]): Promise<{ count: number; list: string }> {
   const { records, total } = await client.queryRecords({ table, query, fields: ['sys_id', ...columns].join(','), displayValue: 'all', limit: LISTED });

@@ -7,7 +7,8 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { hideName, listAnswer } from '../utils/list-page.js';
+import { listAnswer } from '../utils/list-page.js';
+import { shownOf, textOf } from '../utils/record-values.js';
 import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
@@ -148,7 +149,7 @@ export function catalogToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cat_my_approvals_read',
-      description: 'List approvals pending for the currently configured user',
+      description: 'List the approvals that wait for the account that this server signs in as',
       inputSchema: {
         type: 'object',
         properties: {
@@ -176,7 +177,7 @@ export function catalogToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cat_request_approve',
-      description: 'Approve a pending approval request (requires WRITE_ENABLED=true)',
+      description: 'Approve an approval request that waits for the account that this server signs in as. One that waits for somebody else, or no longer waits, is refused (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -191,7 +192,7 @@ export function catalogToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cat_request_reject',
-      description: 'Reject a pending approval request (requires WRITE_ENABLED=true)',
+      description: 'Reject an approval request that waits for the account that this server signs in as. One that waits for somebody else, or no longer waits, is refused (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -275,6 +276,28 @@ export function catalogToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** The account that has signed in, put in by the instance (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). */
+const ME = 'javascript:gs.getUserID()';
+const APPROVALS = 'sysapproval_approver';
+
+/**
+ * ARC-09-C339 — approves or rejects what waits for this account. An administrator of approvals can write everybody's (`markdown/platform-administration/
+ * user-administration/base-system-roles.md:67`), so the instance does not stop an approval in another person's name.
+ */
+async function decide(client: ServiceNowClient, sysId: string, state: 'approved' | 'rejected', comments?: string): Promise<Record<string, unknown>> {
+  const approval = await client.getRecord(APPROVALS, sysId, 'sys_id,state,approver,sysapproval', 'all');
+  const [approver, what] = [shownOf(approval.approver), shownOf(approval.sysapproval) || sysId];
+  if (textOf(approval.state) !== 'requested') {
+    throw new ServiceNowError(`The approval of ${what} by ${approver || '(not shown)'} does not wait for an answer: its state is ${shownOf(approval.state) || '(not shown)'}. Nothing was written.`, 'INVALID_REQUEST');
+  }
+  if (await client.countRecords(APPROVALS, `sys_id=${sysId}^approver=${ME}`) !== 1) {
+    throw new ServiceNowError(`The approval of ${what} waits for ${approver || 'somebody that is not shown'}, not for the account that this server signs in as. Nothing was written.`, 'INVALID_REQUEST');
+  }
+  const result = await client.updateRecord(APPROVALS, sysId, { state, ...(comments ? { comments } : {}) });
+  const kept = textOf(result.state);
+  return { ...result, summary: kept && kept !== state ? `The instance took the answer and kept the state ${kept}: ${what} is not ${state}.` : `${state === 'approved' ? 'Approved' : 'Rejected'}: ${what}, for ${approver}.` };
+}
+
 export async function dispatchCatalogAction(
   client: ServiceNowClient,
   name: string,
@@ -354,12 +377,9 @@ export async function dispatchCatalogAction(
       };
     }
     case 'snow_cat_my_approvals_read': {
-      const username = process.env.SERVICENOW_USERNAME || process.env.SERVICENOW_BASIC_USERNAME || '';
-      const state = args.state || 'requested';
-      let query = `state=${state}`;
-      if (username) query += `^approver.user_name=${username}`;
+      const query = `state=${args.state || 'requested'}^approver=${ME}`;
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query, limit: 20, fields: 'sys_id,state,approver,sysapproval,comments,sys_updated_on' });
-      return listAnswer(hideName(resp, username), 'approvals');
+      return listAnswer(resp, 'approvals');
     }
     case 'snow_cat_approvals_index': {
       const query = inEveryPart(args.query, args.state ? `state=${args.state}` : '');
@@ -369,16 +389,12 @@ export async function dispatchCatalogAction(
     case 'snow_cat_request_approve': {
       requireWrite();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const data: Record<string, string> = { state: 'approved' };
-      if (args.comments) data.comments = args.comments;
-      const result = await client.updateRecord('sysapproval_approver', args.sys_id, data);
-      return { ...result, summary: `Approved request ${args.sys_id}` };
+      return await decide(client, args.sys_id, 'approved', args.comments);
     }
     case 'snow_cat_request_reject': {
       requireWrite();
       if (!args.sys_id || !args.comments) throw new ServiceNowError('sys_id and comments are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sysapproval_approver', args.sys_id, { state: 'rejected', comments: args.comments });
-      return { ...result, summary: `Rejected request ${args.sys_id}` };
+      return await decide(client, args.sys_id, 'rejected', args.comments);
     }
     case 'snow_cat_sla_details_read': {
       if (!args.task_sys_id) throw new ServiceNowError('task_sys_id is required', 'INVALID_REQUEST');

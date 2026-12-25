@@ -96,13 +96,3 @@ Own & Omit<QueryRecordsResponse, 'records'> & Record<string, unknown> {
   const { records, ...page } = resp;
   return { ...own, ...page, [key]: records } as Own & Omit<QueryRecordsResponse, 'records'> & Record<string, unknown>;
 }
-
-/**
- * The same page without the account's name, for the two lists that put it into the query themselves (my tasks, my approvals): an answer
- * is also a log line, so no tool puts the name of its own sign-in into one (`getAuthUsername`).
- */
-export function hideName(resp: QueryRecordsResponse, name: string): QueryRecordsResponse {
-  const { read_from } = resp;
-  if (!name || !read_from?.query) return resp;
-  return { ...resp, read_from: { ...read_from, query: read_from.query.replace(`user_name=${name}`, 'user_name=<user>') } };
-}
