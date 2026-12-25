@@ -193,7 +193,8 @@ interface LicenceResult { license: string; metric: string; owned: number | null;
  * (`markdown/it-asset-management/software-asset-management/license-metric-results-fields.md`), so the names are taken from a record of the
  * instance: a column is the one that is named with the words of its label. A figure that did not come is null, never 0 (ARC-09-C349).
  */
-async function licenceResults(client: ServiceNowClient, software?: string): Promise<{ page: QueryRecordsResponse; rows: LicenceResult[] }> {
+async function licenceResults(client: ServiceNowClient, software?: string):
+Promise<{ page: QueryRecordsResponse; rows: LicenceResult[]; said: { note?: string } }> {
   let page: QueryRecordsResponse;
   try { page = await client.queryRecords({ table: RESULTS, limit: 1 }); } catch (error) {
     if (!(error instanceof ServiceNowError) || error.code !== 'INVALID_REQUEST') throw error;
@@ -201,7 +202,10 @@ async function licenceResults(client: ServiceNowClient, software?: string): Prom
       + '(com.snc.samp) fills; without it no licence can be judged. snow_itam_software_licenses_index lists the entitlements.', error.code, error.details);
   }
   const [record] = page.records;
-  if (!record) return { page, rows: [] };
+  if (!record) {
+    return { page, rows: [], said: { note: 'No result: the reconciliation of Software Asset Management has not run, or this account may not read what it left. '
+      + 'That says nothing about the licences.' } };
+  }
 
   const words = (name: string): string => name.toLowerCase().split(/[ _]+/).sort().join(' ');
   const column = (label: string): string | undefined => Object.keys(record).find((name) => words(name) === words(label));
@@ -215,7 +219,7 @@ async function licenceResults(client: ServiceNowClient, software?: string): Prom
   page = await client.queryRecords({ table: RESULTS, fields: names.join(','), displayValue: 'all', limit: 100,
     query: software && license ? `${license}LIKE${software}` : undefined });
   const of = (row: Record<string, unknown>, label: string): unknown => row[column(label) ?? ''];
-  return { page, rows: page.records.map((row) => ({
+  return { page, said: {}, rows: page.records.map((row) => ({
     license: shownOf(of(row, LABELS.license)), metric: shownOf(of(row, LABELS.metric)),
     owned: numberOf(of(row, LABELS.owned)), in_use: numberOf(of(row, LABELS.in_use)), available: numberOf(of(row, LABELS.available)) })) };
 }
@@ -288,9 +292,9 @@ export async function dispatchItamAction(
     }
 
     case 'snow_itam_license_compliance_read': {
-      const { page, rows } = await licenceResults(client, args.software_name);
+      const { page, rows, said } = await licenceResults(client, args.software_name);
       return listAnswer({ ...page, records: rows.map((row) => ({ ...row,
-        compliance: row.owned === null || row.in_use === null ? 'unknown' : row.in_use > row.owned ? 'under-licensed' : 'compliant' })) }, 'compliance_report');
+        compliance: row.owned === null || row.in_use === null ? 'unknown' : row.in_use > row.owned ? 'under-licensed' : 'compliant' })) }, 'compliance_report', said);
     }
 
     case 'snow_itam_asset_contracts_index': {
@@ -327,7 +331,7 @@ export async function dispatchItamAction(
 
     case 'snow_itam_license_optimization_read': {
       const threshold = args.threshold_pct || 80;
-      const { page, rows } = await licenceResults(client, args.software_name);
+      const { page, rows, said } = await licenceResults(client, args.software_name);
       const recommendations = rows.map((row) => {
         const { owned, in_use } = row;
         const usage_pct = owned && in_use !== null ? Math.round((in_use / owned) * 100) : null;
@@ -338,6 +342,7 @@ export async function dispatchItamAction(
       });
       const those = (word: string): number => recommendations.filter(({ recommendation }) => recommendation.startsWith(word)).length;
       return listAnswer({ ...page, records: recommendations }, 'recommendations', {
+        ...said,
         threshold_pct: threshold,
         under_licensed_count: those('under-licensed'),
         below_threshold_count: those('below'),

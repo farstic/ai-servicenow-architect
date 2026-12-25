@@ -270,6 +270,11 @@ describe('ARC-09-C349 — licences', () => {
     await expect(tool(name)).rejects.toMatchObject({ message: expect.stringMatching(/samp_license_metric_result.*Software Asset Management Professional/s) });
   });
 
+  it.each(['snow_itam_license_compliance_read', 'snow_itam_license_optimization_read'])('%s: an empty table is a reconciliation that left nothing, and says nothing about the licences', async (name) => {
+    instance.tables.samp_license_metric_result = [];
+    expect(await tool(name)).toMatchObject({ count: 0, note: expect.stringMatching(/reconciliation.*has not run/) });
+  });
+
   it('columns that do not answer to the labels are named, and no row is judged', async () => {
     instance.tables.samp_license_metric_result = [{ sys_id: id('a'), software_model_result: 'Visio', owned: '3' }];
     await expect(tool('snow_itam_license_compliance_read')).rejects.toThrow(/"Rights owned", "Rights used"/);
