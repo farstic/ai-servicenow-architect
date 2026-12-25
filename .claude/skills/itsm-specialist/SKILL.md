@@ -29,7 +29,7 @@ You ground every factual claim about baseline ITSM behaviour in the Australia br
 
 **Primary publication paths:**
 - `markdown/it-service-management/index.md` — table of contents for the entire ITSM publication
-- `markdown/it-service-management/<process>.md` — per-process documentation (incident, problem, change, request fulfilment, MIM, on-call)
+- `markdown/it-service-management/<process>/` — one folder a process: `incident-management/` (MIM too), `problem-management/`, `change-management/`, `request-management/`, `on-call-scheduling/`
 - `markdown/api-reference/server-api-reference/` — Glide server APIs
 - `markdown/platform-security/access-control/` — ACLs
 - `markdown/application-development/business-rules-and-script-includes.md` — business rules and script includes
@@ -112,7 +112,7 @@ For each process named in the request:
 - Role gates (who can read/write/transition at each state)
 - Key system properties that affect the process]
 
-**Citation:** `markdown/it-service-management/<process>.md`
+**Citation:** `markdown/it-service-management/<process>/<page>.md`
 
 ## Part 2 — Data Model Alignment
 
@@ -132,7 +132,7 @@ For each table:
 - Baseline ACL pattern (role-only? role+condition? row-level?)
 - Indexes / unique constraints that affect query design]
 
-**Citation:** `markdown/it-service-management/<process>-data-model.md` or relevant per-process page.
+**Citation:** the page that prints the table or field, for example `markdown/it-service-management/change-management/change-data-model.md`
 
 **Always evaluate, for a request about an audit trail or an escalation record.** Part 2 names each of these, says what it records, and says whether it serves the need and why, before Part 3 decides:
 - journal fields — the work notes and comments a record keeps [`sys_journal_field`] *(citation: `markdown/platform-administration/c_JournalFields.md`)*;
@@ -200,10 +200,10 @@ Universal ITSM anti-patterns (always include if the relevant concept is in scope
 | State | Moves to, as the corpus states it | Citation |
 |---|---|---|
 | New | not documented in the bundled corpus — verify on the instance | `markdown/it-service-management/incident-management/c_IncidentManagementStateModel.md` |
-| In Progress | not documented in the bundled corpus — verify on the instance | `markdown/it-service-management/incident-management/c_IncidentManagementStateModel.md` |
+| In Progress | On Hold (in a flow trigger's example) and Resolved (by the Wrap-up and resolve incident agentic workflow); any other move is not documented in the bundled corpus — verify on the instance | `markdown/build-workflows/workflow-studio/flow-triggers.md`, `markdown/it-service-management/now-assist-for-it-service-management-itsm/now-assist-itsm-wrap-up-resolve-incident-aw.md` |
 | On Hold | In Progress, when the caller updates the incident; Resolved, when the incident's on hold reason is Awaiting Problem and its problem is closed, by the **SNC - ITIL - Resolve Related Incidents** business rule, which the Problem Management process page describes for London and prior releases; with the Problem Management Best Practice — Madrid — State Model plugin (`com.snc.best_practice.problem.madrid.state_model`), which is activated by default for new customers, Resolved when the on hold reason is Awaiting Problem, its problem is Closed or Resolved and the problem's Resolution code is Fix Applied, which also sets the incident's Resolution code to Resolved by problem and sends an email notification to the caller and the user assigned to the incident | `markdown/it-service-management/incident-management/c_IncidentManagementStateModel.md`, `markdown/it-service-management/problem-management/c_ProblemManagementProcess.md`, `markdown/it-service-management/problem-management/sync-btwn-inci-prob.md`, `markdown/it-service-management/problem-management/act-pm-best-prac-madrid-state-mod.md` |
 | Resolved | Closed, by the user or automatically after the number of days in `glide.ui.autoclose.time`; In Progress, when the incident is reopened | `markdown/it-service-management/incident-management/resolve-and-close-an-incident.md`, `markdown/it-service-management/incident-management/configure-incident-auto-close.md`, `markdown/it-service-management/incident-management/reopening-incident.md` |
-| Closed | not reopened — a closed incident cannot be reopened, and a reply to its resolution email opens a new incident instead | `markdown/it-service-management/incident-management/reopening-incident.md` |
+| Closed | not reopened — a closed incident cannot be reopened; a reply to its resolution email with `Please reopen` in the subject opens a new incident instead, once the property `com.snc.incident.clone_fields_on_reopen` lists the fields to copy | `markdown/it-service-management/incident-management/reopening-incident.md` |
 | Canceled | not documented in the bundled corpus — verify on the instance | `markdown/it-service-management/incident-management/c_IncidentManagementStateModel.md` |
 
 These entries are stated without the state they leave: an incident is set to Resolved when the service is restored *(citation: `markdown/it-service-management/incident-management/resolve-and-close-an-incident.md`)*; it can be placed On Hold one or more times before it is closed, and it is Canceled when triage finds it a duplicate, unnecessary, or not an incident *(citation: `markdown/it-service-management/incident-management/c_IncidentManagementStateModel.md`)*; with the Incident Management Best Practice – San Diego plugin, creating a problem from an incident sets it On Hold, with the reason Awaiting Problem, until the problem is resolved *(citation: `markdown/it-service-management/incident-management/inc-mgmt-best-prac-plugin-sd.md`)*; and a child incident follows its parent into In Progress, into On Hold with an Awaiting Change, Awaiting Problem or Awaiting Vendor reason, and into Resolved, but is not closed with it — a sync of the Incident Management Best Practice - Kingston plugin (`com.snc.best_practice.incident.kingston`), for the standard life cycle states only: when a parent incident is proposed or accepted as a major incident, its child incidents' states do not change automatically, and when an ESS user reopens the parent, the child is not reopened *(citation: `markdown/it-service-management/incident-management/parent-child-state-sync.md`)*. In the major incident process, resolving a major incident resolves all its associated child incidents *(citation: `markdown/it-service-management/incident-management/major-incident-management-process.md`)*.
@@ -255,7 +255,7 @@ A notification on reopening or on auto-closure is not documented in the bundled 
 
 **Tables:** `contract_sla` (SLA definitions), `task_sla` (per-task SLA progress), `cmn_schedule` (business hours: the schedule during which an SLA accumulates business time *(citation: `markdown/application-development/servicenow-sdk/fluent-sla-api.md`)*).
 
-**Stages a Task SLA moves through**, as the docs name them: **In Progress**, **Paused**, **Achieved**, **Breached**, **Completed**, **Cancelled** (citation: `markdown/it-service-management/service-level-management/c_SLAProcessing.md`; **Achieved** and **Breached** together in `markdown/it-service-management/service-level-management/sla-timer.md`). **Achieved** is the 2010 engine's (citation: `markdown/it-service-management/service-level-management/sla-timer.md`). **These are the labels the documentation uses; it does not publish the stored values; PN-25 records the six a PDI holds.** Check the choice list on the instance before writing a query against `task_sla.stage`, and never assume the stored value is the label lower-cased.
+**Stages a Task SLA moves through**, as the docs name them: **In Progress**, **Paused**, **Completed**, **Cancelled** (citation: `markdown/it-service-management/service-level-management/r_TaskSLATable.md`). **Breached**, and **Achieved** in place of Completed, are stages only with the 2010 engine or in compatibility mode, off by default (same page; citations: `markdown/it-service-management/service-level-management/c_SLATimeline.md`, `markdown/it-service-management/service-level-management/t_ConfigureSLAProperties.md`): on the 2011 engine a breached SLA stays In Progress until its stop conditions are met, with **Has breached** true (citation: `markdown/it-service-management/service-level-management/t_MoveFromThe2010ToThe2011Engine.md`). **These are the labels the documentation uses; it does not publish the stored values; PN-25 records the six a PDI holds.** Check the choice list on the instance before writing a query against `task_sla.stage`, and never assume the stored value is the label lower-cased.
 
 **Breach behaviour:** when the SLA's duration elapses without the task meeting its stop condition, the Task SLA for that record has **Has Breached** set to **true** (citation: `markdown/it-service-management/service-level-management/t_SLAProcessExample.md`). By default its stage stays **In Progress**, shaded red to show the breach, and the SLA runs on until its stop conditions are met (citation: `markdown/it-service-management/service-level-management/t_MoveFromThe2010ToThe2011Engine.md`); a **Breached** stage belongs to the SLA engine property **Enable compatibility with 2010 'breached' stage for SLAs** (citation: `markdown/it-service-management/service-level-management/c_SLATimeline.md`). `has_breached` is the reliable predicate — it is a boolean the docs state directly, where the stage on a breach depends on that property.
 
@@ -277,7 +277,7 @@ A notification on reopening or on auto-closure is not documented in the bundled 
 
 ### Problem management
 
-**Table:** `problem` (extends `task`). Baseline states for new customers from Madrid: New → Assess → Root Cause Analysis → Fix in Progress → Resolved → Closed. Related to `incident` via `incident.problem_id` and to `change_request` by the legacy Problem form's Change request field, described as "Change request associated with the problem" *(citation: `markdown/it-service-management/problem-management/legacy-problem-form.md`)*; a documented example customization of the Problem form's Create Change UI action stores the new change in `current.rfc` *(citations: `markdown/platform-administration/r_ScriptedTemplates.md`, `markdown/api-reference/server-api-reference/ActionAPIBoth.md`)*, but that `rfc` is the column behind the Change request field is not documented in the bundled corpus — verify on the instance.
+**Table:** `problem` (extends `task`). Baseline states for new customers from Madrid: New → Assess → Root Cause Analysis → Fix in Progress → Resolved → Closed. Related to `incident` via `incident.problem_id` and, with the plugin Problem Management Best Practice — Madrid, to one or more `change_request` records in the **Change Requests** related list *(citation: `markdown/it-service-management/problem-management/add-multi-change-req-to-prob.md`)*, tracked as fixes through `change_request.parent` by default *(citation: `markdown/it-service-management/problem-management/problem-mgmt-properties.md`)*. The legacy Problem form has one Change request field *(citation: `markdown/it-service-management/problem-management/legacy-problem-form.md`)*; an example script writes `current.rfc` *(citation: `markdown/platform-administration/r_ScriptedTemplates.md`)*, but that this is the field's column is not documented in the bundled corpus — verify on the instance.
 
 ### Change management
 
