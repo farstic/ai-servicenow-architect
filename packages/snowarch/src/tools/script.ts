@@ -535,7 +535,7 @@ Promise<{ names: string[]; said: { tables: string[]; not_read?: string } }> {
   }
   const chain = await tableChain(client, table);
   let { problem } = chain;
-  if (chain.tables.length === 1 && !problem) {
+  if (chain.tables.length === 1 && (!problem || chain.unlisted)) {
     // The chain ends here for a table without a parent, for a parent that is not shown, and for a name that is no table.
     const { records: [row], total } = await client.queryRecords({
       table: 'sys_db_object', query: `name=${inQuery(table)}`, fields: 'name,super_class', limit: 1 });

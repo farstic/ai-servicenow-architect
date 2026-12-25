@@ -11,13 +11,14 @@
 
 export interface ColumnSchema {
   element: string;
-  internal_type: string;
+  /** null: the dictionary did not say it. */
+  internal_type: string | null;
   label: string;
   /** The dictionary's limit, or null when it states none (blank, 0, not a number): unknown, never 255. */
   max_length: number | null;
-  mandatory: boolean;
+  mandatory: boolean | null;
   reference?: string;
-  read_only: boolean;
+  read_only: boolean | null;
   default_value?: string;
 }
 
@@ -27,8 +28,6 @@ export interface CachedSchema {
   columns: ColumnSchema[];
   cachedAt: number;
   ttlMs: number;
-  /** The names that one record showed: the dictionary said nothing, so their types are not known, nor whether the instance filters by them. */
-  fromRecord?: boolean;
 }
 
 const DEFAULT_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -52,14 +51,13 @@ class SchemaCache {
   }
 
   /** Store schema for a table of an instance. */
-  set(instance: string, table: string, columns: ColumnSchema[], ttlMs = DEFAULT_TTL_MS, fromRecord = false): void {
+  set(instance: string, table: string, columns: ColumnSchema[], ttlMs = DEFAULT_TTL_MS): void {
     this.cache.set(keyOf(instance, table), {
       instance,
       table,
       columns,
       cachedAt: Date.now(),
       ttlMs,
-      fromRecord,
     });
   }
 

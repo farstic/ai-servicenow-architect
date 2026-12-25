@@ -27,6 +27,7 @@ import { requireCmdbWrite, requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
 import { currentCapabilities, reloadInstances, serverStatus } from './status.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
+import { tableColumns } from './discovery.js';
 import { pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -106,7 +107,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_table_schema_read',
-      description: 'Get the structure and field information for a ServiceNow table',
+      description: 'Read the columns of a table (element, type, label, max_length, mandatory, reference, read_only), the inherited ones too: the same answer as snow_disco_table_discover',
       inputSchema: {
         type: 'object',
         properties: {
@@ -544,7 +545,7 @@ export async function dispatchCoreAction(
     }
     case 'snow_core_table_schema_read':
       if (!args.table) throw new ServiceNowError('Table name is required', 'INVALID_REQUEST');
-      return await client.getTableSchema(args.table);
+      return await tableColumns(client, args.table);
 
     case 'snow_core_record_read': {
       const p = args as GetRecordParams;

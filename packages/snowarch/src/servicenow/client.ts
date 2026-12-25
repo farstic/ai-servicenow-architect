@@ -271,7 +271,7 @@ const isWhole = (both: number, all: number): boolean => both >= all * 0.9;
 function columnOf(table: string, name: string): ColumnSchema | undefined {
   const [first, ...rest] = name.split('.');
   const schema = schemaCache.get(currentInstanceOrNull()?.label ?? '', table);
-  const column = schema?.fromRecord ? undefined : schema?.columns.find(({ element }) => element === first);
+  const column = schema?.columns.find(({ element }) => element === first);
   return !column || rest.length === 0 ? column : columnOf(textOf(column.reference), rest.join('.'));
 }
 
@@ -771,16 +771,6 @@ export class ServiceNowClient {
         'QUERY_FAILED'
       );
     }
-  }
-
-  /**
-   * Get table schema/structure: the names that one record of the table carries, a reference by its value.
-   */
-  async getTableSchema(tableName: string): Promise<any> {
-    logger.info(`Getting schema for table: ${tableName}`);
-    const { records: [sample = {}] } = await this.queryRecords({ table: tableName, limit: 1 });
-    const plain = (value: unknown): unknown => (value !== null && typeof value === 'object' && 'value' in value ? value.value : value);
-    return { table: tableName, columns: Object.entries(sample).map(([element, value]) => ({ element, value_sample: plain(value) })) };
   }
 
   /**
