@@ -5,7 +5,7 @@
  * All tools require NOW_ASSIST_ENABLED=true (Tier AI).
  * Write tools additionally require WRITE_ENABLED=true (Tier 1).
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -115,12 +115,9 @@ export async function dispatchNowAssistSkillsAction(
     case 'snow_nas_now_assist_skills_index': {
       const parts: string[] = [];
       if (args.active !== undefined) parts.push(`active=${args.active}`);
-      if (args.query) parts.push(args.query);
-      const query = parts.length > 0 ? parts.join('^') : undefined;
-
       const resp = await client.queryRecords({
         table: 'sn_now_assist_skill',
-        query,
+        query: inEveryPart(args.query, parts),
         asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,name,description,active,model,sys_updated_on',

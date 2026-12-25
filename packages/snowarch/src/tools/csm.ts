@@ -4,7 +4,7 @@
  * Customer Service Management (CSM) tools — cases, consumers, accounts, and contacts.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
@@ -212,8 +212,7 @@ export async function dispatchCsmAction(
       if (args.contact) parts.push(`contact.name=${args.contact}`);
       if (args.state) parts.push(`state=${args.state}`);
       if (args.priority) parts.push(`priority=${args.priority}`);
-      if (args.query) parts.push(args.query);
-      const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: parts.join('^') || '', asked: args.query, limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
       return resp;
     }
     case 'snow_csm_csm_case_close': {

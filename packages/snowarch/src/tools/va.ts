@@ -12,7 +12,7 @@
  * ServiceNow tables: sys_cs_topic, sys_cs_conversation, sys_cs_topic_block
  * API: /api/sn_cs/topic, /api/sn_cs/bot/integration
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -159,12 +159,12 @@ export async function dispatchVaAction(
     }
 
     case 'snow_va_va_topics_full_index': {
-      let query = args.active !== false ? 'active=true' : '';
-      if (args.category) query = query ? `${query}^category.title=${args.category}` : `category.title=${args.category}`;
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
+      const own: string[] = [];
+      if (args.active !== false) own.push('active=true');
+      if (args.category) own.push(`category.title=${args.category}`);
       const resp = await client.queryRecords({
         table: 'sys_cs_topic',
-        query: query || undefined,
+        query: inEveryPart(args.query, own),
         asked: args.query,
         limit: args.limit || 50,
         fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on',

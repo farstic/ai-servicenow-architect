@@ -151,16 +151,25 @@ const withoutOrder = (query = ''): string =>
   (query.match(/(?:\^\^|[^^])+/g) ?? []).filter((term) => !/^(?:ORDERBY|GROUPBY)/.test(term)).join('^');
 
 /**
- * A tool's own condition in every part of a caller's query. `^NQ` begins a new query, so a condition at one end holds for the first part, or for the
- * last, only; `^^` is a caret in a value. In front, it stands before `^EQ` and before the sort (ARC-09-C349).
+ * A tool's own conditions in every part of a caller's query. `^NQ` begins a new query, so a condition at one end holds for the first part, or for the
+ * last, only; `^^` is a caret in a value. In front, they stand before `^EQ` and before the sort (ARC-09-C349). `^OR` belongs to the condition before
+ * it: a part that begins with it would make the last of them one of two alternatives, so it is refused. `ORDERBY` begins with the same two letters
+ * and is a sort. Without a condition of its own the query goes out as it is (ARC-09-C352).
  */
-export function inEveryPart(query: string | undefined, own: string): string {
+export function inEveryPart(query: string | undefined, own: string | string[]): string | undefined {
+  const conditions = [own].flat().join('^');
+  if (!conditions) return query || undefined;
   const parts = [''];
-  for (const piece of (query ?? '').split(/(\^\^|\^NQ)/)) {
+  for (const piece of (query ?? '').replace(/^\^(?!\^)/, '').split(/(\^\^|\^NQ)/)) {
     if (piece === '^NQ') parts.push('');
     else parts[parts.length - 1] += piece;
   }
-  return parts.map((part) => (part ? `${own}^${part}` : own)).join('^NQ');
+  const or = parts.find((part) => /^OR(?!DERBY)/.test(part));
+  if (or) {
+    throw new ServiceNowError(`"${or.slice(0, 80)}" begins with OR, which belongs to the condition before it, and there is none: what this tool filters by `
+      + 'itself holds for every part of a query. For a filter without it use snow_core_records_query.', 'INVALID_REQUEST');
+  }
+  return parts.map((part) => (part ? `${conditions}^${part}` : conditions)).join('^NQ');
 }
 
 /** Validate and sanitize ServiceNow encoded query strings */

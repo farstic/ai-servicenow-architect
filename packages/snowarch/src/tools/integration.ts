@@ -5,7 +5,7 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  * Inspired by snow-flow's "Automation/Integration" category.
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
@@ -414,10 +414,9 @@ export async function dispatchIntegrationAction(
     case 'snow_intg_import_sets_index': {
       const parts: string[] = [];
       if (args.state) parts.push(`state=${args.state}`);
-      if (args.query) parts.push(args.query);
       return await client.queryRecords({
         table: 'sys_import_set',
-        query: parts.join('^') || undefined,
+        query: inEveryPart(args.query, parts),
         asked: args.query,
         limit: args.limit ?? 25,
         fields: 'sys_id,label,state,table_name,import_count,error_count,sys_created_on',

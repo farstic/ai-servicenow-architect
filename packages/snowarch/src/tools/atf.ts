@@ -6,7 +6,7 @@
  * (ARC-09-C94, `atf-cicd.ts`).
  * Latest release added: Failure Insight (get_atf_failure_insight) showing metadata diffs.
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireAtf, requireWrite } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
@@ -208,9 +208,8 @@ export async function dispatchAtfAction(
 ): Promise<any> {
   switch (name) {
     case 'snow_atf_atf_suites_index': {
-      let query = args.active !== false ? 'active=true' : '';
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
-      const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query: query || undefined, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,active,description,sys_updated_on' });
+      const query = inEveryPart(args.query, args.active !== false ? 'active=true' : '');
+      const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,active,description,sys_updated_on' });
       return listAnswer(resp, 'suites');
     }
     case 'snow_atf_atf_suite_read': {

@@ -9,7 +9,7 @@
  *
  * ServiceNow table: sys_properties, sys_audit_sys_properties
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
@@ -244,13 +244,12 @@ export async function dispatchSysPropertiesAction(
     }
 
     case 'snow_cfg_system_properties_index': {
-      let query = '';
-      if (args.category) query = `category=${args.category}`;
-      if (args.type) query = query ? `${query}^type=${args.type}` : `type=${args.type}`;
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
+      const own: string[] = [];
+      if (args.category) own.push(`category=${args.category}`);
+      if (args.type) own.push(`type=${args.type}`);
       const resp = await client.queryRecords({
         table: 'sys_properties',
-        query: query || undefined,
+        query: inEveryPart(args.query, own),
         asked: args.query,
         limit: args.limit || 50,
         fields: 'sys_id,name,value,description,type,category,sys_updated_on',
@@ -321,12 +320,9 @@ export async function dispatchSysPropertiesAction(
     }
 
     case 'snow_cfg_properties_export': {
-      let query = '';
-      if (args.category) query = `category=${args.category}`;
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
       const resp = await client.queryRecords({
         table: 'sys_properties',
-        query: query || undefined,
+        query: inEveryPart(args.query, args.category ? `category=${args.category}` : ''),
         asked: args.query,
         limit: 500,
         fields: 'name,value,type,description,category',

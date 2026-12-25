@@ -5,7 +5,7 @@
  * All tools are Tier 0 (read-only) unless noted.
  * ServiceNow API: GET /api/now/reporting, /api/now/stats/{table}, /api/now/pa/widget/{sys_id}
  */
-import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
+import { aggregateAsked, inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
@@ -394,9 +394,8 @@ export async function dispatchReportingAction(
       return listAnswer(resp, 'entries');
     }
     case 'snow_rpt_scheduled_jobs_index': {
-      let query = args.active !== false ? 'active=true' : '';
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
-      const resp = await client.queryRecords({ table: 'sysauto', query: query || undefined, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
+      const query = inEveryPart(args.query, args.active !== false ? 'active=true' : '');
+      const resp = await client.queryRecords({ table: 'sysauto', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
       return listAnswer(resp, 'jobs');
     }
     case 'snow_rpt_scheduled_job_read': {

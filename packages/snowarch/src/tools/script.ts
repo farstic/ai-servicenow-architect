@@ -6,7 +6,7 @@
  * Note: ServiceNow supports Promises, async/await, optional chaining.
  * GlideEncrypter is deprecated in recent releases.
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -611,10 +611,8 @@ export async function dispatchScriptAction(
       return { ...result, summary: `Updated business rule ${args.sys_id}` };
     }
     case 'snow_scr_script_includes_index': {
-      let query = '';
-      if (args.active !== undefined) query = `active=${args.active}`;
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
-      const resp = await client.queryRecords({ table: 'sys_script_include', query: query || undefined, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,api_name,active,access,sys_updated_on' });
+      const query = inEveryPart(args.query, args.active !== undefined ? `active=${args.active}` : '');
+      const resp = await client.queryRecords({ table: 'sys_script_include', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,api_name,active,access,sys_updated_on' });
       return listAnswer(resp, 'script_includes');
     }
     case 'snow_scr_script_include_read': {

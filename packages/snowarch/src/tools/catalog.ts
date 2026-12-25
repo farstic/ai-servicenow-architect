@@ -4,7 +4,7 @@
  * Service Catalog and Approval tools.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { hideName, listAnswer } from '../utils/list-page.js';
@@ -359,9 +359,8 @@ export async function dispatchCatalogAction(
       return listAnswer(hideName(resp, username), 'approvals');
     }
     case 'snow_cat_approvals_index': {
-      let query = args.query || '';
-      if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
-      const resp = await client.queryRecords({ table: 'sysapproval_approver', query: query || undefined, asked: args.query, limit: args.limit || 10 });
+      const query = inEveryPart(args.query, args.state ? `state=${args.state}` : '');
+      const resp = await client.queryRecords({ table: 'sysapproval_approver', query, asked: args.query, limit: args.limit || 10 });
       return listAnswer(resp, 'approvals');
     }
     case 'snow_cat_request_approve': {
@@ -385,8 +384,7 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_active_slas_index': {
       // ARC-09-C229: the two stages an active SLA is in, breached or not; the stored values are PN-25's.
-      let query = 'stageINin_progress,paused';
-      if (args.query) query = `${args.query}^${query}`;
+      const query = inEveryPart(args.query, 'stageINin_progress,paused');
       const resp = await client.queryRecords({ table: 'task_sla', query, asked: args.query, limit: args.limit || 10 });
       return listAnswer(resp, 'slas');
     }

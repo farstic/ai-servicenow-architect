@@ -9,7 +9,7 @@
  *
  * ServiceNow tables: alm_asset, alm_hardware, alm_license, ast_contract
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
@@ -231,15 +231,14 @@ export async function dispatchItamAction(
 ): Promise<any> {
   switch (name) {
     case 'snow_itam_assets_index': {
-      let query = '';
-      if (args.state) query = `install_status=${args.state}`;
-      if (args.assigned_to) query = query ? `${query}^assigned_to=${args.assigned_to}` : `assigned_to=${args.assigned_to}`;
-      if (args.location) query = query ? `${query}^locationLIKE${args.location}` : `locationLIKE${args.location}`;
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
+      const own: string[] = [];
+      if (args.state) own.push(`install_status=${args.state}`);
+      if (args.assigned_to) own.push(`assigned_to=${args.assigned_to}`);
+      if (args.location) own.push(`locationLIKE${args.location}`);
       const table = args.asset_class || 'alm_asset';
       const resp = await client.queryRecords({
         table,
-        query: query || undefined,
+        query: inEveryPart(args.query, own),
         asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,display_name,asset_tag,serial_number,install_status,assigned_to,location,cost,purchase_date,sys_updated_on',

@@ -4,7 +4,7 @@
  * Change Request Management tools.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -179,9 +179,8 @@ export async function dispatchChangeAction(
       return { ...result, summary: `Updated change request ${args.sys_id}` };
     }
     case 'snow_chg_change_requests_index': {
-      let query = args.query || '';
-      if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
-      const resp = await client.queryRecords({ table: 'change_request', query: query || undefined, asked: args.query, limit: args.limit || 10 });
+      const query = inEveryPart(args.query, args.state ? `state=${args.state}` : '');
+      const resp = await client.queryRecords({ table: 'change_request', query, asked: args.query, limit: args.limit || 10 });
       return listAnswer(resp, 'records');
     }
     case 'snow_chg_change_for_approval_submit': {

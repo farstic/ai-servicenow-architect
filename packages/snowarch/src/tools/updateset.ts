@@ -14,7 +14,7 @@
  *
  * ServiceNow tables: sys_update_set, sys_update_xml, sys_remote_update_set
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
@@ -214,12 +214,9 @@ export async function dispatchUpdateSetAction(
     }
 
     case 'snow_us_update_sets_index': {
-      let query = '';
-      if (args.state) query = `state=${args.state}`;
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
       const resp = await client.queryRecords({
         table: 'sys_update_set',
-        query: query || undefined,
+        query: inEveryPart(args.query, args.state ? `state=${args.state}` : ''),
         asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,name,state,description,release,sys_updated_on,sys_updated_by',

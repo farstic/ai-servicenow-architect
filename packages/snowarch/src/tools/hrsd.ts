@@ -4,7 +4,7 @@
  * HR Service Delivery (HRSD) tools — full lifecycle for HR cases, services, and profiles.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
@@ -289,8 +289,7 @@ export async function dispatchHrsdAction(
       if (args.state) parts.push(`state=${args.state}`);
       if (args.subject_person) parts.push(`subject_person.user_name=${args.subject_person}`);
       if (args.hr_service) parts.push(`hr_service.name=${args.hr_service}`);
-      if (args.query) parts.push(args.query);
-      const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: parts.join('^') || '', asked: args.query, limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
       return resp;
     }
     case 'snow_hr_hr_case_close': {
