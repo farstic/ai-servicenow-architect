@@ -94,6 +94,13 @@ export interface ProbeClient {
 export declare const ROLE_MISSING_HINT: string;
 export declare const ROLES_UNREADABLE_HINT = "could not read roles";
 /**
+ * ARC-09-C313 — the registry's note for a refused BASIC sign-in, or nothing.
+ *
+ * `auth failed` and `role missing` of an auth probe are both the answer to its FIRST request, so the sign-in itself was refused. A role that a later request
+ * misses is a capability's status, never this one. OAuth gets no note: the restriction is on Basic authentication.
+ */
+export declare function basicNoteFor(auth: AuthProbe, method: 'basic' | 'oauth_ropc'): string | undefined;
+/**
  * ServiceNow's OAuth error bodies, as DATA.
  *
  * RFC 6749 §5.2 names these; what a given instance actually returns is CAPTURED, not assumed —
