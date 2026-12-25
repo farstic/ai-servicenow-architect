@@ -87,7 +87,7 @@ export function mobileToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_mob_mobile_analytics_read',
-      description: 'Get mobile app usage analytics — sessions, active users, popular applets',
+      description: 'The number of mobile sessions in a period, and the active app configurations',
       inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'Analysis period in days (default 30)' } }, required: [] },
       gate: 'none',
       mutates: false,

@@ -531,7 +531,8 @@ Promise<{ names: string[]; said: { tables: string[]; not_read?: string } }> {
   // The name goes into a query, and the rows are compared with it.
   if (!/^[a-z][a-z0-9_]*$/.test(table)) {
     throw new ServiceNowError(
-      `table must be the name of a table, for example incident (got ${shown(given)})`, 'INVALID_REQUEST');
+      `table must be the name of a table, for example incident (got ${shown(given)})${/^[a-z][a-z0-9_]*\.[a-z0-9_*]+$/.test(table)
+        ? `. For the access rules of one field ask snow_core_records_query on sys_security_acl with name=${table}` : ''}`, 'INVALID_REQUEST');
   }
   const chain = await tableChain(client, table);
   let { problem } = chain;
@@ -834,7 +835,7 @@ export async function dispatchScriptAction(
       // policy for all tables.
       return await actingOn(client, args, {
         table: 'sys_ui_policy', key: 'ui_policies', limit: 25, column: 'table', onlyWith: 'Inherit',
-        fields: `sys_id,short_description,${args.table ? 'table,' : ''}model_table,active,conditions,sys_updated_on`,
+        fields: 'sys_id,short_description,table,model_table,active,conditions,sys_updated_on',
         where: conditions(args, { active: 'active' }),
       });
     case 'snow_scr_ui_policy_read': {
@@ -847,7 +848,7 @@ export async function dispatchScriptAction(
         throw new ServiceNowError('short_description and table are required', 'INVALID_REQUEST');
       const data: Record<string, any> = {
         short_description: args.short_description,
-        model_table: args.table,
+        table: args.table,
         active: args.active !== false,
         run_scripts: args.run_scripts ?? false,
       };

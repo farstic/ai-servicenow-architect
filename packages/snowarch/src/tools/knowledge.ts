@@ -89,8 +89,20 @@ async function toState(client: ServiceNowClient, asked: unknown, from: 'draft' |
   }
   const result = await client.updateRecord('kb_knowledge', textOf(right[0]!.sys_id), { workflow_state: to });
   const kept = textOf(result.workflow_state);
+  // On the form the version that was published before becomes Outdated (`knowledge-article-states.md:59`); no page says whether a write of the state does that.
+  let beside = '';
+  if (to === 'published' && versions.some((article) => textOf(article.workflow_state) === 'published')) {
+    try {
+      const again = await client.queryRecords({ table: 'kb_knowledge', query: `number=${number}^workflow_state=published`, displayValue: 'all', limit: 100, fields });
+      const old = again.records.filter((article) => textOf(article.sys_id) !== textOf(right[0]!.sys_id) && textOf(article.workflow_state) === 'published');
+      if (old.length > 0) beside = ` Still published beside it: ${old.map(named).join('; ')}. Set that to outdated, or readers find two.`;
+    } catch (e) {
+      if (!(e instanceof ServiceNowError)) throw e;
+      beside = ` Whether the version that was published before is outdated now could not be read (${e.code}).`;
+    }
+  }
   return { ...result, summary: kept && kept !== to ? `The instance took the change and kept the state ${kept}: ${number}, version ${named(right[0]!)}, is not ${to}.`
-    : `${to === 'retired' ? 'Retired' : 'Published'} ${number}, version ${named(right[0]!).replace(`(${from}, `, '(')}. The ${to === 'retired' ? 'retirement' : 'approval'} workflow of the knowledge base was not started.` };
+    : `${to === 'retired' ? 'Retired' : 'Published'} ${number}, version ${named(right[0]!).replace(`(${from}, `, '(')}. The ${to === 'retired' ? 'retirement' : 'approval'} workflow of the knowledge base was not started.${beside}` };
 }
 
 export function knowledgeToolManifest(): ToolDefinition[] {

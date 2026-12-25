@@ -149,8 +149,7 @@ export function mlToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ml_virtual_agent_nlu_exec',
-      description: 'Analyse Virtual Agent NLU performance — conversation completion rates and fallback metrics, from the newest '
-        + '500 conversations of the period',
+      description: 'The share of the newest 500 Virtual Agent conversations of a period whose state is completed or resolved. No figures on fallback and on NLU',
       inputSchema: {
         type: 'object',
         properties: {
@@ -455,6 +454,7 @@ export async function dispatchMlAction(
       });
 
       if (resp.count === 0) {
+        if (resp.rows_left_out) throw nothingCame(resp, '');
         return { error: `No resolved records with categories found in ${table}` };
       }
 

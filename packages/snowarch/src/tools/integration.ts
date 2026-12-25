@@ -439,12 +439,12 @@ export async function dispatchIntegrationAction(
     // ── Event Registry ──────────────────────────────────────────────────────
     case 'snow_intg_event_registry_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
+      if (args.query) parts.push(`event_nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sysevent_register',
         query: parts.join('^') || undefined,
         limit: args.limit ?? 50,
-        fields: 'sys_id,name,table,description,sys_updated_on',
+        fields: 'sys_id,event_name,table,description,sys_updated_on',
       });
     }
     case 'snow_intg_event_registry_entry_read': {

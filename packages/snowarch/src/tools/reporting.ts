@@ -399,7 +399,7 @@ export async function dispatchReportingAction(
       const level = LEVEL_WORD.exec(args.query ?? '')?.[1];
       if (level) {
         const { value, label } = await choiceByLabel(client, ['syslog'], 'level', level, 'Write the number into the filter.', NOTHING_READ);
-        throw new ServiceNowError(`level "${level}" finds nothing: this instance stores ${value} for ${label}. Write level=${value}. ${NOTHING_READ}`, 'INVALID_REQUEST');
+        throw new ServiceNowError(`level "${level}" is no stored value: this instance stores ${value} for ${label}. Write ${value} in the place of the word. ${NOTHING_READ}`, 'INVALID_REQUEST');
       }
       const resp = await client.queryRecords({ table: 'syslog', query: args.query || undefined, asked: args.query, limit: args.limit || 20, orderBy: '-sys_created_on' });
       return listAnswer(resp, 'entries');

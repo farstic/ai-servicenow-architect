@@ -137,6 +137,7 @@ export async function dispatchNowAssistSkillsAction(
       if (!args.skill_sys_id) throw new ServiceNowError('skill_sys_id is required', 'INVALID_REQUEST');
       if (!args.test_input) throw new ServiceNowError('test_input is required', 'INVALID_REQUEST');
 
+      // A skill that is tried may write, so this counts as a change and is not sent twice.
       const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
         skill: args.skill_sys_id,
         input: args.test_input,

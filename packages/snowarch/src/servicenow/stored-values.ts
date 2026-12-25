@@ -915,7 +915,10 @@ function record(
     if (!isObject(sent) || !isObject(stored)) return;
     const cuts = findCuts(sent, stored);
     // Only cuts of an upload: a file can get another name, and its tool says which (ARC-09-C342).
-    const { odd, whole } = deviations(onlyCuts ? {} : sent, stored, {
+    // The value of a property of the type password or password2 may be stored encrypted, and no message repeats a secret.
+    const secret = table === 'sys_properties' && [sent.type, stored.type].some((type) => /^password/i.test(String(plainValue(type) ?? '')));
+    const compared = secret ? Object.fromEntries(Object.entries(sent).filter(([field]) => field !== 'value')) : sent;
+    const { odd, whole } = deviations(onlyCuts ? {} : compared, stored, {
       update: operation === 'update', typeOf: typesOf(table), cut: new Set(cuts.map(({ field }) => field)), displayValues,
     });
     if (cuts.length + odd.length === 0) return;

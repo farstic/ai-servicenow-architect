@@ -104,14 +104,14 @@ export function workspaceToolManifest(): ToolDefinition[] {
     // ─── Configurable Workspaces ───────────────────────────────────
     {
       name: 'snow_ws_workspaces_index',
-      description: 'List all configurable agent workspaces',
+      description: 'List the workspaces of the legacy Agent Workspace (sys_aw_workspace). Configurable workspaces are not in this list',
       inputSchema: { type: 'object', properties: { active: { type: 'boolean', description: 'Filter active (default true)' }, limit: { type: 'number' } }, required: [] },
       gate: 'none',
       mutates: false,
     },
     {
       name: 'snow_ws_workspace_read',
-      description: 'Get the record of a configurable workspace. Its tabs and lists are records of their own and are not read',
+      description: 'Get the record of a workspace of the legacy Agent Workspace (sys_aw_workspace) with its lists. A configurable workspace is not found here',
       inputSchema: { type: 'object', properties: { sys_id: { type: 'string', description: 'Workspace sys_id' } }, required: ['sys_id'] },
       gate: 'none',
       mutates: false,

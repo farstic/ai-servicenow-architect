@@ -404,9 +404,11 @@ export async function dispatchSysPropertiesAction(
       for (const rec of resp.records) {
         result[String(rec.name)] = String(rec.value ?? '');
       }
-      // Mark requested names that were not found
-      const notFound = args.names.filter((n: string) => !(n in result));
-      return { properties: result, not_found: notFound, found_count: resp.count, rows_read: pageOf(resp) };
+      const came = new Set(Object.keys(result).map((n) => n.toLowerCase()));
+      const missing = args.names.filter((n: string) => !came.has(String(n).trim().toLowerCase()));
+      // One that the instance counts and does not hand over is there: told that it is not, a reader creates it a second time.
+      return { properties: result, ...(resp.rows_left_out ? { not_shown: missing, note: 'The instance counts more of these properties than it shows this account: at least one of not_shown is there.' }
+        : { not_found: missing }), found_count: resp.count, rows_read: pageOf(resp) };
     }
 
     case 'snow_cfg_set_properties_bulk': {

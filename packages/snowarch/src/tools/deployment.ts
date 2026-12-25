@@ -24,7 +24,7 @@ import { importRows } from './cmdb-import.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 /** What the instance writes itself, and what speaks of the original: its names, and the package that it came with. */
-const NOT_COPIED = new Set(['sys_id', 'sys_created_on', 'sys_updated_on', 'sys_created_by', 'sys_updated_by', 'sys_update_name', 'api_name', 'sys_name', 'sys_package']);
+const NOT_COPIED = new Set(['sys_id', 'sys_created_on', 'sys_updated_on', 'sys_created_by', 'sys_updated_by', 'sys_update_name', 'api_name', 'sys_name', 'sys_package', 'sys_mod_count']);
 
 export function deploymentToolManifest(): ToolDefinition[] {
   return [
@@ -180,6 +180,9 @@ export async function dispatchDeploymentAction(
       const copy: Record<string, unknown> = {};
       for (const [field, value] of Object.entries(source)) if (!NOT_COPIED.has(field) && plain(value) !== undefined) copy[field] = plain(value);
       copy[title] = args.new_name;
+      // The id of a widget or a page is its handle, and the platform's own clone makes a new one (`markdown/platform-user-interface/service-portal/t_CloneAndEditAWidget.md`).
+      const handle = plain(copy.id);
+      if (handle) delete copy.id;
       if ('active' in source) copy.active = args.active === true;
       if (args.target_scope) copy.sys_scope = args.target_scope;
       const result = await client.createRecord(args.table, copy);
@@ -188,7 +191,7 @@ export async function dispatchDeploymentAction(
           : 'The answer does not show whether the copy is active: read it.';
       const kept = plain(result[title]);
       return { source_sys_id: args.sys_id, ...result, action: 'cloned', new_name: kept,
-        summary: `${kept === undefined ? `Copied; the answer does not show the ${title} of the copy.` : `Copied to "${kept}"${title === 'name' ? '' : ` (${title})`}.`} ${state} Related records were not copied, such as the roles of an access rule or the actions of a UI policy.` };
+        summary: `${kept === undefined ? `Copied; the answer does not show the ${title} of the copy.` : `Copied to "${kept}"${title === 'name' ? '' : ` (${title})`}.`} ${state} ${handle ? `The copy has no id: the original's is "${handle}", so give it one of its own. ` : ''}Related records were not copied, such as the roles of an access rule or the actions of a UI policy.` };
     }
 
     case 'snow_deploy_deployment_validate': {

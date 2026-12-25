@@ -4,12 +4,13 @@
  * Service Catalog and Approval tools.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
+import { plain } from './atf-author.js';
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
-import { oneByName } from './one-record.js';
+import { SYS_ID, oneByName } from './one-record.js';
 import { inQuery, wordsIn } from '../utils/query-value.js';
 import { linkedTo, pointsTo } from './other-tables.js';
 import { NOTHING_READ } from './states.js';
@@ -170,7 +171,7 @@ export function catalogToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Encoded query filter' },
-          state: { type: 'string', description: 'Approval state filter' },
+          state: { type: 'string', description: 'State: requested (pending and waiting are taken as it), approved or rejected' },
           limit: { type: 'number', description: 'Max results (default: 10)' },
         },
         required: [],
@@ -282,6 +283,12 @@ export function catalogToolManifest(): ToolDefinition[] {
 /** The account that has signed in, put in by the instance (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). */
 const ME = 'javascript:gs.getUserID()';
 const APPROVALS = 'sysapproval_approver';
+const APPROVAL_STATES = ['requested', 'approved', 'rejected'];
+/** The stored word for a state: a person says pending. */
+const approvalState = (asked: unknown): string => (/^(pending|waiting)$/i.test(String(asked).trim()) ? 'requested' : inQuery(String(asked).trim()));
+/** An empty list for a word that no page prints as a state may be empty because of the word. */
+const stateNote = (asked: unknown, count: number): Record<string, unknown> => (asked === undefined || count > 0 || APPROVAL_STATES.includes(approvalState(asked)) ? {}
+  : { note: `Whether "${String(asked)}" is a state of an approval was not checked; the pages name ${APPROVAL_STATES.join(', ')}.` });
 
 /**
  * ARC-09-C339 — approves or rejects what waits for this account. An administrator of approvals can write everybody's (`markdown/platform-administration/
@@ -375,13 +382,15 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_catalog_item_order': {
       requireWrite();
-      if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      // Use Service Catalog API: POST /api/now/v1/servicecatalog/items/{sys_id}/order_now
-      const result = await client.callNowAssist(`/api/now/v1/servicecatalog/items/${args.sys_id}/order_now`, {
+      if (!SYS_ID.test(String(args.sys_id ?? ''))) throw new ServiceNowError('sys_id must be the sys_id of a catalog item. Nothing was sent.', 'INVALID_REQUEST');
+      // `markdown/api-reference/rest-apis/c_ServiceCatalogAPI.md:6025-6033`
+      const answer = await client.callNowAssist(`/api/sn_sc/servicecatalog/items/${args.sys_id}/order_now`, {
         sysparm_quantity: args.quantity || 1,
         variables: args.variables || {},
       });
-      return { ...result, summary: `Ordered catalog item ${args.sys_id}` };
+      // The request that was made stands under `result`: its sys_id, and not the item's, is what this call wrote.
+      const request = (answer?.result ?? {}) as Record<string, unknown>;
+      return { item_sys_id: args.sys_id, ...request, summary: `Ordered catalog item ${args.sys_id}${plain(request.request_number ?? request.number) ? `: ${plain(request.request_number ?? request.number)}` : ''}` };
     }
     case 'snow_cat_approval_rule_add': {
       requireWrite();
@@ -407,14 +416,14 @@ export async function dispatchCatalogAction(
       };
     }
     case 'snow_cat_my_approvals_read': {
-      const query = `state=${inQuery(args.state || 'requested')}^approver=${ME}`;
+      const query = `state=${approvalState(args.state || 'requested')}^approver=${ME}`;
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query, limit: 20, fields: 'sys_id,state,approver,sysapproval,comments,sys_updated_on' });
-      return listAnswer(resp, 'approvals');
+      return listAnswer(resp, 'approvals', stateNote(args.state, resp.count));
     }
     case 'snow_cat_approvals_index': {
-      const query = inEveryPart(args.query, args.state ? `state=${inQuery(args.state)}` : '');
+      const query = inEveryPart(args.query, args.state ? `state=${approvalState(args.state)}` : '');
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query, asked: args.query, limit: args.limit || 10 });
-      return listAnswer(resp, 'approvals');
+      return listAnswer(resp, 'approvals', stateNote(args.state, resp.count));
     }
     case 'snow_cat_request_approve': {
       requireWrite();
@@ -446,13 +455,17 @@ export async function dispatchCatalogAction(
         throw new ServiceNowError('cat_item_id, name, question_text, and type are required', 'INVALID_REQUEST');
       const typeMap: Record<string, string> = {
         string: '6', reference: '8', select_box: '1', checkbox: '7', date: '10',
-        date_time: '15', integer: '2', multi_line_text: '2', email: '32',
+        date_time: '15', multi_line_text: '2', email: '32',
       };
+      const type = Object.hasOwn(typeMap, args.type) ? typeMap[args.type] : /^\d+$/.test(args.type) ? args.type : undefined;
+      if (type === undefined) {
+        throw new ServiceNowError(`type "${args.type}" is none of ${Object.keys(typeMap).join(', ')}. Pass one of them, or the number that the instance stores for the type. Nothing was written.`, 'INVALID_REQUEST');
+      }
       const result = await client.createRecord('item_option_new', {
         cat_item: args.cat_item_id,
         name: args.name,
         question_text: args.question_text,
-        type: typeMap[args.type] || args.type,
+        type,
         order: args.order || 100,
         mandatory: args.mandatory ? 'true' : 'false',
       });

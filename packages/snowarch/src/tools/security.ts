@@ -6,7 +6,7 @@
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { SYS_ID, oneByNumber } from './one-record.js';
+import { SYS_ID, oneByName, oneByNumber } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
@@ -127,7 +127,7 @@ export function securityToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          number_or_sysid: { type: 'string', description: 'Number of the vulnerable item (VIT...), or the sys_id of an item or of a library entry' },
+          number_or_sysid: { type: 'string', description: 'Number of the vulnerable item (VIT...), the CVE of a library entry, or the sys_id of either' },
         },
         required: ['number_or_sysid'],
       },
@@ -396,8 +396,9 @@ export async function dispatchSecurityAction(
     case 'snow_sec_vulnerability_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
       if (SYS_ID.test(String(args.number_or_sysid).trim())) return await vulnerability(client, args.number_or_sysid);
-      const table = /^VIT/i.test(String(args.number_or_sysid).trim()) ? ITEMS : LIBRARY;
-      return { table, ...await oneByNumber(client, table, table === ITEMS ? 'vulnerable item' : 'library entry', args.number_or_sysid) };
+      if (/^VIT/i.test(String(args.number_or_sysid).trim())) return { table: ITEMS, ...await oneByNumber(client, ITEMS, 'vulnerable item', args.number_or_sysid) };
+      // The library keeps the CVE in `id` (`markdown/security-management/vulnerability-response/aws-security-hub-mapping.md:73`).
+      return { table: LIBRARY, ...await oneByName(client, args.number_or_sysid, { table: LIBRARY, what: 'library entry', by: ['id'], apart: [] }) };
     }
     case 'snow_sec_vulnerability_modify': {
       requireWrite();

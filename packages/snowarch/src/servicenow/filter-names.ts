@@ -29,6 +29,8 @@ export function namesIn(query: string, more: Array<string | undefined> = []): { 
   const take = (name: string, part: string): void => {
     if (!NAME.test(name)) skip(part);
     else if (HOLDS_ID.test(name)) skip(name);
+    // No page says whether the instance takes a blank behind the name off, and the count would vouch for another name than the one that was sent.
+    else if (/\s$/.test(name)) skip(part);
     // Every table has it.
     else if (name !== 'sys_id') names.add(name.trim());
   };
