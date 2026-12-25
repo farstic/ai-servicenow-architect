@@ -123,7 +123,8 @@ export function itamToolManifest(): ToolDefinition[] {
       name: 'snow_itam_license_compliance_read',
       description:
         'Owned against used rights for each software model and license metric, from the last reconciliation of Software Asset Management Professional '
-        + '(samp_license_metric_result): "under-licensed" when more is used than owned, "unknown" when a figure is missing',
+        + '(samp_license_metric_result): "under-licensed" when "Rights needed" or "Unlicensed installs" is above 0 '
+        + 'or more is used than owned, "unknown" when the figures for that are missing',
       inputSchema: {
         type: 'object',
         properties: {
@@ -173,7 +174,8 @@ export function itamToolManifest(): ToolDefinition[] {
       name: 'snow_itam_license_optimization_read',
       description:
         'How much of the owned rights is used, for each software model and license metric (samp_license_metric_result, Software Asset Management '
-        + 'Professional): marks what is used beyond the owned rights and what stays below a threshold',
+        + 'Professional): marks what is under-licensed (rights needed, unlicensed installs, or more used than owned) '
+        + 'and what stays below a threshold; "unknown" when the figures for that are missing',
       inputSchema: {
         type: 'object',
         properties: {
@@ -190,9 +192,14 @@ export function itamToolManifest(): ToolDefinition[] {
 
 /** Where the reconciliation of Software Asset Management leaves what is owned and used, and the labels of the columns that are read. */
 const RESULTS = 'samp_license_metric_result';
-const LABELS = { license: 'Software model result', metric: 'License metric', owned: 'Rights owned', in_use: 'Rights used', available: 'Rights available' };
+const LABELS = { license: 'Software model result', metric: 'License metric', owned: 'Rights owned', in_use: 'Rights used',
+  available: 'Rights available', needed: 'Rights needed', unlicensed_installs: 'Unlicensed installs' };
 
-interface LicenceResult { license: string; metric: string; owned: number | null; in_use: number | null; available: number | null }
+interface LicenceResult {
+  license: string; metric: string; owned: number | null; in_use: number | null; available: number | null;
+  needed: number | null; unlicensed_installs: number | null;
+}
+interface Verdict { compliance: 'under-licensed' | 'compliant' | 'unknown'; because?: string }
 
 /**
  * Owned and used rights, one row for a software model and a licence metric. The page prints the labels of the columns and not their names
@@ -227,7 +234,31 @@ Promise<{ page: QueryRecordsResponse; rows: LicenceResult[]; said: { note?: stri
   const of = (row: Record<string, unknown>, label: string): unknown => row[column(label) ?? ''];
   return { page, said: {}, rows: page.records.map((row) => ({
     license: shownOf(of(row, LABELS.license)), metric: shownOf(of(row, LABELS.metric)),
-    owned: numberOf(of(row, LABELS.owned)), in_use: numberOf(of(row, LABELS.in_use)), available: numberOf(of(row, LABELS.available)) })) };
+    owned: numberOf(of(row, LABELS.owned)), in_use: numberOf(of(row, LABELS.in_use)), available: numberOf(of(row, LABELS.available)),
+    needed: numberOf(of(row, LABELS.needed)), unlicensed_installs: numberOf(of(row, LABELS.unlicensed_installs)) })) };
+}
+
+/**
+ * Whether rights are missing. The rights that are used do not say it: an IBM product with too few for all users licenses
+ * none of them (`markdown/it-asset-management/software-asset-management/ibm-user-based-licensing.md`), so 0 of 100 are
+ * used while 125 are needed. What is missing has columns of its own (`sam-license-workbench.md` beside it): without both
+ * nothing is called compliant (ARC-09-C349).
+ */
+function judged({ owned, in_use, needed, unlicensed_installs }: LicenceResult): Verdict {
+  const signs = [
+    needed !== null && needed > 0 && `"${LABELS.needed}" is ${needed}`,
+    unlicensed_installs !== null && unlicensed_installs > 0 && `"${LABELS.unlicensed_installs}" is ${unlicensed_installs}`,
+    owned !== null && in_use !== null && in_use > owned && 'more rights are used than owned',
+  ].filter(Boolean);
+  if (signs.length > 0) return { compliance: 'under-licensed', because: signs.join('; ') };
+  if (owned === null || in_use === null) {
+    return { compliance: 'unknown', because: `"${LABELS.owned}" or "${LABELS.in_use}" holds no number` };
+  }
+  if (needed === null && unlicensed_installs === null) {
+    return { compliance: 'unknown', because: `neither "${LABELS.needed}" nor "${LABELS.unlicensed_installs}" came, `
+      + 'and only they say whether rights are missing' };
+  }
+  return { compliance: 'compliant' };
 }
 
 /** The class of an asset and the tables it extends. No page prints the numbers of their states (ARC-09-C337). */
@@ -309,8 +340,7 @@ export async function dispatchItamAction(
 
     case 'snow_itam_license_compliance_read': {
       const { page, rows, said } = await licenceResults(client, args.software_name);
-      return listAnswer({ ...page, records: rows.map((row) => ({ ...row,
-        compliance: row.owned === null || row.in_use === null ? 'unknown' : row.in_use > row.owned ? 'under-licensed' : 'compliant' })) }, 'compliance_report', said);
+      return listAnswer({ ...page, records: rows.map((row) => ({ ...row, ...judged(row) })) }, 'compliance_report', said);
     }
 
     case 'snow_itam_asset_contracts_index': {
@@ -354,11 +384,12 @@ export async function dispatchItamAction(
       const { page, rows, said } = await licenceResults(client, args.software_name);
       const recommendations = rows.map((row) => {
         const { owned, in_use } = row;
+        const { compliance, because } = judged(row);
         const usage_pct = owned && in_use !== null ? Math.round((in_use / owned) * 100) : null;
-        const recommendation = owned === null || in_use === null ? 'unknown'
-          : in_use > owned ? 'under-licensed — more rights are used than owned'
+        const recommendation = compliance === 'under-licensed' ? `under-licensed — ${because}`
+          : compliance === 'unknown' ? compliance
             : usage_pct !== null && usage_pct < threshold ? 'below the threshold — look whether fewer rights would do' : 'none';
-        return { ...row, usage_pct, recommendation };
+        return { ...row, usage_pct, recommendation, ...(compliance === 'unknown' ? { because } : {}) };
       });
       const those = (word: string): number => recommendations.filter(({ recommendation }) => recommendation.startsWith(word)).length;
       return listAnswer({ ...page, records: recommendations }, 'recommendations', {
