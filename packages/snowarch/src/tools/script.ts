@@ -10,9 +10,10 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting } from '../utils/permissions.js';
-import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import { mustShow, shownOf, textOf } from '../utils/record-values.js';
 import { tableChain } from './discovery.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 import { completeUpdateSet } from './updateset.js';
 
@@ -109,7 +110,7 @@ export function scriptToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Script include sys_id or api_name' },
+          sys_id_or_name: { type: 'string', description: 'Script include sys_id, or its exact api_name or name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -199,7 +200,7 @@ export function scriptToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Update set sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Update set sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -467,7 +468,6 @@ const SCRIPT_TOOL_NAMES = new Set([
   'snow_scr_ui_actions_index', 'snow_scr_ui_action_read', 'snow_scr_ui_action_add', 'snow_scr_ui_action_modify',
   'snow_scr_acls_index', 'snow_scr_acl_read', 'snow_scr_acl_add', 'snow_scr_acl_modify',
 ]);
-
 /**
  * A boolean argument, or the fallback when it was not given. Anything else is refused: the server does
  * not validate arguments against the input schema, so a client can send the STRING "false", and
@@ -759,12 +759,7 @@ export async function dispatchScriptAction(
     }
     case 'snow_scr_script_include_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_script_include', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({ table: 'sys_script_include', query: `api_name=${args.sys_id_or_name}^ORname=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Script include not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_script_include', what: 'script include', by: ['api_name', 'name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_scr_script_include_add': {
       requireScripting();
@@ -796,12 +791,7 @@ export async function dispatchScriptAction(
     }
     case 'snow_scr_changeset_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_update_set', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({ table: 'sys_update_set', query: `name=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Changeset not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_update_set', what: 'update set', by: ['name'], apart: ['application', 'state'] });
     }
     case 'snow_scr_changeset_commit': {
       requireScripting();

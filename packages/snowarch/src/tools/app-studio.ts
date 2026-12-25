@@ -7,8 +7,9 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+
 import { requireWrite } from '../utils/permissions.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
 export function appStudioToolManifest(): ToolDefinition[] {
@@ -113,16 +114,7 @@ export async function dispatchAppStudioAction(
 
     case 'snow_studio_scoped_app_read': {
       if (!args.id) throw new ServiceNowError('id is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.id)) {
-        return await client.getRecord('sys_app', args.id);
-      }
-      const resp = await client.queryRecords({
-        table: 'sys_app',
-        query: `scope=${args.id}^ORname=${args.id}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `Scoped app not found: ${args.id}`);
-      return resp.records[0];
+      return await oneByName(client, args.id, { table: 'sys_app', what: 'application', by: ['scope', 'name'], apart: ['version', 'active'] });
     }
 
     case 'snow_studio_scoped_app_add': {

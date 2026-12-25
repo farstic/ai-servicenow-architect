@@ -7,8 +7,9 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+
 import { requireWrite } from '../utils/permissions.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
 export function portalToolManifest(): ToolDefinition[] {
@@ -213,7 +214,7 @@ export function portalToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'App sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'App sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -312,16 +313,7 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_portal_read': {
       if (!args.id) throw new ServiceNowError('id is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.id)) {
-        return await client.getRecord('sp_portal', args.id);
-      }
-      const resp = await client.queryRecords({
-        table: 'sp_portal',
-        query: `url_suffix=${args.id}^ORtitle=${args.id}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `Portal not found: ${args.id}`);
-      return resp.records[0];
+      return await oneByName(client, args.id, { table: 'sp_portal', what: 'portal', by: ['url_suffix', 'title'], apart: [] });
     }
     case 'snow_portal_portal_pages_index': {
       if (!args.portal_sys_id) throw new ServiceNowError('portal_sys_id is required', 'INVALID_REQUEST');
@@ -351,16 +343,7 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_portal_widget_read': {
       if (!args.id_or_sysid) throw new ServiceNowError('id_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.id_or_sysid)) {
-        return await client.getRecord('sp_widget', args.id_or_sysid);
-      }
-      const resp = await client.queryRecords({
-        table: 'sp_widget',
-        query: `id=${args.id_or_sysid}^ORname=${args.id_or_sysid}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `Widget not found: ${args.id_or_sysid}`);
-      return resp.records[0];
+      return await oneByName(client, args.id_or_sysid, { table: 'sp_widget', what: 'widget', by: ['id', 'name'], apart: ['sys_scope'] });
     }
     case 'snow_portal_portal_widget_add': {
       requireWrite();
@@ -411,16 +394,7 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_ux_app_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_ux_app_config', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'sys_ux_app_config',
-        query: `name=${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `UX App not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_ux_app_config', what: 'UX app', by: ['name'], apart: ['sys_scope'] });
     }
     case 'snow_portal_ux_pages_index': {
       if (!args.app_sys_id) throw new ServiceNowError('app_sys_id is required', 'INVALID_REQUEST');

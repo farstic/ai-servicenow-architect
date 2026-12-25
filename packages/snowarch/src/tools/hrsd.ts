@@ -8,6 +8,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
+import { SYS_ID, candidates, oneByName } from './one-record.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
@@ -340,21 +341,23 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_service_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sn_hr_core_service', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({ table: 'sn_hr_core_service', query: `name=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `HR service not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sn_hr_core_service', what: 'HR service', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_hr_hr_profile_read': {
       if (!args.user_identifier) throw new ServiceNowError('user_identifier is required', 'INVALID_REQUEST');
-      const userQ = /^[0-9a-f]{32}$/i.test(args.user_identifier)
-        ? `user=${args.user_identifier}`
-        : `user.user_name=${args.user_identifier}`;
-      const resp = await client.queryRecords({ table: 'sn_hr_core_profile', query: userQ, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `HR profile not found for: ${args.user_identifier}`);
-      return resp.records[0];
+      const who = String(args.user_identifier).trim();
+      if (who.includes('^')) throw new ServiceNowError(`"${who}" is no user name and no e-mail address, because ^ separates conditions. Nothing was read.`, 'INVALID_REQUEST');
+      const table = 'sn_hr_core_profile';
+      const query = SYS_ID.test(who) ? `user=${who}` : `user.user_name=${who}^ORuser.email=${who}`;
+      const page = await client.queryRecords({ table, query, limit: 2 });
+      const { records } = page;
+      if (records.length === 1) return records[0];
+      const by = SYS_ID.test(who) ? 'sys_id' : 'user name or e-mail address';
+      if (records.length === 0) throw nothingCame(page, `There is no HR profile whose user has the ${by} "${who}" that this account can see.`);
+      // ARC-09-C345: one person's login can be another one's address, and the first of two profiles is not the one that was asked for.
+      const { count, list } = await candidates(client, table, query, ['user', 'sys_updated_on']);
+      throw new ServiceNowError(`${count} HR profiles have a user with the ${by} "${who}": ${list}. Nothing was opened. Read the one you mean with `
+        + `snow_core_record_read on ${table}.`, 'INVALID_REQUEST');
     }
     case 'snow_hr_hr_profile_modify': {
       requireWrite();

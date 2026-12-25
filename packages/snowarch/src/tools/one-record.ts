@@ -1,0 +1,70 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * ARC-09-C345 — a record that is asked for by its name is that one, or the caller gets the candidates.
+ *
+ * A name is no key. Each scope has an update set called "Default" (`markdown/application-development/system-update-sets/default-update-sets.md:23`),
+ * and "Incident Approval" stands in the name of "Major Incident Approval" too. A reader that takes the first row answers with the script, the
+ * switch or the address of another record, and nothing in the answer says that there were others.
+ */
+import type { ServiceNowClient } from '../servicenow/client.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
+import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
+import { shownOf, textOf } from '../utils/record-values.js';
+
+export const SYS_ID = /^[0-9a-f]{32}$/i;
+
+/** How a kind of record is named, and what tells two with the same name apart. */
+export interface Named {
+  table: string;
+  /** What a reader calls it, in the singular: "update set". */
+  what: string;
+  /** The columns that hold its name. Any of them counts. */
+  by: string[];
+  /** Columns that a candidate is shown with, beside its sys_id and its name. One that the table does not have stays away. */
+  apart: string[];
+}
+
+/** The most candidates that a refusal lists. */
+const LISTED = 10;
+
+/** `<sys_id> (Default, Global, In progress)`, one after the other, as the instance shows them. */
+export async function candidates(client: ServiceNowClient, table: string, query: string, columns: string[]): Promise<{ count: number; list: string }> {
+  const { records, total } = await client.queryRecords({ table, query, fields: ['sys_id', ...columns].join(','), displayValue: 'all', limit: LISTED });
+  const count = total ?? records.length;
+  const one = (record: ServiceNowRecord): string => `${textOf(record.sys_id)} (${columns.map((c) => shownOf(record[c])).filter(Boolean).join(', ')})`;
+  return { count, list: `${records.map(one).join('; ')}${count > records.length ? `; and ${count - records.length} more` : ''}` };
+}
+
+/**
+ * The record with this sys_id or with exactly this name. None or several is an error that lists the candidates, and `end` says what was not done.
+ */
+export async function oneByName(client: ServiceNowClient, asked: unknown, { table, what, by, apart }: Named,
+  end = 'Nothing was opened.'): Promise<ServiceNowRecord> {
+  const name = String(asked).trim();
+  if (SYS_ID.test(name)) return await client.getRecord(table, name);
+  if (name.includes('^')) {
+    throw new ServiceNowError(`"${name}" cannot be looked up as a name, because ^ separates conditions: pass the sys_id. ${end}`, 'INVALID_REQUEST');
+  }
+  const either = (operator: string): string => by.map((column) => `${column}${operator}${name}`).join('^OR');
+  const page = await client.queryRecords({ table, query: either('='), limit: 2 });
+  const { records } = page;
+  // One that the instance counts and does not hand over exists: that is no "not found", and no reason to look for names near it.
+  if (records.length === 0 && page.rows_left_out) throw nothingCame(page, '');
+  if (records.length > 0 && !records.some((record) => by.some((column) => column in record))) {
+    throw new ServiceNowError(`A ${what} came for "${name}", but it does not show ${by.join(' or ')}, so it is not certain that it is the one: `
+      + `pass the sys_id. ${end}`, 'INVALID_REQUEST');
+  }
+  // The instance leaves out a condition that it cannot read, and then any record comes (markdown/api-reference/rest-apis/c_TableAPI.md, sysparm_query).
+  const same = records.filter((record) => by.some((column) => textOf(record[column]).toLowerCase() === name.toLowerCase()));
+  if (same.length === 1 && records.length === 1) return same[0]!;
+  if (same.length > 0) {
+    const { count, list } = await candidates(client, table, either('='), [...by, ...apart]);
+    throw new ServiceNowError(`${count} ${what}s are called "${name}": ${list}. ${end} Pass the sys_id of the one you mean.`, 'INVALID_REQUEST');
+  }
+  const { count, list } = await candidates(client, table, either('CONTAINS'), [...by, ...apart]);
+  throw new ServiceNowError(count === 0 ? `There is no ${what} called "${name}" that this account can see, and none with these words in its name.`
+    : `There is no ${what} called "${name}" that this account can see. With these words in the name: ${list}. ${end} `
+      + 'Pass the exact name or the sys_id.', 'NOT_FOUND');
+}

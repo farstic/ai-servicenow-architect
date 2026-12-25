@@ -7,8 +7,9 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+
 import { requireWrite } from '../utils/permissions.js';
+import { oneByName } from './one-record.js';
 import { word } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -46,7 +47,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Notification sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Notification sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -285,16 +286,7 @@ export async function dispatchNotificationAction(
     }
     case 'snow_ntf_notification_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sysevent_email_action', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'sysevent_email_action',
-        query: `name=${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `Notification not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sysevent_email_action', what: 'notification', by: ['name'], apart: ['collection', 'active'] });
     }
     case 'snow_ntf_notification_add': {
       requireWrite();

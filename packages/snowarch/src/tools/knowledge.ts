@@ -5,10 +5,54 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
+import { shownOf, textOf } from '../utils/record-values.js';
+import { SYS_ID } from './one-record.js';
 import type { ToolDefinition } from './types.js';
+
+/** What tells one version of an article from another. Version is a field of its form (`article-versioning-changes.md:43`, in the same folder as below). */
+const versionOf = (article: ServiceNowRecord): Record<string, string> => ({
+  sys_id: textOf(article.sys_id),
+  ...(article.version ? { version: shownOf(article.version) } : {}),
+  workflow_state: textOf(article.workflow_state),
+  sys_updated_on: textOf(article.sys_updated_on),
+});
+
+/**
+ * ARC-09-C345: every version of an article carries its number (`markdown/servicenow-platform/knowledge-management/create-new-article-version.md:41`),
+ * so the first row for a number can be an outdated text or a draft. The article is the version that is published, or the only one there is.
+ */
+async function publishedArticle(client: ServiceNowClient, number: string): Promise<Record<string, unknown>> {
+  if (number.includes('^')) throw new ServiceNowError(`"${number}" is no number of an article. Nothing was read.`, 'INVALID_REQUEST');
+  const page = await client.queryRecords({
+    table: 'kb_knowledge', query: `number=${number}`, displayValue: 'all', orderBy: '-sys_updated_on', limit: 100,
+    fields: 'sys_id,number,version,workflow_state,sys_updated_on',
+  });
+  const { records, total } = page;
+  const versions = records.filter((article) => textOf(article.number).toLowerCase() === number.toLowerCase());
+  if (versions.length === 0) throw nothingCame(page, `There is no article "${number}" that this account can see.`);
+  const published = versions.filter((article) => textOf(article.workflow_state) === 'published');
+  const [read, ...more] = published.length > 0 ? published : versions;
+  if (more.length > 0) {
+    const list = versions.slice(0, 10).map((article) => {
+      const { sys_id: id, ...tells } = versionOf(article);
+      return `${id} (${Object.values(tells).filter(Boolean).join(', ')})`;
+    });
+    const rest = (total ?? versions.length) - list.length;
+    throw new ServiceNowError(`${number} has ${total ?? versions.length} versions, and ${published.length || 'none'} of them ${published.length > 1 ? 'are' : 'is'} `
+      + `published: ${list.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}. Nothing was opened. Pass the sys_id of the version you mean.`, 'INVALID_REQUEST');
+  }
+  const { sys_id: sysId, ...version } = versionOf(read!);
+  return {
+    this_version: version,
+    other_versions: versions.filter((article) => article !== read).map(versionOf),
+    ...(page.rows_left_out ? { versions_not_shown: total! - records.length } : {}),
+    ...await client.getRecord('kb_knowledge', sysId!),
+  };
+}
 
 export function knowledgeToolManifest(): ToolDefinition[] {
   return [
@@ -42,7 +86,7 @@ export function knowledgeToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_kb_knowledge_article_read',
-      description: 'Get the full content of a knowledge article by number (KB...) or sys_id',
+      description: 'Get the full content of a knowledge article: by number the published version, with the other versions listed beside it; by sys_id that version',
       inputSchema: {
         type: 'object',
         properties: {
@@ -135,12 +179,8 @@ export async function dispatchKnowledgeAction(
     }
     case 'snow_kb_knowledge_article_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.number_or_sysid)) {
-        return await client.getRecord('kb_knowledge', args.number_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'kb_knowledge', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Article not found: ${args.number_or_sysid}`);
-      return resp.records[0];
+      if (SYS_ID.test(args.number_or_sysid)) return await client.getRecord('kb_knowledge', args.number_or_sysid);
+      return await publishedArticle(client, String(args.number_or_sysid).trim());
     }
     case 'snow_kb_knowledge_article_add': {
       requireWrite();

@@ -12,6 +12,7 @@ import { requireWrite } from '../utils/permissions.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import { nothingCame, pageOf } from '../utils/list-page.js';
 import { numberOf } from '../utils/record-values.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
 /** The refusals that are about the table that was asked for, and not about the instance or the connection. */
@@ -46,7 +47,7 @@ export function performanceToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Indicator sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Indicator sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -130,7 +131,7 @@ export function performanceToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Dashboard sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Dashboard sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -351,16 +352,7 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_pa_indicator_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('pa_indicators', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'pa_indicators',
-        query: `nameCONTAINS${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `PA indicator not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'pa_indicators', what: 'indicator', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_perf_pa_scorecard_read': {
       if (!args.indicator_sys_id) throw new ServiceNowError('indicator_sys_id is required', 'INVALID_REQUEST');
@@ -442,16 +434,7 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_pa_dashboard_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('pa_dashboards', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'pa_dashboards',
-        query: `nameCONTAINS${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `PA dashboard not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'pa_dashboards', what: 'dashboard', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_perf_homepages_index': {
       const parts: string[] = [];

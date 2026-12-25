@@ -6,10 +6,11 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { plain } from './atf-author.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
 /** Activate has its own checks and conditions (`build-workflows/workflow-studio/flow-activate.md`); no page says that the field alone does the same. */
@@ -39,7 +40,7 @@ export function flowToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Flow name or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name of the flow, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -110,7 +111,7 @@ export function flowToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Subflow name or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name of the subflow, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -138,7 +139,7 @@ export function flowToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Playbook or process name or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name of the playbook or process, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -276,12 +277,7 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_flow_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('sys_hub_flow', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sys_hub_flow', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Flow not found: ${args.name_or_sysid}`);
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'sys_hub_flow', what: 'flow', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_flow_flow_trigger': {
       requireWrite();
@@ -305,12 +301,7 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_subflow_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('sys_hub_subflow', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sys_hub_subflow', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Subflow not found: ${args.name_or_sysid}`);
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'sys_hub_subflow', what: 'subflow', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_flow_action_instances_index': {
       const parts: string[] = [];
@@ -320,12 +311,7 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_process_automation_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('pa_process', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'pa_process', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Process automation not found: ${args.name_or_sysid}`);
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'pa_process', what: 'process', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_flow_process_automations_index': {
       const parts: string[] = [];

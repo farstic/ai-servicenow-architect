@@ -8,9 +8,10 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { tableChain } from './discovery.js';
+import { oneByName } from './one-record.js';
 import { NOTHING_READ, choiceByLabel, filterByLabel, word } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -38,7 +39,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'REST Message sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'REST Message sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -102,7 +103,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Transform Map sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Transform Map sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -336,16 +337,7 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_rest_message_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_rest_message', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'sys_rest_message',
-        query: `name=${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `REST Message not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_rest_message', what: 'REST message', by: ['name'], apart: ['sys_scope'] });
     }
     case 'snow_intg_rest_message_functions_index': {
       if (!args.rest_message_sys_id) throw new ServiceNowError('rest_message_sys_id is required', 'INVALID_REQUEST');
@@ -383,16 +375,7 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_transform_map_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_transform_map', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'sys_transform_map',
-        query: `name=${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `Transform Map not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_transform_map', what: 'transform map', by: ['name'], apart: ['source_table', 'target_table', 'active'] });
     }
     case 'snow_intg_transform_map_exec': {
       requireWrite();
@@ -465,18 +448,8 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_event_registry_entry_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('sysevent_register', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({
-        table: 'sysevent_register',
-        query: `name=${args.name_or_sysid}`,
-        limit: 1,
-      });
-      if (resp.count === 0) {
-        throw nothingCame(resp, `Event registry entry not found: ${args.name_or_sysid}`);
-      }
-      return resp.records[0];
+      // The event's name stands in event_name (see snow_intg_event_register below).
+      return await oneByName(client, args.name_or_sysid, { table: 'sysevent_register', what: 'registered event', by: ['event_name'], apart: ['table', 'description'] });
     }
     case 'snow_intg_event_register': {
       requireScripting();

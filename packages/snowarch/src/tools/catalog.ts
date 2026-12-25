@@ -7,7 +7,8 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { hideName, listAnswer, nothingCame } from '../utils/list-page.js';
+import { hideName, listAnswer } from '../utils/list-page.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
 export function catalogToolManifest(): ToolDefinition[] {
@@ -46,7 +47,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Catalog item sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Catalog item sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -293,12 +294,7 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_catalog_item_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sc_cat_item', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `name=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Catalog item not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sc_cat_item', what: 'catalog item', by: ['name'], apart: ['category', 'active'] });
     }
     case 'snow_cat_catalog_item_add': {
       requireWrite();

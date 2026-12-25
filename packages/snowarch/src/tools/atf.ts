@@ -9,12 +9,13 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireAtf, requireWrite } from '../utils/permissions.js';
-import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import { addStep, addTest } from './atf-author.js';
 import {
   CICD_PAGE, DEFAULT_BUDGET_SECONDS, MAX_BUDGET_SECONDS, budgetArg, listSuiteTests, runSuite, suiteNames, suitesHolding,
   sysIdArg,
 } from './atf-cicd.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
 const BUDGET_PROPERTY = {
@@ -46,7 +47,7 @@ export function atfToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Test suite sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Test suite sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -215,12 +216,7 @@ export async function dispatchAtfAction(
     }
     case 'snow_atf_atf_suite_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_atf_test_suite', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query: `name=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Test suite not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_atf_test_suite', what: 'test suite', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_atf_atf_suite_exec': {
       requireAtf();

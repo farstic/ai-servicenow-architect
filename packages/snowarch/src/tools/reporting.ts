@@ -8,9 +8,10 @@
 import { aggregateAsked, inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
+import { oneByName } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
-import { listAnswer, nothingCame } from '../utils/list-page.js';
+import { listAnswer } from '../utils/list-page.js';
 import { NOTHING_READ, choiceByLabel, ownTable, withOwnColumns } from './states.js';
 
 /**
@@ -337,12 +338,7 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_report_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_report', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({ table: 'sys_report', query: `title=${args.sys_id_or_name}^ORname=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Report not found: ${args.sys_id_or_name}`);
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_report', what: 'report', by: ['title', 'name'], apart: ['table', 'sys_updated_on'] });
     }
     case 'snow_rpt_aggregate_query_exec': {
       if (!args.table || !args.group_by) throw new ServiceNowError('table and group_by are required', 'INVALID_REQUEST');
@@ -419,12 +415,7 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_scheduled_job_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await withOwnColumns(client, 'sysauto', await client.getRecord('sysauto', args.sys_id_or_name));
-      }
-      const resp = await client.queryRecords({ table: 'sysauto', query: `name=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Scheduled job not found: ${args.sys_id_or_name}`);
-      return await withOwnColumns(client, 'sysauto', resp.records[0]!);
+      return await withOwnColumns(client, 'sysauto', await oneByName(client, args.sys_id_or_name, { table: 'sysauto', what: 'scheduled job', by: ['name'], apart: ['sys_class_name', 'active'] }));
     }
     case 'snow_rpt_scheduled_job_add': {
       requireScripting();

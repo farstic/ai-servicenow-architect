@@ -8,6 +8,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
+import { oneByName } from './one-record.js';
 import { STATES, choiceFilter, stateWords, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
@@ -109,7 +110,7 @@ export function csmToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Account name or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name of the account, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -137,7 +138,7 @@ export function csmToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Contact name, email, or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name or e-mail address of the contact, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -240,12 +241,7 @@ export async function dispatchCsmAction(
     }
     case 'snow_csm_csm_account_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('customer_account', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'customer_account', query: `name=${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw nothingCame(resp, `Account not found: ${args.name_or_sysid}`);
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'customer_account', what: 'account', by: ['name'], apart: ['number', 'active'] });
     }
     case 'snow_csm_csm_accounts_index': {
       const active = args.active !== false ? 'active=true' : '';
@@ -255,16 +251,7 @@ export async function dispatchCsmAction(
     }
     case 'snow_csm_csm_contact_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('customer_contact', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({
-        table: 'customer_contact',
-        query: `nameCONTAINS${args.name_or_sysid}^ORemail=${args.name_or_sysid}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw nothingCame(resp, `Contact not found: ${args.name_or_sysid}`);
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'customer_contact', what: 'contact', by: ['name', 'email'], apart: ['account', 'active'] });
     }
     case 'snow_csm_csm_contacts_index': {
       const parts: string[] = [];
