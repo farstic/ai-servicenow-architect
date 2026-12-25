@@ -143,7 +143,7 @@ describe('ARC-09-C125 — the numbers are written once, in client.ts', () => {
     expect(limitLine).toContain('${MAX_PAGE}');
     expect(limitLine).not.toMatch(/\b(10|100|1000)\b/);
     const client = readFileSync(resolve(SRC, 'servicenow/client.ts'), 'utf8');
-    const queryRecords = client.slice(client.indexOf('async queryRecords'), client.indexOf('async getTableSchema'));
+    const queryRecords = client.slice(client.indexOf('async queryRecords'), client.indexOf('getAuthUsername(): string'));
     expect(queryRecords).toContain('DEFAULT_MAX_RECORDS');
     expect(queryRecords).toContain('MAX_PAGE');
     expect(queryRecords).not.toMatch(/Math\.min\([^;]*\b(100|1000)\b/);

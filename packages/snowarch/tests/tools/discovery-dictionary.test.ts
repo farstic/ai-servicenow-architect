@@ -117,7 +117,7 @@ describe('ARC-09-C98 (1) - a limit the dictionary does not state is not 255', ()
       .mockResolvedValueOnce({ count: 1, records: [{ sys_id: 'a', name: 'x' }] }); // the probe
     const r = await discover({ queryRecords } as unknown as ServiceNowClient, 'u_probe');
     expect(r.columns.map((c: { max_length: unknown }) => c.max_length)).toEqual([null, null]);
-    expect(r.note).toMatch(/max_length is null/);
+    expect(r.note).toMatch(/What is null is unknown/);
   });
 });
 
@@ -352,9 +352,32 @@ describe('ARC-09-C329 - a page that comes short is not the end of the dictionary
     expect((await discover(client, 'u_vendor_check')).source).toBe('instance');
   });
 
-  it('the names of a record are kept as such, when the dictionary holds nothing', async () => {
+  it('ARC-09-C351 — the names of a record are no schema: null where the dictionary did not say it, and nothing is kept', async () => {
     const { client } = instance({ u_plain: { columns: [] } }, { record: { sys_id: 'a', u_name: 'x' } });
-    expect(await discover(client, 'u_plain')).toMatchObject({ cache_expires_in_minutes: 30 });
-    expect(schemaCache.get('test', 'u_plain')).toMatchObject({ fromRecord: true });
+    const answer = await discover(client, 'u_plain');
+    expect(answer.columns).toContainEqual(expect.objectContaining({ element: 'u_name', internal_type: null, max_length: null, mandatory: null, read_only: null }));
+    expect(answer).not.toHaveProperty('cache_expires_in_minutes');
+    expect(schemaCache.get('test', 'u_plain')).toBeUndefined();
+  });
+
+  it('ARC-09-C351 — no row, readable or not: the columns are unknown, and that is no empty list', async () => {
+    const { client } = instance({ u_plain: { columns: [] } });
+    await expect(discover(client, 'u_plain')).rejects.toThrow('The columns of "u_plain" are unknown');
+  });
+
+  it('ARC-09-C351 — a table that sys_db_object does not show: the inherited columns may be missing, which is said, and nothing is kept', async () => {
+    const { client } = instance({});
+    const queryRecords = async (p: Record<string, any>) => (p.table === 'sys_dictionary' ? { count: 1, total: 1, records: [{ name: 'u_shy', ...dictRow() }] } : client.queryRecords(p as never));
+    const answer = await discover({ queryRecords } as unknown as ServiceNowClient, 'u_shy');
+    expect(answer.note).toContain('sys_db_object shows this account no row for the table');
+    expect(schemaCache.get('test', 'u_shy')).toBeUndefined();
+  });
+
+  it('ARC-09-C351 — both tools give one answer, and neither shows the values of a record', async () => {
+    const { client } = instance({ u_task: { columns: [{ element: 'u_a' }] } });
+    const { dispatchCoreAction } = await import('../../src/tools/core.js');
+    const answer = await dispatchCoreAction(client, 'snow_core_table_schema_read', { table: 'u_task' });
+    expect(answer.columns).toEqual((await discover(client, 'u_task')).columns);
+    expect(JSON.stringify(answer)).not.toContain('value_sample');
   });
 });

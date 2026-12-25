@@ -278,11 +278,8 @@ describe('ARC-09-C329 — the ten methods that asked with an address of their ow
     await expect(tool(name, args)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('the columns of a table: a reference by its value, as before, and a name that no table can have is not sent', async () => {
-    const { columns } = await tool('snow_core_table_schema_read', { table: 'incident' });
-    expect(columns).toContainEqual({ element: 'assigned_to', value_sample: 'b'.repeat(32) });
-    http.calls.length = 0;
-    await expect(tool('snow_core_table_schema_read', { table: 'incident?x=1' })).rejects.toThrow('Invalid table name');
+  it('the columns of a table: a name that no table can have is not sent', async () => {
+    await expect(tool('snow_core_table_schema_read', { table: 'incident?x=1' })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     expect(http.calls).toEqual([]);
   });
 });

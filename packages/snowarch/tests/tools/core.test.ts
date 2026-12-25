@@ -7,7 +7,6 @@ import type { ServiceNowClient } from '../../src/servicenow/client.js';
 const mockClient = {
   queryRecords: vi.fn(),
   getRecord: vi.fn(),
-  getTableSchema: vi.fn(),
   createRecord: vi.fn(),
   updateRecord: vi.fn(),
   deleteRecord: vi.fn(),
@@ -18,7 +17,6 @@ const mockClient = {
   listMidServers: vi.fn(),
   listActiveEvents: vi.fn(),
   cmdbHealthDashboard: vi.fn(),
-  serviceMappingSummary: vi.fn(),
   naturalLanguageSearch: vi.fn(),
   naturalLanguageUpdate: vi.fn(),
 } as unknown as ServiceNowClient;
