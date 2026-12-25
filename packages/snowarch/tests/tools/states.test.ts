@@ -61,6 +61,8 @@ interface Setup {
   rule?: (record: Row) => void;
   /** What a write answers in place of the stored record. */
   answer?: Row;
+  /** The instance does not say how many records match. */
+  noTotal?: boolean;
   /** The error code of a request, or nothing. `before` are the requests that came earlier. */
   fails?: (call: RecordedCall, before: RecordedCall[]) => string | undefined;
 }
@@ -115,12 +117,12 @@ class Instance extends FakeRestClient {
     return row ? this.shown(table, row, fields, displayValue) : {};
   }
 
-  override async queryRecords(p: { table: string; query?: string; limit?: number; offset?: number; fields?: string; displayValue?: 'all' }): Promise<any> {
-    this.note({ op: 'query', table: p.table, arg: p.query, fields: p.fields });
+  override async queryRecords(p: { table: string; query?: string; orderBy?: string; limit?: number; offset?: number; fields?: string; displayValue?: 'all' }): Promise<any> {
+    this.note({ op: 'query', table: p.table, arg: p.query, fields: p.fields, orderBy: p.orderBy });
     const { table, query, limit = 100, offset = 0 } = p;
     const all = this.rows(table).filter((row) => holds(row, query ?? ''));
     const rows = all.slice(offset, offset + limit);
-    return { ...describePage({ count: rows.length, total: all.length, limit, offset, table, query: query ?? null }),
+    return { ...describePage({ count: rows.length, total: this.setup.noTotal ? null : all.length, limit, offset, table, query: query ?? null }),
       records: rows.map((row) => this.shown(table, row, p.fields, p.displayValue)) };
   }
 
@@ -422,6 +424,19 @@ describe('ARC-09-C337: the risk of similar changes is read, not made up', () => 
     const all = await predict({}, ['4'], ['4', { category: 'Software' }], ['2', { state: '4' }]);
     expect(all.answer).toMatchObject({ total_similar_changes: 2, predicted_risk: 'Low' });
     expect((await predict({ category: 'Software' }, ['2'], ['4', { category: 'Software' }])).answer).toMatchObject({ total_similar_changes: 1, predicted_risk: 'Low' });
+  });
+
+  it('counts what the instance has and reads the newest 100, and says so', async () => {
+    const { answer, calls } = await predict({}, ...Array.from({ length: 130 }, (): [string] => ['4']));
+    expect(answer).toMatchObject({ total_similar_changes: 130, rows_read: { count: 100, total: 130, truncated: true }, risks_met: [{ label: 'Low', changes: 100 }] });
+    expect(calls.map((c) => [c.table, c.orderBy])).toEqual([['change_request', '-sys_created_on']]);
+    expect(collectToolCatalog().find((t) => t.name === 'snow_ml_change_risk_predict')!.description).toMatch(/newest 100/);
+  });
+
+  it('an instance that does not tell how many there are: null, and not the length of the page', async () => {
+    const { answer } = await call('snow_ml_change_risk_predict', {}, { noTotal: true,
+      lists: { change_request: [{ sys_class_name: 'change_request', type: 'normal', state: '3', risk: '4' }] } });
+    expect(answer).toMatchObject({ total_similar_changes: null, predicted_risk: 'Low' });
   });
 
   it('gives the labels and the numbers of the instance with their count, and no rate of a number that the pages do not agree on', async () => {
