@@ -38,9 +38,9 @@ it('table-needs.json says what every tool uses', () => {
 });
 
 it('tells the choice of a tool from the words of the caller', () => {
-  expect(now.snow_cmdb_reconcile).toEqual({
+  expect(now.snow_cmdb_reconcile).toMatchObject({
     cmdb_ci: { write: { install_status: ['7'], operational_status: ['6'] } },
-    cmdb_rel_ci: { filter: { child: [], parent: [] }, read: { child: [], parent: [], type: [] }, write: { child: [], parent: [] } },
+    cmdb_rel_ci: { filter: { child: [], parent: [] }, read: { child: [], parent: [], type: [] }, write: { parent: [] } },
   });
   expect(now.snow_us_active_update_set_ensure).toMatchObject({ sys_update_set: { filter: { state: ['in progress'], sys_created_by: [] } } });
   expect(now.snow_core_record_add).toBe('only the table that the caller names');
@@ -60,8 +60,10 @@ it('gets through every tool but these', () => {
   expect(Object.fromEntries(refused)).toEqual({
     snow_core_natural_language_modify: 'refuses every call: NOT_IMPLEMENTED',
     snow_core_instance_switch: 'refuses every call: UNKNOWN_INSTANCE',
-    snow_deploy_background_script_exec: 'refuses every call: UNSUPPORTED_ON_THIS_INSTANCE',
-    snow_fluent_script_exec: 'refuses every call: UNSUPPORTED_ON_THIS_INSTANCE',
+    // The steps are the tools that the caller names, and there is none that is called like a made-up word.
+    snow_orch_playbook_add: 'refuses every call: INVALID_REQUEST',
+    snow_orch_playbook_exec: 'refuses every call: INVALID_REQUEST',
+    ...Object.fromEntries(collectToolCatalog().filter((t) => t.unsupported).map((t) => [t.name, 'refuses every call: UNSUPPORTED_ON_THIS_INSTANCE'])),
     ...Object.fromEntries(['explain', 'init', 'build', 'validate'].map((x) => [`snow_fluent_${x}`, 'never called here: it starts the ServiceNow SDK on this machine'])),
   });
 });

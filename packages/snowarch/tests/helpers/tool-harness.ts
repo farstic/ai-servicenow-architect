@@ -49,6 +49,8 @@ const id = (w: World, last = ''): string => w.hex.repeat(32 - last.length) + las
 const LOOKED_AT: Record<string, (w: World) => string> = {
   'sys_user_preference.value': (w) => id(w), 'sys_db_object.super_class': (w) => id(w),
   'sys_update_set.state': () => 'in progress', 'sys_data_policy2.conditions': () => '',
+  // Only a new change is submitted for approval.
+  'change_request.state': () => '-5', 'change_request.type': () => 'normal',
 };
 
 /** One value for a column of a made-up record. */
@@ -56,9 +58,12 @@ function made(table: string, column: string, w: World): string {
   const name = column.split('.').at(-1)!;
   const known = LOOKED_AT[`${table}.${name}`];
   if (known) return known(w);
+  // A record that is found through the table it extends is one of that table here.
+  if (name === 'sys_class_name') return table;
   if (/(^|_)(sys_id|id)$/.test(name)) return id(w);
   if (/^(active|mandatory|inherit)$/.test(name)) return 'true';
   if (/(_on|_at|_date|date|time)$/.test(name)) return w.now.replace('T', ' ').slice(0, 19);
+  if (/(^|_)email$/.test(name)) return `${w.mark}@example.com`;
   if (/(count|number_of|percent|price|cost|score|value|order|quantity|total)$/.test(name)) return String(w.n * 100);
   return `${w.mark}_${name}`;
 }
@@ -76,6 +81,11 @@ export function termsOf(query = ''): Array<{ column: string; values: string[]; e
     return [{ column: m[1]!, values, equal: m[2] === '=' || m[2] === 'IN' }];
   });
 }
+
+/** Every text that a caller gave, at any depth. */
+const textsIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(textsIn) : []);
+/** The labels that tools look for in the choices of an instance, beside those that their caller names. */
+const LABELS = ['Closed Complete', 'Closed Incomplete', 'Closed Skipped', 'Resolved', 'Closed', 'Retired', 'Fix Applied', 'Other'];
 
 /** A real client whose requests end here: each is noted in `call` and answered from the world `w`. */
 function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
@@ -102,7 +112,8 @@ function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
     if (kind === 'stats') {
       // No record is empty and filled at once: the client asks that to see whether a column exists.
       const nothing = found === 0 || /ISEMPTY\^[^^]+ISNOTEMPTY$/.test(query?.replace(/\^OR.*/, '') ?? '');
-      const stats = { count: nothing ? '0' : String(w.n) };
+      // A merge refuses when fewer relationships come than are counted.
+      const stats = { count: nothing ? '0' : String(table === 'cmdb_rel_ci' ? found : w.n) };
       const by = p.get('sysparm_group_by');
       return { result: by ? [{ stats, groupby_fields: [{ field: by, value: `${w.mark}_group` }] }] : { stats } };
     }
@@ -118,15 +129,28 @@ function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
     }));
     if (method !== 'GET') return { result: record({ ...body, sys_id: sysId ?? id(w) }) };
     const filled = (of: World): Row => Object.fromEntries(asked.map((f) => [f, made(table, f, of)]));
+    // The record that a copy is made of shows its title.
+    const titled = table === CALLERS_TABLE ? { name: `${w.mark}_name` } : {};
     if (sysId) {
       if (found === 0) throw new ServiceNowError('No Record found', 'NOT_FOUND', { status: 404 });
-      return { result: record({ ...filled(w), sys_id: sysId }) };
+      return { result: record({ ...titled, ...filled(w), sys_id: sysId }) };
     }
-    const own = Object.fromEntries(termsOf(query).filter((t) => t.equal).map((t) => [t.column, t.values[0]]));
-    if (table === 'sys_choice') own.value = `${w.mark}_${own.element}`;
+    // What stands behind an OR need not hold for the same row.
+    const equal = termsOf(query?.replace(/\^OR(?!DERBY)[^^]*/g, '')).filter((t) => t.equal);
+    // The n-th row has the n-th of the values that the query names: whoever asks for two records by their sys_ids gets both.
+    const own = (n: number): Row => Object.fromEntries(equal.map((t) => [t.column, t.values[Math.min(n, t.values.length - 1)]]));
+    if (table === 'sys_choice' && found > 0) {
+      const labels = [...new Set([...LABELS, ...textsIn(call.args)])];
+      return { result: labels.map((label) => record({ sys_id: id(w), ...own(0), label, value: `${w.mark}_${String(own(0).element)}` })) };
+    }
+    // The columns of the link table of the property categories stand in the dictionary alone.
+    if (table === 'sys_dictionary' && query?.startsWith('name=sys_properties_category_m2m') && found > 0) {
+      return { result: ['sys_properties', 'sys_properties_category'].map((to) => record({ sys_id: id(w), element: `${w.mark}_of_${to}`, reference: to })) };
+    }
+    const byId = Math.max(0, ...equal.filter((t) => t.column === 'sys_id').map((t) => t.values.length));
     const rows = [filled(w), { ...filled({ ...w, mark: `${w.mark}2`, n: w.n + 1 }), sys_id: id(w, '2') }];
-    const cut = rows.slice(0, Math.min(found, Number(p.get('sysparm_limit') ?? 2)));
-    return { result: cut.map((row) => record({ sys_id: id(w), ...row, ...own })) };
+    const cut = rows.slice(0, Math.min(found === 0 ? 0 : Math.max(found, byId), Number(p.get('sysparm_limit') ?? 2)));
+    return { result: cut.map((row, n) => record({ sys_id: id(w), ...row, ...own(n) })) };
   };
   const basic = { username: `${w.mark}_user_name`, password: 'made-up' };
   const client = new ServiceNowClient({ instanceUrl: INSTANCE, authMethod: 'basic', basic });

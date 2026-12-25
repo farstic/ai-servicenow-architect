@@ -18,10 +18,17 @@ export interface SmallInstance {
   tables: Record<string, Array<Record<string, string | Reference>>>;
   /** `glide.invalid_query.returns_no_rows`. */
   strict?: boolean;
-  /** The status of an answer, by a part of its address and query (decoded). */
-  refuses?: Record<string, number>;
-  /** How many of the records that match this account may not read: they are counted and do not come. */
-  hidden?: number;
+  /**
+   * The status of an answer, by a part of its method, address and query (decoded), such as `PATCH /api/now/table/x`; a function looks at what was sent.
+   * 0: the connection is lost, and no answer comes.
+   */
+  refuses?: Record<string, number | ((body: any) => number | undefined)>;
+  /** What an address answers that is no table, by its method and path. What it gives back is the body; an error status goes into `status`. */
+  answers?: Record<string, (asked: { url: URL; body: any }) => { status?: number; [key: string]: unknown }>;
+  /** A business rule of the instance: it has a record after each write to it, and what it changes is what is stored. */
+  rule?: (table: string, record: Record<string, string | Reference>) => void;
+  /** How many of the records that match this account may not read, in every table or by table: they are counted and do not come. */
+  hidden?: number | Record<string, number>;
   /** The instance does not say how many records match (no X-Total-Count). */
   noTotal?: boolean;
   /** Columns that this account may not read: they are filtered by and do not come. */
@@ -96,6 +103,12 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
   return {
     snFetch: async (address: string | URL, { method = 'GET', body: sent }: { method?: string; body?: string } = {}) => {
       const url = new URL(String(address));
+      const other = instance.answers?.[`${method} ${url.pathname}`];
+      if (other) {
+        instance.calls.push(url);
+        const { status = 200, ...body } = other({ url, body: sent === undefined ? undefined : JSON.parse(sent) });
+        return { ok: status === 200, status, statusText: '', json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
+      }
       const [, kind, table = '', sysId] = /^\/api\/now\/(table|stats)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
       const given = (name: string): string => url.searchParams.get(`sysparm_${name}`) ?? '';
       // The client's own question, what this instance does with a name that no table has, belongs to no case; every instance has users.
@@ -105,8 +118,11 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
         return { ok: true, status: 200, statusText: '', json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
       }
       instance.calls.push(url);
-      const status = !(table in instance.tables) ? 400
-        : Object.entries(instance.refuses ?? {}).find(([part]) => `${url.pathname}?${given('query')}`.includes(part))?.[1] ?? 0;
+      const asked = `${method} ${url.pathname}?${given('query')}`;
+      const refused = Object.entries(instance.refuses ?? {}).filter(([part]) => asked.includes(part))
+        .map(([, how]) => (typeof how === 'function' ? how(JSON.parse(sent ?? '{}')) : how)).find((how) => how !== undefined);
+      if (refused === 0) throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) });
+      const status = !(table in instance.tables) ? 400 : refused ?? 0;
       const all = given('display_value') === 'all';
       const cell = (v: string | Reference): unknown => {
         const link = typeof v === 'object' && v.value ? { link: `https://dummy.service-now.com/api/now/table/${v.to}/${v.value}` } : {};
@@ -126,6 +142,7 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
         let row = rows.find((one) => raw(one.sys_id) === sysId);
         if (row) Object.assign(row, stored);
         else if (!sysId) rows.push(row = { sys_id: `${rows.length + 1}`.padStart(32, 'f'), ...stored });
+        if (row) instance.rule?.(table, row);
         if (row) result = show(row);
       } else if (sysId !== undefined) {
         const one = (instance.tables[table] ?? []).find((row) => raw(row.sys_id) === sysId);
@@ -138,7 +155,8 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
           : { stats: { count: String(found.length) } };
       } else {
         const from = Number(given('offset') || 0);
-        result = found.slice(instance.hidden ?? 0).slice(from, from + Number(given('limit') || 10_000)).map(show);
+        const hidden = typeof instance.hidden === 'object' ? instance.hidden[table] ?? 0 : instance.hidden ?? 0;
+        result = found.slice(hidden).slice(from, from + Number(given('limit') || 10_000)).map(show);
       }
       const missing = result === undefined;
       const code = status || (missing ? 404 : 200);

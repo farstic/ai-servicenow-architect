@@ -183,10 +183,21 @@ describe('dispatchCmdbReconciliationAction', () => {
   });
 
   describe('snow_cmdb_reconcile', () => {
+    // ARC-09-C340: the CIs are read before the first write. What it does with their relationships is in item-by-item.test.ts.
+    const [ONE, TWO, THREE] = ['1', '2', '3'].map((n) => n.repeat(32)) as [string, string, string];
+    beforeEach(() => {
+      (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockImplementation(async ({ table, query }: { table: string; query: string }) => {
+        const records = table === 'cmdb_ci' ? query.replace('sys_idIN', '').split(',').map((sys_id) => ({ sys_id, name: 'x' })) : [];
+        return { records, count: records.length, total: records.length };
+      });
+      // No CI has a relationship, and each of them is stale.
+      (mockClient as unknown as { countRecords: unknown }).countRecords = vi.fn(async (table: string) => (table === 'cmdb_ci' ? 1 : 0));
+    });
+
     it('returns planned actions in dry_run mode', async () => {
       const result = await dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_reconcile', {
         action: 'retire_stale',
-        targets: ['id1', 'id2'],
+        targets: [ONE, TWO],
         dry_run: true,
       });
 
@@ -200,7 +211,7 @@ describe('dispatchCmdbReconciliationAction', () => {
     it('defaults to dry_run when not explicitly set to false', async () => {
       const result = await dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_reconcile', {
         action: 'remove_orphans',
-        targets: ['id1'],
+        targets: [ONE],
       });
 
       expect(result.dry_run).toBe(true);
@@ -208,17 +219,17 @@ describe('dispatchCmdbReconciliationAction', () => {
     });
 
     it('executes retire_stale when dry_run=false', async () => {
-      (mockClient.updateRecord as ReturnType<typeof vi.fn>).mockResolvedValue({ sys_id: 'id1' });
+      (mockClient.updateRecord as ReturnType<typeof vi.fn>).mockResolvedValue({ sys_id: ONE });
 
       const result = await dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_reconcile', {
         action: 'retire_stale',
-        targets: ['id1'],
+        targets: [ONE],
         dry_run: false,
       });
 
       expect(result.dry_run).toBe(false);
       expect(result.results[0].status).toBe('completed');
-      expect(mockClient.updateRecord).toHaveBeenCalledWith('cmdb_ci', 'id1', {
+      expect(mockClient.updateRecord).toHaveBeenCalledWith('cmdb_ci', ONE, {
         operational_status: 6,
         install_status: 7,
       });
@@ -227,12 +238,12 @@ describe('dispatchCmdbReconciliationAction', () => {
     it('merge_duplicates keeps the first target as survivor', async () => {
       const result = await dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_reconcile', {
         action: 'merge_duplicates',
-        targets: ['survivor', 'dup1', 'dup2'],
+        targets: [ONE, TWO, THREE],
         dry_run: true,
       });
 
       expect(result.results).toHaveLength(3);
-      expect(result.results[0].sys_id).toBe('survivor');
+      expect(result.results[0].sys_id).toBe(ONE);
       expect(result.results[0].action).toBe('keep');
       expect(result.results[1].action).toBe('retire');
       expect(result.results[2].action).toBe('retire');
@@ -242,7 +253,7 @@ describe('dispatchCmdbReconciliationAction', () => {
       await expect(
         dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_reconcile', {
           action: 'merge_duplicates',
-          targets: ['only_one'],
+          targets: [ONE],
           dry_run: false,
         })
       ).rejects.toThrow('at least 2 targets');
@@ -252,7 +263,7 @@ describe('dispatchCmdbReconciliationAction', () => {
       await expect(
         dispatchCmdbReconciliationAction(mockClient, 'snow_cmdb_reconcile', {
           action: 'invalid_action',
-          targets: ['id1'],
+          targets: [ONE],
         })
       ).rejects.toThrow('Invalid action');
     });
