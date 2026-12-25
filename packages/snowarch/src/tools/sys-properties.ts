@@ -10,9 +10,14 @@
  * ServiceNow table: sys_properties, sys_audit_sys_properties
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
+import { mustShow, textOf } from '../utils/record-values.js';
+import { Writes, listed, portions, type Row } from './item-by-item.js';
+import { oneByName, type Named } from './one-record.js';
+import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 export function sysPropertiesToolManifest(): ToolDefinition[] {
@@ -54,7 +59,7 @@ export function sysPropertiesToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Encoded query to filter properties' },
-          category: { type: 'string', description: 'Filter by category (e.g. "email", "security")' },
+          category: { type: 'string', description: 'Only the properties of this category: its name, as snow_cfg_property_categories_index lists it, or its sys_id' },
           type: { type: 'string', description: 'Filter by type (e.g. "boolean", "string")' },
           limit: { type: 'number', description: 'Max records (default 50)' },
         },
@@ -106,7 +111,8 @@ export function sysPropertiesToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cfg_set_properties_bulk',
-      description: 'Create or update multiple system properties in a single operation. **[Write]**',
+      description: 'Create or update several system properties. All of them are checked before the first is written, the first failure ends it, and the answer has of '
+        + 'each what became of it and the value it had before. Each change makes the instance flush its caches. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
@@ -134,11 +140,12 @@ export function sysPropertiesToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cfg_properties_export',
-      description: 'Export system properties matching a query to a JSON object (useful for environment snapshots)',
+      description: 'Export the system properties that match a query as one JSON object, at most 500, by name. An export that is cut says so, also inside the object, '
+        + 'and snow_cfg_properties_import refuses it',
       inputSchema: {
         type: 'object',
         properties: {
-          category: { type: 'string', description: 'Filter by category' },
+          category: { type: 'string', description: 'Only the properties of this category: its name or its sys_id' },
           query: { type: 'string', description: 'Encoded query filter' },
         },
         required: [],
@@ -148,7 +155,8 @@ export function sysPropertiesToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cfg_properties_import',
-      description: 'Import (create or update) system properties from a JSON object. **[Write]**',
+      description: 'Import (create or update) system properties from a JSON object. All of them are checked before the first is written, the first failure ends it, and '
+        + 'the answer has of each what became of it and the value it had before. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
@@ -206,6 +214,112 @@ export function sysPropertiesToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** The most properties of one export. */
+const EXPORTED_AT_MOST = 500;
+/** Stands in the map of a cut export, so that an import of it is refused: whoever imports it takes it for the whole. */
+const CUT = '(cut export)';
+const NOTHING_WRITTEN = 'Nothing was written.';
+
+interface Setting { name: string; value: string; description?: string }
+
+/** What can be said of the properties without a request, for all of them before the first is written. All values are stored as text. */
+function settingsOf(given: Array<{ name?: unknown; value?: unknown; description?: unknown }>): Setting[] {
+  if (given.length === 0) throw new ServiceNowError(`properties is empty. ${NOTHING_WRITTEN}`, 'INVALID_REQUEST');
+  const wrong: string[] = [];
+  const names = new Set<string>();
+  const settings = given.map((one, index): Setting => {
+    const { name, value, description } = one ?? {};
+    const text = typeof name === 'string' ? name : '';
+    if (text === CUT) throw new ServiceNowError(`This is a cut export (${textOf(value)}): export again with a narrower query, and import that. ${NOTHING_WRITTEN}`, 'INVALID_REQUEST');
+    if (!text.trim()) wrong.push(`item ${index + 1} has no name`);
+    else if (text.includes('^')) wrong.push(`"${text}" cannot be looked up, because ^ separates conditions`);
+    else if (names.has(text.toLowerCase())) wrong.push(`"${text}" is there twice`);
+    else if (!['string', 'number', 'boolean'].includes(typeof value)) {
+      wrong.push(`the value of "${text}" is ${value === undefined ? 'missing' : value === null ? 'null' : Array.isArray(value) ? 'a list' : 'an object'}`);
+    }
+    names.add(text.toLowerCase());
+    return { name: text, value: String(value), ...(description ? { description: String(description) } : {}) };
+  });
+  if (wrong.length > 0) throw new ServiceNowError(`A property has a name and a text: ${listed(wrong)}. ${NOTHING_WRITTEN}`, 'INVALID_REQUEST');
+  return settings;
+}
+
+/** The properties that are there under these names, all read before the first is written: an update is told with the value that it replaces. */
+async function thoseThere(client: ServiceNowClient, settings: Setting[]): Promise<Map<string, ServiceNowRecord>> {
+  const there = new Map<string, ServiceNowRecord>();
+  for (const some of portions(settings.map(({ name }) => `name=${name}`), 3_000)) {
+    const page = await client.queryRecords({ table: 'sys_properties', query: some.join('^OR'), limit: 2 * some.length, fields: 'sys_id,name,value' });
+    mustShow(page.records, 'sys_properties', ['name']);
+    for (const record of page.records) {
+      const name = textOf(record.name).toLowerCase();
+      if (there.has(name)) throw new ServiceNowError(`There are two properties called "${textOf(record.name)}", so it is not known which one is meant. ${NOTHING_WRITTEN}`, 'INVALID_REQUEST');
+      there.set(name, record);
+    }
+    if (page.rows_left_out) {
+      const unseen = some.map((term) => term.slice('name='.length)).filter((name) => !there.has(name.toLowerCase()));
+      throw new ServiceNowError(`The instance counts ${page.total} of these properties and shows this account ${page.count}. At least one of ${listed(unseen)} is there and cannot be `
+        + `read, and a create would make a second one. ${NOTHING_WRITTEN}`, 'INSUFFICIENT_PRIVILEGES');
+    }
+  }
+  return there;
+}
+
+/** Writes them in their order until one fails: they were meant to stand together. `rowOf` gives the row of one before it is written. */
+async function setAll(client: ServiceNowClient, settings: Setting[], there: Map<string, ServiceNowRecord>,
+  rowOf: (one: Setting, had?: ServiceNowRecord) => Row): Promise<{ writes: Writes; rows: Row[] }> {
+  const writes = new Writes(true);
+  const rows: Row[] = [];
+  for (const { name, ...data } of settings) {
+    const had = there.get(name.toLowerCase());
+    rows.push(await writes.one(name, rowOf({ name, ...data }, had), async () => {
+      if (had) await client.updateRecord('sys_properties', textOf(had.sys_id), data);
+      else await client.createRecord('sys_properties', { name, ...data });
+      return {};
+    }));
+  }
+  return { writes, rows };
+}
+
+const CATEGORY: Named = { table: 'sys_properties_category', what: 'property category', by: ['name'], apart: ['title'] };
+const LINKS = 'sys_properties_category_m2m';
+
+/**
+ * The columns of the table that puts properties into categories. The form of a property has no category (`markdown/platform-administration/
+ * t_AddAPropertyUsingSysPropsList.md`), and an instance leaves out a condition on a column that is not there: a filter by it meant "all of them". The
+ * tables are printed (`markdown/application-development/app-engine-studio/supported-features-metadata-custom-templates.md:77, 263`), the columns are
+ * not, so the instance's own dictionary says which one points to what.
+ */
+async function linkColumns(client: ServiceNowClient, way: string): Promise<{ property: string; category: string }> {
+  let why = 'its dictionary does not show which columns those are';
+  try {
+    const { records } = await client.queryRecords({ table: 'sys_dictionary', query: `name=${LINKS}^internal_type=reference`, fields: 'element,reference', limit: 50 });
+    const to = (table: string): string[] => records.filter(({ reference }) => textOf(reference) === table).map(({ element }) => textOf(element)).filter(Boolean);
+    const [property, category] = [to('sys_properties'), to(CATEGORY.table)];
+    if (property.length === 1 && category.length === 1) return { property: property[0]!, category: category[0]! };
+  } catch (e) {
+    if (!(e instanceof ServiceNowError) || !['INSUFFICIENT_PRIVILEGES', 'INVALID_REQUEST', 'NOT_FOUND'].includes(e.code)) throw e;
+    why = `its dictionary could not be read (${e.code})`;
+  }
+  throw new ServiceNowError(`The categories of properties are linked through "${LINKS}" of this instance, and ${why}. ${way}`, 'INVALID_REQUEST');
+}
+
+/** The condition that keeps a list to the properties of one category, or none. */
+async function inCategory(client: ServiceNowClient, asked: unknown): Promise<string> {
+  if (!asked) return '';
+  const way = `Leave category out and pass a query, for example nameSTARTSWITHglide.email. ${NOTHING_READ}`;
+  const columns = await linkColumns(client, way);
+  const { sys_id, name } = await oneByName(client, asked, CATEGORY, NOTHING_READ, 'sys_id,name');
+  const page = await client.queryRecords({ table: LINKS, query: `${columns.category}=${textOf(sys_id)}`, fields: columns.property, limit: 1_000 });
+  const ids = [...new Set(page.records.map((link) => textOf(link[columns.property])).filter(Boolean))];
+  const called = `the category "${textOf(name) || String(asked)}"`;
+  if (page.rows_left_out) {
+    throw new ServiceNowError(`The instance counts ${page.total} links to ${called} and shows this account ${page.count}, so a list by it would leave some out. ${way}`, 'INSUFFICIENT_PRIVILEGES');
+  }
+  if (ids.length === 0) throw new ServiceNowError(`No property is linked to ${called}.`, 'NOT_FOUND');
+  if (portions(ids).length > 1) throw new ServiceNowError(`${ids.length} properties are linked to ${called}, more than one query can name. ${way}`, 'INVALID_REQUEST');
+  return `sys_idIN${ids.join(',')}`;
+}
+
 export async function dispatchSysPropertiesAction(
   client: ServiceNowClient,
   name: string,
@@ -248,15 +362,12 @@ export async function dispatchSysPropertiesAction(
     }
 
     case 'snow_cfg_system_properties_index': {
-      const own: string[] = [];
-      if (args.category) own.push(`category=${args.category}`);
-      if (args.type) own.push(`type=${args.type}`);
       const resp = await client.queryRecords({
         table: 'sys_properties',
-        query: inEveryPart(args.query, own),
+        query: inEveryPart(args.query, [await inCategory(client, args.category), args.type ? `type=${args.type}` : '']),
         asked: args.query,
         limit: args.limit || 50,
-        fields: 'sys_id,name,value,description,type,category,sys_updated_on',
+        fields: 'sys_id,name,value,description,type,sys_updated_on',
       });
       return listAnswer(resp, 'properties');
     }
@@ -309,34 +420,32 @@ export async function dispatchSysPropertiesAction(
       if (!args.properties || !Array.isArray(args.properties)) {
         throw new ServiceNowError('properties array is required', 'INVALID_REQUEST');
       }
-      const results: any[] = [];
-      for (const prop of args.properties) {
-        const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${prop.name}`, limit: 1, fields: 'sys_id,value' });
-        if (existing.count > 0) {
-          const sysId = String(existing.records[0].sys_id);
-          await client.updateRecord('sys_properties', sysId, { value: prop.value, ...(prop.description ? { description: prop.description } : {}) });
-          results.push({ name: prop.name, action: 'updated', previous_value: existing.records[0].value });
-        } else {
-          await client.createRecord('sys_properties', { name: prop.name, value: prop.value, ...(prop.description ? { description: prop.description } : {}) });
-          results.push({ name: prop.name, action: 'created' });
-        }
-      }
-      return { processed: results.length, results };
+      const settings = settingsOf(args.properties);
+      const { writes, rows } = await setAll(client, settings, await thoseThere(client, settings), ({ name }, had) => (
+        { name: had ? textOf(had.name) : name, action: had ? 'updated' : 'created', ...(had ? { previous_value: had.value ?? null } : {}) }));
+      const told = writes.summed(settings.length, 'properties written');
+      // `action` says what was done, and nothing was done with these.
+      const results = rows.map(({ action, ...row }) => (row.status === 'done' ? { action, ...row } : { ...row, would_be: action }));
+      return { ...told, processed: settings.length - Number(told.not_tried), results };
     }
 
     case 'snow_cfg_properties_export': {
       const resp = await client.queryRecords({
         table: 'sys_properties',
-        query: inEveryPart(args.query, args.category ? `category=${args.category}` : ''),
+        query: inEveryPart(args.query, await inCategory(client, args.category)),
         asked: args.query,
-        limit: 500,
-        fields: 'name,value,type,description,category',
+        orderBy: 'name',
+        limit: EXPORTED_AT_MOST,
+        fields: 'name,value',
       });
+      const { records, count, total } = resp;
+      mustShow(records, 'sys_properties', ['name', 'value']);
       const exported: Record<string, string> = {};
-      for (const rec of resp.records) {
-        exported[String(rec.name)] = String(rec.value ?? '');
-      }
-      return { ...pageOf(resp), properties: exported };
+      // Without a total a full page may be a part of them.
+      const cut = resp.truncated ?? count === EXPORTED_AT_MOST;
+      if (cut) exported[CUT] = `the first ${count}${total == null ? '' : ` of ${total}`} by name`;
+      for (const record of records) exported[textOf(record.name)] = String(record.value ?? '');
+      return { whole: !cut && !resp.rows_left_out, ...pageOf(resp), properties: exported };
     }
 
     case 'snow_cfg_properties_import': {
@@ -344,23 +453,16 @@ export async function dispatchSysPropertiesAction(
       if (!args.properties || typeof args.properties !== 'object') {
         throw new ServiceNowError('properties object is required', 'INVALID_REQUEST');
       }
-      const entries = Object.entries(args.properties);
-      const changes: any[] = [];
-      for (const [propName, propValue] of entries) {
-        const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${propName}`, limit: 1, fields: 'sys_id,value' });
-        if (existing.count > 0) {
-          if (!args.dry_run) {
-            await client.updateRecord('sys_properties', String(existing.records[0].sys_id), { value: String(propValue) });
-          }
-          changes.push({ name: propName, action: 'update', previous_value: existing.records[0].value, new_value: propValue });
-        } else {
-          if (!args.dry_run) {
-            await client.createRecord('sys_properties', { name: propName, value: String(propValue) });
-          }
-          changes.push({ name: propName, action: 'create', value: propValue });
-        }
+      const settings = settingsOf(Object.entries(args.properties).map(([key, value]) => ({ name: key, value })));
+      const there = await thoseThere(client, settings);
+      const rowOf = ({ name: called, value }: Setting, had?: ServiceNowRecord): Row => (
+        had ? { name: textOf(had.name), action: 'update', previous_value: had.value ?? null, new_value: value } : { name: called, action: 'create', value });
+      if (args.dry_run) {
+        const changes = settings.map((one) => rowOf(one, there.get(one.name.toLowerCase())));
+        return { summary: `${NOTHING_WRITTEN} ${there.size} would be updated and ${settings.length - there.size} created.`, dry_run: true, count: changes.length, changes };
       }
-      return { dry_run: !!args.dry_run, count: changes.length, changes };
+      const { writes, rows } = await setAll(client, settings, there, rowOf);
+      return { ...writes.summed(settings.length, 'properties written'), dry_run: false, count: rows.length, changes: rows };
     }
 
     case 'snow_cfg_property_validate': {
@@ -378,16 +480,13 @@ export async function dispatchSysPropertiesAction(
     }
 
     case 'snow_cfg_property_categories_index': {
-      const resp = await client.queryRecords({ table: 'sys_properties', limit: 2000, fields: 'category' });
-      const counts: Record<string, number> = {};
-      for (const rec of resp.records) {
-        const cat = String(rec.category || '(uncategorised)');
-        counts[cat] = (counts[cat] || 0) + 1;
-      }
-      const categories = Object.entries(counts)
-        .sort((a, b) => b[1] - a[1])
-        .map(([category, count]) => ({ category, count }));
-      return { total_categories: categories.length, rows_read: pageOf(resp), categories };
+      const { category } = await linkColumns(client, NOTHING_READ);
+      const groups: Array<{ stats?: { count?: unknown }; groupby_fields?: Array<{ value?: unknown }> }> = await client.runAggregateQuery(LINKS, { groupBy: category });
+      const counts = new Map(groups.map(({ stats, groupby_fields: by }) => [textOf(by?.[0]?.value), Number(stats?.count)]));
+      const names = await client.queryRecords({ table: CATEGORY.table, fields: 'sys_id,name', orderBy: 'name', limit: 1_000 });
+      const categories = names.records.map(({ sys_id, name: called }) => ({ category: textOf(called), sys_id: textOf(sys_id), count: counts.get(textOf(sys_id)) ?? 0 }))
+        .sort((a, b) => b.count - a.count);
+      return { total_categories: names.total ?? null, rows_read: pageOf(names), categories };
     }
 
     case 'snow_cfg_property_history_read': {
