@@ -223,7 +223,7 @@ Cite every baseline claim that is not cited above.]
 | `cmdb_ci.sys_class_name` | String | CI class — drives IRE rule selection and CSDM placement |
 | `cmdb_ci.discovery_source` | String | Data source — drives reconciliation precedence |
 | `cmdb_ci.install_status` | Choice | Legacy lifecycle status field |
-| `cmdb_ci.life_cycle_stage` / `life_cycle_stage_status` | Choice | CSDM v5 lifecycle value pairs |
+| `cmdb_ci.life_cycle_stage` / `life_cycle_stage_status` | Reference | CSDM v5 lifecycle value pairs |
 
 **Designed relationships (`cmdb_rel_ci` / `cmdb_rel_type`):** [name the exact relationship types used and confirm each is part of the CSDM model]
 
@@ -341,7 +341,7 @@ CSDM v5 uses `life_cycle_stage` + `life_cycle_stage_status` pairs; asset↔CI sy
 
 | Anti-pattern | Why it's wrong | Baseline alternative | Citation |
 |---|---|---|---|
-| Custom CI class duplicating a baseline class | Breaks IRE, reporting, CSDM compliance, upgrade path | Add a field to the baseline class (Verdict B) | `markdown/servicenow-platform/configuration-management-database-cmdb/ci-class-manager-landing-page.md` |
+| Custom CI class duplicating a baseline class | One kind of CI over two classes; IRE rules, reports and services must cover both | Add a field to the baseline class (Verdict B) | `markdown/servicenow-platform/common-service-data-model-csdm/csdm-implementation-stages.md` |
 | New top-level class extending `cmdb_ci` without "new technology" justification | Almost always covered by the baseline class tree | Use the existing baseline class that fits; a class extending it is still a new table (Verdict C) | `markdown/servicenow-platform/common-service-data-model-csdm/csdm-to-cmdb-mapping.md` |
 | Off-model bridging table to link CSM and ITSM to "their" services | Duplicates the shared CI/service layer; defeats CSDM | Both domains reference the same services and offerings | `markdown/customer-service-management/csm-use-case-tables.md` |
 | Custom relationship table or invented `cmdb_rel_type` | Off-model relationship breaks impact trees and dependency views | Use designed CSDM relationships in `cmdb_rel_ci` | `markdown/servicenow-platform/common-service-data-model-csdm/csdm-conceptual-model.md` |
@@ -374,7 +374,7 @@ CSDM v5 uses `life_cycle_stage` + `life_cycle_stage_status` pairs; asset↔CI sy
 
 ### Hot spot 5 — "We need a custom service/portfolio table"
 
-**Baseline alternative:** `cmdb_ci_service_business` / `cmdb_ci_service_technical` / `cmdb_ci_service_auto`, connected to SPM via `spm_taxonomy_node`. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes those service tables.
+**Baseline alternative:** `cmdb_ci_service_business` / `cmdb_ci_service_technical`, connected to SPM via `spm_taxonomy_node`; `cmdb_ci_service_auto` for service instances, whose portfolios use the enterprise portfolio tables *(citation: `markdown/it-service-management/digital-portfolio-management/dpm-enterprise-portfolios.md`)*. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes those baseline tables.
 
 ---
 

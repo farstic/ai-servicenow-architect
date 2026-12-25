@@ -38,7 +38,7 @@ The baseline HRSD Lifecycle Events framework handles structured employee journey
 5. **LE Case progression** — Activity Set Context [`sn_hr_le_activity_set_context`] and Activity Status [`sn_hr_le_activity_status`] track it *(citation: `markdown/employee-service-management/lifecycle-events/components-installed-with-enterprise-onboarding-and-transitions.md`)*. Sub-state (`sub_state` — not documented in the bundled corpus — verify on the instance) tracks LE-specific stage if needed.
 6. **Closure** — the case closes by itself only if its HR service has **Automatically close case** *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)*.
 
-For an Internal Transfer specifically, the corpus names shipped activity sets only for New hire onboarding (demo data), none for a transfer; the engagement configures its own (no new tables).
+For an Internal Transfer specifically, the corpus names no shipped activity set; the engagement configures its own (no new tables).
 
 (citation: markdown/employee-service-management/lifecycle-events/define-lifecycle-event-process.md)
 
@@ -255,7 +255,7 @@ Field-level access controls in HRSD operate at two layers:
 1. **Table-level ACLs** on `sn_hr_core_profile` — gate which roles can read/write the profile at all
 2. **Field-level ACLs** on individual fields — gate finer-grained access within the profile (e.g., a role can read profile but not see compensation field)
 
-For COE-specific data isolation, baseline HRSD has COE security policies [`sn_hr_core_coe_security_policy`]: named groups read or write the cases of a COE. They restrict HR cases, not HR profiles *(citation: `markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md`)*. Of the **Human Resources Scoped App: Security** plugin (`com.snc.hr.scoped_security`) the corpus says that it provides HR security, and no more *(citation: `markdown/employee-service-management/hr-service-delivery/activate-case-and-knowledge-management-scoped.md`)*.
+For COE-specific data isolation, baseline HRSD has COE security policies [`sn_hr_core_coe_security_policy`]: named groups read or write the cases of a COE. They restrict HR cases, not HR profiles *(citation: `markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md`)*. Of the **Human Resources Scoped App: Security** plugin (`com.snc.hr.scoped_security`) the HRSD pages say only that it provides HR security *(citation: `markdown/employee-service-management/hr-service-delivery/activate-case-and-knowledge-management-scoped.md`)*; no page ties it to access to HR profiles.
 
 The user's request describes *five distinct categories of sensitive data* with *three distinct access-control patterns* (Mobility-only for two fields, Security-only for two fields, and presumably broader read for emergency contact). This is a non-trivial ACL design AND a data-organisation design.
 

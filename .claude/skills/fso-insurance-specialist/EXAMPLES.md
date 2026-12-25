@@ -105,7 +105,7 @@ Mode: design-only. Release: Australia, Store-app versions to be confirmed on the
 ### Gateway Response
 
 ```markdown
-Both rules are configuration: rows of the approval decision table hold each grade's limit per product, and a mandatory document item, with the *Settle claim* step placed after its verification task in the playbook, demands the police report before settlement. No new table or field is needed. One doubt: if approver titles cannot tell the grades apart, one new field holds the grade (OQ-EV-2).
+Both rules are configuration: rows of the approval decision table hold each grade's limit per product, and a mandatory document item keeps the verification task open until the police report is verified. No new table or field is needed. Two doubts: if approver titles cannot tell the grades apart, one new field holds the grade (OQ-EV-2); and whether the open task holds back *Settle claim* is seen on the instance (OQ-EV-3).
 
 **Your decision:**
 - OQ-EV-1: Should the head-of-claims level apply to payments only, or reserves too (two separate property pairs exist)? Proposed default: both.
@@ -142,7 +142,7 @@ How the persona title output is mapped to an actual approver user or group, and 
 
 ### Verdict A — Fully covered by baseline
 
-The three-grade authority model is **rows of the shipped decision table** *Claim reserve and payment approval rules* (Activity × Product × Amount band → the title of the persona who may approve), with a persona title per adjuster grade and one for each of the two manager levels, plus `sn_ins_claim.reserve_approval_is_sequential` / `sn_ins_claim.payment_approval_is_sequential` = true for the manager → head-of-claims chain. The police-report rule is a **document list definition + a Mandatory list item bound to the bodily-injury service definition** through the *Insurance claims document rules* decision table, and the *Settle claim* step should sit after the document verification task — a playbook adjustment. All of these are configuration records on existing tables, their scripts included: no new field, table, scoped app or state value. The verdict becomes B only if OQ-EV-2 finds that persona titles cannot tell the three grades apart, so that the grade has to be held in a new field on the adjuster's user or group record: that field would be the one schema addition.
+The three-grade authority model is **rows of the shipped decision table** *Claim reserve and payment approval rules* (Activity × Product × Amount band → the title of the persona who may approve), with a persona title per adjuster grade and one for each of the two manager levels, plus `sn_ins_claim.reserve_approval_is_sequential` / `sn_ins_claim.payment_approval_is_sequential` = true for the manager → head-of-claims chain. The police-report rule is a **document list definition + a Mandatory list item bound to the bodily-injury service definition** through the *Insurance claims document rules* decision table: the verification task cannot close without the report. Whether that open task also holds back *Settle claim*, an action of the claim workspace, is not documented in the bundled corpus — verify on the instance (OQ-EV-3). All of these are configuration records on existing tables, their scripts included: no new field, table, scoped app or state value. The verdict becomes B only if OQ-EV-2 finds that persona titles cannot tell the three grades apart, so that the grade has to be held in a new field on the adjuster's user or group record: that field would be the one schema addition.
 
 If the builder proposes an "adjuster authority" table, that is a §1.1 violation.
 
@@ -150,19 +150,20 @@ If the builder proposes an "adjuster authority" table, that is a §1.1 violation
 
 ## Part 4 — Routing Recommendation
 
-**PROCEED — baseline configuration only.** No Technical Designer needed. Read the approver-title mapping on the instance first (OQ-EV-2); then property settings, document list definition + Mandatory item for the bodily-injury service definition. **Flow Designer Specialist** for the decision-table rows (Activity × Product × Amount band → persona title), the playbook order (Settle claim after verification) and any extra decision-table input (it requires updating the approval subflow). **Security & GRC** consult for injury data (PHI-adjacent — keep it out of Now Assist summarisation).
+**PROCEED — baseline configuration only.** No Technical Designer needed. Read the approver-title mapping on the instance first (OQ-EV-2); then property settings, document list definition + Mandatory item for the bodily-injury service definition. **Flow Designer Specialist** for the decision-table rows (Activity × Product × Amount band → persona title), any extra decision-table input (it requires updating the approval subflow) and, if OQ-EV-3 finds none, the stop before *Settle claim*. **Security & GRC** consult for injury data (PHI-adjacent — keep it out of Now Assist summarisation).
 
 ## Part 5 — Anti-Patterns to Block
 
 - Do not build a custom approval table or business rule — add rows to the decision table and set the properties (citation: markdown/financial-services-operations/approval-engine-for-reserves-and-payments.md).
 - Do not add a decision-table input without updating the executing subflow (citation: markdown/financial-services-operations/insurance-claims/update-insurance-claims-automation-using-decision-tables.md).
-- Do not enforce the police report with a custom client script on the settle action — use a Mandatory document list item (citation: markdown/financial-services-operations/doc-processor-associate-document-list-items-to-category.md).
+- Do not enforce the police report with a custom client script on the settle action — use a Mandatory document list item, which keeps the verification task open until the document is verified (whether that holds back *Settle claim*: OQ-EV-3) (citation: markdown/financial-services-operations/doc-processor-associate-document-list-items-to-category.md).
 - Do not create a custom "bodily injury" incident table when `sn_ins_claim_injury` covers the injury data (citation: markdown/financial-services-operations/insurance-claims-core-tables.md).
 
 ## Open Questions
 
 **For an administrator:**
 - OQ-EV-2: How does the instance map the persona-title output to approvers (group membership? role?) — not documented in the bundled corpus — verify on the instance.
+- OQ-EV-3: Does an open document verification task hold back *Settle claim*? If not, which condition on that action or on the case does it, before any code?
 
 Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```

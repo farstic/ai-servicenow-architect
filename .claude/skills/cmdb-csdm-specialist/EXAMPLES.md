@@ -72,7 +72,7 @@ No bridging table. No custom CI class. No custom relationship type. The shared s
 
 ## Part 4 — Routing Recommendation
 
-**PROCEED — baseline configuration only.** No Technical Designer needed: the offering on the case form and the incident's related lists are configuration too.
+**PROCEED — baseline configuration only.** No Technical Designer needed: the offering on the case form (first the plugin `com.snc.csm_spm`; check the entitlement) and the incident's related lists are configuration too.
 
 Co-fire reconciliation: CSM gateway confirms the case → sold product → offering path; ITSM gateway confirms the incident → impacted services path. All three envelopes must name the *same* services and offerings.
 
@@ -129,7 +129,7 @@ OQ-EV-2. Do customers buy the tier? Then it is one `service_offering` per tier, 
 ## Part 2 — Data Model Alignment
 
 **Primary baseline class:** `cmdb_ci_service_business` (→ `cmdb_ci_service` → `cmdb_ci`).
-Existing baseline fields evaluated: `business_criticality` (operational criticality — different semantic from commercial tier; a record printed by the API pages spells it `busines_criticality` *(citation: `markdown/api-reference/rest-apis/sg_services-api.md`)* — verify on the instance), `comments` (free text — not queryable for reporting). No baseline field captures commercial tier.
+Existing baseline fields evaluated: `busines_criticality` (operational criticality — different semantic from commercial tier; the platform's own spelling, in a script and in a printed record *(citations: `markdown/security-management/vulnerability-response/create-vr-assign-rule-svc-support.md`, `markdown/api-reference/rest-apis/sg_services-api.md`)*, though some pages write `business_criticality`), `comments` (free text — not queryable for reporting). No baseline field captures commercial tier.
 
 (citation: `markdown/servicenow-platform/common-service-data-model-csdm/csdm-to-cmdb-mapping.md`)
 
@@ -139,7 +139,7 @@ Existing baseline fields evaluated: `business_criticality` (operational critical
 
 Smallest viable extension: **one Choice field** `u_customer_tier` (values `platinum` / `gold` / `silver`) on `cmdb_ci_service_business`, mandatory=No, no default, manual write only.
 
-- **Not Verdict A:** no baseline field carries commercial tier; `business_criticality` has distinct operational semantics and reusing it would corrupt existing criticality reports. It becomes Verdict A if customers buy the tier (OQ-EV-2): one `service_offering` per tier, no field.
+- **Not Verdict A:** no baseline field carries commercial tier; `busines_criticality` has distinct operational semantics and reusing it would corrupt existing criticality reports. It becomes Verdict A if customers buy the tier (OQ-EV-2): one `service_offering` per tier, no field.
 - **Not Verdict C:** one Choice field on a baseline class is the top of the §1.1 preference hierarchy — no new table, scope, or class.
 - **Placement check:** keep on `cmdb_ci_service_business` (commercial tier applies to consumer-facing services), not the parent `cmdb_ci_service`, unless technology management services also need it.
 
@@ -152,7 +152,7 @@ Smallest viable extension: **one Choice field** `u_customer_tier` (values `plati
 ## Part 5 — Anti-Patterns to Block
 
 - **Do not create a `u_service_tier` table** with a 1:1 reference — one field on the baseline class is enough.
-- **Do not overload `business_criticality`** with commercial values — distinct semantic; breaks criticality reporting.
+- **Do not overload `busines_criticality`** with commercial values — distinct semantic; breaks criticality reporting.
 - **Do not place the field on `cmdb_ci`** (root) — over-broad; bloats schema for irrelevant CI types.
 - **Do not let a future Service Graph import clear the manual value** — if any data source writes the class, set an IRE reconciliation rule protecting `u_customer_tier` *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/create-reconciliation-rule.md`)*.
 

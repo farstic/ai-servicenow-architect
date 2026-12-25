@@ -203,7 +203,7 @@ The `u_` prefix is the engagement's convention for non-scoped custom fields on b
 | **Reuse `incident.impact`** | `impact` measures the effect on business processes and, with `urgency`, sets `priority` *(citation: `markdown/it-service-management/incident-management/def-prio-lookup-rules.md`)*. The Service Owner's assessment must drive escalation without changing `priority`. |
 | **Reuse `incident.urgency`** | `urgency` measures how long the resolution can be delayed, and it sets `priority` too. Business severity assesses revenue and customer impact, not delay. |
 | **Compound priority field** | The request rules it out: business severity "should drive escalation timing, not technical priority". It is not smaller either: the baseline Priority Lookup Rules match on two fields, `impact` and `urgency`, and a third needs the same new field on `incident` as its source, a new matcher column on Priority Data Lookup [`dl_u_priority`] and a Matcher Field Definition *(citation: `markdown/platform-administration/r_CreateCustomDataLookups.md`)*, and it changes `priority` for every incident *(citation: `markdown/it-service-management/incident-management/def-prio-lookup-rules.md`)*. |
-| **Use `incident.business_impact`** | A text on the **Major Incident** tab of an incident in the major incident life cycle *(citation: `markdown/it-service-management/incident-management/view-major-info.md`)*, which scripts append to as text *(citation: `markdown/api-reference/g_modalClientAPINX.md`)*: not a structured severity, so it cannot drive escalation timing. |
+| **Use `incident.business_impact`** | A text on the **Major Incident** tab *(citation: `markdown/it-service-management/incident-management/view-major-info.md`)* and on the incident form in Service Operations Workspace *(citation: `markdown/it-service-management/service-operations-workspace/create-incident-sow.md`)*, which scripts append to as text *(citation: `markdown/api-reference/g_modalClientAPINX.md`)*: not a structured severity, so it cannot drive escalation timing. |
 | **Use a related Service Owner attestation table** | A new table is a custom object: Verdict C and the §1.1 halt (governance §1.1). The field holds the value without one. |
 
 The need is met by **one new integer/choice field on the baseline `incident` table**; everything else is configuration.
@@ -265,7 +265,7 @@ Mode: design-only. Release: Australia. Reply saved in `clients/bankco/envelopes/
 Verdict B: the request needs one schema addition, a new field on a baseline table, and everything else is configuration. The envelope demonstrates:
 
 - **Part 3's structured baseline evaluation** — five alternatives considered, each with an explicit "why it falls short", before the field is named. This is the citation discipline Verdict B requires, not a §1.1 halt: a new field on a baseline table needs no custom-object approval, so Part 4 proceeds. Had the need called for a new table — the attestation table, or a data lookup on values of its own — the verdict would be C (Example 3).
-- **Part 3's note on `incident.business_impact`** — a baseline field whose name sounds right is opened before it is rejected: the corpus prints only a Business impact text on the Major Incident tab.
+- **Part 3's note on `incident.business_impact`** — a baseline field whose name sounds right is opened before it is rejected: the corpus describes it as the incident's impact on the business and prints no severity levels for it.
 - **Part 4's hand-off to Technical Designer** — Technical Designer now has a clear spec to design against. The envelope did not design the ACL matrix or write the BR; that's Technical Designer's job downstream.
 - **Part 5's anti-patterns** include "do not create a custom `business_severity_log` table" — pre-empting the most likely §1.1 violation a builder might introduce when implementing this.
 
@@ -319,7 +319,7 @@ This request touches change approval routing, change risk, frozen periods and ap
 
 ### PCI scope tracking
 
-- PCI scope is typically tracked on the CI via a `cmdb_ci.u_compliance_scope` or similar custom field; baseline `cmdb_ci` does not carry a PCI flag. The engagement is expected to have implemented this if PCI is audited.
+- Baseline shows that a business application uses PCI DSS data through a related Information Object [`cmdb_ci_information_object`] *(citation: `markdown/servicenow-platform/common-service-data-model-csdm/design-domain.md`)*; the corpus names no PCI flag on `cmdb_ci` itself. Confirm whether the engagement uses information objects or a CI field of its own, such as `cmdb_ci.u_compliance_scope`.
 
 ### Business Unit / Service Owner / requester seniority
 
@@ -336,7 +336,7 @@ The request names a custom table for the matrix. The baseline tables that alread
 | `change_request` | The record being approved; its risk, type, `conflict_status`, CI and requester are what the decisions read |
 | `chg_policy_approval` | The Change Approval Policy: its inputs, one decision per scenario, and the approval definitions they answer with |
 | `sysapproval_approver` | Where the generated approvals are written |
-| `asmt_metric` | Baseline risk-scoring questionnaire definition |
+| `asmt_metric` | The questions of the baseline risk-scoring questionnaire; the questionnaire itself is a Change Risk Assessment [`change_risk_asmt`] record |
 | `cmn_schedule_blackout` | Frozen period definition |
 | `cmdb_ci` | CI being changed (carries the PCI flag if implemented) |
 | `sys_user` | Requester seniority |
@@ -416,7 +416,7 @@ OQ-EV-4. **Standard changes.** Does the policy apply to Standard changes (pre-ap
 
 **For an administrator:**
 OQ-EV-5. **Dimension orthogonality.** Can BU and PCI be derived from `cmdb_ci`? Fewer dimensions mean fewer decisions.
-OQ-EV-6. **Audit retention.** PCI audit typically requires 7 years of change history. Confirm the engagement's retention covers the approval records and the edits to the policy's decisions.
+OQ-EV-6. **Audit retention.** How long must the change history for PCI systems be kept? The compliance owner names the period. Confirm the engagement's retention covers the approval records and the edits to the policy's decisions.
 
 Mode: design-only. Release: Australia. Reply saved in `clients/globalco/envelopes/`.
 ```

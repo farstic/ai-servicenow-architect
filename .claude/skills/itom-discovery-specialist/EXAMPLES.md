@@ -25,11 +25,11 @@ Use baseline Discovery as it ships: one schedule for the data center's IP range,
 
 The baseline horizontal Discovery flow for a Linux server:
 
-1. **Schedule fires.** A `discovery_schedule` record configured for the data center IP range invokes Discovery on its cadence (typical: weekly full scan + nightly delta).
+1. **Schedule fires.** A `discovery_schedule` record configured for the data center IP range invokes Discovery on the cadence of its Run option (for example Daily or Weekly); each run scans the schedule's IP ranges.
 2. **MID Server claims work.** The single data center MID Server picks up the scheduled work via ECC queue.
 3. **Network scan phase.** The MID Server runs the Shazzam probe and port probes to find open ports on the IPs in scope.
 4. **Classification phase.** For each device that answered (port 22 open: UNIX or Linux), the MID Server runs one classification probe, which reads the operating system → Linux server.
-5. **Pattern execution.** Once classified as Linux, the **Linux Server discovery pattern** (an `sa_pattern` record *(citation: `markdown/it-operations-management/discovery-and-service-mapping-patterns/c_MappingPatternsCustomization.md`)*) executes on the MID Server. The pattern uses the configured SSH credentials (`discovery_credentials` record, type=SSH) to log in and gather configuration: hostname, OS version, hardware (CPU, memory, disk), installed packages, network interfaces, mounted filesystems.
+5. **Pattern execution.** Once classified as Linux, the **Linux Server discovery pattern** (an `sa_pattern` record *(citation: `markdown/it-operations-management/discovery-and-service-mapping-patterns/c_MappingPatternsCustomization.md`)*) executes on the MID Server. The pattern uses the configured SSH credentials (`discovery_credentials` record, type=SSH) to log in and gather configuration: hostname, OS version, hardware (CPU, memory, disk), network interfaces, mounted filesystems. Installed packages come from the `Linux - Installed Software` probe, active by default beside the pattern *(citation: `markdown/it-operations-management/itom-visibility/r_DataCollDiscoLinuxComputers.md`)*.
 6. **ECC queue output.** Pattern results return as input records on `ecc_queue`.
 7. **Sensor processing.** The Horizontal Discovery Sensor parses the pattern output.
 8. **IRE identification.** IRE looks up the CI by identification rule for `cmdb_ci_linux_server`. Order: serial number (`cmdb_serial_number` lookup, then attribute), then `name`, then adapter MAC/IP.
@@ -74,7 +74,7 @@ The baseline horizontal Discovery flow for a Linux server:
 
 The Linux server discovery requirement is fully satisfied by baseline ITOM constructs:
 
-1. **One `discovery_schedule` record** for the data center IP range, scheduled weekly full + nightly delta.
+1. **One `discovery_schedule` record** for the data center IP range, with one Run option (Daily for a nightly run, or Weekly); a second cadence needs a second schedule.
 2. **Existing baseline MID Server** (no new MID Server needed for 2K servers with one schedule — well within single-MID throughput).
 3. **Baseline Linux Server discovery pattern** (`sa_pattern` record) — already shipped, no extension needed.
 4. **Baseline SSH credential type** in `discovery_credentials` — engagement configures one credential record with the SSH key/password for the discovery service account.
@@ -91,11 +91,11 @@ No custom CI class. No custom pattern. No custom dedup logic. No custom Business
 
 No Technical Designer dispatch needed. The configuration path:
 
-1. **Verify MID Server health** — confirm the data center MID Server is online (`ecc_agent` record status), running supported MID version, in the correct application scope.
+1. **Verify MID Server health** — confirm the data center MID Server is online (`ecc_agent` record status), its version compatible with the instance, the **Discovery** or **ALL** application and the servers' IP range set on it.
 2. **Configure SSH credential** — create `discovery_credentials` record (type=SSH).
 3. **Configure Discovery schedule** — `discovery_schedule` record with:
    - IP range or netmask for the data center
-   - Cadence (weekly full + nightly delta is typical)
+   - Cadence: one Run option for each schedule (Daily, Weekly, …)
    - MID Server selector pointing at the data center MID
 4. **Run initial test scan** — limited IP range, validate CI insert and IRE behaviour.
 5. **Run full scan** — observe completion time, CI count, CMDB Health dashboard for orphans or duplicates.
@@ -109,12 +109,12 @@ Consult flags:
 
 ## Part 5 — Anti-Patterns to Block
 
-- **Do not create a `u_linux_server` or `x_acme_linux_server` CI class.** `cmdb_ci_linux_server` covers it; custom class is a §1.1 violation and breaks IRE.
-- **Do not write a custom Discovery probe for Linux.** Baseline Linux Server pattern covers hostname, OS, hardware, packages. An extension section on a baseline pattern is configuration (Verdict A); custom probes that bypass pattern infrastructure are not.
+- **Do not create a `u_linux_server` or `x_acme_linux_server` CI class.** `cmdb_ci_linux_server` covers it; custom class is a §1.1 violation, and with the same identification rules in both classes IRE by default moves its CIs to the class that Discovery sends *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/c_CIReclassification.md`)*.
+- **Do not write a custom Discovery probe for Linux.** Baseline covers hostname, OS and hardware (Linux Server pattern) and packages (the `Linux - Installed Software` probe). An extension section on a baseline pattern is configuration (Verdict A); custom probes that bypass pattern infrastructure are not.
 - **Do not write a custom Business Rule that deduplicates CIs by hostname.** IRE handles dedup via identification rules. Custom dedup BRs corrupt IRE state.
 - **Do not bypass the ECC queue for "fast" MID Server result handling.** Jobs and results go through `ecc_queue`.
 - **Do not put SSH credentials in plain text on the MID Server filesystem.** Use `discovery_credentials` records (encrypted field; sent encrypted with the MID Server's public key).
-- **Do not create relationships in `cmdb_rel_ci` manually** without going through Discovery or IRE-mediated insertion. Manual relationships break service-map consistency.
+- **Do not hand-build in `cmdb_rel_ci` the relationships that Discovery already loads.** Add one that it does not cover through the CI relationship editor or Unified Map; a dynamic application service with that CI then updates itself, a manually created one does not. *(citations: `markdown/servicenow-platform/configuration-management-database-cmdb/c_CIRelationships.md`, `markdown/servicenow-platform/configuration-management-database-cmdb/application-services.md`)*
 - **Do not set `cmdb_ci_linux_server.discovery_source` to a custom value** ("Discovery_Custom", etc.). Use the baseline `ServiceNow` source so reconciliation rules apply consistently.
 
 ## Open Questions
@@ -122,7 +122,7 @@ Consult flags:
 **For an administrator:**
 OQ-EV-1. **Service account governance** — does the engagement have a Linux service account with the appropriate sudo rules for Discovery? If not, Security & GRC consult fires.
 OQ-EV-2. **Schedule timing** — is there a maintenance-window constraint on Linux servers? Discovery is low-impact but engagement may want to align with established windows.
-OQ-EV-3. **CMDB Health baseline** — is CMDB Health Dashboard active in the engagement? Recommend enabling before initial scan to catch orphan / stale / duplicate CIs in real time.
+OQ-EV-3. **CMDB Health baseline** — are the CMDB Health Dashboard jobs enabled (disabled by default *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/c_CMDBHealthSetupandConfig.md`)*)? Recommend enabling them before the initial scan: orphan / stale / duplicate CIs show after each job run.
 
 Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
@@ -146,7 +146,7 @@ Add one new choice field to the Linux server CI, `u_compliance_baseline_tier`, w
 
 **Your decisions:**
 OQ-EV-1. **Class placement** — is the field for Linux only, or all servers? If all servers, place on `cmdb_ci_server` (parent class). Confirm before the Technical Designer is dispatched. Proposed default: Linux only.
-OQ-EV-2. **Default tier on Discovery insert** — should new Linux CIs default to one tier on first Discovery, or remain blank until manually set? If default tier, configure on form via UI default (no discovery source writes this field). Proposed default: blank.
+OQ-EV-2. **Default tier on Discovery insert** — should new Linux CIs default to one tier on first Discovery, or remain blank until manually set? If default tier, set the **Default value** in the field's dictionary entry (no discovery source writes this field). Proposed default: blank.
 OQ-EV-3. **Compliance reporting consumer** — who consumes the compliance tier reports? Security team, audit team, both? Affects ACL visibility on the field (might need read access for the roles of the Security and audit teams that read the reports). Proposed default: the Security team.
 
 # ITOM/Discovery Specialist Gateway Response — compliance baseline tier on Linux server CIs (Phase 1 Step 5)
@@ -171,7 +171,7 @@ For manually-set fields that Discovery should not overwrite, a static reconcilia
 
 | Field | Coverage |
 |---|---|
-| Existing fields on `cmdb_ci_linux_server` | None capture "compliance tier" — closest is `comments` (free text) or generic `category` (single Choice, used for CI classification, not compliance). |
+| Existing fields on `cmdb_ci_linux_server` | None capture "compliance tier" — closest is `comments` (free text) or the generic `category` (type and use: verify on the instance). |
 | Tag-based pattern (`label`, `tag` tables in the platform) | Available — could tag CIs with "Tier1Strict" / "Tier2Standard" / "Tier3Relaxed" labels. Lightweight, but tag-based reporting is more fragile than field-based reporting. |
 | Hardware-related fields | Not relevant (hardware data is Discovery-driven; compliance is policy-driven). |
 
@@ -233,7 +233,7 @@ Consult flags:
 - **Do not let Discovery write to `u_compliance_baseline_tier`.** Without the static rule, any source that sends the attribute can overwrite the manual value; a null does not overwrite it by default.
 - **Do not store compliance tier as a tag.** Reports need consistent, queryable field-level data. Tags are easier to lose.
 - **Do not create a `u_linux_compliance_tier` table** with a 1:1 reference to `cmdb_ci_linux_server`. One field on the baseline CI class is enough.
-- **Do not extend `cmdb_ci_linux_server.category` with compliance tier values.** `category` has separate semantics (CI classification). Conflating categories breaks existing reports.
+- **Do not extend `cmdb_ci_linux_server.category` with compliance tier values.** `category` has its own use (verify on the instance); mixing the tier into it breaks the reports that read it.
 - **Do not put the field on `cmdb_ci` (the root CI class) unless engagement intends to compliance-tier all CI types.** Field placement should match scope of use; over-broad placement bloats the schema for irrelevant CI types.
 
 ## Open Questions
@@ -261,7 +261,7 @@ Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until 
 ```markdown
 **OPEN QUESTION:** do you approve a new CI class for AceGrid clusters, `u_cmdb_ci_acegrid_cluster`, under the baseline application cluster (OQ-EV-1)? Neither the class nor its Discovery pattern is designed before your own yes, in a separate message.
 
-Today baseline holds a cluster's identity and its links to the nodes; no baseline class has a field for shard count, replication factor or the health metric.
+Today baseline holds a cluster's identity and its links to the nodes; a field of a baseline cluster class for shard count, replication factor or the health metric is not documented in the bundled corpus — verify on the instance.
 
 # ITOM/Discovery Specialist Gateway Response — AceGrid clusters as a new CI class with its own Discovery pattern (Phase 1 Step 5)
 
@@ -300,7 +300,7 @@ The user's request introduces a new in-house technology (AceGrid) not covered by
 **Genuine semantic gap:** AceGrid is a clustered data-plane service with:
 - Cluster identity (covered by `cmdb_ci_application_cluster`)
 - Leader and follower roles (the relationships below; no baseline role field is documented)
-- Shard count + replication factor (NOT in any baseline class)
+- Shard count + replication factor (in no baseline cluster class the docs show)
 - AceGrid-specific health metric (NOT in any baseline class)
 
 **Relationships AceGrid needs:**
@@ -391,7 +391,7 @@ Co-fire: **CMDB & CSDM Specialist** (the class, its identification rule, CMDB He
 - **Do not create a custom probe that bypasses pattern infrastructure.** Use `sa_pattern` records, even for AceGrid-specific discovery. Custom probes are §1.1 violations and break upgrade-path.
 - **Do not write a custom CMDB Business Rule that dedups AceGrid clusters by leader node.** Use IRE. AceGrid identification rule must be defined as part of the design.
 - **Do not duplicate the AceGrid health metric in a separate "alert" table.** If the AceGrid health metric drops below a threshold, the appropriate baseline path is Event Management — emit an event from AceGrid into `em_event`; an event rule (`em_match_rule`) with CI field matching, since AceGrid is not a host, raises the alert and binds it to the CI *(citations: `markdown/it-operations-management/event-management/create-event-rules.md`, `markdown/it-operations-management/event-management/ci-binding-process-flow.md`)*.
-- **Do not create custom relationships between AceGrid clusters and their nodes.** Use `cmdb_rel_ci` with appropriate baseline relationship types (Hosted on::Runs on, Depends on::Used by).
+- **Do not create custom relationships between AceGrid clusters and their nodes.** Use `cmdb_rel_ci` with appropriate baseline relationship types (Members::Member of for cluster and node, Hosted on::Hosts, Depends on::Used by).
 - **Do not skip the IRE identification rule definition.** A child class derives its parent's rule, which may not fit *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/c_IdentificationRules.md`)*; with no rule at all the results are rejected.
 - **Do not assume cluster names are globally unique without verification.** If the engagement has multiple AceGrid deployments (e.g., prod, staging, dev), `cluster_name` alone may not be unique. Composite identifier (e.g., `cluster_name` + `environment`) may be needed.
 - **Do not bypass the ECC queue for the AceGrid admin API call.** The job and its result go through the queue *(citation: `markdown/servicenow-platform/mid-server/ecc-queue-mid-server.md`)*; the call itself goes from the MID Server to the API.

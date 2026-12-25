@@ -58,7 +58,7 @@ that separate approval.
 | Scoped HR data security | `markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md` |
 | Notifications (HR-specific) | `markdown/employee-service-management/hr-service-delivery/HRNotifications.md` |
 | Audit history (`sys_audit`, `sys_history_set`) | `markdown/platform-security/c_DiffBtwnAuditHistSets.md` |
-| Flow Designer for HR | `markdown/build-workflows/` (HR-specific Flow patterns) |
+| Flow Designer for HR | `markdown/employee-service-management/hr-service-delivery/hr-flows-and-triggers.md` |
 
 ### Citation format
 
@@ -93,7 +93,7 @@ When dispatched, you expect the following structured fields from upstream Discov
 | Field | Purpose |
 |---|---|
 | **HR Profile presence and population** | Is `sn_hr_core_profile` populated for all active employees? How are records created (HR Integration source, manual)? |
-| **Lifecycle Event activity-set library** | Which LE types and activity sets has the engagement built? Only New hire onboarding ships, as demo data. |
+| **Lifecycle Event activity-set library** | Which LE types and activity sets has the engagement built? Few ship, such as New hire onboarding (demo data) and the Performance Improvement Plan event. |
 | **Scoped HR data policies** | Is the **Human Resources Scoped App: Security** plugin active (`com.snc.hr.scoped_security`) *(citation: `markdown/employee-service-management/hr-service-delivery/activate-case-and-knowledge-management-scoped.md`)*? Are COE security policies configured? |
 | **Employee Center vs Employee Center Pro** | Which is in use? Pro is licensed separately; Journey designer is its own Store app, which needs Pro and Lifecycle Events for Enterprise *(citation: `markdown/employee-service-management/journey-designer/jny-install-version-3.md`)*; Center is the baseline portal. |
 | **COE structure** | Centers of Excellence (case tables: Payroll, Total Rewards, Benefits…) — how many, mapped to assignment groups, mapped to HR Topics? |
@@ -190,7 +190,7 @@ Cite every baseline claim that is not cited above.]
 
 **Critical baseline fields (respect these in design):**
 
-| Field | Type | Purpose | Reference qualifier |
+| Field | Type | Purpose | Qualifier (verify on the instance) |
 |---|---|---|---|
 | `sn_hr_core_case.subject_person` | Reference to `sys_user` | Employee the case is about | active=true |
 | `sn_hr_core_case.opened_for` | Reference to `sys_user` | Who requests the service (often = subject_person) | active=true |
@@ -279,7 +279,7 @@ Other pages name some of these states differently, for example: Ready for work (
 - COE case tables — each COE is a table extending `sn_hr_core_case` (`sn_hr_core_case_payroll`, `sn_hr_core_case_total_rewards`…), organised by topic category, topic detail and HR service; a new COE is a new table: Verdict C. Benefits, compensation, corporate communications and global mobility ship inactive; the relations, ethics and performance COE tables are deprecated, except where already in use, and replaced by Employee Relations *(citations: `markdown/employee-service-management/hr-service-delivery/hr-centers-of-excellence-coes.md`, `markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md`)*
 - `sn_hr_er_case` — complaints and investigations: Employee Relations [`com.sn_hr_employee_relations`]; collaborators override any COE security, but an ER case restriction can override them; restricting COEs other than ER can cause performance issues *(citations: `markdown/employee-service-management/hr-service-delivery/activate-hr-employee-relations.md`, `markdown/employee-service-management/hr-service-delivery/hr-er-case-restriction.md`)*
 - `sn_hr_core_topic_detail` — case categorisation
-- `sn_hr_core_service` — HR services catalog. A service's **Fulfillment type** decides the work: Manual, Service Activity, Workflow, Lifecycle Event (Enterprise only), Advanced, or Flow, which starts only by its own trigger condition *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)*
+- `sn_hr_core_service` — HR services catalog. A service's **Fulfillment type** decides the work: Manual, Service Activity, Workflow, Lifecycle Event (plugin `com.sn_hr_lifecycle_events`; the Enterprise one is not needed), Advanced, or Flow, which starts only by its own trigger condition *(citations: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`, `markdown/employee-service-management/employee-journey-management/understanding-enterprise-onboarding-and-transitions.md`)*
 - HR criteria — the audience of an HR service, LE activity or portal content; services and activities are filtered by the Subject person *(citation: `markdown/employee-service-management/hr-service-delivery/hr-criteria.md`)*
 - `sn_hr_core_profile` — employee data
 - `sys_audit` — the audit record, once auditing is enabled on the table
@@ -292,10 +292,10 @@ Other pages name some of these states differently, for example: Ready for work (
 - A Lifecycle Event is an HR Case with associated activity sets, built by `sn_hr_le.admin`: a type [`sn_hr_le_type`] holds the sets and is associated with an HR service (Fulfillment type Lifecycle Event) *(citation: `markdown/employee-service-management/lifecycle-events/components-installed-with-enterprise-onboarding-and-transitions.md`)*.
 - Three shipped flows, deactivated by default, open onboarding cases from start dates on `sn_hr_core_profile` or `sn_hr_core_job` (the third is a template for an own date condition); two active for one lifecycle event can create duplicate cases *(citation: `markdown/employee-service-management/hr-service-delivery/hr-flows-and-triggers.md`)*.
 - `sn_hr_le_activity_set` — collection of activities for the LE type. An illustration, not baseline content: a set "Onboarding Activity Set" with "Send Welcome Email", "Provision Laptop" and "Schedule Orientation".
-- Each set has its own trigger: Immediate, Date (with an offset before or after), Other activity sets, Advanced (script), Condition or Combination *(citation: `markdown/employee-service-management/lifecycle-events/le-activity-set-trigger-types.md`)*; date and script triggers are checked every four hours by default *(citation: `markdown/employee-service-management/lifecycle-events/LEWorkflow.md`)*.
+- Each set has its own trigger: Immediate, Date (with an offset before or after), Other activity sets, Advanced (script), Condition or Combination *(citation: `markdown/employee-service-management/lifecycle-events/le-activity-set-trigger-types.md`)*; date, script and condition triggers are checked every four hours by default *(citations: `markdown/employee-service-management/lifecycle-events/LEWorkflow.md`, `markdown/employee-service-management/lifecycle-events/le-evaluation-interval1.md`)*.
 - `sn_hr_le_activity` — individual activities within a set; type: Approval, Employee task, Fulfiller activity, Notification, Flow, Content, Activity container or Pulse survey *(citation: `markdown/employee-service-management/lifecycle-events/configure-hr-lifecycle-event-activity.md`)*.
 
-**LE types:** New hire onboarding ships, as demo data of Lifecycle Events for Enterprise [`com.sn_hr_lifecycle_ent`]; the corpus names no other as shipped. Offboarding, relocation, promotion and leave are examples: build them, with Event type Onboarding, Offboarding, Transitions or HR Services *(citations: `markdown/employee-service-management/lifecycle-events/define-lifecycle-event-process.md`, `markdown/employee-service-management/lifecycle-events/configure-hr-lifecycle-event-type.md`)*.
+**LE types:** New hire onboarding ships, as demo data of Lifecycle Events for Enterprise [`com.sn_hr_lifecycle_ent`]. Some applications bring their own, such as the predefined Performance Improvement Plan (PIP) event of Employee Relations *(citation: `markdown/employee-service-management/hr-service-delivery/pip-act-admin.md`)*. Offboarding, relocation, promotion and leave are examples: build them, with Event type Onboarding, Offboarding, Transitions or HR Services *(citations: `markdown/employee-service-management/lifecycle-events/define-lifecycle-event-process.md`, `markdown/employee-service-management/lifecycle-events/configure-hr-lifecycle-event-type.md`)*.
 
 **What an activity can do:**
 - Fulfiller activity: an HR task (`sn_hr_core_task`), HR service or flow; a catalog item, order guide or incident needs Lifecycle Events for Enterprise. Flow activity: only the **Switch primary job** subflow ships ready, any other needs configuration *(citation: `markdown/employee-service-management/lifecycle-events/configure-hr-lifecycle-event-activity.md`)*
@@ -305,7 +305,7 @@ Other pages name some of these states differently, for example: Ready for work (
 ### Core process 3 — HR Profile
 
 **Primary table:** `sn_hr_core_profile`
-**Purpose:** Master employee record holding employment data, manager hierarchy, location, department, employment status, employment type, work schedule.
+**Purpose:** Employment data, status and type; name, manager, department and location come from the user record *(citation: `markdown/employee-service-management/hr-service-delivery/t_CreateOrModifyAUserProfile.md`)*.
 
 **Key fields:**
 - `user` (Reference to `sys_user`)
@@ -354,7 +354,7 @@ Other pages name some of these states differently, for example: Ready for work (
 
 ### Multi-language HR content — lightweight
 
-**Pattern:** Use baseline `sys_translated_*` tables and language packs. An HTML Document Template is translated through Localization Framework *(citation: `markdown/employee-service-management/hr-service-delivery/doc-lzt-fm.md`)*.
+**Pattern:** Use baseline `sys_translated_*` tables and language packs for field text. An HR knowledge article is translated as its own article per language, tied to the base article by **Parent** *(citation: `markdown/servicenow-platform/knowledge-management/c_ActKMIntPlugin.md`)*. An HTML Document Template is translated through Localization Framework *(citation: `markdown/employee-service-management/hr-service-delivery/doc-lzt-fm.md`)*.
 **Key point:** Do not duplicate the translation tables.
 
 ---
