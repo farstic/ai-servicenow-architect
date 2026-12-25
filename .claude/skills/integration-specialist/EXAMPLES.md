@@ -49,7 +49,7 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
   | `incident.priority` | `Microsoft.VSTS.Common.Priority` | 1→1, 2→2 |
   | `incident.assigned_to.email` | `System.AssignedTo` | If unmapped in ADO, leave blank (no failure) |
   | `incident.sys_id` | `Custom.SnSysId` | Custom field for round-trip correlation |
-  | `incident.sys_created_on` | `System.CreatedDate` | UTC ISO8601 |
+  | `incident.sys_created_on` | `System.CreatedDate` | UTC ISO8601; whether it can be set on create is not documented in the bundled corpus — verify with the spoke's *Look up Creatable Fields* |
 
 #### Authentication
 - **Mechanism:** OAuth2 (Authorization Code + refresh token) — Azure AD app registration. ADO does not support pure Client Credentials for personal/team scope; the app registration uses delegated permissions on a service account.
@@ -106,7 +106,7 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
 - **Logs:** never log the un-redacted payload. Log only: incident sys_id, ADO work item id (post-success), error class, run ID. The retry attempts themselves are in System Logs > Outbound HTTP Requests *(citation: `markdown/build-workflows/workflow-studio/retry-policy.md`)*.
 
 #### Observability
-- **Logged fields per call** — a Log action in the calling flow writes them to `sys_flow_log`: run_id, incident_sys_id, error_class (if any), result (success/dlq) — retries happen inside the action, so the flow sees only the final result. Outbound web services logging also tracks every outbound REST request, at the basic level by default — elevated or all where it is configured *(citations: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
+- **Logged fields per call** — a Log action (level Warn; lower levels are not kept by default) in the calling flow writes them to `sys_flow_log`: run_id, incident_sys_id, error_class (if any), result (success/dlq) — retries happen inside the action, so the flow sees only the final result. Outbound web services logging also tracks every outbound REST request, at the basic level by default — elevated or all where it is configured *(citations: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
 - **Metrics (Performance Analytics indicators):**
   - `ado_outbound_success_rate` (%)
   - `ado_outbound_p95_latency_ms` (needs flow Reporting Level Basic; default Off)
@@ -203,7 +203,7 @@ This integration takes inbound monitoring events from an external tool and produ
   | `correlation_id` | string (UUID) | Idempotency key |
   | `severity` | string enum (`critical`, `major`, `minor`, `info`) | Maps to incident priority |
   | `source_system` | string | Free text, ≤256 chars |
-  | `summary` | string | ≤512 chars; maps to `short_description` |
+  | `summary` | string | ≤160 chars; maps to `short_description` (documented at 160 on Case and on remediation tasks — verify the length on `incident`) |
   | `detail` | string | ≤8KB; maps to `description` |
   | `affected_ci` | string (CI sys_id) | Optional; resolved against `cmdb_ci` |
   | `event_time` | string (ISO 8601 UTC) | When the event occurred |
@@ -422,7 +422,7 @@ N/A at the spoke level — spokes are libraries. Consumers (flows) trigger.
 - **Logs:** the spoke writes no log of its own; each consuming flow's Log action records the action name, http_status, response_time_ms and error code the Action returns. Request and response bodies are never logged — they may contain sensitive ticket detail. If body inspection is needed, the `x_acme_atlas_spoke.debug_logging` system property (default false) makes the Actions also return the body, truncated to 256 chars and redacted for known sensitive patterns, for the consuming flow to log.
 
 #### Observability
-- **Per-call logging:** the consuming flow's Log action writes the action name, correlation_id and the http_status, response_time_ms and error code the Action returns to `sys_flow_log`; outbound web services logging tracks REST requests not sent via a MID Server, at the basic level by default; those sent via MID are seen in the flow execution details, which need a flow reporting level (default Off) — no custom log table *(citations: `markdown/build-workflows/workflow-studio/rest-request-action-designer.md`, `markdown/build-workflows/workflow-studio/flow-execution-details.md`, `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
+- **Per-call logging:** the consuming flow's Log action (level Warn; lower levels are not kept by default) writes the action name, correlation_id and the http_status, response_time_ms and error code the Action returns to `sys_flow_log`; outbound web services logging tracks REST requests not sent via a MID Server, at the basic level by default; those sent via MID are seen in the flow execution details, whose step values need Reporting Level Full (default Off) — no custom log table *(citations: `markdown/build-workflows/workflow-studio/rest-request-action-designer.md`, `markdown/build-workflows/workflow-studio/flow-execution-details.md`, `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/build-workflows/workflow-studio/flow-designer-system-properties.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
 - **Metrics:**
   - `atlas_spoke_success_rate` (per Action)
   - `atlas_spoke_p95_latency` (per Action)

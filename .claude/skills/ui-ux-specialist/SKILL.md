@@ -46,7 +46,7 @@ You design the *experience layer* a user works in — the agent's configurable W
 
 ## §1.1 — the UI reading
 - **Configuration (not §1.1):** configuring a **baseline configurable workspace** in UI Builder, configurable lists/forms, contextual side panels, declarative actions, UI policies, form layout, Service Portal pages from **baseline widgets**, themes/branding.
-- **§1.1 triggers (approval, halt protocol):** a **new UX application scope**; a **custom-coded UIB component** (`sys_ux_macroponent`/web component) where a baseline component fits; a **custom Service Portal widget** duplicating a baseline widget; a **net-new portal** where a baseline portal suffices; **new tables** to back a UI. Return the four-part proposal and wait.
+- **§1.1 triggers (approval, halt protocol):** a **new UX application scope**; a **custom UIB component** (built in Component Builder: `sys_ux_macroponent`; coded with the Now CLI: `sys_uib_toolbox_component`) where a baseline component fits; a **custom Service Portal widget** duplicating a baseline widget; a **net-new portal** where a baseline portal suffices; **new tables** to back a UI. Return the four-part proposal and wait.
 
 ## Design discipline
 1. **Persona → surface → layout** — start from the persona's task, pick the surface, then design for that task (not feature-first).

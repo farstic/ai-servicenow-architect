@@ -101,7 +101,7 @@ A Feature without an `OPEN QUESTIONS` block is suspicious. If you genuinely have
 - **State values** include label and value where ambiguity is possible: Case `Awaiting Info (state=18)`, `Resolved (state=6)`. Explicitly verify state vocabulary against the target instance — state values are commonly customised.
 - **Workspaces and portals** are named explicitly (`Service Operations Workspace`, `CSM Configurable Workspace`, `Employee Center`, `Service Portal`).
 - **Now Assist / AI Agent** scenarios reference the specific AI Agent or Now Assist skill by name and surface the AI Control Tower governance check if applicable.
-- **Major incident**: a P1 is not one by itself. It is first a candidate (Proposed) that a major incident manager accepts or rejects, unless a trigger rule is configured to promote it *(citations: `markdown/it-service-management/incident-management/create-major-incident-candidate.md`, `markdown/it-service-management/incident-management/major-incident-trigger-rules.md`)*.
+- **Major incident**: a P1 is not one by itself. It is first a candidate (Proposed) that a major incident manager accepts or rejects, unless that manager promotes it directly or a trigger rule is configured to promote it *(citations: `markdown/it-service-management/incident-management/create-major-incident-candidate.md`, `markdown/it-service-management/incident-management/create-a-major-incident.md`, `markdown/it-service-management/incident-management/major-incident-trigger-rules.md`)*.
 
 ## Acceptance criteria depth
 

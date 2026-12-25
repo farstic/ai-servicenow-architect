@@ -352,7 +352,7 @@ None — uses baseline platform email.
 - Internal name: `x_acme_itsm.flow_daily_feedback_sweep`.
 - Custom Action: `x_acme_itsm.SendFeedbackRequest`.
 - No custom tables: errors go to the flow error handler, the run summary to `sys_flow_log`.
-- Field: `x_acme_itsm_feedback_requested` on `incident` (added via the scoped app's table extension).
+- Field: `x_acme_itsm_feedback_requested` on `incident` (added to the baseline table from the scoped app, so its name carries the scope prefix).
 
 #### Observability
 - One flow context per run (step details only with reporting on).

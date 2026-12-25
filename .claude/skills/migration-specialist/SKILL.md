@@ -31,7 +31,8 @@ Ground every platform-behaviour claim about import sets / transform maps / data 
 | Concept | Path |
 |---|---|
 | Transform map (import sets) | `markdown/integrate-applications/system-import-sets/c_CreatingNewTransformMaps.md` |
-| Import sets / identify (coalesce) | `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md` |
+| Import sets / coalesce | `markdown/integrate-applications/system-import-sets/c_ImportSetCoalesce.md` |
+| Import sets into the CMDB / IRE identification | `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md` |
 | Import sets via web service | `markdown/api-reference/web-services/soap-web-service-import-sets.md` |
 
 If a needed path is unavailable in the Australia branch, flag explicitly: *"Citation unavailable in Australia branch — verify against the engagement's instance."* Do not assert transform-engine behaviour from memory for non-trivial claims.
@@ -122,7 +123,7 @@ If any of these is missing, raise it as an Open Question and proceed with a docu
 | Data type | Target & approach | Key risk |
 |---|---|---|
 | **Foundation** (users, groups, companies, locations) | `sys_user`, `sys_user_group`, `core_company`, `cmn_location`; **load first** — everything references them. | Orphan references later if skipped. |
-| **CMDB CIs** | Stage, then let **IRE** identify/reconcile into `cmdb_ci_*` — dedup is IRE's job, not yours. A transform reaches IRE only if `onBefore` calls `CMDBTransformUtil` and sets `ignore = true`; not for dependent CIs *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md`)*. | A custom matcher (§1.1 violation) that corrupts IRE. |
+| **CMDB CIs** | Stage, then let **IRE** identify/reconcile into `cmdb_ci_*` — dedup is IRE's job, not yours. An IntegrationHub ETL transform map goes through IRE by itself *(citation: `markdown/servicenow-platform/integration-hub-etl/integrationhub-etl.md`)*; a classic one only if `onBefore` calls `CMDBTransformUtil` and sets `ignore = true`, and not for dependent CIs *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md`)*. | A custom matcher (§1.1 violation) that corrupts IRE. |
 | **Task records** (incidents/cases/changes/problems) | Map to baseline `incident` / `sn_customerservice_case` / `change_request` / `problem`; coalesce on `correlation_id`. | Inventing a `u_legacy_*` table; bad state mapping. |
 | **Journals / work-notes** | `onAfter`, on insert only: `setJournalEntry(text, user)` on work_notes/comments, then `update()` *(citation: `markdown/api-reference/server-api-reference/c_GlideElementAPI.md`)*. | Dumping all notes into `description`. |
 | **Attachments** | After the parent loads, find its sys_id by `correlation_id`; Attachment API. | Loading attachments before parents exist. |

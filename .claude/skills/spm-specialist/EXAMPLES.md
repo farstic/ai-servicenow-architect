@@ -17,8 +17,8 @@ Two examples: a full guidance (Verdict A) and a §1.1 halt. Read alongside `SKIL
   set (size/alignment/risk/ROI/cost) → stakeholder review/approve → create the artifact that **Category** and **Type** allow.
   *(citations: markdown/it-business-management/demand-management/r_UsingDemandManagement.md, markdown/it-business-management/demand-management/t_CreateAnAssessmentCategory.md)*
 - **Delivery (agile):** approved demand (Type Epic, or EAP Epic) → **epic** + **stories** (`rm_story`) on a backlog; sprints/boards.
-  Use **Enterprise Agile Planning (SAFe)** if scaled (ARTs/PIs); plain scrum otherwise.
-  *(citations: markdown/it-business-management/agile-development/create-an-epic.md, markdown/it-business-management/enterprise-agile-planning/agile-configurations-in-eap.md)*
+  Use **Enterprise Agile Planning**: SAFe if scaled (ARTs/PIs), its Scrum Configuration otherwise. Agile Development 2.0 is planned for deprecation (August 2030), with Collaborative Work Management named as its replacement.
+  *(citations: markdown/it-business-management/agile-development/create-an-epic.md, markdown/it-business-management/enterprise-agile-planning/agile-configurations-in-eap.md, markdown/release-notes/agile-development-2-rn.md)*
 - **Resourcing:** resource assignments (classic plans: Confirmed = soft, Allocated = hard).
   *(citation: markdown/it-business-management/resource-management/c_ResourcePlans.md)*
 - **Alignment:** goal framework links demands/epics to strategic objectives (OKR-style); `sn_gf` is a separate install.

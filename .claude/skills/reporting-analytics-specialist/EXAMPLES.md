@@ -26,7 +26,7 @@ One example. Read alongside `SKILL.md`.
 - Visualizations: line + *Indicator Scorecard* with target; bar by breakdown for resolution-by-tier.
 
 ## Reports
-- *Open cases* — a data visualization on `sn_customerservice_case`, filter on open states (indexed `state`), bar by priority, drill-down to the list.
+- *Open cases* — a data visualization on `sn_customerservice_case`, filter on open states (check that `state` is indexed), bar by priority, drill-down to the list.
 
 ## Dashboard composition
 Audience: CSM leadership. One tab: top row = Open cases + SLA attainment scorecard (with target); second row = SLA trend line + resolution-by-tier breakdown. Consistent date filter.

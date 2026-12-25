@@ -29,7 +29,7 @@ Home (my work) → Case list → Case record page → (resolve) → back to list
 - **Contextual side panel:** customer 360 — account tier, active contracts/entitlements, **install base** (the product the case is about), recent cases. Lets the agent see context without leaving the record. *(citation: markdown/platform-user-interface/contextual-sidebar-configurable-workspace.md)*
 - **Agent assist:** baseline knowledge + similar-cases panel; AI summarisation placement flagged to **Now Assist Specialist** (capability is theirs). *(citation: markdown/platform-user-interface/agent-assist-configurable-workspace.md)*
 - **Declarative actions on the record:** Resolve, Escalate, Create related incident (references the shared services and offerings, per the CSDM envelope); a reused UI action needs its form action. *(citation: markdown/platform-user-interface/creating-declarative-actions.md)*
-- **Unified navigation:** Cases, Accounts, Knowledge. *(citation: markdown/platform-user-interface/add-workspace-unified-navigation.md)*
+- **Navigation:** the workspace itself goes into the Unified Navigation **Workspaces** menu *(citation: markdown/platform-user-interface/add-workspace-unified-navigation.md)*; inside it agents open **Cases**, **Customer > Accounts** and **Knowledge** from the lists (the last needs the Knowledge Management Advanced Installer plugin) *(citation: markdown/customer-service-management/installed-with-cust-serv-workspace.md)*.
 - **Components:** all baseline (configurable list/form, side panel, agent assist) — no custom components.
 
 ## Accessibility & performance notes

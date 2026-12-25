@@ -20,7 +20,7 @@ The proposed `x_acme_equip.approver` grants *write* on the request task table. A
 Catalog + Flow Designer approvals are baseline platform — no premium SKU needed. VERIFY: nothing here assumes a higher tier.
 
 **App Engine footprint**
-None *if* this stays on the baseline request/approval tables. If the design instead introduces a custom approval table, that is an App Engine footprint **and** a §1.1 trigger — see commercial note. *(citation: `markdown/platform-administration/allocating-custom-tables-subscr-apps-v2.md`)*
+None *if* this stays on the baseline request/approval tables. If the design instead introduces a custom approval table, that table consumes a custom table entitlement of the subscription it is mapped to (App Engine or another product) **and** is a §1.1 trigger — see commercial note. *(citation: `markdown/platform-administration/allocating-custom-tables-subscr-apps-v2.md`)*
 
 **§1.1 commercial note**
 The write-granting role is the expensive path twice over: 600 fulfiller subscriptions instead of approver licences *and* an avoidable deviation from the baseline approval model. Recommend the Chief Architect route this to the baseline approval engine rather than a write role.

@@ -76,7 +76,7 @@ Severity `block` / `fix-before-prod` / `consider`; tags `[QUERY]` `[ASYNC]` `[DA
 
 ### 2 — Async / batch
 - **Async over sync** for non-blocking work — async BR, `gs.eventQueue` + Script Action, scheduled job. **Never a synchronous external call in a `before` BR.**
-- **Chunk** large operations (process N, checkpoint, resumable); for bulk loads consider `setWorkflow(false)` (stops business rules and, in a scope, audit; not across scopes); `autoSysFields(false)` is documented for global scripts only.
+- **Chunk** large operations (process N, checkpoint, resumable); for bulk loads consider `setWorkflow(false)` (stops business rules, engines and audit; not across scopes); `autoSysFields(false)` is documented for global scripts only.
 - **Idempotent** async work (safe re-run/retry); sensible scheduled-job cadence (no "every minute" without justification).
 
 ### 3 — Data growth & lifecycle

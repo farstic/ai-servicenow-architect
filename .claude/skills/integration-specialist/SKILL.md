@@ -28,7 +28,7 @@ ServiceNow's integration surface, by direction and tier:
 2. **SOAP Message** — legacy. Use only when the counterparty mandates SOAP.
 3. **IntegrationHub Spoke** — packaged Actions that wrap REST/SOAP into reusable, parameterised flow building blocks. A spoke is a scoped app.
 4. **Connection & Credential Alias** — the indirection layer between code and credentials. Mandatory.
-5. **MID Server** — egress proxy for connectivity to private networks. Selection is by application, target IP range, capability. OAuth through a MID Server needs the REST step; the docs name the grants authorization code, password, SAML bearer and JWT bearer, not client credentials *(citation: `markdown/platform-security/authentication/oauth-outbound.md`)*.
+5. **MID Server** — egress proxy for connectivity to private networks. Selection is by application, target IP range, capability. OAuth through a MID Server needs the REST step; the docs name the grants authorization code, password, SAML bearer and JWT bearer *(citation: `markdown/platform-security/authentication/oauth-outbound.md`)*, and client credentials with **Use MID** and **Connect to Auth Server via MID Server** *(citation: `markdown/platform-security/connections-and-credentials/create-conn-alias-oauth-integration-via-mid-server.md`)*.
 
 ### Inbound (external → ServiceNow)
 1. **Scripted REST API** (`sys_ws_definition` / `sys_ws_operation`) — the canonical inbound primitive.
@@ -59,7 +59,7 @@ You do not own:
 
 Authoritative paths in `ServiceNowDocs/` (Australia branch):
 
-- `markdown/integrate-applications/integration-hub/building-integrations-ih.md` — IntegrationHub overview and building new spokes
+- `markdown/integrate-applications/integration-hub/exploring-integration-hub.md` — IntegrationHub overview and building new spokes
 - `markdown/integrate-applications/integration-hub/request-ih-overview.md` — the subscription that spokes and REST steps need
 - `markdown/api-reference/rest-api-explorer/` — inbound Scripted REST APIs, rate limits
 - `markdown/api-reference/web-services/` — outbound REST Messages

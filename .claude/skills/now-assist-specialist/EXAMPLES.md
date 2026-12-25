@@ -265,7 +265,7 @@ One-shot per case submission. Invoked by the customer portal submission flow (Fl
 
 ## 7. Human-in-the-loop conditions
 
-- **PII handling** — the new case's subject/description may contain PII. The Agent does not log raw case content beyond the AI Control Tower attestation's audit scope (see §10). Customer-supplied content is never displayed back to other customers — the deflection UI shows the *existing* case's sanitised summary, not the new case's content.
+- **PII handling** — the new case's subject/description may contain PII. The platform keeps it: the prompt in the Generative AI Log (see §10), and each run's objective, messages and tool executions in Execution Plans [`sn_aia_execution_plan`] *(citations: `markdown/build-workflows/workflow-studio/use-an-ai-agent-action.md`, `markdown/intelligent-experiences/configuring-ai-agents.md`)*. Restrict who reads both. Customer-supplied content is never displayed back to other customers — the deflection UI shows the *existing* case's sanitised summary, not the new case's content.
 - **Customer-facing communication** — the Agent itself does not communicate with the customer. The portal renders the customer-facing UX based on the verdict.
 - **First-time customer scenario** — if the account has no recent cases, the portal flow creates the case without calling the Agent (saves cost and latency).
 
@@ -275,7 +275,7 @@ The Agent is one-shot per case submission. It must keep no memory across invocat
 
 ## 9. Multilanguage scope
 
-English, Mandarin (Simplified), Japanese — per engagement requirement. The system prompt is English; user-facing content (the new case subject/description and candidate cases) is in the customer's language. The `sn_customerservice_case` indexed source needs its own semantic index configuration; none ships for cases — see OQ-DS-3 in §13.
+English, Mandarin (Simplified), Japanese — per engagement requirement. The system prompt is English; user-facing content (the new case subject/description and candidate cases) is in the customer's language. The indexed source **[CSM AIS] Case** already lists a semantic index configuration, **Body**: set it active *(citation: `markdown/customer-service-management/now-assist-for-csm/configure-ai-search-troubleshooting-ai-agent.md`)*, then reindex — see OQ-DS-3 in §13.
 
 ## 10. AI Control Tower attestation
 
@@ -353,7 +353,7 @@ English, Mandarin (Simplified), Japanese — per engagement requirement. The sys
 
 - **User access:** users with specified roles — `snc_external`, the role a registered portal contact holds *(citation: `markdown/customer-service-management/manage-cust-registration-requests.md`)*. Saving the access rules in AI Agent Studio generates the Allow-If ACL from it *(citation: `markdown/intelligent-experiences/define-sec-aia-new.md`)*.
 - **Identity:** Dynamic user, the default — the submitting contact. The agent then reads only the cases that contact may already see, which is what keeps a deflection safe: it cannot surface another account's case *(citation: `markdown/intelligent-experiences/aia-security-implementation.md`)*. Verify on the instance that the flow's call passes the contact as the invoking user.
-- **Role filtering:** approved roles `snc_external`, so a contact who also holds an internal role runs the agent as a customer *(citation: `markdown/platform-security/identity/role-masking.md`)*.
+- **Role filtering:** approved roles `snc_external` and `sn_customerservice.customer`, the role that lets a contact view their own cases *(citation: `markdown/customer-service-management/r_RolesInstalledWithCustomerService.md`)*; any other role the contact holds is filtered out *(citation: `markdown/platform-security/identity/role-masking.md`)*.
 
 ## 16. Build manifest
 
@@ -600,7 +600,7 @@ None — a read-only lookup with one Autonomous read tool. A write tool added la
 
 ### 8. Memory and context
 
-None retained across questions: episodic memory, on by default, and long-term memory are switched off.
+None retained across conversations: episodic memory, on by default, and long-term memory are switched off. Within one conversation context is shared by default (`sn_aia.allow_context_sharing`).
 
 ### 9. Multilanguage scope
 
