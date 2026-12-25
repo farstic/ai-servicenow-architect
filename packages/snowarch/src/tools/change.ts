@@ -7,7 +7,7 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer, pageOf } from '../utils/list-page.js';
+import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
 import { plain } from './atf-author.js';
 import { STATES, choiceFilter, choiceOf, shown, stateWords, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -214,7 +214,7 @@ export async function dispatchChangeAction(
         return await client.getRecord('change_request', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'change_request', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Change request not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Change request not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_chg_change_request_modify': {
@@ -273,7 +273,7 @@ export async function dispatchChangeAction(
       let sysId = args.change_id;
       if (!/^[0-9a-f]{32}$/i.test(args.change_id)) {
         const resp = await client.queryRecords({ table: 'change_request', query: `number=${args.change_id}^ORsys_id=${args.change_id}`, limit: 1 });
-        if (resp.count === 0) throw new ServiceNowError(`Change request not found: ${args.change_id}`, 'NOT_FOUND');
+        if (resp.count === 0) throw nothingCame(resp, `Change request not found: ${args.change_id}`);
         sysId = resp.records[0].sys_id;
       }
       const planned = [args.duration_minutes && `${args.duration_minutes} minutes`, args.attendees && `with ${args.attendees}`].filter(Boolean).join(', ');

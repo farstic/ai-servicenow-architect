@@ -181,7 +181,7 @@ export async function dispatchCmdbReconciliationAction(
       for (let page = 0; page < ORPHAN_PAGES && !atEnd && orphans.length < wanted; page += 1) {
         const cis = await client.queryRecords({ table, query, offset: from + looked, limit: ORPHAN_PAGE, fields: 'sys_id,name,sys_class_name,operational_status' });
         const related = await inRelationship(client, cis.records.map((ci) => textOf(ci.sys_id)));
-        total = cis.total;
+        total = cis.total ?? null;
         let read = 0;
         for (const ci of cis.records) {
           if (orphans.length >= wanted) break;

@@ -7,7 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { hideName, listAnswer } from '../utils/list-page.js';
+import { hideName, listAnswer, nothingCame } from '../utils/list-page.js';
 import { choiceByLabel, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
@@ -102,7 +102,7 @@ export async function dispatchTaskAction(
         return await client.getRecord('task', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'task', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Task not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Task not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_tsk_task_modify': {

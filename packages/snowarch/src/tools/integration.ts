@@ -7,6 +7,7 @@
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { tableChain } from './discovery.js';
 import { NOTHING_READ, choiceByLabel, filterByLabel, word } from './states.js';
@@ -342,7 +343,7 @@ export async function dispatchIntegrationAction(
         query: `name=${args.sys_id_or_name}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`REST Message not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `REST Message not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_intg_rest_message_functions_index': {
@@ -389,7 +390,7 @@ export async function dispatchIntegrationAction(
         query: `name=${args.sys_id_or_name}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`Transform Map not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Transform Map not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_intg_transform_map_exec': {
@@ -472,7 +473,7 @@ export async function dispatchIntegrationAction(
         limit: 1,
       });
       if (resp.count === 0) {
-        throw new ServiceNowError(`Event registry entry not found: ${args.name_or_sysid}`, 'NOT_FOUND');
+        throw nothingCame(resp, `Event registry entry not found: ${args.name_or_sysid}`);
       }
       return resp.records[0];
     }

@@ -13,7 +13,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
-import { listAnswer } from '../utils/list-page.js';
+import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { numberOf, shownOf } from '../utils/record-values.js';
 import { choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -332,7 +332,7 @@ export async function dispatchItamAction(
       let sysId = args.asset_id;
       if (!/^[0-9a-f]{32}$/i.test(args.asset_id)) {
         const resp = await client.queryRecords({ table: 'alm_asset', query: `asset_tag=${args.asset_id}^ORsys_id=${args.asset_id}`, limit: 1 });
-        if (resp.count === 0) throw new ServiceNowError(`Asset not found: ${args.asset_id}`, 'NOT_FOUND');
+        if (resp.count === 0) throw nothingCame(resp, `Asset not found: ${args.asset_id}`);
         sysId = resp.records[0].sys_id;
       }
       const tables = await assetTables(client, sysId);

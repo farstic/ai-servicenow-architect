@@ -9,7 +9,7 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting } from '../utils/permissions.js';
-import { listAnswer } from '../utils/list-page.js';
+import { listAnswer, nothingCame } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 import { completeUpdateSet } from './updateset.js';
 
@@ -632,7 +632,7 @@ export async function dispatchScriptAction(
         return await client.getRecord('sys_script_include', args.sys_id_or_name);
       }
       const resp = await client.queryRecords({ table: 'sys_script_include', query: `api_name=${args.sys_id_or_name}^ORname=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Script include not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Script include not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_scr_script_include_add': {
@@ -671,7 +671,7 @@ export async function dispatchScriptAction(
         return await client.getRecord('sys_update_set', args.sys_id_or_name);
       }
       const resp = await client.queryRecords({ table: 'sys_update_set', query: `name=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Changeset not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Changeset not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_scr_changeset_commit': {

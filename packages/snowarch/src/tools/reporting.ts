@@ -10,7 +10,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
-import { listAnswer } from '../utils/list-page.js';
+import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { NOTHING_READ, choiceByLabel } from './states.js';
 
 /**
@@ -341,7 +341,7 @@ export async function dispatchReportingAction(
         return await client.getRecord('sys_report', args.sys_id_or_name);
       }
       const resp = await client.queryRecords({ table: 'sys_report', query: `title=${args.sys_id_or_name}^ORname=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Report not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Report not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_rpt_aggregate_query_exec': {
@@ -423,7 +423,7 @@ export async function dispatchReportingAction(
         return await client.getRecord('sysauto', args.sys_id_or_name);
       }
       const resp = await client.queryRecords({ table: 'sysauto', query: `name=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Scheduled job not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Scheduled job not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_rpt_scheduled_job_add': {

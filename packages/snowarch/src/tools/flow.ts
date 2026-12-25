@@ -6,6 +6,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { plain } from './atf-author.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -279,7 +280,7 @@ export async function dispatchFlowAction(
         return await client.getRecord('sys_hub_flow', args.name_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'sys_hub_flow', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Flow not found: ${args.name_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Flow not found: ${args.name_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_flow_flow_trigger': {
@@ -308,7 +309,7 @@ export async function dispatchFlowAction(
         return await client.getRecord('sys_hub_subflow', args.name_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'sys_hub_subflow', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Subflow not found: ${args.name_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Subflow not found: ${args.name_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_flow_action_instances_index': {
@@ -323,7 +324,7 @@ export async function dispatchFlowAction(
         return await client.getRecord('pa_process', args.name_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'pa_process', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Process automation not found: ${args.name_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Process automation not found: ${args.name_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_flow_process_automations_index': {

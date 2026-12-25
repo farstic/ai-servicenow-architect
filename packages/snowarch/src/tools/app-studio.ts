@@ -7,6 +7,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 
@@ -120,7 +121,7 @@ export async function dispatchAppStudioAction(
         query: `scope=${args.id}^ORname=${args.id}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`Scoped app not found: ${args.id}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Scoped app not found: ${args.id}`);
       return resp.records[0];
     }
 

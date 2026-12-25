@@ -9,7 +9,7 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireAtf, requireWrite } from '../utils/permissions.js';
-import { listAnswer, pageOf } from '../utils/list-page.js';
+import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
 import { addStep, addTest } from './atf-author.js';
 import {
   CICD_PAGE, DEFAULT_BUDGET_SECONDS, MAX_BUDGET_SECONDS, budgetArg, listSuiteTests, runSuite, suiteNames, suitesHolding,
@@ -219,7 +219,7 @@ export async function dispatchAtfAction(
         return await client.getRecord('sys_atf_test_suite', args.sys_id_or_name);
       }
       const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query: `name=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Test suite not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Test suite not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_atf_atf_suite_exec': {

@@ -13,7 +13,7 @@ import type {
 import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
-import { describePage, listAnswer } from '../utils/list-page.js';
+import { describePage, listAnswer, nothingCame } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
 import { namesIn, nearest, refusal, type WrongName } from './filter-names.js';
@@ -846,9 +846,9 @@ export class ServiceNowClient {
 
   /** The one record that a user or a group is found by. */
   private async findOne(table: string, query: string, notFound: string): Promise<ServiceNowRecord> {
-    const { records: [record] } = await this.queryRecords({ table, query, limit: 1 });
-    if (!record) throw new ServiceNowError(notFound, 'NOT_FOUND');
-    return record;
+    const page = await this.queryRecords({ table, query, limit: 1 });
+    if (page.records.length === 0) throw nothingCame(page, notFound);
+    return page.records[0]!;
   }
 
   /**

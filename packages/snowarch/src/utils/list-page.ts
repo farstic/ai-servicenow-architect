@@ -8,6 +8,7 @@
  * helpers below.
  */
 import type { QueryRecordsResponse } from '../servicenow/types.js';
+import { ServiceNowError } from './errors.js';
 
 /** What a list says beside its rows. */
 export interface ListPage {
@@ -72,6 +73,16 @@ export function cutPage(page: ListPage, kept: number): ListPage {
 /** Whether an answer is a page whose rows stand in `rows`. */
 export function isPageOf(answer: Record<string, unknown>, rows: unknown[]): boolean {
   return answer.count === rows.length && typeof answer.offset === 'number' && typeof answer.read_from === 'object' && answer.read_from !== null;
+}
+
+/**
+ * What is thrown when the page that should hold one record holds none. A record that the instance counts and does not hand over is there:
+ * told that it is not, the reader creates it a second time.
+ */
+export function nothingCame({ rows_left_out, total, read_from }: Pick<QueryRecordsResponse, 'total' | 'read_from' | 'rows_left_out'>, notFound: string): ServiceNowError {
+  if (!rows_left_out) return new ServiceNowError(notFound, 'NOT_FOUND');
+  return new ServiceNowError(`The instance counts ${total} record(s) in "${read_from?.table}" for ${read_from?.query}, and none came: this account may not `
+    + `read ${total === 1 ? 'it' : 'at least the first of them'}. That is not "not found".`, 'INSUFFICIENT_PRIVILEGES');
 }
 
 /** The page alone, for an answer that holds a figure or a part made from its rows. */

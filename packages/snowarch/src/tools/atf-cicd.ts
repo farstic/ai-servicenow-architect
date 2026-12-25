@@ -323,13 +323,16 @@ export async function listSuiteTests(client: ServiceNowClient, suite: string, ac
 Promise<{ count: number; suite_tests_read: ReturnType<typeof pageOf>; tests: ServiceNowRecord[]; summary: string }> {
   const { tests: ids, page } = await testsOfSuite(client, suite);
   if (ids.length === 0) {
-    return { count: 0, suite_tests_read: page, tests: [], summary: `Test suite ${suite} holds no tests: no sys_atf_test_suite_test row names it.` };
+    const none = page.rows_left_out || page.total === null ? `: ${page.summary}` : ' holds no tests: no sys_atf_test_suite_test row names it';
+    return { count: 0, suite_tests_read: page, tests: [], summary: `Test suite ${suite}${none}.` };
   }
   const tests: ServiceNowRecord[] = [];
+  let hidden = false;
   for (let i = 0; i < ids.length && tests.length < limit; i += IDS_PER_QUERY) {
     const batch = ids.slice(i, i + IDS_PER_QUERY);
     const query = `${activeOnly ? 'active=true^' : ''}sys_idIN${batch.join(',')}`;
     const resp = await client.queryRecords({ table: 'sys_atf_test', query, limit: limit - tests.length });
+    hidden ||= resp.rows_left_out === true;
     tests.push(...resp.records);
   }
   return {
@@ -338,7 +341,7 @@ Promise<{ count: number; suite_tests_read: ReturnType<typeof pageOf>; tests: Ser
     tests,
     summary: `Test suite ${suite} holds ${ids.length} test(s)${page.truncated ?? page.count >= SUITE_ROWS ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
       + `its sys_atf_test_suite_test rows; ${tests.length} listed${activeOnly ? ', active only' : ''}`
-      + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.`,
+      + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.${hidden ? ' Not every one of them came: this account may not read some.' : ''}`,
   };
 }
 

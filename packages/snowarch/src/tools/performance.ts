@@ -10,7 +10,7 @@ import { inEveryPart, validateQuery, type ServiceNowClient } from '../servicenow
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
-import { pageOf } from '../utils/list-page.js';
+import { nothingCame, pageOf } from '../utils/list-page.js';
 import { numberOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
@@ -321,7 +321,7 @@ export async function dispatchPerformanceAction(
         query: `nameCONTAINS${args.sys_id_or_name}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`PA indicator not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `PA indicator not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_perf_pa_scorecard_read': {
@@ -403,7 +403,7 @@ export async function dispatchPerformanceAction(
         query: `nameCONTAINS${args.sys_id_or_name}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`PA dashboard not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `PA dashboard not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_perf_homepages_index': {

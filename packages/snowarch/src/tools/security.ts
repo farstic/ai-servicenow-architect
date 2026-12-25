@@ -6,6 +6,7 @@
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
@@ -348,7 +349,7 @@ export async function dispatchSecurityAction(
         return await client.getRecord('sn_si_incident', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'sn_si_incident', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Security incident not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Security incident not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_sec_security_incident_modify': {
@@ -381,7 +382,7 @@ export async function dispatchSecurityAction(
         return await client.getRecord('sn_vul_entry', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'sn_vul_entry', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Vulnerability not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Vulnerability not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_sec_vulnerability_modify': {
@@ -402,7 +403,7 @@ export async function dispatchSecurityAction(
         return await client.getRecord('sn_risk_risk', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'sn_risk_risk', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`GRC risk not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `GRC risk not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_sec_grc_controls_index': {

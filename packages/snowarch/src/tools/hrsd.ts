@@ -6,6 +6,7 @@
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -298,7 +299,7 @@ export async function dispatchHrsdAction(
         return await client.getRecord('sn_hr_core_case', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`HR case not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `HR case not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_hr_hr_case_modify': {
@@ -343,7 +344,7 @@ export async function dispatchHrsdAction(
         return await client.getRecord('sn_hr_core_service', args.sys_id_or_name);
       }
       const resp = await client.queryRecords({ table: 'sn_hr_core_service', query: `name=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`HR service not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `HR service not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_hr_hr_profile_read': {
@@ -352,14 +353,14 @@ export async function dispatchHrsdAction(
         ? `user=${args.user_identifier}`
         : `user.user_name=${args.user_identifier}`;
       const resp = await client.queryRecords({ table: 'sn_hr_core_profile', query: userQ, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`HR profile not found for: ${args.user_identifier}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `HR profile not found for: ${args.user_identifier}`);
       return resp.records[0];
     }
     case 'snow_hr_hr_profile_modify': {
       requireWrite();
       if (!args.user_sys_id || !args.fields) throw new ServiceNowError('user_sys_id and fields are required', 'INVALID_REQUEST');
       const profileResp = await client.queryRecords({ table: 'sn_hr_core_profile', query: `user=${args.user_sys_id}`, limit: 1 });
-      if (profileResp.count === 0) throw new ServiceNowError(`No HR profile found for user ${args.user_sys_id}`, 'NOT_FOUND');
+      if (profileResp.count === 0) throw nothingCame(profileResp, `No HR profile found for user ${args.user_sys_id}`);
       const profileSysId = String(profileResp.records[0].sys_id);
       const result = await client.updateRecord('sn_hr_core_profile', profileSysId, args.fields);
       return { ...result, summary: `Updated HR profile for user ${args.user_sys_id}` };

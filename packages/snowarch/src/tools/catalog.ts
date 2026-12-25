@@ -7,7 +7,7 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { hideName, listAnswer } from '../utils/list-page.js';
+import { hideName, listAnswer, nothingCame } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function catalogToolManifest(): ToolDefinition[] {
@@ -297,7 +297,7 @@ export async function dispatchCatalogAction(
         return await client.getRecord('sc_cat_item', args.sys_id_or_name);
       }
       const resp = await client.queryRecords({ table: 'sc_cat_item', query: `name=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Catalog item not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Catalog item not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_cat_catalog_item_add': {

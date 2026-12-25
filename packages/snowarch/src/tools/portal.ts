@@ -7,6 +7,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 
@@ -319,7 +320,7 @@ export async function dispatchPortalAction(
         query: `url_suffix=${args.id}^ORtitle=${args.id}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`Portal not found: ${args.id}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Portal not found: ${args.id}`);
       return resp.records[0];
     }
     case 'snow_portal_portal_pages_index': {
@@ -358,7 +359,7 @@ export async function dispatchPortalAction(
         query: `id=${args.id_or_sysid}^ORname=${args.id_or_sysid}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`Widget not found: ${args.id_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Widget not found: ${args.id_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_portal_portal_widget_add': {
@@ -418,7 +419,7 @@ export async function dispatchPortalAction(
         query: `name=${args.sys_id_or_name}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`UX App not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `UX App not found: ${args.sys_id_or_name}`);
       return resp.records[0];
     }
     case 'snow_portal_ux_pages_index': {

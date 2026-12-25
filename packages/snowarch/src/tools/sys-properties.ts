@@ -12,7 +12,7 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer, pageOf } from '../utils/list-page.js';
+import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function sysPropertiesToolManifest(): ToolDefinition[] {
@@ -220,6 +220,7 @@ export async function dispatchSysPropertiesAction(
         limit: 1,
         fields: 'sys_id,name,value,description,type,category,private,read_roles,write_roles,sys_updated_on,sys_updated_by',
       });
+      if (resp.rows_left_out) throw nothingCame(resp, '');
       if (resp.count === 0) return { found: false, name: args.name };
       return { found: true, ...resp.records[0] };
     }
@@ -229,6 +230,7 @@ export async function dispatchSysPropertiesAction(
       if (!args.name || args.value === undefined) throw new ServiceNowError('name and value are required', 'INVALID_REQUEST');
       // Check if exists
       const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${args.name}`, limit: 1, fields: 'sys_id,value' });
+      if (existing.rows_left_out) throw nothingCame(existing, '');
       if (existing.count > 0) {
         const sysId = String(existing.records[0].sys_id);
         const payload: Record<string, any> = { value: args.value };
@@ -263,6 +265,7 @@ export async function dispatchSysPropertiesAction(
       requireWrite();
       if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
       const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${args.name}`, limit: 1, fields: 'sys_id,value' });
+      if (existing.rows_left_out) throw nothingCame(existing, '');
       if (existing.count === 0) return { deleted: false, name: args.name, message: 'Property not found' };
       const sysId = String(existing.records[0].sys_id);
       await client.deleteRecord('sys_properties', sysId);
@@ -363,6 +366,7 @@ export async function dispatchSysPropertiesAction(
     case 'snow_cfg_property_validate': {
       if (!args.name || args.value === undefined) throw new ServiceNowError('name and value are required', 'INVALID_REQUEST');
       const resp = await client.queryRecords({ table: 'sys_properties', query: `name=${args.name}`, limit: 1, fields: 'name,type,value' });
+      if (resp.rows_left_out) throw nothingCame(resp, '');
       if (resp.count === 0) return { name: args.name, exists: false, validation: 'Property does not exist (would be created as new)' };
       const prop = resp.records[0];
       const propType = String(prop.type || 'string');

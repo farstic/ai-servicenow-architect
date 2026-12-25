@@ -7,7 +7,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer } from '../utils/list-page.js';
+import { listAnswer, nothingCame } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function knowledgeToolManifest(): ToolDefinition[] {
@@ -139,7 +139,7 @@ export async function dispatchKnowledgeAction(
         return await client.getRecord('kb_knowledge', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'kb_knowledge', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Article not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Article not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_kb_knowledge_article_add': {
@@ -173,7 +173,7 @@ export async function dispatchKnowledgeAction(
       let sysId = args.article_id;
       if (!/^[0-9a-f]{32}$/i.test(args.article_id)) {
         const resp = await client.queryRecords({ table: 'kb_knowledge', query: `number=${args.article_id}^ORsys_id=${args.article_id}`, limit: 1 });
-        if (resp.count === 0) throw new ServiceNowError(`Article not found: ${args.article_id}`, 'NOT_FOUND');
+        if (resp.count === 0) throw nothingCame(resp, `Article not found: ${args.article_id}`);
         sysId = resp.records[0].sys_id;
       }
       const result = await client.updateRecord('kb_knowledge', sysId, { workflow_state: 'retired' });

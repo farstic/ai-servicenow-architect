@@ -6,6 +6,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import { STATES, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -147,7 +148,7 @@ export async function dispatchIncidentAction(
         return await client.getRecord('incident', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'incident', query: `number=${args.number_or_sysid}^ORsys_id=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Incident not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Incident not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_inc_incident_modify': {

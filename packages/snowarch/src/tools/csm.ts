@@ -6,6 +6,7 @@
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
 import { STATES, choiceFilter, stateWords, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -207,7 +208,7 @@ export async function dispatchCsmAction(
         return await client.getRecord('sn_customerservice_case', args.number_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: `number=${args.number_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`CSM case not found: ${args.number_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `CSM case not found: ${args.number_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_csm_csm_case_modify': {
@@ -243,7 +244,7 @@ export async function dispatchCsmAction(
         return await client.getRecord('customer_account', args.name_or_sysid);
       }
       const resp = await client.queryRecords({ table: 'customer_account', query: `name=${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Account not found: ${args.name_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Account not found: ${args.name_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_csm_csm_accounts_index': {
@@ -262,7 +263,7 @@ export async function dispatchCsmAction(
         query: `nameCONTAINS${args.name_or_sysid}^ORemail=${args.name_or_sysid}`,
         limit: 1,
       });
-      if (resp.count === 0) throw new ServiceNowError(`Contact not found: ${args.name_or_sysid}`, 'NOT_FOUND');
+      if (resp.count === 0) throw nothingCame(resp, `Contact not found: ${args.name_or_sysid}`);
       return resp.records[0];
     }
     case 'snow_csm_csm_contacts_index': {
