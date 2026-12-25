@@ -229,7 +229,7 @@ The CSM customer model has three core tables:
 
 ### Special handling notes
 
-**Table:** Special Handling Notes [`sn_shn_notes`] *(citation: `markdown/customer-service-management/r_InstalledWithSpecHandNotes.md`)*. Notes on configured tables, for one record or by condition; those of the account, contact or product show on the case only once configured (`sn_customerservice.shn_*` default false). At most 10k notes are recommended *(citation: `markdown/customer-service-management/c_OnScreenAlerts.md`, `markdown/customer-service-management/r_PropInstallWcustServ.md`)*.
+**Table:** Special Handling Notes [`sn_shn_notes`] *(citation: `markdown/customer-service-management/r_InstalledWithSpecHandNotes.md`)*. Notes on configured tables, for one record or by condition; those of the account, contact or product show on the case only once configured (five properties such as `sn_customerservice.shn_case`, default false). At most 10k notes are recommended *(citation: `markdown/customer-service-management/c_OnScreenAlerts.md`, `markdown/customer-service-management/r_PropInstallWcustServ.md`)*.
 
 ### Customer projects
 
