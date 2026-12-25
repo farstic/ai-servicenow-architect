@@ -66,8 +66,25 @@ it('gets through every tool but these', () => {
   });
 });
 
+/**
+ * Tables that a page names, of products that a developer instance may not get: "Many ServiceNow® Store applications cannot be installed to PDIs"
+ * (`markdown/application-development/activating_a_pdi_plugin_from_the_developer_site.md`). A name that stands on no page is not accepted here:
+ * `sn_vul_scan_request` and `sn_devops_deploy_task` stay missing until an instance has them.
+ */
+const ABSENT: Record<string, string[]> = {
+  // markdown/security-management/vulnerability-response/installed-with-vr.md:1644, :1960
+  'Vulnerability Response': ['sn_vul_entry', 'sn_vul_vulnerable_item'],
+  // markdown/it-service-management/devops-change-velocity/devops-cloning.md
+  'DevOps Change Velocity': ['sn_devops_pipeline'],
+};
+
+it('an absence is accepted by the name of a table that a tool uses', () => {
+  const used = new Set(Object.values(now).flatMap((uses) => (typeof uses === 'string' ? [] : Object.keys(uses))));
+  expect(Object.values(ABSENT).flat().filter((table) => !used.has(table))).toEqual([]);
+});
+
 const waits = existsSync(FACTS) ? '' : ' (skipped: waits for table-facts.json, which the owner reads once from a developer instance)';
 it.skipIf(waits)(`an instance has every table, column and choice value that a tool uses${waits}`, async () => {
   const { missing } = await import(new URL('../../scripts/read-table-facts.mjs', import.meta.url).href);
-  expect(missing(now, JSON.parse(readFileSync(FACTS, 'utf8'))).missing).toEqual([]);
+  expect(missing(now, JSON.parse(readFileSync(FACTS, 'utf8')), Object.values(ABSENT).flat()).missing).toEqual([]);
 });

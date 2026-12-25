@@ -18,7 +18,7 @@ beforeAll(async () => { script = existsSync(SCRIPT) ? await import(SCRIPT.href) 
 describe('missing(needs, facts)', () => {
   const string = { type: 'string' };
   const facts = {
-    not_there: ['sn_gone'], not_readable: ['sys_user', 'sn_hidden'],
+    not_there: ['sn_gone', 'sn_made_up_name', 'gone'], not_readable: ['sys_user', 'sn_hidden'], scopes: ['sn_made'],
     tables: {
       task: { columns: { number: string, state: string, assigned_to: { type: 'reference', reference: 'sys_user' } }, choices: { state: { 1: {}, 3: {} } } },
       incident: { parent: 'task', columns: { state: string, problem_id: { type: 'reference', reference: 'problem' } }, choices: { state: { 6: {}, 8: { inactive: true } } } },
@@ -32,18 +32,38 @@ describe('missing(needs, facts)', () => {
     ['a dot-walk through a reference, to a column of a parent', { incident: { filter: { 'problem_id.number': [] } } }, [], []],
     ['a dot-walk to a column that is not there', { incident: { filter: { 'problem_id.nubmer': [] } } }, ['t: filter incident.problem_id.nubmer: no column nubmer'], []],
     ['a dot-walk through a column that is no reference', { incident: { filter: { 'number.name': [] } } }, ['t: filter incident.number.name: task.number is no reference'], []],
-    ['a dot-walk to a table that is not there', { problem: { read: { 'gone.name': [] } } }, ['t: read problem.gone.name: no table sn_gone'], []],
+    ['a dot-walk to a table that is not there', { problem: { read: { 'gone.name': [] } } }, ['t: read problem.gone.name: no table sn_gone (its product is not active)'], []],
     ['a dot-walk to a table that could not be read', { incident: { filter: { 'assigned_to.name': [] } } }, [], ['t: filter incident.assigned_to.name: sys_user could not be read']],
     ['a choice, of the parent when the table has none', { incident: { write: { state: ['6'] } }, problem: { write: { state: ['3'] } } }, [], []],
     ['a choice of the parent when the table has its own', { incident: { write: { state: ['3'] } } }, ['t: write incident.state: no choice 3 (6, 8)'], []],
     ['a choice at the end of a dot-walk', { incident: { filter: { 'problem_id.state': ['3', '9'] } } }, ['t: filter incident.problem_id.state: no choice 9 (1, 3)'], []],
     ['an inactive choice, which a filter may name', { incident: { write: { state: ['8'] }, filter: { state: ['8'] } } }, ['t: write incident.state: choice 8 is inactive'], []],
     ['a value of a column without choices', { incident: { write: { number: ['INC1'] } } }, [], []],
-    ['a table that is not there, once', { sn_gone: { read: { a: [], b: [] } } }, ['t: no table sn_gone'], []],
+    ['a table that is not there, once: its scope is not there either', { sn_gone: { read: { a: [], b: [] } } }, ['t: no table sn_gone (its product is not active)'], []],
+    ['a table that is not there while its scope is', { sn_made_up_name: {} }, ['t: no table sn_made_up_name (a wrong name: its scope sn_made is there)'], []],
+    ['a table without a scope in its name', { gone: {} }, ['t: no table gone (not there, or its product is not active)'], []],
     ['a table that could not be read, once: not known, and not missing', { sn_hidden: { read: { a: [], b: [] } } }, [], ['t: sn_hidden could not be read']],
     ['a tool without a table', 'asks the instance nothing', [], []],
   ])('%s', (_what, uses, missing, notKnown) => {
     expect(script.missing?.({ t: uses }, facts)).toEqual({ missing, not_known: notKnown });
+  });
+
+  it('an absence that is accepted by its name is told, and not as missing; the one beside it stays', () => {
+    const uses = { t: { sn_gone: {}, sn_made_up_name: {} }, u: { problem: { read: { 'gone.name': [] } } } };
+    expect(script.missing?.(uses, facts, ['sn_gone'])).toEqual({ missing: ['t: no table sn_made_up_name (a wrong name: its scope sn_made is there)'],
+      not_known: ['t: no table sn_gone (its product is not active)', 'u: read problem.gone.name: no table sn_gone (its product is not active)'] });
+  });
+
+  it('scopes that this account was not shown prove nothing', () => {
+    expect(script.missing?.({ t: { sn_gone: {} } }, { ...facts, scopes: null }).missing).toEqual(['t: no table sn_gone (not there, or its product is not active)']);
+  });
+
+  it('what is not there is printed by prefix, with the reason', () => {
+    expect(script.absences?.({ ...facts, not_there: ['sn_gone_a', 'sn_made_up_name', 'gone_a', 'gone_b', 'sn_gone_b'] })).toEqual([
+      'sn_gone (its product is not active): sn_gone_a, sn_gone_b',
+      'sn_made (a wrong name: its scope sn_made is there): sn_made_up_name',
+      'gone (not there, or its product is not active): gone_a, gone_b',
+    ]);
   });
 });
 
@@ -72,14 +92,26 @@ const ROWS: Record<string, Row[]> = {
     choice('task', 'state', '2', 'Ask Ruth+Made_up'), choice('task', 'state', '3', 'ruth@example.com'), choice('task', 'state', '4', 'Only on DEV1'),
   ],
   sys_ui_action: [{ sys_id: ID }, { sys_id: ID }],
+  sys_scope: [['sn_hidden', 'true'], ['sn_off', 'false'], ['x_acme', 'true']].map(([scope, active]) => ({ scope, active, name: 'Acme', sys_id: ID })),
 };
 const NEEDS = { t: { incident: { filter: { 'caller_id.name': [], state: ['6'] } }, sn_gone: {}, sn_hidden: { read: { a: [] } } }, other: 'asks the instance nothing' };
 
-interface Ways { refuse?: Record<string, ErrorCodeName>; hidden?: (table: string, row: Row) => boolean; noTotal?: boolean }
-/** An instance that has only `queryRecords`. A hidden row leaves a page after the page was cut, as an access rule does it. */
-function instance(rows: Record<string, Row[]>, { refuse = {}, hidden = () => false, noTotal = false }: Ways = {}) {
+interface Ways { refuse?: Record<string, ErrorCodeName>; hidden?: (table: string, row: Row) => boolean; noTotal?: boolean;
+  /** What the aggregate of a table answers: a count for a query, or groups for a column. */
+  count?: (table: string, query: string) => number; groups?: (table: string, column: string) => unknown }
+/** An instance that reads and counts. A hidden row leaves a page after the page was cut, as an access rule does it. */
+function instance(rows: Record<string, Row[]>, { refuse = {}, hidden = () => false, noTotal = false, count = () => 0, groups = () => [] }: Ways = {}) {
   const asked: Asked[] = [];
-  return { asked, queryRecords: async (p: Asked) => {
+  const figures: string[] = [];
+  const figure = <T>(table: string, what: string, answer: () => T): T => {
+    figures.push(`${table} ${what}`);
+    if (refuse[`count ${table}`]) throw new ServiceNowError('refused', refuse[`count ${table}`]!);
+    return answer();
+  };
+  return { asked, figures,
+    countRecords: async (table: string, query = '') => figure(table, query, () => count(table, query)),
+    runAggregateQuery: async (table: string, { groupBy = '' }: { groupBy?: string }) => figure(table, `by ${groupBy}`, () => groups(table, groupBy)),
+    queryRecords: async (p: Asked) => {
     asked.push(p);
     const code = refuse[p.table];
     if (code) throw new ServiceNowError('refused', code);
@@ -101,7 +133,46 @@ describe('readFacts(client, needs, second)', () => {
       people: { columns: {}, choices: {} },
     });
     expect(facts).toMatchObject({ release: 'glide-made-up__patch1.zip', not_readable: ['sn_hidden'], answers: { second_account: 'not asked' } });
-    expect(facts?.not_there).toEqual(['sn_gone', 'sys_atf_test_result', 'sys_cs_message', 'sysauto_pa']);
+    expect(facts?.not_there).toEqual(['sn_gone', ...script.ALSO]);
+  });
+
+  it('of what is not there it asks for the scopes in the names, and keeps those that are there and active', async () => {
+    const client = instance({ ...ROWS, sys_scope: [...ROWS.sys_scope!, { scope: 'sn_made_up', active: 'true' }] });
+    const facts = await script.readFacts?.(client, { t: { sn_made_up_name: {}, sn_off_table: {}, sn_gone: {}, incident: {} } });
+    expect(client.asked.filter((p) => p.table === 'sys_scope').map((p) => [p.query, p.fields])).toEqual([['scopeINsn_made,sn_made_up,sn_off', 'scope,active']]);
+    expect(facts?.scopes).toEqual(['sn_made_up']);
+  });
+
+  it('scopes that are hidden are not known, and nothing is asked for when every table is there', async () => {
+    const hidden = await script.readFacts?.(instance(ROWS, { hidden: (table) => table === 'sys_scope' }), { t: { sn_hidden_table: {} } });
+    expect(hidden?.scopes).toBeNull();
+    const client = instance(ROWS);
+    expect((await script.readFacts?.(client, { t: { incident: {} } }))?.scopes).toEqual([]);
+    expect(client.asked.map((p) => p.table)).not.toContain('sys_scope');
+  });
+
+  it('counts what no page says: a journal in a filter, a group by a name that no table has, and what names a run of the reconciliation', async () => {
+    const ran = [column('samp_license_metric_result', '', 'collection'), column('samp_license_metric_result', 'product_result', 'reference', 'samp_product_result'),
+      column('samp_license_metric_result', 'u_private', 'reference', 'sys_user'), column('samp_license_metric_result', 'units')];
+    const client = instance({ ...ROWS, sys_db_object: [...ROWS.sys_db_object!, { name: 'samp_license_metric_result', 'super_class.name': '' }],
+      sys_dictionary: [...ROWS.sys_dictionary!, ...ran] }, {
+      count: (table, query) => (table === 'incident' ? (query === 'work_notesISEMPTY^work_notesISNOTEMPTY' ? 0 : 60) : 40),
+      groups: (table, by) => (table === 'incident' ? { stats: { count: '60' } } : Array.from({ length: 3 }, () => ({ stats: { count: '1' }, groupby_fields: [{ field: by, value: ID }] }))),
+    });
+    const facts = await script.readFacts?.(client, NEEDS);
+    expect(facts?.answers.counted).toEqual({
+      'incident': 60, 'incident work_notesLIKEa': 60, 'incident work_notesISEMPTY^work_notesISNOTEMPTY': 0, 'incident work_notesISEMPTY': 60,
+      'incident by snowarch_no_such_column': 'one figure, no groups',
+      'samp_license_metric_result': 40, 'samp_license_metric_result by product_result': '3 group(s)',
+    });
+    expect(client.figures.join()).not.toContain('u_private');
+  });
+
+  it('a count that the instance refuses is noted as its code; a refused sign-in ends the reading', async () => {
+    const refused = await script.readFacts?.(instance(ROWS, { refuse: { 'count incident': 'INVALID_REQUEST' } }), NEEDS);
+    expect(refused?.answers.counted).toMatchObject({ incident: 'INVALID_REQUEST', 'incident by snowarch_no_such_column': 'INVALID_REQUEST' });
+    await expect(Promise.resolve(script.readFacts?.(instance(ROWS, { refuse: { 'count incident': 'AUTHENTICATION_FAILED' } }), NEEDS)))
+      .rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
   });
 
   it('asks in pages of 1,000 in one order, goes on after a page that an access rule shortened, and sends no query that is too long', async () => {
@@ -118,15 +189,15 @@ describe('readFacts(client, needs, second)', () => {
 
   it('does not call a table absent that the list of tables hides', async () => {
     const facts = await script.readFacts?.(instance(ROWS, { hidden: (table) => table === 'sys_db_object' }), { t: { incident: {} } });
-    expect([facts?.not_there, facts?.not_readable]).toEqual([[], ['incident', 'sys_atf_test_result', 'sys_cs_message', 'sysauto_pa']]);
+    expect([facts?.not_there, facts?.not_readable]).toEqual([[], ['incident', ...script.ALSO]]);
   });
 
   it.each([
     ['a refused sign-in', { refuse: { sys_properties: 'AUTHENTICATION_FAILED' } }, {}, 'refused', [1, 0]],
     ['a refused sign-in while it counts', { refuse: { sys_dictionary: 'AUTHENTICATION_FAILED' } }, {}, 'refused', [2, 0]],
-    ['a refused sign-in of the second account, before the long reading', {}, { refuse: { sys_dictionary: 'AUTHENTICATION_FAILED' } }, 'refused', [8, 1]],
-    ['a table that this account may not read', { refuse: { sys_choice: 'INSUFFICIENT_PRIVILEGES' } }, {}, 'refused', [11, 7]],
-    ['an answer without a total', { noTotal: true }, {}, 'the answer for sys_db_object has no X-Total-Count', [9, 7]],
+    ['a refused sign-in of the second account, before the long reading', {}, { refuse: { sys_dictionary: 'AUTHENTICATION_FAILED' } }, 'refused', [9, 1]],
+    ['a table that this account may not read', { refuse: { sys_choice: 'INSUFFICIENT_PRIVILEGES' } }, {}, 'refused', [12, 8]],
+    ['an answer without a total', { noTotal: true }, {}, 'the answer for sys_db_object has no X-Total-Count', [10, 8]],
   ] as Array<[string, Ways, Ways, string, number[]]>)('ends with %s, at once', async (_what, one, two, message, requests) => {
     const [first, second] = [instance(ROWS, one), instance(ROWS, two)];
     expect(await Promise.resolve(script.readFacts?.(first, NEEDS, second)).catch((e: Error) => e.message)).toBe(message);
@@ -138,6 +209,8 @@ describe('readFacts(client, needs, second)', () => {
     const facts = await script.readFacts?.(instance(ROWS), NEEDS, second);
     expect(facts?.answers.first_account).toMatchObject({ sys_dictionary: { asked: 100, rows: 9, total: 9 }, sys_ui_action: { asked: 100, rows: 2, total: 2 } });
     expect(facts?.answers.second_account).toMatchObject({ sys_dictionary: 'INSUFFICIENT_PRIVILEGES', syslog: 'CONNECTION_TIMEOUT', sys_ui_action: { asked: 100, rows: 0, total: 2 } });
+    // Whether an ordinary account can look up a choice and the parent of a class: the tools that set a state by its label stand on both.
+    expect(facts?.answers.second_account).toMatchObject({ sys_choice: { asked: 100 }, sys_db_object: { asked: 100 } });
   });
 });
 
