@@ -77,7 +77,7 @@ describe('ARC-09-C352 — both parts of a query', () => {
       const sent = (await sentWith({ query: 'a=1^NQb=2' })).filter((q) => /(^|\^)a=1(\^|$)/.test(q));
       if (sent.length === 0) {
         // Words to look for in a name are no query of the caller's.
-        if (!asked().some((q) => /(LIKE|CONTAINS)a=1\^NQb=2/.test(q))) notSeen.push(t.name);
+        if (!asked().some((q) => /(LIKE|CONTAINS)a=1\^\^NQb=2/.test(q))) notSeen.push(t.name);
         continue;
       }
       passing.push(t.name);
