@@ -75,7 +75,8 @@ export function coreToolManifest(): ToolDefinition[] {
       description: 'Query ServiceNow records with filtering, field selection, pagination, and sorting. The answer says whether there is '
         + 'more, as the answer of every other list does: count is the rows in this answer, total how many the query matches, truncated is '
         + 'true when more remain past this page, and next_offset is where to read on. total and truncated are null when the instance does '
-        + 'not say how many there are: a short page is then no proof of the end, so read on until one comes empty. rows_left_out is true '
+        + 'not say how many there are: then neither a short page nor an empty one is the end, so count the table with the same query '
+        + '(snow_perf_table_record_count_read) and read on to that number. rows_left_out is true '
         + 'when fewer rows came than the instance counts: this account may not read some of them. read_from is the table and the query '
         + 'that were sent. A filter or a sort by a column that the table does not have is refused: the instance would leave that part out '
         + 'and answer with the rest. filter_not_checked names the parts that could not be checked.',

@@ -125,9 +125,10 @@ export async function tableChain(client: ServiceNowClient, table: string): Promi
  * Every dictionary row of the chain, page by page, in a stable order so an offset cannot skip or repeat, and what is missing when it
  * is not every one. ARC-09-C329: a short page was taken for the last one, but the instance applies the limit before its access rules
  * (`markdown/api-reference/rest-apis/c_TableAPI.md:276`), so a page with one hidden column ended the walk. The end is where the
- * instance's own total is; without a total it is the first empty page.
+ * instance's own total is; without a total no page proves it, so the walk ends at an empty one and says that columns may be missing.
+ * `hidden`: the instance counts rows, and none came.
  */
-async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promise<{ rows: Array<Record<string, any>>; gap?: string }> {
+async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promise<{ rows: Array<Record<string, any>>; gap?: string; hidden?: boolean }> {
   const where = tables.length === 1 ? `name=${tables[0]}` : `nameIN${tables.join(',')}`;
   const rows: Array<Record<string, any>> = [];
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -141,10 +142,12 @@ async function dictionaryRows(client: ServiceNowClient, tables: string[]): Promi
     });
     rows.push(...(records as Array<Record<string, any>>));
     if (typeof total !== 'number') {
-      if (records.length === 0) return { rows };
+      if (records.length === 0) {
+        return { rows, gap: 'The instance did not say how many columns the dictionary holds for this table, so some may be missing.' };
+      }
     } else if ((page + 1) * PAGE >= total) {
-      return rows.length >= total ? { rows } : { rows, gap: `The dictionary holds ${total} rows for this table and ${rows.length} came: `
-        + 'this account may not read some of them, so columns may be missing.' };
+      return rows.length >= total ? { rows } : { rows, hidden: rows.length === 0, gap: `The dictionary holds ${total} rows for this table and `
+        + `${rows.length} came: this account may not read some of them, so columns may be missing.` };
     }
   }
   return { rows, gap: `Stopped after ${MAX_PAGES * PAGE} dictionary rows; the table may have more columns.` };
@@ -184,7 +187,7 @@ export async function dispatchDiscoveryAction(
   }
 
   const chain = await tableChain(client, table);
-  const { rows, gap } = await dictionaryRows(client, chain.tables);
+  const { rows, gap, hidden } = await dictionaryRows(client, chain.tables);
 
   // What makes this result less than the whole schema. Such a result is returned with the reason and
   // NOT cached: half an hour of a partial answer standing in for the real one is worse than a
@@ -201,6 +204,11 @@ export async function dispatchDiscoveryAction(
     try {
       const probe = await client.queryRecords({ table, limit: 1 });
       if (probe.count === 0 && probe.records.length === 0) {
+        // Rows that the instance counts are no table that is not there (ARC-09-C329).
+        if (hidden) {
+          throw new ServiceNowError(`The columns of "${table}" cannot be named. ${gaps.join(' ')} And no record of the table came that would show `
+            + 'their names.', 'INSUFFICIENT_PRIVILEGES');
+        }
         throw new ServiceNowError(`Table "${table}" not found or has no schema`, 'NOT_FOUND');
       }
       const record = probe.records[0] || {};
@@ -214,16 +222,16 @@ export async function dispatchDiscoveryAction(
         default_value: undefined,
       }));
 
-      schemaCache.set(instance, table, probed, undefined, true);
+      if (gaps.length === 0) schemaCache.set(instance, table, probed, undefined, true);
 
       return {
         table,
         source: 'instance',
         columns: probed,
-        cache_expires_in_minutes: minutesLeft(Date.now(), schemaCache.get(instance, table)!.ttlMs),
-        note: 'Schema derived from record structure (sys_dictionary returned nothing for this '
+        ...(gaps.length === 0 ? { cache_expires_in_minutes: minutesLeft(Date.now(), schemaCache.get(instance, table)!.ttlMs) } : {}),
+        note: `${gaps.map((said) => `${said} `).join('')}Schema derived from record structure (sys_dictionary returned nothing for this `
           + 'table); internal_type values are placeholders, not dictionary values, and max_length is '
-          + 'null (unknown).',
+          + `null (unknown).${gaps.length === 0 ? '' : ' Not cached: the next call reads again.'}`,
       };
     } catch (e) {
       if (e instanceof ServiceNowError) throw e;
