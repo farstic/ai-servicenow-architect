@@ -148,6 +148,15 @@ describe('ARC-09-C329 — a page says how many there are, and where to read on',
   });
 });
 
+describe('ARC-09-C329 — without a total no page is the end', () => {
+  it('the description of the general list says so, and where the number is', async () => {
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    const { description } = collectToolCatalog().find((t) => t.name === 'snow_core_records_query')!;
+    expect(description).toMatch(/neither a short page nor an empty one is the end, so count the table with the same query \(snow_perf_table_record_count_read\)/);
+    expect(description).not.toMatch(/until one comes empty/);
+  });
+});
+
 describe('ARC-09-C329 — every list answers so', () => {
   interface Schema { type?: string; enum?: unknown[]; items?: Schema; properties?: Record<string, Schema>; required?: string[] }
   /** One value for an argument, from its schema. */
@@ -271,7 +280,7 @@ describe('ARC-09-C329 — the ten methods that asked with an address of their ow
   ])('%s: a sign of an address in the name reaches the instance as it was written', async (name, args, table, query) => {
     expect(await tool(name, args)).toMatchObject({ name: 'n0' });
     expect(asked()).toEqual([`${table}?${query}`]);
-    http.rows = 0;
+    http.rows = 0; http.total = '0';
     await expect(tool(name, args)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 

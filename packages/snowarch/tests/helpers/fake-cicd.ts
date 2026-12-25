@@ -33,6 +33,8 @@ export interface CicdAnswer {
   status: number;
   /** Sent as JSON; a string is sent as it stands, for an answer that is no JSON (a web page). */
   body: unknown;
+  /** X-Total-Count, when the instance sends it. */
+  total?: number;
 }
 
 export interface CicdState {
@@ -106,7 +108,7 @@ export function resetCicd(state: CicdState): void {
 }
 
 /** `{ result: ... }`, the envelope every one of these endpoints answers in. */
-export const ok = (result: unknown): CicdAnswer => ({ status: 200, body: { result } });
+export const ok = (result: unknown, total?: number): CicdAnswer => ({ status: 200, body: { result }, total });
 
 /** A refusal in the platform's error shape, which the client reads `error.message` from. */
 export const refused = (status: number, message: string): CicdAnswer =>
@@ -225,7 +227,7 @@ export function fakeCicdModule(state: CicdState): Record<string, unknown> {
         ok: answer.status >= 200 && answer.status < 300,
         status: answer.status,
         statusText: '',
-        headers: { get: () => null },
+        headers: { get: (name: string) => (answer.total !== undefined && name.toLowerCase() === 'x-total-count' ? String(answer.total) : null) },
         text: async () => text,
         json: async () => answer.body,
       };

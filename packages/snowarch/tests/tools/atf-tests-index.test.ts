@@ -110,7 +110,7 @@ describe('ARC-09-C113 — snow_atf_atf_tests_index with suite_sys_id reads the s
   });
 
   it('a suite with no tests lists none, says so, and never asks for every active test', async () => {
-    cicd.tables.sys_atf_test_suite_test = ok([]);
+    cicd.tables.sys_atf_test_suite_test = ok([], 0);
     cicd.tables.sys_atf_test = tableOf(ALL_TESTS);
 
     const { value, error } = await index({ suite_sys_id: SUITE });
@@ -119,6 +119,29 @@ describe('ARC-09-C113 — snow_atf_atf_tests_index with suite_sys_id reads the s
     expect(value).toMatchObject({ count: 0, tests: [] });
     expect(value.summary).toMatch(/holds no tests/);
     expect(reads('sys_atf_test')).toHaveLength(0);
+  });
+
+  // The limit is applied before the access rules (c_TableAPI.md), so rows that this account may not read are counted and do not come (ARC-09-C329).
+  it.each([
+    [12, 'Fewer rows came than the instance counts: this account may not read some of them'],
+    [undefined, 'the instance did not say how many there are'],
+  ])('no membership row came and the instance counts %s: that is no suite without tests', async (total, said) => {
+    cicd.tables.sys_atf_test_suite_test = ok([], total);
+
+    const { value } = await index({ suite_sys_id: SUITE });
+
+    expect(value.summary).toContain(said);
+    expect(value.summary).toMatch(/^Test suite [0-9a-f]{32}: Found 0 record/);
+    expect(value.summary).not.toMatch(/holds no tests/);
+  });
+
+  it('tests that this account may not read are not taken for inactive ones', async () => {
+    cicd.tables.sys_atf_test_suite_test = ok([membership(T1, SUITE), membership(T2, SUITE)], 2);
+    cicd.tables.sys_atf_test = ok([testRow(T1, 'one')], 2);
+
+    const { value } = await index({ suite_sys_id: SUITE });
+
+    expect(value.summary).toMatch(/holds 2 test\(s\).*1 listed, active only\. Not every one of them came: this account may not read some\.$/);
   });
 
   it('a suite_sys_id that is not a sys_id is refused before anything is sent', async () => {

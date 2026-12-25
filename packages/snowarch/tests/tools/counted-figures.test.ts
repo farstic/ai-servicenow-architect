@@ -20,11 +20,13 @@ vi.mock('../../src/servicenow/http.js', () => ({
   snFetch: async (address: string | URL) => {
     const url = new URL(String(address));
     const asked = `${url.pathname.split('/').at(-1)}?${url.searchParams.get('sysparm_query') ?? ''}`;
-    http.calls.push(asked);
+    // The client's own question, once for a session: this instance leaves out a name that no table has.
+    const learns = asked.includes('snowarch_no_such_column');
+    if (!learns) http.calls.push(asked);
     const no = http.refused[asked];
     if (no instanceof Error) throw no;
     const body = no ? { error: { message: no[1] } }
-      : { result: !url.pathname.startsWith('/api/now/table/') ? { stats: { count: String(http.counts[asked] ?? 0) } }
+      : { result: !url.pathname.startsWith('/api/now/table/') ? { stats: { count: String(http.counts[asked] ?? (learns ? 1 : 0)) } }
         : http.counts[asked] === 0 ? [] : [{ sys_id: 'a'.repeat(32) }] };
     return {
       ok: !no, status: no?.[0] ?? 200, statusText: '', json: async () => body, text: async () => JSON.stringify(body),

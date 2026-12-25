@@ -38,6 +38,8 @@ export interface SnFetchState {
 
 /** The count by which one name of a caller's filter is held against the instance (ARC-09-C344, `checkFilter` in client.ts). */
 const CHECK = /^(.+)ISEMPTY\^(OR)?\1ISNOTEMPTY$/;
+/** The client's own question, once for a session: what this instance does with a name that no table has. It leaves it out. */
+const NO_COLUMN = 'snowarch_no_such_column';
 
 /**
  * The module shape `src/servicenow/http.ts` exports, backed by `state`. `columns` are names that the instance has: it answers the check of
@@ -47,8 +49,8 @@ export function snFetchMockModule(state: SnFetchState, columns: string[] = []): 
   return {
     snFetch: async (url: string | URL, init: Record<string, unknown> = {}) => {
       const [, name, or] = CHECK.exec(new URL(String(url)).searchParams.get('sysparm_query') ?? '') ?? [];
-      if (name && columns.includes(name)) {
-        const body = { result: { stats: { count: or ? '1' : '0' } } };
+      if (name && (columns.includes(name) || name === NO_COLUMN)) {
+        const body = { result: { stats: { count: or || name === NO_COLUMN ? '1' : '0' } } };
         return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
       }
       state.calls.push({ url: String(url), init });

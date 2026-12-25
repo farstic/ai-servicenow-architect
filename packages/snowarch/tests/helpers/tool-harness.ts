@@ -90,6 +90,8 @@ function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
     if (!w.ownReads && table === 'sys_dictionary' && asked.join() === 'element,max_length,internal_type') {
       throw new ServiceNowError('refused', 'INSUFFICIENT_PRIVILEGES', { status: 403 });
     }
+    // Nor does the client's question, once for a session, what this instance does with a name that no table has: it leaves it out.
+    if (query?.includes('snowarch_no_such_column')) return { result: { stats: { count: String(w.n) } } };
     call.sent.push({ method, path: url.pathname, table, query, body, asked });
     const found = finds(method === 'GET' ? ++reads : 0);
     if (!kind) {

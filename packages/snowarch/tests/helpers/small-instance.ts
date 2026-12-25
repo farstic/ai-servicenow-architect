@@ -94,9 +94,15 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
   return {
     snFetch: async (address: string | URL) => {
       const url = new URL(String(address));
-      instance.calls.push(url);
       const [, kind, table = '', sysId] = /^\/api\/now\/(table|stats)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname) ?? [];
       const given = (name: string): string => url.searchParams.get(`sysparm_${name}`) ?? '';
+      // The client's own question, what this instance does with a name that no table has, belongs to no case; every instance has users.
+      const learns = given('query').includes('snowarch_no_such_column');
+      if (learns || (kind === 'stats' && table === 'sys_user' && !(table in instance.tables))) {
+        const body = { result: { stats: { count: learns && instance.strict ? '0' : '1' } } };
+        return { ok: true, status: 200, statusText: '', json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
+      }
+      instance.calls.push(url);
       const status = !(table in instance.tables) ? 400
         : Object.entries(instance.refuses ?? {}).find(([part]) => `${url.pathname}?${given('query')}`.includes(part))?.[1] ?? 0;
       const all = given('display_value') === 'all';

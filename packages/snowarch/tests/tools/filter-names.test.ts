@@ -8,7 +8,8 @@
  * sysparm_query). Until now `role_name=admin` on `sys_user_has_role` gave every role of every user, and "4900 more match".
  *
  * The instance of this file has the columns of `http.tables` and no other, and counts as a real one does: a name that it does not
- * have is left out of the count, or empties it with the property.
+ * have is left out of the count, or empties it with the property. Which of the two it does, the client learns from one count with a name
+ * that no table has (`LEARNS`).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useLicensedSession } from '../helpers/licensed-session.js';
@@ -25,6 +26,8 @@ const http = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, string>>,
   /** Columns that a row shows and that the instance does not filter by. */
   shownOnly: [] as string[],
+  /** What the rows show in a column, one after the other, the last one again for the rest. Without it a column holds 'x'. */
+  shows: {} as Record<string, unknown[]>,
   /** How many records are empty and not empty at once in a column that the table has. */
   both: {} as Record<string, number>,
   /** The status that a count is answered with, by a part of its query ('' is the count of the whole table), and the one that everything is answered with. */
@@ -46,11 +49,12 @@ vi.mock('../../src/servicenow/http.js', () => {
     if (has(table, name) && !http.shownOnly.includes(name)) return or ? http.size : http.both[name] ?? 0;
     return http.strict ? 0 : http.size;
   };
-  const row = (table: string, fields: string | null): Record<string, unknown> => {
+  const row = (table: string, fields: string | null, i: number): Record<string, unknown> => {
     const names = fields?.split(',') ?? Object.keys(http.tables[table] ?? {});
     return Object.fromEntries(names.filter((name) => has(table, name)).map((name) => {
       const to = http.tables[table]![name];
-      return [name, to ? { link: `https://dummy.service-now.com/api/now/table/${to}/${'e'.repeat(32)}`, value: 'e'.repeat(32) } : 'x'];
+      const shows = http.shows[name];
+      return [name, shows ? shows[Math.min(i, shows.length - 1)] : to ? { link: `https://dummy.service-now.com/api/now/table/${to}/${'e'.repeat(32)}`, value: 'e'.repeat(32) } : 'x'];
     }));
   };
   return {
@@ -68,7 +72,7 @@ vi.mock('../../src/servicenow/http.js', () => {
       const status = http.down || (kind === 'stats' ? Object.entries(http.refuses).find(([part]) => (part ? query.includes(part) : !query))?.[1] : 0);
       const rows = Math.min(http.rows, Number(url.searchParams.get('sysparm_limit') ?? http.rows));
       const body = status ? { error: { message: 'refused' } }
-        : { result: kind === 'table' ? Array.from({ length: rows }, () => row(table, url.searchParams.get('sysparm_fields')))
+        : { result: kind === 'table' ? Array.from({ length: rows }, (_, i) => row(table, url.searchParams.get('sysparm_fields'), i))
           : url.searchParams.has('sysparm_group_by') ? [{ stats: { count: '7' } }] : { stats: { count: String(count(table, query)) } } };
       return {
         ok: !status, status: status || 200, statusText: '', json: async () => body, text: async () => JSON.stringify(body),
@@ -102,14 +106,20 @@ const query = (table: string, filter: string, more: Record<string, unknown> = {}
 
 /** What was asked for, `table?query`, in the order of the requests. */
 const asked = (): string[] => http.calls.map((u) => `${u.pathname.split('/').at(-1)}?${u.searchParams.get('sysparm_query') ?? ''}`);
+/** The one question of a session that is about no name of a caller: what this instance does with a name that no table has. */
+const LEARNS = 'sys_user?snowarch_no_such_columnISEMPTY^snowarch_no_such_columnISNOTEMPTY';
 /** The names that the instance was asked about, in order. */
-const names = (): string[] => asked().flatMap((q) => /^[^?]*\?(.+)ISEMPTY\^\1ISNOTEMPTY$/.exec(q)?.[1] ?? []);
+const names = (): string[] => asked().filter((q) => q !== LEARNS).flatMap((q) => /^[^?]*\?(.+)ISEMPTY\^\1ISNOTEMPTY$/.exec(q)?.[1] ?? []);
+/** A column as `snow_disco_table_discover` keeps it. */
+const column = (element: string, more: Record<string, unknown> = {}) => ({ element, internal_type: 'string', label: element, max_length: 40,
+  mandatory: false, read_only: false, ...more });
 
 beforeEach(() => {
   process.env.LOG_LEVEL = 'error';
   client = new ServiceNowClient({ ...signIn, maxRetries: 0 });
   http.calls.length = 0;
-  Object.assign(http, { together: 0, size: 5000, rows: 3, total: '5000', strict: false, shownOnly: [], both: {}, refuses: {}, down: 0, silent: false, tables: {
+  schemaCache.clear();
+  Object.assign(http, { together: 0, size: 5000, rows: 3, total: '5000', strict: false, shownOnly: [], shows: {}, both: {}, refuses: {}, down: 0, silent: false, tables: {
     incident: { sys_id: '', number: '', active: '', priority: '', assigned_to: 'sys_user', assignment_group: 'sys_user_group', caller_id: 'sys_user',
       sys_created_on: '' },
     sys_user: { sys_id: '', name: '', email: '', active: '', manager: 'sys_user' },
@@ -145,9 +155,9 @@ describe('ARC-09-C344 — a name that the instance does not have', () => {
   });
 
   it('a column that the table shows, and by which the instance does not filter, is called that', async () => {
-    http.tables.incident!.work_notes = '';
-    http.shownOnly = ['work_notes'];
-    await expect(query('incident', 'work_notesLIKEvpn')).rejects.toThrow('"incident" by "work_notes", although the table shows that column.');
+    http.tables.incident!.close_notes = '';
+    http.shownOnly = ['close_notes'];
+    await expect(query('incident', 'close_notesLIKEvpn')).rejects.toThrow('"incident" by "close_notes", although the table shows that column.');
   });
 
   it('with the property the answer was empty: refused as well, and the message says what an empty answer would have looked like', async () => {
@@ -203,6 +213,114 @@ describe('ARC-09-C344 — a few records that are empty and not empty at once are
   });
 });
 
+describe('ARC-09-C344 — a column that the rows show empty is no column that is filtered by', () => {
+  const list = (filter: string, more: Record<string, unknown> = {}) => tool('snow_core_records_query', { table: 'incident', query: filter, ...more });
+
+  it.each([
+    ['', {}],
+    [{ display_value: 'Restarted the server', value: '' }, { display_value: 'all' }],
+  ])('%j in every row: the name is counted like any other', async (value, more) => {
+    http.tables.incident!.close_notes = '';
+    Object.assign(http, { shownOnly: ['close_notes'], shows: { close_notes: [value] } });
+    await expect(list('close_notesLIKEvpn', more)).rejects.toThrow('"incident" by "close_notes", although the table shows that column.');
+  });
+
+  it('(control) a value in one of the rows is enough, and nothing is counted', async () => {
+    http.shows = { priority: ['', '', '1'] };
+    expect(await list('priority=1')).toMatchObject({ count: 3 });
+    expect(asked()).toHaveLength(1);
+  });
+
+  it.each([
+    ['work_notes', 'with element=work_notes^valueLIKE...'],
+    ['comments', 'with element=comments^valueLIKE...'],
+    ['comments_and_work_notes', 'with elementINcomments,work_notes^valueLIKE...'],
+    ['parent.work_notes', 'with element=work_notes^valueLIKE...'],
+  ])('%s: neither counted nor refused, and the answer says where the entries of a journal are', async (name, way) => {
+    const answer = await query('incident', `${name}LIKEvpn^priority=1`).catch((e: Error) => ({ refused: e.message }));
+    expect(answer).toMatchObject({ count: 3, filter_not_checked: [`${name} (a journal: its entries are records of sys_journal_field, to be searched there ${way})`],
+      summary: expect.stringContaining('sys_journal_field') });
+    expect(names()).toEqual(['priority']);
+  });
+
+  it('the type in the dictionary decides when it was read', async () => {
+    http.tables.incident!.comments = '';
+    // The Table API gives the type as a reference.
+    const type = (value: string) => ({ internal_type: { link: `https://dummy.service-now.com/api/now/table/sys_glide_object?name=${value}`, value } });
+    schemaCache.set('dummy', 'incident', [column('u_log', type('journal_input')), column('u_all', type('journal_list')), column('comments', type('string'))] as never);
+    expect(await query('incident', 'u_logLIKEx^u_allLIKEx^commentsLIKEx')).toMatchObject({ filter_not_checked: [
+      expect.stringContaining('u_log (a journal: its entries are records of sys_journal_field, to be searched there with element=u_log^valueLIKE...'),
+      expect.stringContaining('u_all (a journal: its entries are records of sys_journal_field, to be searched there with valueLIKE...'),
+    ] });
+    expect(names()).toEqual([]);
+  });
+
+  it('the names that one record showed, where the dictionary said nothing, are no proof', async () => {
+    http.tables.incident!.close_notes = '';
+    http.shownOnly = ['close_notes'];
+    schemaCache.set('dummy', 'incident', [column('close_notes')], undefined, true);
+    await expect(query('incident', 'close_notesLIKEvpn')).rejects.toThrow('by "close_notes"');
+  });
+});
+
+describe('ARC-09-C344 — what this instance does with a name that it cannot read is learnt once', () => {
+  it('left out, which is the default: 0 is the proof, and no name is counted twice', async () => {
+    Object.assign(http, { rows: 0, total: '0' });
+    expect(await query('incident', 'priority=9^active=true')).not.toHaveProperty('filter_not_checked');
+    expect(asked().slice(1)).toEqual(['incident?priorityISEMPTY^priorityISNOTEMPTY', 'incident?activeISEMPTY^activeISNOTEMPTY', LEARNS]);
+    http.calls.length = 0;
+    await query('sys_user', 'name=x');
+    expect(asked().slice(1)).toEqual(['sys_user?nameISEMPTY^nameISNOTEMPTY']);
+  });
+
+  it('(control) nothing came: the table may be empty, so the name is not remembered, and a wrong one is found when there are records', async () => {
+    Object.assign(http, { rows: 0, total: '0', size: 0 });
+    const empty = vi.spyOn(client, 'countRecords').mockImplementation(async (table) => (table === 'sys_user' ? 40 : 0));
+    expect(await query('incident', 'zz=9')).not.toHaveProperty('filter_not_checked');
+    empty.mockRestore();
+    Object.assign(http, { rows: 3, total: '3', size: 3 });
+    await expect(query('incident', 'zz=9')).rejects.toThrow('by "zz"');
+  });
+
+  describe('answered with no rows (glide.invalid_query.returns_no_rows)', () => {
+    beforeEach(() => { http.strict = true; });
+
+    it.each([
+      ['snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'zz' }],
+      ['snow_rpt_aggregate_query_exec', { table: 'incident', group_by: 'priority', aggregate: 'SUM', aggregate_field: 'zz' }],
+      ['snow_rpt_query_trend', { table: 'incident', date_field: 'sys_created_on', group_by: 'zz' }],
+      ['snow_fluent_query', { table: 'incident', aggregate: 'COUNT', groupBy: 'zz' }],
+    ])('%s %j: a figure that came back is no proof, and the list after it does not take the name for one that the table has', async (name, args) => {
+      const words = /by "zz".*The instance answers a filter that it cannot read with no rows, as if there were none/;
+      const first = await tool(name, args).catch((e: Error) => ({ refused: e.message }));
+      Object.assign(http, { rows: 0, total: '0' });
+      const list = await query('incident', 'zz=1').catch((e: Error) => ({ refused: e.message }));
+      expect([first, list]).toEqual([{ refused: expect.stringMatching(words) }, { refused: expect.stringMatching(words) }]);
+    });
+
+    it('a name that the table has is asked about twice, once for the session', async () => {
+      await query('incident', 'priority=1');
+      expect(asked().slice(1)).toEqual(['incident?priorityISEMPTY^priorityISNOTEMPTY', LEARNS, 'sys_user?', 'incident?priorityISEMPTY^ORpriorityISNOTEMPTY']);
+      http.calls.length = 0;
+      await query('incident', 'priority=2');
+      expect(asked()).toHaveLength(1);
+    });
+  });
+
+  it('fields that are measured at the same time ask it once', async () => {
+    await tool('snow_perf_table_completeness_check', { table: 'incident', fields: 'number,active,priority' });
+    expect(asked().filter((q) => q === LEARNS)).toHaveLength(1);
+  });
+
+  it.each([[500, 2], [403, 1]])('it cannot be learnt (%i): the second count decides, nothing is said, and it is asked %i time(s) in two calls', async (status, times) => {
+    http.refuses = { snowarch_no_such_column: status };
+    expect(await query('incident', 'priority=1')).not.toHaveProperty('filter_not_checked');
+    expect(asked()).toContain('incident?priorityISEMPTY^ORpriorityISNOTEMPTY');
+    await query('incident', 'active=true');
+    expect(asked().filter((q) => q === LEARNS)).toHaveLength(times);
+  });
+});
+
 describe('ARC-09-C344 — a name that the instance has', () => {
   it('costs one count, once for the table and the session, after the list', async () => {
     const answer = await query('incident', 'priority=1^assignment_group.name=Network', { orderBy: '-sys_created_on' });
@@ -213,6 +331,7 @@ describe('ARC-09-C344 — a name that the instance has', () => {
       'incident?priorityISEMPTY^priorityISNOTEMPTY',
       'incident?assignment_group.nameISEMPTY^assignment_group.nameISNOTEMPTY',
       'incident?sys_created_onISEMPTY^sys_created_onISNOTEMPTY',
+      LEARNS,
     ]);
     http.calls.length = 0;
     await query('incident', 'priority=2');
@@ -224,23 +343,19 @@ describe('ARC-09-C344 — a name that the instance has', () => {
   it('costs nothing when the rows of the list show it, or the columns of the table were read', async () => {
     await tool('snow_core_records_query', { table: 'incident', query: 'priority=1^active=true^sys_idISNOTEMPTY' });
     expect(asked()).toEqual(['incident?priority=1^active=true^sys_idISNOTEMPTY']);
-    const column = (element: string, reference?: string) => ({ element, internal_type: 'string', label: element, max_length: 40, mandatory: false,
-      read_only: false, reference });
-    schemaCache.set('dummy', 'incident', [column('caller_id', 'sys_user'), column('number')]);
+    schemaCache.set('dummy', 'incident', [column('caller_id', { reference: 'sys_user' }), column('number')]);
     schemaCache.set('dummy', 'sys_user', [column('email')]);
-    try {
-      http.calls.length = 0;
-      await query('incident', 'caller_id.email=x^number=y');
-      expect(names()).toEqual([]);
-      await expect(query('incident', 'caller_id.emial=x')).rejects.toThrow('by "caller_id.emial"');
-      expect(names()).toEqual(['caller_id.emial']);
-    } finally { schemaCache.clear(); }
+    http.calls.length = 0;
+    await query('incident', 'caller_id.email=x^number=y');
+    expect(names()).toEqual([]);
+    await expect(query('incident', 'caller_id.emial=x')).rejects.toThrow('by "caller_id.emial"');
+    expect(names()).toEqual(['caller_id.emial']);
   });
 
-  it('an empty list is confirmed: every record is empty or not empty in a field that the table has', async () => {
+  it('an empty list costs the same one count', async () => {
     Object.assign(http, { rows: 0, total: '0' });
     expect(await query('incident', 'priority=9')).toMatchObject({ count: 0, total: 0 });
-    expect(asked().slice(1)).toEqual(['incident?priorityISEMPTY^priorityISNOTEMPTY', 'incident?priorityISEMPTY^ORpriorityISNOTEMPTY']);
+    expect(asked().slice(1)).toEqual(['incident?priorityISEMPTY^priorityISNOTEMPTY', LEARNS]);
   });
 
   it('an empty table proves nothing: no refusal and no notice, and the name is asked about again the next time', async () => {
@@ -399,7 +514,7 @@ describe('ARC-09-C344 — figures and the other tools that pass a filter on', ()
 
   it('a count is not sorted, so the sort of its query is neither sent nor checked', async () => {
     expect(await tool('snow_perf_table_record_count_read', { table: 'incident', query: 'priority=1^ORDERBYzz' })).toMatchObject({ record_count: 5000 });
-    expect(asked()).toEqual(['incident?priority=1', 'incident?priorityISEMPTY^priorityISNOTEMPTY']);
+    expect(asked()).toEqual(['incident?priority=1', 'incident?priorityISEMPTY^priorityISNOTEMPTY', LEARNS]);
   });
 
   it('counts of several tables: a table without the column has no number, and the others keep theirs', async () => {

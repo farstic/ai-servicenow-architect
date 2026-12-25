@@ -47,7 +47,7 @@ interface Def { extends?: string; columns?: Row[] }
  * Table API returns a reference ({ link, value }); `sys_dictionary` answers `name=` and `nameIN`,
  * honours offset and limit and sorts by element then name.
  */
-function instance(tables: Record<string, Def>, opts: { hierarchyError?: Error; silent?: boolean } = {}) {
+function instance(tables: Record<string, Def>, opts: { hierarchyError?: Error; silent?: boolean; record?: Row } = {}) {
   const calls: Array<Record<string, any>> = [];
   const queryRecords = vi.fn(async (p: Record<string, any>) => {
     calls.push(p);
@@ -74,7 +74,7 @@ function instance(tables: Record<string, Def>, opts: { hierarchyError?: Error; s
       return { count: slice.length, records: slice, total: opts.silent ? null : rows.length };
     }
     // the record probe of the fallback path
-    return { count: 0, records: [] };
+    return opts.record ? { count: 1, records: [opts.record] } : { count: 0, records: [] };
   });
   return { client: { queryRecords } as unknown as ServiceNowClient, calls, queryRecords };
 }
@@ -326,9 +326,35 @@ describe('ARC-09-C329 - a page that comes short is not the end of the dictionary
     expect(r.note).toContain('250 rows for this table and 50 came');
   });
 
-  it('an instance that does not say how many there are is asked until a page comes empty', async () => {
+  it('an instance that does not say how many there are is asked until a page comes empty, which proves no end: that is said, and nothing is kept', async () => {
     const { client, calls } = instance({ big: { columns: columns(210, (i) => i === 3) } }, { silent: true });
-    expect((await discover(client, 'big')).columns).toHaveLength(209);
+    const r = await discover(client, 'big');
+    expect(r.columns).toHaveLength(209);
     expect(offsets(calls)).toEqual([0, 200, 400]);
+    expect(r.note).toBe('The instance did not say how many columns the dictionary holds for this table, so some may be missing. Not cached: the next call reads again.');
+    expect((await discover(client, 'big')).source).toBe('instance');
+  });
+
+  it('every row is hidden and the table is empty: it is there, and its columns cannot be named', async () => {
+    const { client } = instance({ u_vendor_check: { columns: columns(24, () => true) } });
+    const answer = discover(client, 'u_vendor_check');
+    await expect(answer).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES' });
+    await expect(answer).rejects.toThrow('The columns of "u_vendor_check" cannot be named. The dictionary holds 24 rows for this table and 0 came: '
+      + 'this account may not read some of them, so columns may be missing. And no record of the table came that would show their names.');
+  });
+
+  it('every row is hidden and a record shows some names: both are said, and nothing is kept', async () => {
+    const { client } = instance({ u_vendor_check: { columns: columns(24, () => true) } }, { record: { sys_id: 'a', u_name: 'x' } });
+    const r = await discover(client, 'u_vendor_check');
+    expect(r.columns.map((c: { element: string }) => c.element)).toEqual(['sys_id', 'u_name']);
+    expect(r.note).toMatch(/^The dictionary holds 24 rows for this table and 0 came.*Schema derived from record structure.*Not cached: the next call reads again\.$/);
+    expect(r).not.toHaveProperty('cache_expires_in_minutes');
+    expect((await discover(client, 'u_vendor_check')).source).toBe('instance');
+  });
+
+  it('the names of a record are kept as such, when the dictionary holds nothing', async () => {
+    const { client } = instance({ u_plain: { columns: [] } }, { record: { sys_id: 'a', u_name: 'x' } });
+    expect(await discover(client, 'u_plain')).toMatchObject({ cache_expires_in_minutes: 30 });
+    expect(schemaCache.get('test', 'u_plain')).toMatchObject({ fromRecord: true });
   });
 });
