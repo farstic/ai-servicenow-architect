@@ -22,6 +22,8 @@ export interface SmallInstance {
   refuses?: Record<string, number>;
   /** How many of the records that match this account may not read: they are counted and do not come. */
   hidden?: number;
+  /** The instance does not say how many records match (no X-Total-Count). */
+  noTotal?: boolean;
   /** Columns that this account may not read: they are filtered by and do not come. */
   unreadable?: string[];
 }
@@ -124,7 +126,8 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
         : { error: { message: table in instance.tables ? (missing ? 'No Record found' : 'refused') : `Invalid table ${table}`, detail: '' }, status: 'failure' };
       return {
         ok: code === 200, status: code, statusText: '', json: async () => body, text: async () => JSON.stringify(body),
-        headers: { get: (name: string) => (kind === 'table' && sysId === undefined && name.toLowerCase() === 'x-total-count' ? String(found.length) : null) },
+        headers: { get: (name: string) => (kind === 'table' && sysId === undefined && !instance.noTotal
+          && name.toLowerCase() === 'x-total-count' ? String(found.length) : null) },
       };
     },
     resetHttpDispatcher: () => {},

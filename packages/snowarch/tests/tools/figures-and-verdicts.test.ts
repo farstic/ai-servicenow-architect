@@ -38,7 +38,7 @@ beforeEach(() => {
   process.env.LOG_LEVEL = 'error';
   client = new ServiceNowClient({ instanceUrl: 'https://dummy.service-now.com', authMethod: 'basic',
     basic: { username: 'the.account', password: 'd' }, maxRetries: 0 });
-  Object.assign(instance, { tables: {}, strict: false, refuses: {}, hidden: 0, unreadable: [] });
+  Object.assign(instance, { tables: {}, strict: false, refuses: {}, hidden: 0, noTotal: false, unreadable: [] });
   instance.calls.length = 0;
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T12:00:00Z') });
 });
@@ -70,6 +70,7 @@ describe('ARC-09-C349 — what a change or an outage of a CI may affect', () => 
     instance.tables.cmdb_rel_ci = [rel('a', DEPENDS, 'db'), rel('b', DEPENDS, 'db'), rel('b', DEPENDS, 'a'), rel('db', DEPENDS, 'b')];
     const answer = await analyse({ depth: 5 });
     expect([names(answer.impacted ?? []), answer.total_impacted]).toEqual([['a', 'b'], 2]);
+    expect(answer.impacted.map((ci: { level: number }) => ci.level)).toEqual([1, 1]);
   });
 
   it('a level that was cut at its 100 rows is named, and there is no total', async () => {
@@ -145,6 +146,9 @@ describe('ARC-09-C349 — duplicates, orphans and stale records of a CI class', 
     expect(all).toMatchObject({ orphan_count: 10, scanned: 240 });
     expect(all.orphans.map((o: { name: string }) => o.name).sort()).toEqual(many(10, (i) => `a${230 + i}`));
     expect(all.summary).toMatch(/all 240/);
+    // The four were found in the middle of a page: going on from there brings the other six, none twice and none left out.
+    const more = await tool('snow_cmdb_orphans_query', { ci_class: 'cmdb_ci_server', offset: orphans.next_offset });
+    expect([...orphans.orphans, ...more.orphans].map((o: { name: string }) => o.name).sort()).toEqual(all.orphans.map((o: { name: string }) => o.name).sort());
   });
 
   it('a large class is read in parts: the answer says how far it came, and where to go on', async () => {
@@ -156,6 +160,15 @@ describe('ARC-09-C349 — duplicates, orphans and stale records of a CI class', 
     const rest = await tool('snow_cmdb_orphans_query', { ci_class: 'cmdb_ci_server', limit: 500, offset: 2_000 });
     expect(first.orphan_count + rest.orphan_count).toBe(100);
     expect(rest).not.toHaveProperty('next_offset');
+  });
+
+  it('an instance that does not say how many there are: the class ends where nothing more comes', async () => {
+    instance.tables.cmdb_ci_server = many(130, (i) => ci(`a${i}`, { operational_status: '1' }));
+    instance.tables.cmdb_rel_ci = [];
+    instance.noTotal = true;
+    const answer = await tool('snow_cmdb_orphans_query', { ci_class: 'cmdb_ci_server', limit: 500 });
+    expect(answer).toMatchObject({ scanned: 130, orphan_count: 130 });
+    expect(answer).not.toHaveProperty('next_offset');
   });
 
   it.each([
@@ -196,8 +209,12 @@ describe('ARC-09-C349 — how many records have a value in a field', () => {
   it('holds for the caller\'s filter, each part of it', async () => {
     instance.tables.incident = many(400, incident);
     expect(await check({ fields: 'assigned_to', query: 'active=true' })).toMatchObject({ total_records: 100, field_completeness: { assigned_to: { non_empty: 25 } } });
-    expect(await check({ fields: 'assigned_to', query: 'number=INC0^NQnumber=INC1^ORDERBYnumber' }))
+    expect(await check({ fields: 'assigned_to', query: 'number=INC1^NQnumber=INC0^ORDERBYnumber' }))
       .toMatchObject({ total_records: 2, field_completeness: { assigned_to: { non_empty: 1 } } });
+    // ^^ is a caret in a value, so no new part begins there.
+    const { inEveryPart } = await import('../../src/servicenow/client.js');
+    expect(inEveryPart('name=x^^NQy^a=1^NQb=2^EQ', 'c=3')).toBe('c=3^name=x^^NQy^a=1^NQc=3^b=2^EQ');
+    expect(inEveryPart(undefined, 'c=3')).toBe('c=3');
   });
 
   it.each([false, true])('a field that the table does not have is refused by name, and is not 0 percent filled (property set: %s)', async (strict) => {
@@ -316,6 +333,12 @@ describe('ARC-09-C349 — similar incidents, a suggested category and unusual va
     }
   });
 
+  it('an incident in which this account reads no word is not called similar', async () => {
+    instance.tables.incident = [incident(1, 'vpn'), incident(2, 'vpn')];
+    instance.unreadable = ['short_description'];
+    expect(await tool('snow_ml_similar_incidents_query', { short_description: 'vpn' })).toMatchObject({ similar_incidents: [], total_candidates: 2 });
+  });
+
   it('a category is suggested from the newest 500, with the counts and without a confidence', async () => {
     instance.tables.incident = [...many(20, (i) => incident(i + 1, 'vpn drops again', { sys_created_on: `2020-01-${String(i + 1).padStart(2, '0')} 00:00:00`, category: 'old' })),
       ...many(500, () => incident(9, 'vpn drops'))];
@@ -336,6 +359,12 @@ describe('ARC-09-C349 — similar incidents, a suggested category and unusual va
       instance.tables.incident = [incident(20, 'x'), incident(21, 'x')];
       await expect(tool('snow_ml_anomalies_detect', { table: 'incident', field })).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(words) });
     });
+
+  it('a field that this account may not read is named, and not called one without a number', async () => {
+    instance.tables.incident = [incident(20, 'x'), incident(21, 'x')];
+    instance.unreadable = ['reassignment_count'];
+    await expect(tool('snow_ml_anomalies_detect', { table: 'incident', field: 'reassignment_count' })).rejects.toThrow('"incident" shows "reassignment_count"');
+  });
 });
 
 describe('ARC-09-C349 — the newest entries first, and as many as the caller asks for', () => {
