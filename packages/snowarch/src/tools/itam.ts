@@ -15,7 +15,7 @@ import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
 import { listAnswer } from '../utils/list-page.js';
 import { numberOf, shownOf } from '../utils/record-values.js';
-import { choiceByLabel, classLine, tellState } from './states.js';
+import { choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 export function itamToolManifest(): ToolDefinition[] {
@@ -27,7 +27,7 @@ export function itamToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           asset_class: { type: 'string', description: 'Asset class: "alm_hardware", "alm_license", "alm_consumable"' },
-          state: { type: 'string', description: 'Asset state: "in_use", "in_stock", "retired", "missing"' },
+          state: { type: 'string', description: 'Asset state: its label on this instance ("In use", "In stock", "Retired", "Missing"), or the number that is stored' },
           assigned_to: { type: 'string', description: 'User sys_id to filter by assignee' },
           location: { type: 'string', description: 'Location name or sys_id' },
           query: { type: 'string', description: 'Additional encoded query' },
@@ -240,11 +240,11 @@ export async function dispatchItamAction(
 ): Promise<any> {
   switch (name) {
     case 'snow_itam_assets_index': {
+      const table = args.asset_class || 'alm_asset';
       const own: string[] = [];
-      if (args.state) own.push(`install_status=${args.state}`);
+      if (args.state) own.push(await filterByLabel(client, table, 'install_status', args.state));
       if (args.assigned_to) own.push(`assigned_to=${args.assigned_to}`);
       if (args.location) own.push(`locationLIKE${args.location}`);
-      const table = args.asset_class || 'alm_asset';
       const resp = await client.queryRecords({
         table,
         query: inEveryPart(args.query, own),

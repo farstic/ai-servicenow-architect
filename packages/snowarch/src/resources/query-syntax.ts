@@ -12,7 +12,7 @@ export const QUERY_SYNTAX_REFERENCE = `# ServiceNow Encoded Query Syntax Referen
 |----------|--------|---------|
 | Equals | \`field=value\` | \`active=true\` |
 | Not equals | \`field!=value\` | \`state!=6\` |
-| Greater than | \`field>value\` | \`priority<3\` |
+| Greater than | \`field>value\` | \`priority>3\` |
 | Greater or equal | \`field>=value\` | \`priority>=1\` |
 | Less than | \`field<value\` | \`reassignment_count<5\` |
 | Less or equal | \`field<=value\` | \`impact<=2\` |
@@ -33,6 +33,11 @@ export const QUERY_SYNTAX_REFERENCE = `# ServiceNow Encoded Query Syntax Referen
 | AND | \`^\` | \`active=true^priority=1\` |
 | OR | \`^OR\` | \`priority=1^ORpriority=2\` |
 | New query | \`^NQ\` | \`active=true^NQstate=6\` (union of two queries) |
+
+\`^OR\` extends the condition directly before it, \`^\` joins such groups, and \`^NQ\` starts a new filter. So
+\`active=true^priority=1^ORpriority=2\` means active, and priority 1 or 2. Do not repeat the rest of the filter behind
+\`^OR\`: \`active=true^priority=1^ORactive=true^priority=2\` means active, and (priority 1 or active), and priority 2, and
+leaves out every record with priority 1.
 
 ## Ordering
 | Operation | Syntax | Example |
@@ -97,8 +102,8 @@ active=true^assigned_to=javascript:gs.getUserID()
 # Incidents created in last 7 days
 sys_created_on>=javascript:gs.daysAgo(7)^active=true
 
-# Changes scheduled this week
-state=scheduled^start_date>=javascript:gs.beginningOfThisWeek()^start_date<=javascript:gs.endOfThisWeek()
+# Scheduled changes that start in the next 7 days
+state=-2^start_date>=javascript:gs.beginningOfToday()^start_date<=javascript:gs.daysAgo(-7)
 
 # Unassigned high-priority incidents
 active=true^priority<=2^assigned_toISEMPTY
@@ -121,7 +126,7 @@ active=true^assignment_group.name=Service Desk
 - **Never use** \`LIKE\` on sys_id fields — use exact match (\`=\`)
 - **Never fabricate sys_ids** — always query to find real ones first
 - **Never use** \`javascript:eval()\` or arbitrary JS — only \`gs.*\` functions listed above
-- **Don't mix** \`^OR\` and \`^\` without understanding precedence — AND binds tighter than OR
+- **Don't mix** \`^OR\` and \`^\` without looking at Logical Operators above — \`^OR\` binds to one condition, not to all before it
 - **Don't use** display values in queries — use internal values (e.g., state=1 not state=New)
 - **Don't dot-walk** more than 3 levels deep — performance degrades significantly
 
@@ -131,6 +136,10 @@ active=true^assignment_group.name=Service Desk
 | incident | state | 1=New, 2=In Progress, 3=On Hold, 6=Resolved, 7=Closed, 8=Canceled |
 | incident | priority | 1=Critical, 2=High, 3=Moderate, 4=Low, 5=Planning |
 | change_request | state | -5=New, -4=Assess, -3=Authorize, -2=Scheduled, -1=Implement, 0=Review, 3=Closed, 4=Canceled |
-| problem | state | 1=New, 2=Assess, 3=Root Cause Analysis, 4=Fix in Progress, 5=Resolved, 7=Closed |
-| sc_request | state | 1=Open, 2=Work in Progress, 3=Closed Complete, 4=Closed Incomplete |
+| problem | state | 101=New, 102=Assess, 103=Root Cause Analysis, 104=Fix in Progress, 106=Resolved, 107=Closed |
+| sn_customerservice_case | state | 1=New, 10=Open, 18=Awaiting Info, 6=Resolved, 3=Closed |
+| rm_story | state | -6=Draft, 1=Ready, 2=Work in progress, -7=Ready for testing, -8=Testing, 3=Complete |
+
+Each class has states of its own, and an instance can change them: 3 is Closed for a change and On Hold for an incident. For any
+other class read them from \`sys_choice\` (\`name=<table>^element=state^language=en\`), not from this page.
 `;

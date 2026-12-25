@@ -7,11 +7,26 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { OPEN_OR_CLOSED, choiceFilter } from './states.js';
+import { shownOf, textOf } from '../utils/record-values.js';
+import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 /** For a vulnerability list whose filter the instance cannot use: the two fields that the documentation names on this table. */
 const OWN_FILTER = 'Put a filter of your own in query: for the severity the documentation names the fields normalized_severity and source_severity.';
+
+/**
+ * The types of observables that have the word in their name. A type is a record of its own (`markdown/security-management/c_GetStartedWithThreatIntel.md:341`),
+ * so a word in the field finds nothing, which reads like "this address is not known" (ARC-09-C346).
+ */
+async function observableTypes(client: ServiceNowClient, asked: unknown): Promise<string> {
+  const { records } = await client.queryRecords({ table: 'sn_ti_observable_type', fields: 'sys_id,name', orderBy: 'name', asked: 'ORDERBYname', limit: 500 });
+  const hits = records.filter((type) => word(textOf(type.name)).includes(word(asked)));
+  if (hits.length === 0) {
+    throw new ServiceNowError(`No type of observable has "${asked}" in its name. ${records.length === 0 ? 'This account sees no types.'
+      : `This instance has ${records.map((type) => textOf(type.name)).join(', ')}.`} ${NOTHING_READ}`, 'INVALID_REQUEST');
+  }
+  return `typeIN${hits.map((type) => textOf(type.sys_id)).join(',')}`;
+}
 
 export function securityToolManifest(): ToolDefinition[] {
   return [
@@ -128,7 +143,7 @@ export function securityToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by risk state (draft, assess, review, accepted, closed)' },
+          state: { type: 'string', description: 'Filter by state: its label on this instance, or the number that is stored' },
           category: { type: 'string', description: 'Filter by risk category' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
@@ -152,12 +167,13 @@ export function securityToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_sec_grc_controls_index',
-      description: 'List GRC controls with optional filter by risk or policy',
+      description: 'List GRC controls with optional filter by risk, state or status',
       inputSchema: {
         type: 'object',
         properties: {
           risk_sysid: { type: 'string', description: 'Filter controls by related risk sys_id' },
-          state: { type: 'string', description: 'Filter by control state (draft, attest, review, exception, compliant, non_compliant)' },
+          state: { type: 'string', description: 'Where the control stands: Draft, Attest, Review, Monitor, Retired, or the number that is stored' },
+          status: { type: 'string', description: 'What the control was found to be: Compliant, Non-compliant, Not applicable, or the value that is stored' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
         required: [],
@@ -167,12 +183,12 @@ export function securityToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_sec_threat_intelligence_read',
-      description: 'Query threat intelligence data — IOCs, threat actors, and campaigns',
+      description: 'Search the observables of Threat Intelligence (addresses, domains, hashes, URLs) by their value. Observables only: threat actors and campaigns are not read',
       inputSchema: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Search term (IP, domain, hash, actor name)' },
-          type: { type: 'string', description: 'Filter by IOC type: ip_address, domain, file_hash, url, email' },
+          query: { type: 'string', description: 'The value or a part of it (IP address, domain, hash, URL)' },
+          type: { type: 'string', description: 'Only the types with this word in their name on this instance (for example URL)' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
         required: ['query'],
@@ -267,7 +283,7 @@ export function securityToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state (draft, published, retired)' },
+          state: { type: 'string', description: 'Filter by state: its label on this instance (for example Draft, Published, Retired), or the value that is stored' },
           limit: { type: 'number', description: 'Max records (default 25)' },
         },
         required: [],
@@ -295,8 +311,8 @@ export function securityToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state (open, in_progress, closed)' },
-          severity: { type: 'string', description: 'Filter by severity (critical, high, medium, low)' },
+          state: { type: 'string', description: 'Filter by state: its label on this instance, or the value that is stored' },
+          severity: { type: 'string', description: 'Filter by severity: its label on this instance, or the value that is stored' },
           limit: { type: 'number', description: 'Max records (default 25)' },
         },
         required: [],
@@ -369,9 +385,9 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_grc_risks_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
+      if (args.state) parts.push(await filterByLabel(client, 'sn_risk_risk', 'state', args.state));
       if (args.category) parts.push(`category=${args.category}`);
-      return await client.queryRecords({ table: 'sn_risk_risk', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      return await client.queryRecords({ table: 'sn_risk_risk', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
     }
     case 'snow_sec_grc_risk_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -385,15 +401,22 @@ export async function dispatchSecurityAction(
     case 'snow_sec_grc_controls_index': {
       const parts: string[] = [];
       if (args.risk_sysid) parts.push(`risks=${args.risk_sysid}`);
-      if (args.state) parts.push(`state=${args.state}`);
-      return await client.queryRecords({ table: 'sn_compliance_control', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      // Two fields (markdown/governance-risk-compliance/policy-and-compliance-management/t_CreateAControl.md:109-140): a control in Monitor can be non-compliant.
+      if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_control', 'state', args.state, 'Compliant and Non-compliant are values of status.'));
+      if (args.status) parts.push(await filterByLabel(client, 'sn_compliance_control', 'status', args.status));
+      return await client.queryRecords({ table: 'sn_compliance_control', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
     }
     case 'snow_sec_threat_intelligence_read': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
-      const q = args.type
-        ? `type=${args.type}^valueCONTAINS${args.query}`
-        : `valueCONTAINS${args.query}`;
-      return await client.queryRecords({ table: 'sn_ti_observable', query: q, limit: args.limit ?? 25 });
+      const type = args.type ? `${await observableTypes(client, args.type)}^` : '';
+      const resp = await client.queryRecords({ table: 'sn_ti_observable', query: `${type}valueCONTAINS${args.query}`, displayValue: 'all', limit: args.limit ?? 25 });
+      // Every field as it is stored, and the name of the type beside its sys_id.
+      const stored = (field: unknown): unknown => {
+        const link = (field as { link?: unknown } | null)?.link;
+        return link ? { link, value: textOf(field) } : textOf(field);
+      };
+      return { ...resp, records: resp.records.map((record) => ({
+        ...Object.fromEntries(Object.entries(record).map(([name, field]) => [name, stored(field)])), type_name: shownOf(record.type) })) };
     }
     case 'snow_sec_security_playbooks_index': {
       const parts: string[] = [];
@@ -436,8 +459,8 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_compliance_policies_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
-      return await client.queryRecords({ table: 'sn_compliance_policy', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_policy', 'state', args.state));
+      return await client.queryRecords({ table: 'sn_compliance_policy', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
     }
     case 'snow_sec_compliance_assessment_read': {
       if (!args.policy_sys_id && !args.control_sys_id) throw new ServiceNowError('policy_sys_id or control_sys_id is required', 'INVALID_REQUEST');
@@ -446,9 +469,9 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_audit_results_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
-      if (args.severity) parts.push(`severity=${args.severity}`);
-      return await client.queryRecords({ table: 'sn_audit_result', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      if (args.state) parts.push(await filterByLabel(client, 'sn_audit_result', 'state', args.state));
+      if (args.severity) parts.push(await filterByLabel(client, 'sn_audit_result', 'severity', args.severity));
+      return await client.queryRecords({ table: 'sn_audit_result', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
     }
     default:
       return null;

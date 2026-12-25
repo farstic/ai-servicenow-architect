@@ -8,7 +8,14 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { word } from './states.js';
 import type { ToolDefinition } from './types.js';
+
+/**
+ * What became of a mail is its Type (`markdown/api-reference/rest-apis/email-api.md:225-231`). Its State only says
+ * Error, Ignored, Processed or Ready (`markdown/platform-administration/r_EmailLogs.md:41`).
+ */
+const MAIL_TYPES = ['sent', 'send-failed', 'send-ignored', 'send-ready', 'received', 'received-ignored'];
 
 export function notificationToolManifest(): ToolDefinition[] {
   return [
@@ -86,11 +93,11 @@ export function notificationToolManifest(): ToolDefinition[] {
     // ── Email Log ────────────────────────────────────────────────────────────
     {
       name: 'snow_ntf_email_logs_index',
-      description: 'List outbound email log entries to track sent/failed emails',
+      description: 'List the email log, newest first: what was sent, what failed and what came in, with the type, the recipients and the error of each',
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state: sent, failed, ready, sending, ignored' },
+          state: { type: 'string', description: `What became of the email: ${MAIL_TYPES.join(', ')}; failed means send-failed` },
           recipient: { type: 'string', description: 'Filter by recipient email address' },
           subject: { type: 'string', description: 'Filter emails by subject (partial match)' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
@@ -304,15 +311,21 @@ export async function dispatchNotificationAction(
     // ── Email Log ────────────────────────────────────────────────────────────
     case 'snow_ntf_email_logs_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
-      if (args.recipient) parts.push(`receiverCONTAINS${args.recipient}`);
+      if (args.state) {
+        const type = word(args.state) === 'failed' ? 'send-failed' : MAIL_TYPES.find((t) => word(t) === word(args.state));
+        if (!type) {
+          throw new ServiceNowError(`No email has the state "${args.state}": use ${MAIL_TYPES.join(', ')}. Nothing was read.`, 'INVALID_REQUEST');
+        }
+        parts.push(`type=${type}`);
+      }
+      if (args.recipient) parts.push(`recipientsCONTAINS${args.recipient}`);
       if (args.subject) parts.push(`subjectCONTAINS${args.subject}`);
       return await client.queryRecords({
         table: 'sys_email',
         query: parts.join('^') || undefined,
         limit: args.limit ?? 25,
         orderBy: '-sys_created_on',
-        fields: 'sys_id,state,subject,receiver,sys_created_on,error_string',
+        fields: 'sys_id,type,state,subject,recipients,sys_created_on,error_string',
       });
     }
     case 'snow_ntf_email_log_read': {

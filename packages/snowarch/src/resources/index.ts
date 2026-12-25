@@ -7,14 +7,15 @@
  * (Claude Desktop, Cursor, etc.). Each resource returns live ServiceNow data.
  *
  * Available mentions:
- *   @my-incidents    — open incidents assigned to current user
- *   @open-changes    — change requests pending approval
- *   @sla-breaches    — records currently breaching SLA
+ *   @my-incidents    — active incidents assigned to the account that this server signs in as
+ *   @open-changes    — change requests in Assess, Authorize or Scheduled
+ *   @sla-breaches    — SLAs that have breached while the work goes on
  *   @instance:info   — current active instance metadata
  *   @ci:<name>       — CMDB CI by name
  *   @kb:<title>      — Knowledge article by title
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { STATES } from '../tools/states.js';
 
 export interface McpResource {
   uri: string;
@@ -29,19 +30,19 @@ export function getResources(): McpResource[] {
     {
       uri: 'servicenow://my-incidents',
       name: 'my-incidents',
-      description: 'Open incidents currently assigned to me',
+      description: 'Active incidents assigned to the account that this server signs in as',
       mimeType: 'application/json',
     },
     {
       uri: 'servicenow://open-changes',
       name: 'open-changes',
-      description: 'Change requests pending approval or scheduled this week',
+      description: 'Change requests in Assess, Authorize or Scheduled',
       mimeType: 'application/json',
     },
     {
       uri: 'servicenow://sla-breaches',
       name: 'sla-breaches',
-      description: 'Records currently breaching or about to breach SLA',
+      description: 'SLAs that have breached while the work goes on',
       mimeType: 'application/json',
     },
     {
@@ -59,7 +60,7 @@ export function getResources(): McpResource[] {
     {
       uri: 'servicenow://kb:{title}',
       name: 'kb:<title>',
-      description: 'Knowledge Base article by title (e.g. @kb:VPN-setup)',
+      description: 'Knowledge articles with these words in the title or the text, each with its state (e.g. @kb:VPN-setup)',
       mimeType: 'application/json',
     },
     {
@@ -74,18 +75,20 @@ export function getResources(): McpResource[] {
 /** Read a resource URI and return live data from ServiceNow. */
 export async function readResource(client: ServiceNowClient, uri: string): Promise<unknown> {
   if (uri === 'servicenow://my-incidents') {
+    // The instance puts in the account that has signed in (markdown/api-reference/rest-apis/c_TableAPI.md, sysparm_query).
     return client.queryRecords({
       table: 'incident',
-      query: 'active=true',
+      query: 'active=true^assigned_to=javascript:gs.getUserID()',
       limit: 20,
       fields: 'number,short_description,priority,state,assigned_to,sys_created_on,sys_updated_on',
     });
   }
 
   if (uri === 'servicenow://open-changes') {
+    const { Assess, Authorize, Scheduled } = STATES.change_request;
     return client.queryRecords({
       table: 'change_request',
-      query: 'state=assess^ORstate=authorize^ORstate=scheduled',
+      query: `stateIN${Assess},${Authorize},${Scheduled}`,
       limit: 20,
       fields: 'number,short_description,state,start_date,end_date,assigned_to,approval',
     });
@@ -128,7 +131,7 @@ export async function readResource(client: ServiceNowClient, uri: string): Promi
       table: 'kb_knowledge',
       query: `short_descriptionLIKE${kbTitle}^ORtextLIKE${kbTitle}`,
       limit: 5,
-      fields: 'number,short_description,text,category,sys_id',
+      fields: 'number,short_description,workflow_state,text,category,sys_id',
     });
   }
 

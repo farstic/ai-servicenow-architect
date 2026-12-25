@@ -19,6 +19,14 @@ import { mustShow, numberOf } from '../utils/record-values.js';
 import { STATES, choiceOf, type Choice } from './states.js';
 import type { ToolDefinition } from './types.js';
 
+/**
+ * How the records of a table end, and the field that says when. An incident is resolved before it is closed, and only it has these two states and
+ * `resolved_at` (`markdown/it-service-management/benchmarks/t_ConfigResIncBenchKPIs-cf.md:17`); a task of any other class is no longer active and has
+ * `closed_at`. The states of an incident on every table found no change at all (ARC-09-C346).
+ */
+const endOf = (table: string): { query: string; at: string } =>
+  (table === 'incident' ? { query: 'stateIN6,7', at: 'resolved_at' } : { query: 'active=false', at: 'closed_at' });
+
 export function mlToolManifest(): ToolDefinition[] {
   return [
     {
@@ -151,7 +159,8 @@ export function mlToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ml_process_optimization_read',
-      description: 'Identify process bottlenecks using analysis of task durations and reassignment patterns',
+      description: 'How long the tasks of a table took and how often they were reassigned: the average of the newest 1,000 that were created in the period '
+        + 'and have ended. The level says how high the average of the reassignments is (over 2 HIGH, over 1 MODERATE) and names no cause',
       inputSchema: {
         type: 'object',
         properties: {
@@ -184,7 +193,7 @@ export function mlToolManifest(): ToolDefinition[] {
     {
       name: 'snow_ml_auto_categorize',
       description:
-        'Suggest a category for a record from its description: counts the words it shares with the newest 500 resolved records of the same table, ' +
+        'Suggest a category for a record from its description: counts the words it shares with the newest 500 resolved or closed records of the same table, ' +
         'by category. A count of words, not a trained model: a suggestion for a person to confirm.',
       inputSchema: {
         type: 'object',
@@ -332,11 +341,18 @@ export async function dispatchMlAction(
       if (!args.table) throw new ServiceNowError('table is required', 'INVALID_REQUEST');
       const days = args.days || 90;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}^stateIN6,7`, limit: 1000, fields: 'reassignment_count,sys_created_on,resolved_at,assignment_group,priority' });
-      const durations = resp.records.map((r: any) => { const c = new Date(r.sys_created_on).getTime(); const re = new Date(r.resolved_at).getTime(); return (re - c) / 3600000; }).filter((d: number) => d > 0);
-      const avgDuration = durations.length > 0 ? durations.reduce((a: number, b: number) => a + b, 0) / durations.length : 0;
-      const avgReassign = resp.records.reduce((sum: number, r: any) => sum + (parseInt(r.reassignment_count) || 0), 0) / (resp.count || 1);
-      return { table: args.table, period_days: days, rows_read: pageOf(resp), resolved_records: resp.count, avg_resolution_hours: Math.round(avgDuration * 10) / 10, avg_reassignments: Math.round(avgReassign * 10) / 10, bottleneck_indicator: avgReassign > 2 ? 'HIGH' : avgReassign > 1 ? 'MODERATE' : 'LOW' };
+      const end = endOf(args.table);
+      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}^${end.query}`, asked: args.table === 'incident' ? undefined : end.query,
+        orderBy: '-sys_created_on', limit: 1000, fields: `reassignment_count,sys_created_on,${end.at},assignment_group,priority` });
+      mustShow(resp.records, args.table, ['reassignment_count', end.at]);
+      const mean = (figures: number[]): number | null => (figures.length > 0 ? figures.reduce((a, b) => a + b, 0) / figures.length : null);
+      const round = (figure: number | null): number | null => (figure === null ? null : Math.round(figure * 10) / 10);
+      const hours = mean(resp.records.map((r: any) => (new Date(r[end.at]).getTime() - new Date(r.sys_created_on).getTime()) / 3600000).filter((h: number) => h > 0));
+      const reassigned = mean(resp.records.map((r) => numberOf(r.reassignment_count)).filter((n) => n !== null));
+      return { table: args.table, period_days: days, rows_read: pageOf(resp), resolved_records: resp.count, ended_at: end.at,
+        avg_resolution_hours: round(hours), avg_reassignments: round(reassigned),
+        reassignments_level: reassigned === null ? null : reassigned > 2 ? 'HIGH' : reassigned > 1 ? 'MODERATE' : 'LOW',
+        ...(resp.count === 0 ? { note: `No task of "${args.table}" that was created in the last ${days} days has ended: there is no average and no level.` } : {}) };
     }
 
     case 'snow_ml_similar_incidents_query': {
@@ -419,7 +435,8 @@ export async function dispatchMlAction(
       // Query last 500 resolved records with categories
       const resp = await client.queryRecords({
         table,
-        query: 'stateIN6,7^categoryISNOTEMPTY',
+        query: `${endOf(table).query}^categoryISNOTEMPTY`,
+        asked: table === 'incident' ? undefined : `${endOf(table).query}^categoryISNOTEMPTY`,
         orderBy: '-sys_created_on',
         limit: 500,
         fields: 'short_description,category,subcategory',

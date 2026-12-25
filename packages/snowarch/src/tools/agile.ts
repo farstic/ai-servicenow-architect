@@ -9,6 +9,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
+import { STATES, choiceFilter, filterByLabel, stateWords } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 const TABLE_PREFIX = process.env.AGILE_TABLE_PREFIX || 'rm_';
@@ -54,7 +55,7 @@ export function agileToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           sprint: { type: 'string', description: 'Filter by sprint sys_id' },
-          state: { type: 'string', description: 'Filter by state (e.g., "1"=Open, "2"=Work in Progress, "3"=Complete)' },
+          state: { type: 'string', description: 'Filter by state: draft, ready, work_in_progress, ready_for_testing, testing, complete, open (every active story), or the number that is stored' },
           limit: { type: 'number', description: 'Max results (default: 20)' },
         },
         required: [],
@@ -98,7 +99,7 @@ export function agileToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           project: { type: 'string', description: 'Filter by project sys_id' },
-          state: { type: 'string', description: 'Filter by state' },
+          state: { type: 'string', description: 'Filter by state: its label on this instance, or the number that is stored' },
           limit: { type: 'number', description: 'Max results (default: 20)' },
         },
         required: [],
@@ -175,10 +176,10 @@ export async function dispatchAgileAction(
       return await client.updateRecord(storyTable, args.sys_id, args.fields);
     }
     case 'snow_agile_stories_index': {
-      let query = '';
-      if (args.sprint) query = `sprint=${args.sprint}`;
-      if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
-      const resp = await client.queryRecords({ table: storyTable, query: query || undefined, limit: args.limit || 20, fields: 'sys_id,number,short_description,state,story_points,sprint,epic,assigned_to' });
+      const parts: string[] = [];
+      if (args.sprint) parts.push(`sprint=${args.sprint}`);
+      if (args.state) parts.push(choiceFilter('state', args.state, stateWords(STATES.rm_story)));
+      const resp = await client.queryRecords({ table: storyTable, query: parts.join('^') || undefined, limit: args.limit || 20, fields: 'sys_id,number,short_description,state,story_points,sprint,epic,assigned_to' });
       return listAnswer(resp, 'stories');
     }
     case 'snow_agile_epic_add': {
@@ -193,10 +194,10 @@ export async function dispatchAgileAction(
       return await client.updateRecord(epicTable, args.sys_id, args.fields);
     }
     case 'snow_agile_epics_index': {
-      let query = '';
-      if (args.project) query = `project=${args.project}`;
-      if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
-      const resp = await client.queryRecords({ table: epicTable, query: query || undefined, limit: args.limit || 20 });
+      const parts: string[] = [];
+      if (args.project) parts.push(`project=${args.project}`);
+      if (args.state) parts.push(await filterByLabel(client, epicTable, 'state', args.state));
+      const resp = await client.queryRecords({ table: epicTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
       return listAnswer(resp, 'epics');
     }
     case 'snow_agile_scrum_task_add': {

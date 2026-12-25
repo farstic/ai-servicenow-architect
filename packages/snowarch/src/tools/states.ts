@@ -32,10 +32,14 @@ export const STATES = {
   sn_customerservice_case: { New: '1', Open: '10', 'Awaiting Info': '18', Resolved: '6', Closed: '3' },
   // markdown/api-reference/c_GlideFormAPI.md:1481
   incident: { New: '1', 'In Progress': '2', 'On Hold': '3', Resolved: '6', Closed: '7', Canceled: '8' },
+  // markdown/it-business-management/agile-development/components-installed-with-agile-2.0.md:424-431
+  rm_story: {
+    Draft: '-6', Ready: '1', 'Work in progress': '2', 'Ready for testing': '-7', Testing: '-8', Complete: '3',
+  },
 } as const;
 
 /** `Awaiting Info`, `awaiting info` and `awaiting_info` are one word. */
-const word = (label: unknown): string => String(label).trim().toLowerCase().replace(/[\s_-]+/g, '_');
+export const word = (label: unknown): string => String(label).trim().toLowerCase().replace(/[\s_-]+/g, '_');
 
 /** The two filter words that need no number. */
 export const OPEN_OR_CLOSED = { open: 'active=true', closed: 'active=false' };
@@ -90,7 +94,7 @@ export async function classLine(client: ServiceNowClient, table: string, sysId: 
  * refused before anything is written, with what the instance has, and with the `way` to pass the number.
  */
 export async function choiceByLabel(client: ServiceNowClient, tables: string[], field: string, asked: unknown,
-  way: string): Promise<Choice> {
+  way: string, end = 'Nothing was changed.'): Promise<Choice> {
   const label = String(asked).trim();
   if (/^-?\d+$/.test(label)) return { value: label, label };
   let has: Choice[] = [];
@@ -109,13 +113,28 @@ export async function choiceByLabel(client: ServiceNowClient, tables: string[], 
     }
     if (has.length > 0) break;
   }
-  const hits = has.filter((c) => word(c.label) === word(label));
+  const byLabel = has.filter((c) => word(c.label) === word(label));
+  const hits = byLabel.length > 0 ? byLabel : has.filter((c) => c.value === label);
   // A choice can stand there once for each value of another field that it depends on: one stored value is one match.
   if (new Set(hits.map((c) => c.value)).size === 1) return hits[0]!;
   throw new ServiceNowError(`This instance has no single ${field} "${label}" for ${tables[0] ?? 'this record'}. `
-    + `${has.length ? `It has ${has.map(shown).join(', ')}.` : none} ${way} Nothing was changed.`,
+    + `${has.length ? `It has ${has.map(shown).join(', ')}.` : none} ${way} ${end}`,
   'INVALID_REQUEST');
 }
+
+/**
+ * `choiceFilter` for a class whose numbers no page prints: a word is looked up in the choice list of this instance, by
+ * its label or as the value that is stored (ARC-09-C346).
+ */
+export async function filterByLabel(client: ServiceNowClient, table: string, field: string, asked: unknown,
+  way = 'Pass one of them.'): Promise<string> {
+  const value = String(asked).trim();
+  if (/^-?\d+$/.test(value)) return `${field}=${value}`;
+  const { tables } = await tableChain(client, table);
+  return `${field}=${(await choiceByLabel(client, tables, field, value, way, NOTHING_READ)).value}`;
+}
+
+export const NOTHING_READ = 'Nothing was read.';
 
 /** What a tool has set, and how it says so: `did`, else the label, before `what` and the sys_id. */
 interface SetState extends Choice { table: string; sysId: string; what: string; field?: string; did?: string }

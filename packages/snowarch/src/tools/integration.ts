@@ -8,6 +8,8 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
+import { tableChain } from './discovery.js';
+import { NOTHING_READ, choiceByLabel, filterByLabel, word } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 export function integrationToolManifest(): ToolDefinition[] {
@@ -134,11 +136,11 @@ export function integrationToolManifest(): ToolDefinition[] {
     // ── Import Sets ─────────────────────────────────────────────────────────
     {
       name: 'snow_intg_import_sets_index',
-      description: 'List Import Sets with optional filter by state or staging table',
+      description: 'List import sets with an optional filter. What a transformation came to stands on the runs of an import set: state "failed" lists the runs (sys_import_set_run) that ended with errors or did not complete',
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state: loaded, partial, transform_failed, complete' },
+          state: { type: 'string', description: 'State of the import set, by its label on this instance (Loading, Loaded, Processed; Pending, Running, Error for concurrent imports), or failed for the runs' },
           query: { type: 'string', description: 'Additional encoded query string' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
@@ -297,7 +299,7 @@ export function integrationToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Search by name' },
-          type: { type: 'string', description: 'Filter by type: basic, oauth2, api_key, certificate' },
+          type: { type: 'string', description: 'Filter by type: Credential, or Connection and Credential. The kind of sign-in stands on the credential record' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
         required: [],
@@ -412,11 +414,21 @@ export async function dispatchIntegrationAction(
     }
     // ── Import Sets ─────────────────────────────────────────────────────────
     case 'snow_intg_import_sets_index': {
-      const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
+      // How a transformation ended is a state of the run (markdown/integrate-applications/system-import-sets/import-run-details.md:58-67).
+      if (args.state && word(args.state) === 'failed') {
+        const table = 'sys_import_set_run';
+        const { tables } = await tableChain(client, table);
+        const ends: string[] = [];
+        for (const label of ['Complete with errors', 'Did not complete']) {
+          ends.push((await choiceByLabel(client, tables, 'state', label, `Read ${table} with a query of your own.`, NOTHING_READ)).value);
+        }
+        return await client.queryRecords({ table, query: inEveryPart(args.query, `stateIN${ends.join(',')}`), asked: args.query,
+          limit: args.limit ?? 25, orderBy: '-sys_created_on' });
+      }
+      const state = args.state ? await filterByLabel(client, 'sys_import_set', 'state', args.state, 'Pass one of them, or failed for the runs that did not go well.') : '';
       return await client.queryRecords({
         table: 'sys_import_set',
-        query: inEveryPart(args.query, parts),
+        query: inEveryPart(args.query, state),
         asked: args.query,
         limit: args.limit ?? 25,
         fields: 'sys_id,label,state,table_name,import_count,error_count,sys_created_on',
@@ -539,7 +551,10 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_credential_aliases_index': {
       const parts: string[] = [];
-      if (args.type) parts.push(`type=${args.type}`);
+      if (args.type) {
+        parts.push(await filterByLabel(client, 'sys_alias', 'type', args.type,
+          'The kind of sign-in (basic, OAuth 2.0, API key, certificate) stands on the credential record (discovery_credential), not on the alias.'));
+      }
       if (args.query) parts.push(`nameCONTAINS${args.query}`);
       return await client.queryRecords({
         table: 'sys_alias',

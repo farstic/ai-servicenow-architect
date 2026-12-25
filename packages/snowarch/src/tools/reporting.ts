@@ -11,6 +11,13 @@ import { requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
 import { listAnswer } from '../utils/list-page.js';
+import { NOTHING_READ, choiceByLabel } from './states.js';
+
+/**
+ * A word where a filter asks for the level of a log row. The level is a choice and is stored as a number, so a word finds nothing, which reads like
+ * "no errors" (`markdown/platform-user-interface/c_EncodedQueryStrings.md:63`; ARC-09-C346).
+ */
+const LEVEL_WORD = /(?:^|\^(?:OR|NQ)?)level\s*(?:NOT IN|IN|!=|[<>]=?|=|STARTSWITH|LIKE|CONTAINS)\s*([^^]*[a-z][^^]*)/i;
 
 /** The groups an aggregate answers with when the caller gives no limit. */
 const DEFAULT_GROUPS = 20;
@@ -112,11 +119,11 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_sys_log_read',
-      description: 'Retrieve system log entries for debugging or auditing',
+      description: 'Retrieve system log entries for debugging or auditing, newest first',
       inputSchema: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Filter (e.g., "level=error^sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()")' },
+          query: { type: 'string', description: 'Filter (e.g., "sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()"). The level is stored as a number: a word after level= is refused, with the number that this instance has for it' },
           limit: { type: 'number', description: 'Max entries (default: 20)' },
         },
         required: [],
@@ -390,6 +397,11 @@ export async function dispatchReportingAction(
       return listAnswer(resp, 'records', { table: args.table, exported_at: new Date().toISOString() });
     }
     case 'snow_rpt_sys_log_read': {
+      const level = LEVEL_WORD.exec(args.query ?? '')?.[1];
+      if (level) {
+        const { value, label } = await choiceByLabel(client, ['syslog'], 'level', level, 'Write the number into the filter.', NOTHING_READ);
+        throw new ServiceNowError(`level "${level}" finds nothing: this instance stores ${value} for ${label}. Write level=${value}. ${NOTHING_READ}`, 'INVALID_REQUEST');
+      }
       const resp = await client.queryRecords({ table: 'syslog', query: args.query || undefined, asked: args.query, limit: args.limit || 20, orderBy: '-sys_created_on' });
       return listAnswer(resp, 'entries');
     }
