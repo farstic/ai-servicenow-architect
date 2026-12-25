@@ -6,6 +6,7 @@
  * (ARC-09-C94, `atf-cicd.ts`).
  * Latest release added: Failure Insight (get_atf_failure_insight) showing metadata diffs.
  */
+import { countBeside } from '../utils/beside.js';
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireAtf, requireWrite } from '../utils/permissions.js';
@@ -17,6 +18,8 @@ import {
 } from './atf-cicd.js';
 import { oneByName } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
+import { pointsTo } from './other-tables.js';
+import { textOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
 const BUDGET_PROPERTY = {
@@ -44,7 +47,7 @@ export function atfToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_atf_atf_suite_read',
-      description: 'Get details of a test suite including test count',
+      description: 'Get a test suite by its exact name or its sys_id, with the number of its own tests and of the suites below it',
       inputSchema: {
         type: 'object',
         properties: {
@@ -217,7 +220,17 @@ export async function dispatchAtfAction(
     }
     case 'snow_atf_atf_suite_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      return await oneByName(client, args.sys_id_or_name, { table: 'sys_atf_test_suite', what: 'test suite', by: ['name'], apart: ['sys_scope', 'active'] });
+      const suite = await oneByName(client, args.sys_id_or_name, { table: 'sys_atf_test_suite', what: 'test suite', by: ['name'], apart: ['sys_scope', 'active'] });
+      const id = textOf(suite.sys_id);
+      const tests = await countBeside(client, 'sys_atf_test_suite_test', `test_suite=${id}`);
+      let below: number | null = null;
+      try {
+        const [parent] = await pointsTo(client, 'sys_atf_test_suite', ['sys_atf_test_suite'], '') as [string];
+        below = await countBeside(client, 'sys_atf_test_suite', `${parent}=${id}`);
+      } catch (e) {
+        if (!(e instanceof ServiceNowError) || e.code === 'AUTHENTICATION_FAILED') throw e;
+      }
+      return { ...suite, own_tests: tests, child_suites: below, summary: `${tests === null ? 'Its own tests could not be counted' : tests === 0 ? 'No tests of its own' : `${tests} test(s) of its own`}; ${below === null ? 'whether there are suites below it could not be read' : `${below} suite(s) below it`}.` };
     }
     case 'snow_atf_atf_suite_exec': {
       requireAtf();

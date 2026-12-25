@@ -43,7 +43,7 @@ export function performanceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_perf_pa_indicator_read',
-      description: 'Get details of a specific Performance Analytics indicator including its formula',
+      description: 'Get the record of a Performance Analytics indicator by its exact name or its sys_id',
       inputSchema: {
         type: 'object',
         properties: {

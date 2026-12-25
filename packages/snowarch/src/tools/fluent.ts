@@ -20,6 +20,7 @@ import { requireFluent, requireScripting, requireWrite } from '../utils/permissi
 import { auditItems } from '../audit/line.js';
 import { listAnswer } from '../utils/list-page.js';
 import { Writes, listed } from './item-by-item.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const execFileAsync = promisify(execFileCb);
@@ -53,7 +54,7 @@ export function fluentToolManifest(): ToolDefinition[] {
           table: { type: 'string', description: 'Table name (e.g., "incident")' },
           where: {
             type: 'array',
-            description: 'Array of conditions: [field, operator, value]. Operators: =, !=, >, >=, <, <=, LIKE, STARTSWITH, CONTAINS, IN, NOT IN, ISEMPTY, ISNOTEMPTY',
+            description: 'Array of conditions: [field, operator, value]. Operators: =, !=, >, >=, <, <=, LIKE, CONTAINS, NOT LIKE, STARTSWITH, ENDSWITH, IN, NOT IN, BETWEEN (value: [from, to]), ISEMPTY and ISNOTEMPTY (no value). Two entries mean equality: [field, value]',
             items: {
               type: 'array',
               items: {},
@@ -63,7 +64,7 @@ export function fluentToolManifest(): ToolDefinition[] {
           },
           orWhere: {
             type: 'array',
-            description: 'Array of OR conditions (same format as where)',
+            description: 'Alternatives to the LAST condition of where (same format): where [a, b] with orWhere [c] means a and (b or c). Without where it is refused',
             items: {
               type: 'array',
               items: {},
@@ -99,7 +100,7 @@ export function fluentToolManifest(): ToolDefinition[] {
           },
           displayValue: {
             type: 'boolean',
-            description: 'Return display values instead of internal values (default: false)',
+            description: 'Give each field as { value, display_value }: what is stored and what a person reads (default false)',
           },
         },
         required: ['table'],
@@ -240,65 +241,39 @@ export function fluentToolManifest(): ToolDefinition[] {
 
 // ─── Fluent Query Builder ────────────────────────────────────────────────────
 
-interface FluentCondition {
-  field: string;
-  operator: string;
-  value: string | number | boolean;
-}
+/** What a condition is written with here, and the operator of an encoded query (`markdown/platform-user-interface/r_OpAvailableFiltersQueries.md`). */
+const OPERATORS: Record<string, string> = {
+  '=': '=', '!=': '!=', '>': '>', '>=': '>=', '<': '<', '<=': '<=', LIKE: 'LIKE', CONTAINS: 'LIKE', 'NOT LIKE': 'NOT LIKE', STARTSWITH: 'STARTSWITH', ENDSWITH: 'ENDSWITH',
+  IN: 'IN', 'NOT IN': 'NOT IN', BETWEEN: 'BETWEEN', ISEMPTY: 'ISEMPTY', ISNOTEMPTY: 'ISNOTEMPTY',
+};
+const WITHOUT_VALUE = ['ISEMPTY', 'ISNOTEMPTY'];
 
-function parseConditions(conditions: any[]): FluentCondition[] {
-  return conditions.map(c => {
-    if (c.length === 2) {
-      return { field: c[0], operator: '=', value: c[1] };
-    }
-    return { field: c[0], operator: c[1], value: c[2] };
-  });
-}
-
-function buildEncodedQuery(where?: any[], orWhere?: any[]): string {
-  const parts: string[] = [];
-
-  if (where && where.length > 0) {
-    const conditions = parseConditions(where);
-    for (const c of conditions) {
-      const op = mapOperator(c.operator);
-      parts.push(`${c.field}${op}${c.value}`);
-    }
+/** One condition. An operator that is not known was sent as `=` until ARC-09-C350, so NOT LIKE gave the opposite of what was asked. */
+function conditionOf(given: unknown, at: string): string {
+  const refused = (why: string): ServiceNowError => new ServiceNowError(`${at} ${why}. Nothing was read.`, 'INVALID_REQUEST');
+  const [field, second, third] = given as [unknown, unknown, unknown];
+  const size = (given as unknown[]).length;
+  if (typeof field !== 'string' || !/^[a-z][\w.]*$/i.test(field)) throw refused(`begins with ${JSON.stringify(field)}, which is no name of a field`);
+  const word = String(second).toUpperCase().trim();
+  if (size === 2) return WITHOUT_VALUE.includes(word) ? `${field}${word}` : `${field}=${inQuery(second)}`;
+  const operator = OPERATORS[word];
+  if (!operator) throw refused(`has the operator ${JSON.stringify(second)}, and there are ${Object.keys(OPERATORS).join(', ')}`);
+  if (WITHOUT_VALUE.includes(operator)) return `${field}${operator}`;
+  if (operator === 'BETWEEN') {
+    if (!Array.isArray(third) || third.length !== 2) throw refused('needs two values for BETWEEN, as [from, to]');
+    return `${field}BETWEEN${third.map(inQuery).join('@')}`;
   }
+  if (third === undefined || third === null) throw refused(`has no value for ${operator}`);
+  return `${field}${operator}${inQuery(Array.isArray(third) ? third.join(',') : third)}`;
+}
 
-  let query = parts.join('^');
-
-  if (orWhere && orWhere.length > 0) {
-    const orConditions = parseConditions(orWhere);
-    for (const c of orConditions) {
-      const op = mapOperator(c.operator);
-      query += `^OR${c.field}${op}${c.value}`;
-    }
+/** `^OR` belongs to the condition before it: a^b^ORc is a and (b or c). So `orWhere` widens the last of `where`, and without one there is nothing to widen. */
+function buildEncodedQuery(where: unknown[] = [], orWhere: unknown[] = []): string {
+  if (orWhere.length > 0 && where.length === 0) {
+    throw new ServiceNowError('orWhere gives alternatives to the last condition of where, and there is none. Nothing was read.', 'INVALID_REQUEST');
   }
-
-  return query;
+  return where.map((c, i) => conditionOf(c, `where[${i}]`)).join('^') + orWhere.map((c, i) => `^OR${conditionOf(c, `orWhere[${i}]`)}`).join('');
 }
-
-function mapOperator(op: string): string {
-  const operatorMap: Record<string, string> = {
-    '=': '=',
-    '!=': '!=',
-    '>': '>',
-    '>=': '>=',
-    '<': '<',
-    '<=': '<=',
-    'LIKE': 'LIKE',
-    'STARTSWITH': 'STARTSWITH',
-    'CONTAINS': 'LIKE',
-    'IN': 'IN',
-    'NOT IN': 'NOT IN',
-    'ISEMPTY': 'ISEMPTY',
-    'ISNOTEMPTY': 'ISNOTEMPTY',
-  };
-  return operatorMap[op.toUpperCase()] || '=';
-}
-
-// ─── Execution ──────────────────────────────────────────────────────────────
 
 /** What an item of a batch says when it is no success: the message of the instance, or the beginning of its text. */
 function saidBy(body: unknown): string {
@@ -352,7 +327,6 @@ export async function dispatchFluentAction(
 
       const query = buildEncodedQuery(args.where, args.orWhere);
       const limit = Math.min(args.limit || 20, 200);
-      const displayValue = args.displayValue ? 'true' : 'false';
 
       // Aggregate query path
       if (args.aggregate) {
@@ -380,33 +354,10 @@ export async function dispatchFluentAction(
         limit,
         orderBy,
         asked: true,
+        ...(args.displayValue ? { displayValue: 'all' as const } : {}),
       });
 
-      const answer = listAnswer(result, 'records', { type: 'select', table, query: query || null, fields: args.select || 'all' });
-
-      // Apply display value if requested
-      if (args.displayValue) {
-        // Re-query with display_value parameter
-        const params = new URLSearchParams();
-        if (query) params.set('sysparm_query', query);
-        if (fields) params.set('sysparm_fields', fields);
-        params.set('sysparm_limit', limit.toString());
-        params.set('sysparm_display_value', displayValue);
-        params.set('sysparm_exclude_reference_link', 'true');
-        if (orderBy) {
-          if (orderBy.startsWith('-')) {
-            params.set('sysparm_query', (query ? query + '^' : '') + 'ORDERBYDESC' + orderBy.substring(1));
-          } else {
-            params.set('sysparm_query', (query ? query + '^' : '') + 'ORDERBY' + orderBy);
-          }
-        }
-
-        // Use queryRecords with display_value — need to pass through display_value parameter
-        // For now, return raw values with a note
-        return answer;
-      }
-
-      return answer;
+      return listAnswer(result, 'records', { type: 'select', table, query: query || null, fields: args.select || 'all' });
     }
 
     case 'snow_fluent_request_batch': {

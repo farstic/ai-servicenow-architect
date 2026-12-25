@@ -4,6 +4,7 @@
  * Customer Service Management (CSM) tools — cases, consumers, accounts, and contacts.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
+import { countBeside } from '../utils/beside.js';
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -11,6 +12,7 @@ import { oneByName, oneByNumber } from './one-record.js';
 import { ACCOUNT, CONTACT, GROUP, SYS_ID_ONLY, USER, refersTo, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, stateWords, tellState } from './states.js';
 import { inQuery } from '../utils/query-value.js';
+import { textOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
 const CASE = STATES.sn_customerservice_case;
@@ -110,7 +112,7 @@ export function csmToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_csm_csm_account_read',
-      description: 'Get details of a customer account including contacts and open cases count',
+      description: 'Get a customer account by its exact name or its sys_id, with the number of its contacts and of its open cases',
       inputSchema: {
         type: 'object',
         properties: {
@@ -242,7 +244,9 @@ export async function dispatchCsmAction(
     }
     case 'snow_csm_csm_account_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      return await oneByName(client, args.name_or_sysid, { table: 'customer_account', what: 'account', by: ['name'], apart: ['number', 'active'] });
+      const account = await oneByName(client, args.name_or_sysid, { table: 'customer_account', what: 'account', by: ['name'], apart: ['number', 'active'] });
+      const id = textOf(account.sys_id);
+      return { ...account, contacts: await countBeside(client, 'customer_contact', `account=${id}`), open_cases: await countBeside(client, 'sn_customerservice_case', `account=${id}^active=true`) };
     }
     case 'snow_csm_csm_accounts_index': {
       const active = args.active !== false ? 'active=true' : '';

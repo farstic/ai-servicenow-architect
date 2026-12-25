@@ -140,7 +140,6 @@ export const ROLE_BUNDLE_MAP: Record<string, string[]> = {
     // Tasks
     'snow_tsk_task_read', 'snow_tsk_my_tasks_index', 'snow_tsk_task_complete',
     // Natural language
-    'snow_core_natural_language_query',
   ],
   change_coordinator: [
     'snow_core_records_query', 'snow_core_record_read', 'snow_core_user_read', 'snow_core_group_read',
@@ -219,7 +218,7 @@ export const ROLE_BUNDLE_MAP: Record<string, string[]> = {
     'snow_usr_users_index',
   ],
   ai_developer: [
-    'snow_core_records_query', 'snow_core_record_read', 'snow_core_natural_language_query', 'snow_core_record_add', 'snow_core_record_modify', 'snow_core_record_remove',
+    'snow_core_records_query', 'snow_core_record_read', 'snow_core_record_add', 'snow_core_record_modify', 'snow_core_record_remove',
     'snow_na_nlq_query', 'snow_na_ai_query', 'snow_na_summary_generate', 'snow_na_resolution_suggest', 'snow_na_incident_categorize',
     'snow_na_virtual_agent_topics_read', 'snow_na_agentic_playbook_trigger', 'snow_na_ms_copilot_topics_read', 'snow_na_work_notes_generate', 'snow_na_pi_models_read',
     'snow_kb_knowledge_query', 'snow_kb_knowledge_article_read',

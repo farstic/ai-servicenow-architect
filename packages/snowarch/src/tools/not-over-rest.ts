@@ -25,6 +25,8 @@ const none = (what: string): string => `Not available over REST: ${what}`;
 
 /** What the tool cannot do, and the way that works. */
 const NOT_OVER_REST = {
+  snow_core_natural_language_query: ['This tool does not understand plain English: it looked for the whole sentence in the texts of incidents, and nowhere else',
+    'Name the table and the filter: snow_core_records_query, for example { table: "incident", query: "active=true^priority=1" }.'],
   snow_deploy_solution_package_add: [none('a package of update sets'),
     'Give the update sets a common parent, which keeps them together as a batch, then open each complete set and select Export to XML.'],
   // The platform does have a call for this one (`api-reference/rest-apis/cicd-update-set-api.md:869-879`); this server does not make it.

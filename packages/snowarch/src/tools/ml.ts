@@ -16,7 +16,7 @@ import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse, ServiceNowRecord } from '../servicenow/types.js';
 import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
 import { mustShow, numberOf, textOf } from '../utils/record-values.js';
-import { STATES, choiceOf, type Choice } from './states.js';
+import { STATES, choiceOf, shown, type Choice } from './states.js';
 import { columnName, inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -232,8 +232,10 @@ export async function dispatchMlAction(
   switch (name) {
     case 'snow_ml_change_risk_predict': {
       if (args.change_sys_id) {
-        const change = await client.getRecord('change_request', args.change_sys_id);
-        return { change: args.change_sys_id, risk: change.risk || 'unknown', risk_value: change.risk_value, impact: change.impact, conflict_status: change.conflict_status };
+        const change = await client.getRecord('change_request', args.change_sys_id, 'number,risk,risk_value,impact,conflict_status', 'all');
+        const risk = choiceOf(change.risk);
+        return { change: args.change_sys_id, risk: risk ? shown(risk) : 'not shown', risk_value: textOf(change.risk_value), impact: textOf(change.impact), conflict_status: textOf(change.conflict_status),
+          summary: `The Risk field of ${textOf(change.number) || args.change_sys_id} says ${risk ? shown(risk) : 'nothing that this account can see'}. This is what stands in the record, and not a prediction.` };
       }
       const resp = await client.queryRecords({
         table: 'change_request',

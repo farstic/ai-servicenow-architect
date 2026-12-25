@@ -37,7 +37,7 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_artifact_validate',
-      description: 'Validate an artifact for best practices, security issues, and performance concerns',
+      description: 'Look through the scripts of one record for four patterns (current.update(), eval, a GlideRecord without a filter, gs.sleep). It says which fields were read; finding nothing is no proof that the script is right',
       inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Artifact table (e.g. sys_script, sys_script_include)' }, sys_id: { type: 'string', description: 'Artifact sys_id' } }, required: ['table', 'sys_id'] },
       gate: 'none',
       mutates: false,
@@ -143,14 +143,19 @@ export async function dispatchDeploymentAction(
     case 'snow_deploy_artifact_validate': {
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       const record = await client.getRecord(args.table, args.sys_id);
-      const issues: string[] = [];
-      const script = String(record.script || record.condition || '');
-      if (script.includes('current.update()')) issues.push('WARN: current.update() in script can cause infinite loops');
-      if (script.includes('eval(')) issues.push('SECURITY: eval() usage detected');
-      if (script.includes('GlideRecord') && !script.includes('addQuery')) issues.push('PERF: GlideRecord without query filter may scan entire table');
-      if (script.includes('gs.sleep')) issues.push('PERF: gs.sleep() blocks thread');
-      if (record.active === 'false') issues.push('INFO: Artifact is inactive');
-      return { name: record.name, table: args.table, sys_id: args.sys_id, issues_found: issues.length, issues, status: issues.length === 0 ? 'PASS' : 'REVIEW' };
+      const read = Object.entries(record).map(([field, value]) => [field, plain(value) ?? ''] as const).filter(([field, text]) => /script|^condition$/.test(field) && text !== '' && !/^(true|false)$/.test(text));
+      const issues = read.flatMap(([field, text]) => [
+        text.includes('current.update()') && `WARN: current.update() in ${field} can cause infinite loops`,
+        text.includes('eval(') && `SECURITY: eval() in ${field}`,
+        text.includes('GlideRecord') && !/add(Encoded)?Query|\.get\(/.test(text) && `PERF: a GlideRecord without a filter in ${field} may read the whole table`,
+        text.includes('gs.sleep') && `PERF: gs.sleep() in ${field} blocks the thread`,
+      ].filter((issue): issue is string => issue !== false));
+      if (plain(record.active) === 'false') issues.push('INFO: the record is inactive');
+      return { name: record.name, table: args.table, sys_id: args.sys_id,
+        fields_read: read.map(([field, text]) => ({ field, characters: text.length })),
+        issues_found: issues.length, issues, status: read.length === 0 ? 'nothing to check' : issues.length === 0 ? 'none of the four patterns' : 'REVIEW',
+        summary: read.length === 0 ? 'The record shows no script and no condition: there was nothing to check.'
+          : `Looked for four patterns in ${read.map(([field]) => field).join(', ')}. This is no review of the script.` };
     }
 
     case 'snow_deploy_artifact_clone': {

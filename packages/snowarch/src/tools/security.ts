@@ -165,7 +165,7 @@ export function securityToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_sec_grc_risk_read',
-      description: 'Get details of a GRC risk including impact, likelihood, and controls',
+      description: 'Get the record of a GRC risk by its number or its sys_id. Its controls: snow_sec_grc_controls_index with risk_sysid',
       inputSchema: {
         type: 'object',
         properties: {

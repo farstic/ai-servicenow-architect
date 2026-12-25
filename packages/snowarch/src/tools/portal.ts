@@ -104,7 +104,7 @@ export function portalToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_portal_portal_page_read',
-      description: 'Get details of a specific Service Portal page including its layout',
+      description: 'Get the record of a Service Portal page. Its containers, rows and widgets are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -255,7 +255,7 @@ export function portalToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_portal_portal_theme_read',
-      description: 'Get full details of a Service Portal theme including CSS variables',
+      description: 'Get the record of a Service Portal theme with all columns that this account may read',
       inputSchema: {
         type: 'object',
         properties: {

@@ -15,3 +15,7 @@ export function columnName(name: unknown): string {
   if (String(name).includes('^')) throw new ServiceNowError(`"${String(name).slice(0, 80)}" is no name of a column: ^ separates the conditions of a query. Nothing was read.`, 'INVALID_REQUEST');
   return String(name);
 }
+
+/** Every word of the search has to stand in one of the columns, in any order: as one phrase, "reset password" did not find "Password reset" (ARC-09-C350). */
+export const wordsIn = (text: unknown, columns: string[]): string =>
+  String(text).trim().split(/\s+/).map((one) => columns.map((column) => `${column}LIKE${inQuery(one)}`).join('^OR')).join('^');

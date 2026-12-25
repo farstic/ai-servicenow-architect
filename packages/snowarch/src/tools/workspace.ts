@@ -32,7 +32,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ws_uib_page_read',
-      description: 'Get details of a specific UI Builder page including layout and child elements',
+      description: 'Get the record of a UI Builder page. Its elements are not read',
       inputSchema: { type: 'object', properties: { sys_id: { type: 'string', description: 'UIB page sys_id' } }, required: ['sys_id'] },
       gate: 'none',
       mutates: false,
@@ -111,7 +111,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ws_workspace_read',
-      description: 'Get details of a configurable agent workspace including tabs and lists',
+      description: 'Get the record of a configurable workspace. Its tabs and lists are records of their own and are not read',
       inputSchema: { type: 'object', properties: { sys_id: { type: 'string', description: 'Workspace sys_id' } }, required: ['sys_id'] },
       gate: 'none',
       mutates: false,

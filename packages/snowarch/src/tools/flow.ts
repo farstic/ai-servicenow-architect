@@ -37,7 +37,7 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_read',
-      description: 'Get full details of a Flow Designer flow including its actions and trigger',
+      description: 'Get the record of a flow by its exact name or its sys_id. Its trigger and its actions are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -108,7 +108,7 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_subflow_read',
-      description: 'Get full details of a subflow including its inputs, outputs, and actions',
+      description: 'Get the record of a subflow by its exact name or its sys_id. Its inputs, outputs and actions are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {

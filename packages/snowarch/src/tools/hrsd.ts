@@ -133,7 +133,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_hr_hr_service_read',
-      description: 'Get details of a specific HR service including its tasks and SLAs',
+      description: 'Get the record of an HR service by its exact name or its sys_id',
       inputSchema: {
         type: 'object',
         properties: {

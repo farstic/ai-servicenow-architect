@@ -43,7 +43,7 @@ export function itamToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_itam_asset_read',
-      description: 'Get full details of an IT asset including financial and lifecycle data',
+      description: 'Get the record of an asset with all columns that this account may read',
       inputSchema: {
         type: 'object',
         properties: {

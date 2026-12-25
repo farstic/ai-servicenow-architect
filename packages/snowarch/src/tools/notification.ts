@@ -44,7 +44,7 @@ export function notificationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ntf_notification_read',
-      description: 'Get full details of an email notification definition including template and conditions',
+      description: 'Get the record of an email notification by its exact name or its sys_id, with its own conditions and texts. A template that it uses is a record of its own and is not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -116,7 +116,7 @@ export function notificationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ntf_email_log_read',
-      description: 'Get full details of an email log entry including body and headers',
+      description: 'Get the record of an email, sent or received, with all columns that this account may read',
       inputSchema: {
         type: 'object',
         properties: {

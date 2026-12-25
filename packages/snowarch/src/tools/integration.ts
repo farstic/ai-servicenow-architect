@@ -36,7 +36,7 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_rest_message_read',
-      description: 'Get full configuration of an outbound REST Message including its endpoints',
+      description: 'Get the record of an outbound REST message by its exact name or its sys_id. Its methods, each with an endpoint of its own, are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -100,7 +100,7 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_transform_map_read',
-      description: 'Get details of a Transform Map including its field mappings',
+      description: 'Get the record of a transform map by its exact name or its sys_id. Its field maps are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -158,7 +158,7 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_import_set_read',
-      description: 'Get details of a specific Import Set including row count and transform status',
+      description: 'Get the record of an import set. Its rows are not counted',
       inputSchema: {
         type: 'object',
         properties: {

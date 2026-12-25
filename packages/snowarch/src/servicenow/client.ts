@@ -889,7 +889,7 @@ export class ServiceNowClient {
    */
   async listActiveEvents(query?: string, limit: number = 10): Promise<QueryRecordsResponse> {
     logger.info('Listing active events');
-    return this.queryRecords({ table: 'em_event', query, asked: query, limit });
+    return this.queryRecords({ table: 'em_event', query, asked: query, orderBy: '-time_of_event', limit });
   }
 
   /**
@@ -1350,23 +1350,6 @@ export class ServiceNowClient {
       }
     } catch { /* The refusal stands without them. */ }
     return { near: [] };
-  }
-
-  /**
-   * Natural language search (simplified implementation)
-   */
-  async naturalLanguageSearch(query: string, limit: number = 10): Promise<any> {
-    // For now, search across incidents - in a full implementation,
-    // this would use NLP to determine the table and build the query
-    logger.info(`Natural language search: ${query}`);
-
-    const searchQuery = `short_descriptionLIKE${inQuery(query)}^ORdescriptionLIKE${inQuery(query)}`;
-
-    return this.queryRecords({
-      table: 'incident',
-      query: searchQuery,
-      limit,
-    });
   }
 
   /**

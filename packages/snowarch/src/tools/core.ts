@@ -272,7 +272,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_active_events_index',
-      description: 'Monitor critical infrastructure events',
+      description: 'List raw events of Event Management (em_event), the newest first. What needs attention stands in alerts (em_alert): read those with snow_core_records_query',
       inputSchema: {
         type: 'object',
         properties: {
@@ -306,7 +306,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_natural_language_query',
-      description: 'Search ServiceNow using plain English (experimental)',
+      description: notOverRestText('snow_core_natural_language_query'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -317,6 +317,7 @@ export function coreToolManifest(): ToolDefinition[] {
       },
       gate: 'none',
       mutates: false,
+      unsupported: true,
     },
     {
       name: 'snow_core_natural_language_modify',
@@ -629,7 +630,7 @@ export async function dispatchCoreAction(
       return { service, related_cis_count: related.length, ...pageOf(cis), related_cis: related, ...beside };
     }
     case 'snow_core_natural_language_query':
-      return await client.naturalLanguageSearch(args.query, args.limit);
+      throw notOverRest('snow_core_natural_language_query');
 
     case 'snow_core_natural_language_modify':
       requireWrite();

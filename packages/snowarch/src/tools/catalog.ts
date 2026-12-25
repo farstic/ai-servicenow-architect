@@ -7,10 +7,10 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer } from '../utils/list-page.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { oneByName } from './one-record.js';
-import { inQuery } from '../utils/query-value.js';
+import { inQuery, wordsIn } from '../utils/query-value.js';
 import { linkedTo, pointsTo } from './other-tables.js';
 import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
@@ -47,7 +47,7 @@ export function catalogToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cat_catalog_item_read',
-      description: 'Get full details of a catalog item including its variables',
+      description: 'Get a catalog item by its exact name or its sys_id, with its variables (item_option_new), those of its variable sets too',
       inputSchema: {
         type: 'object',
         properties: {
@@ -301,6 +301,22 @@ async function decide(client: ServiceNowClient, sysId: string, state: 'approved'
   return { ...result, summary: kept && kept !== state ? `The instance took the answer and kept the state ${kept}: ${what} is not ${state}.` : `${state === 'approved' ? 'Approved' : 'Rejected'}: ${what}, for ${approver}.` };
 }
 
+/** The questions of an item and of its variable sets. No page prints the columns that tie them, so the dictionary says it; without that the answer says that they were not read. */
+async function variablesOf(client: ServiceNowClient, item: string): Promise<Record<string, unknown>> {
+  const way = 'The variables were not read.';
+  try {
+    const [set, of] = await pointsTo(client, 'io_set_item', ['item_option_new_set', 'sc_cat_item'], way) as [string, string];
+    const sets = await linkedTo(client, 'io_set_item', [of, set], item, `the item ${item}`, way);
+    const [own, inSet] = await pointsTo(client, 'item_option_new', ['sc_cat_item', 'item_option_new_set'], way) as [string, string];
+    const page = await client.queryRecords({ table: 'item_option_new', query: `${own}=${item}${sets.length > 0 ? `^OR${inSet}IN${sets.join(',')}` : ''}`, orderBy: 'order', limit: 200,
+      fields: `sys_id,name,question_text,type,mandatory,order,${inSet}` });
+    return { variables: page.records, variables_read: pageOf(page) };
+  } catch (e) {
+    if (!(e instanceof ServiceNowError) || e.code === 'AUTHENTICATION_FAILED') throw e;
+    return { variables: null, variables_note: e.message };
+  }
+}
+
 export async function dispatchCatalogAction(
   client: ServiceNowClient,
   name: string,
@@ -323,12 +339,15 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_catalog_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
-      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `nameLIKE${inQuery(args.query)}^ORshort_descriptionLIKE${inQuery(args.query)}^active=true`, limit: args.limit || 10 });
-      return listAnswer(resp, 'catalog_items');
+      const words = wordsIn(args.query, ['name', 'short_description']);
+      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `${words}^active=true`, limit: args.limit || 10 });
+      const others = resp.count === 0 && !resp.rows_left_out ? await client.countRecords('sc_cat_item', `${words}^active=false`) : undefined;
+      return listAnswer(resp, 'catalog_items', { shown: 'active items only, with every word of the search', ...(others === undefined ? {} : { inactive: others }) });
     }
     case 'snow_cat_catalog_item_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      return await oneByName(client, args.sys_id_or_name, { table: 'sc_cat_item', what: 'catalog item', by: ['name'], apart: ['category', 'active'] });
+      const item = await oneByName(client, args.sys_id_or_name, { table: 'sc_cat_item', what: 'catalog item', by: ['name'], apart: ['category', 'active'] });
+      return { ...item, ...await variablesOf(client, textOf(item.sys_id)) };
     }
     case 'snow_cat_catalog_item_add': {
       requireWrite();
@@ -409,8 +428,11 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_sla_details_read': {
       if (!args.task_sys_id) throw new ServiceNowError('task_sys_id is required', 'INVALID_REQUEST');
-      const resp = await client.queryRecords({ table: 'task_sla', query: `task=${inQuery(args.task_sys_id)}`, fields: 'sys_id,sla,stage,has_breached,percentage,pause_time,business_time_left,sys_updated_on' });
-      return listAnswer(resp, 'slas');
+      const resp = await client.queryRecords({ table: 'task_sla', query: `task=${inQuery(args.task_sys_id)}`,
+        fields: 'sys_id,sla,stage,has_breached,percentage,business_percentage,schedule,planned_end_time,pause_time,business_time_left,sys_updated_on' });
+      // `markdown/it-service-management/service-level-management/r_ElapsedTimeCounting.md:21-48`
+      return listAnswer(resp, 'slas', { clocks: 'percentage counts all hours, day and night; business_percentage counts the hours of the schedule and is the one to hold against the agreement when there is one. '
+        + 'Without a schedule the two are the same.' });
     }
     case 'snow_cat_active_slas_index': {
       // ARC-09-C229: the two stages an active SLA is in, breached or not; the stored values are PN-25's.

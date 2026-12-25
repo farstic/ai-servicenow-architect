@@ -11,7 +11,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { SYS_ID } from './one-record.js';
-import { inQuery } from '../utils/query-value.js';
+import { inQuery, wordsIn } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 /** What tells one version of an article from another. Version is a field of its form (`article-versioning-changes.md:43`, in the same folder as below). */
@@ -211,10 +211,12 @@ export async function dispatchKnowledgeAction(
     }
     case 'snow_kb_knowledge_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
-      let query = `short_descriptionLIKE${inQuery(args.query)}^ORtextLIKE${inQuery(args.query)}^workflow_state=published`;
-      if (args.knowledge_base) query += `^kb_knowledge_base.title=${inQuery(args.knowledge_base)}^ORkb_knowledge_base=${inQuery(args.knowledge_base)}`;
-      const resp = await client.queryRecords({ table: 'kb_knowledge', query, limit: args.limit || 10, fields: 'sys_id,number,short_description,workflow_state,kb_knowledge_base,view_count' });
-      return listAnswer(resp, 'articles');
+      const words = wordsIn(args.query, ['short_description', 'text'])
+        + (args.knowledge_base ? `^kb_knowledge_base.title=${inQuery(args.knowledge_base)}^ORkb_knowledge_base=${inQuery(args.knowledge_base)}` : '');
+      const resp = await client.queryRecords({ table: 'kb_knowledge', query: `${words}^workflow_state=published`, limit: args.limit || 10, fields: 'sys_id,number,short_description,workflow_state,kb_knowledge_base,view_count' });
+      // An article that is a draft or retired is no "there is none".
+      const others = resp.count === 0 && !resp.rows_left_out ? await client.countRecords('kb_knowledge', `${words}^workflow_state!=published`) : undefined;
+      return listAnswer(resp, 'articles', { shown: 'published articles only, with every word of the search', ...(others === undefined ? {} : { in_other_states: others }) });
     }
     case 'snow_kb_knowledge_article_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
