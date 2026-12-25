@@ -298,7 +298,10 @@ const noScore = (count: number, others = false): { note?: string } => (count > 0
 async function scoresOf(client: ServiceNowClient, { indicator_sys_id, breakdown_sys_id }: Record<string, any>):
 Promise<{ query: string; fields?: string; dated: boolean; doubt: string; found: boolean }> {
   const query = `indicator=${indicator_sys_id}`;
-  const { records: [score] } = await client.queryRecords({ table: 'pa_scores', query, limit: 1 });
+  // Five, and not one: a score that this account may not read is counted and does not come.
+  const page = await client.queryRecords({ table: 'pa_scores', query, limit: 5 });
+  const [score] = page.records;
+  if (!score && page.rows_left_out) throw nothingCame(page, '');
   const found = score !== undefined;
   const [split, dated] = ['breakdown_element', 'date'].map((column) => score?.[column] !== undefined);
   if (found && !split && breakdown_sys_id) {
@@ -375,6 +378,9 @@ export async function dispatchPerformanceAction(
       const indicator = await client.getRecord('pa_indicators', args.indicator_sys_id);
 
       const [latest, before] = scores.records;
+      if (!latest && scores.rows_left_out) throw nothingCame(scores, '');
+      const open = doubt || (scores.rows_left_out
+        ? 'the instance counts scores that this account may not read, and the latest may be one of them' : '');
       return {
         indicator: {
           sys_id: indicator.sys_id,
@@ -382,13 +388,13 @@ export async function dispatchPerformanceAction(
           unit: indicator.unit,
           direction: indicator.direction,
         },
-        current_value: doubt ? null : latest?.value ?? null,
-        previous_value: doubt ? null : before?.value ?? null,
-        trend: latest && doubt ? `unknown: ${doubt}` : trendOf(latest, before),
+        current_value: open ? null : latest?.value ?? null,
+        previous_value: open ? null : before?.value ?? null,
+        trend: latest && open ? `unknown: ${open}` : trendOf(latest, before),
         ...noScore(scores.count, found),
         last_collected: latest?.date ?? latest?.sys_created_on ?? null,
         rows_read: pageOf(scores),
-        scores: args.include_scores || doubt ? scores.records : undefined,
+        scores: args.include_scores || open ? scores.records : undefined,
       };
     }
     case 'snow_perf_pa_time_series_read': {
@@ -411,7 +417,7 @@ export async function dispatchPerformanceAction(
         limit: args.limit ?? 100,
         orderBy: dated ? 'date' : 'sys_created_on',
       });
-      return { ...scores, ...(doubt ? { note: `Not certain: ${doubt}.` } : {}), ...noScore(scores.count, found) };
+      return { ...scores, ...(doubt ? { note: `Not certain: ${doubt}.` } : {}), ...(scores.rows_left_out ? {} : noScore(scores.count, found)) };
     }
     case 'snow_perf_pa_breakdowns_index': {
       const parts: string[] = [];
