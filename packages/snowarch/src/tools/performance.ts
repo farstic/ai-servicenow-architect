@@ -76,16 +76,18 @@ export function performanceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_perf_pa_time_series_read',
-      description: 'The scores of a Performance Analytics indicator over time. Reads pa_scores, not pa_scores_l1 of newer instances',
+      description: 'The scores of a Performance Analytics indicator over time, the oldest first, or those of one breakdown element. '
+        + 'Reads pa_scores, not pa_scores_l1 of newer instances',
       inputSchema: {
         type: 'object',
         properties: {
           indicator_sys_id: { type: 'string', description: 'PA indicator sys_id' },
+          breakdown_sys_id: { type: 'string', description: ONE_ELEMENT },
           start_date: {
             type: 'string',
-            description: 'Start date in YYYY-MM-DD format (default: 30 days ago)',
+            description: 'Start date in YYYY-MM-DD format (default: 30 days ago; with an end_date alone, the first score)',
           },
-          end_date: { type: 'string', description: 'End date in YYYY-MM-DD format (default: today)' },
+          end_date: { type: 'string', description: 'End date in YYYY-MM-DD format (default: the latest score)' },
           limit: { type: 'number', description: 'Max data points to return (default 100)' },
         },
         required: ['indicator_sys_id'],
@@ -391,17 +393,25 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_pa_time_series_read': {
       if (!args.indicator_sys_id) throw new ServiceNowError('indicator_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`indicator=${args.indicator_sys_id}`];
-      if (args.start_date) parts.push(`date>=${args.start_date}`);
-      if (args.end_date) parts.push(`date<=${args.end_date}`);
+      const { query, fields, dated, doubt, found } = await scoresOf(client, args);
+      if (found && !dated && (args.start_date || args.end_date)) {
+        throw new ServiceNowError('A score of this indicator shows no column "date": pa_scores has none here, or this account '
+          + 'may not read it. So no period can be read. Without start_date and end_date the scores come in the order in which '
+          + 'they were written.', 'INVALID_REQUEST');
+      }
+      const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+      const start = args.start_date || (args.end_date ? undefined : monthAgo);
+      const parts = [query];
+      if (dated && start) parts.push(`date>=${start}`);
+      if (dated && args.end_date) parts.push(`date<=${args.end_date}`);
       const scores = await client.queryRecords({
         table: 'pa_scores',
         query: parts.join('^'),
+        fields,
         limit: args.limit ?? 100,
-        orderBy: 'date',
-        fields: 'sys_id,indicator,value,date,sys_created_on',
+        orderBy: dated ? 'date' : 'sys_created_on',
       });
-      return { ...scores, ...noScore(scores.count) };
+      return { ...scores, ...(doubt ? { note: `Not certain: ${doubt}.` } : {}), ...noScore(scores.count, found) };
     }
     case 'snow_perf_pa_breakdowns_index': {
       const parts: string[] = [];
