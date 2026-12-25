@@ -199,9 +199,10 @@ describe('ARC-09-C329 — every list answers so', () => {
         for (const { pathname, searchParams } of reads) {
           const table = pathname.split('/').at(-1);
           const [limit, offset] = ['limit', 'offset'].map((k) => Number(searchParams.get(`sysparm_${k}`)));
-          const said = pages.find((p) => p.read_from.table === table);
-          const right = said?.count === Math.min(3, limit) && said.total === 5000 && said.truncated === true && said.next_offset === offset + limit
-            && said.read_from.query?.replace('<user>', 'the.account') === (searchParams.get('sysparm_query') ?? undefined);
+          // By its query too: one answer can hold two pages of the same table (ARC-09-C348).
+          const said = pages.find((p) => p.read_from.table === table
+            && p.read_from.query?.replace('<user>', 'the.account') === (searchParams.get('sysparm_query') ?? undefined));
+          const right = said?.count === Math.min(3, limit) && said.total === 5000 && said.truncated === true && said.next_offset === offset + limit;
           if (!right) silent.add(`${t.name}: ${table}`);
         }
       }
