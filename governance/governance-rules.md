@@ -48,7 +48,7 @@ On receiving a `CUSTOM OBJECT PROPOSAL`, the Chief Architect:
 - **Rejects** the custom object and instructs the specialist to redesign with baseline only.
 - **Proposes a baseline alternative** the specialist had not considered, and returns control to the specialist to evaluate it.
 
-The Chief Architect must not silently approve a custom-object proposal without explicit confirmation from the user when the user is available. If the user is asynchronous, the Chief Architect approves only the smallest-possible-scope variant from item 2's hierarchy, and surfaces the decision for user ratification at the next interaction.
+The Chief Architect does not approve a custom-object proposal without explicit confirmation from the user. If the user is not available, the proposal waits and the halt stands; nothing is approved for them.
 
 ### Violation handling
 
