@@ -50,7 +50,8 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
     ['no tool at all', { args_template: {} }, /steps\[1\]\.tool_name is missing/],
     ['a tool that moves the session to another instance', { tool_name: 'snow_core_instance_switch', args_template: { name: 'prod' } }, /steps\[1\]: snow_core_instance_switch would send the steps after it to another instance/],
     ['a playbook in a playbook', { tool_name: 'snow_orch_playbook_exec', args_template: { playbook: { steps: [] } } }, /a playbook cannot run another playbook; put its steps here/],
-    ['a tool that has no REST endpoint', { tool_name: 'snow_deploy_background_script_exec', args_template: {} }, /not available over REST/],
+    ['a tool that has no REST endpoint', { tool_name: 'snow_deploy_background_script_exec', args_template: {} }, /snow_deploy_background_script_exec always refuses\. .*Scripts - Background/],
+    ['a tool that the CI/CD API could do and this server does not', { tool_name: 'snow_deploy_deployment_rollback', args_template: { update_set_sys_id: 'x' } }, /steps\[1\]: .*does not back out an update set\. .*Release date.*update_set\/back_out/],
     ['an argument that the tool does not declare', { tool_name: 'snow_core_record_add', args_template: { table: 'u_note', fields: {}, values: {} } }, /steps\[1\]: snow_core_record_add takes no `values`/],
     ['arguments that are no object', { tool_name: 'snow_core_record_add', args_template: 'x' }, /args_template must be an object/],
     ['a word that a step does not have', { ...add({ x: 1 }), conditions: 'context.go' }, /steps\[1\] takes tool_name, args_template, condition, on_error, and not conditions/],
@@ -94,13 +95,21 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
     }
   });
 
-  it('a flag that a later step needs and that is off: refused before the first step', async () => {
-    for (const go of [run, dry]) {
-      const { error, fake } = await go([find, add({ x: 1 })], {}, { flags: { WRITE_ENABLED: 'false' } });
-      expect(error?.code).toBe('WRITE_NOT_ENABLED');
-      expect(fake.calls).toEqual([]);
-    }
-    expect((await run([find], {}, { flags: { WRITE_ENABLED: 'false' } })).error).toBeUndefined();
+  it('a flag that a later step needs and that is off: the run is refused before its first step, with the step and a preset that opens the playbook too', async () => {
+    const off = { flags: { WRITE_ENABLED: 'false' } as Partial<Flags> };
+    const { error, fake } = await run([find, add({ x: 1 })], {}, off);
+    expect(error).toMatchObject({ code: 'WRITE_NOT_ENABLED', message: expect.stringMatching(/^Nothing was sent\. steps\[1\] \(snow_core_record_add\): Write operations are disabled .* set-preset pdi full$/) });
+    expect(fake.calls).toEqual([]);
+    expect((await run([find], {}, off)).error).toBeUndefined();
+  });
+
+  it('and the dry run shows the whole plan, with a mark on the step', async () => {
+    const cmdb = collectToolCatalog().find((t) => t.gate === 'cmdb_write' && !t.unsupported)!;
+    const plan = await dry([find, add({ x: 1 }), { tool_name: cmdb.name, args_template: {} }], {}, { flags: { WRITE_ENABLED: 'false', CMDB_WRITE_ENABLED: 'false' } });
+    expect(plan.error).toBeUndefined();
+    expect(plan.fake.calls).toEqual([]);
+    expect(plan.result.steps.map((s: Record<string, unknown>) => [s.status, s.not_allowed])).toEqual([['dry_run', undefined], ['dry_run', 'needs WRITE_ENABLED, which is off on this instance'],
+      ['dry_run', 'needs WRITE_ENABLED and CMDB_WRITE_ENABLED, which are off on this instance']]);
   });
 
   it('no steps', async () => {
@@ -122,7 +131,7 @@ describe('ARC-09-C333 — references', () => {
     ['finds nothing in the context', '{{context.nmae}}', /^\{\{context\.nmae\}\} finds nothing\. This step sent nothing\.$/],
     ['finds nothing in a result', 'x {{steps[0].result.records[7].sys_id}}', /^\{\{steps\[0\]\.result\.records\[7\]\.sys_id\}\} finds nothing\./],
     ['names something that nobody put there', '{{context.constructor}}', /finds nothing/],
-    ['is an object inside a text', 'caller {{steps[0].result.records[0].caller_id}}', /caller_id\}\} is an object, and a text is needed here/],
+    ['is a reference field inside a text', 'caller {{steps[0].result.records[0].caller_id}}', /caller_id\}\} is a reference field, and a text is needed here: name \{\{steps\[0\]\.result\.records\[0\]\.caller_id\.value\}\}\./],
     ['is a list inside a text', 'x {{context.list}}', /is a list of 1, and a text is needed here/],
   ])('one that %s is an error of its step, which sends nothing', async (_what, text, says) => {
     const stop = await run([find, add({ x: text }), add({ y: 1 })], { list: [1] });
@@ -143,6 +152,27 @@ describe('ARC-09-C333 — references', () => {
     expect(failed.result.steps[1].error).toMatch(/finds nothing: step 0 failed\./);
   });
 
+  it('a reference field of a record is handed on as its sys_id: alone, in a whole record and in a condition; its name can still be named', async () => {
+    const group = 'b'.repeat(32);
+    const record = { sys_id: ID, number: 'INC1', assignment_group: { link: `https://dev1.service-now.com/api/now/table/sys_user_group/${group}`, value: group },
+      caller_id: { value: ID, display_value: 'Ann Lee', link: 'https://dev1.service-now.com/x' }, opened_by: { value: '', display_value: '' } };
+    const at = 'steps[0].result.records[0]';
+    const { written, result } = await run([find, add({ group: `{{${at}.assignment_group}}`, name: `{{${at}.caller_id.display_value}}`, mine: '{{context.pair}}' }, { condition: `${at}.caller_id == "${ID}"` }),
+      { tool_name: 'snow_core_record_add', args_template: { table: 'u_note', fields: `{{${at}}}` } }, add({ x: 1 }, { condition: `${at}.opened_by` })],
+    { pair: { value: 1 } }, { fake: new FakeRestClient({ queries: { 'incident?number=INC1': [record] } }) });
+    expect(written).toEqual([{ group, name: 'Ann Lee', mine: { value: 1 } }, { sys_id: ID, number: 'INC1', assignment_group: group, caller_id: ID, opened_by: '' }]);
+    expect(result.steps.map((s: { status: string }) => s.status)).toEqual(['executed', 'executed', 'executed', 'skipped']);
+  });
+
+  it('a column that was asked for through a reference is one name with a dot, and it is found beside the reference itself', async () => {
+    const row = { user: { link: 'https://dev1.service-now.com/x', value: ID }, 'user.name': 'Ann Lee', 'user.manager.email': 'boss@example.com', plain: { deep: 'x' } };
+    const at = 'steps[0].result.records[0]';
+    const { written, error } = await run([find, add({ name: `{{${at}.user.name}}`, mail: `{{${at}.user.manager.email}}`, id: `{{${at}.user}}`, link: `{{${at}.user.link}}`, deep: `{{${at}.plain.deep}}` })], {},
+      { fake: new FakeRestClient({ queries: { 'incident?number=INC1': [row] } }) });
+    expect(error).toBeUndefined();
+    expect(written).toEqual([{ name: 'Ann Lee', mail: 'boss@example.com', id: ID, link: 'https://dev1.service-now.com/x', deep: 'x' }]);
+  });
+
   it('a text that holds braces of its own goes through the context as it is', async () => {
     const { written } = await run([add({ template: '{{context.html}}' })], { html: '<b>{{c.data.title}}</b> {{context.html}}' });
     expect(written).toEqual([{ template: '<b>{{c.data.title}}</b> {{context.html}}' }]);
@@ -157,7 +187,7 @@ describe('ARC-09-C333 — conditions', () => {
     ['context.long == "10000000000000000000000000000001"', false, {}], ['context.text > 9', true, { left: '10', right: 9 }], ['steps[0].result.records[0].assigned_to == null', true, { left: '', right: '' }], ['context.none == null', true, {}],
     ['steps[0].result.records[0].number == context.number', true, { left: 'INC1', right: 'INC1' }], ['2 > context.n', false, { left: 2, right: 3 }],
     ['context.on', true, { value: true }], ['{{context.n}}', true, { value: 3 }], ['context.zero', false, { value: 0 }], ['context.empty', false, { value: '' }], ['context.no', false, { value: 'false' }], ['context.none', false, { value: '' }],
-    ['steps[0].result.records', true, { value: 'a list of 1' }], ['context.list', false, { value: 'a list of 0' }], ['steps[0].result.records[0].caller_id', true, { value: 'an object' }],
+    ['steps[0].result.records', true, { value: 'a list of 1' }], ['context.list', false, { value: 'a list of 0' }], ['steps[0].result.records[0].caller_id', true, { value: ID }],
   ])('%s: %s, and the step shows both sides', async (condition, met, shown) => {
     const context = { n: 3, on: true, name: 'Ann Lee', number: 'INC1', long: '10000000000000000000000000000002', text: '10', zero: 0, empty: '', no: 'false', none: null, list: [] };
     const { result, written } = await run([find, add({ x: 1 }, { condition })], context);

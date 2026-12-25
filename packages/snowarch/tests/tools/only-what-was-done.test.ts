@@ -38,7 +38,7 @@ function refused({ error, writes }: Awaited<ReturnType<typeof call>>, says: RegE
 /** The tools that cannot do their work over REST, a complete call of each, and the way that works. */
 const NOT_OVER_REST: Array<[string, Record<string, unknown>, RegExp]> = [
   ['snow_deploy_solution_package_add', { name: 'Release 12', update_sets: [ID, OTHER] }, /common parent.*Export to XML/],
-  ['snow_deploy_deployment_rollback', { update_set_sys_id: ID, reason: 'broken' }, /Local Update Sets.*Back Out/],
+  ['snow_deploy_deployment_rollback', { update_set_sys_id: ID, reason: 'broken' }, /Back Out on the form.*Local Update Sets.*Release date, never the Default set.*children.*update_set\/back_out/],
   ['snow_ml_anomaly_detector_train', { table: 'incident', field: 'priority' }, /Metric Intelligence.*daily job.*snow_ml_anomalies_detect/],
   ['snow_core_discovery_scan_exec', { schedule_id: ID, mid_server: 'mid-1' }, /discovery schedule.*Discover now/],
   ['snow_intg_transform_map_exec', { transform_map_sys_id: ID, import_set_sys_id: OTHER }, /Run Transform.*Import Set API/],
@@ -48,17 +48,20 @@ const NOT_OVER_REST: Array<[string, Record<string, unknown>, RegExp]> = [
   ['snow_mob_push_notification_send', { user: ID, title: 'Outage', body: 'Call the desk' }, /goes out with a notification.*Create Push Notification/],
 ];
 
+/** Eight have no call on any instance. For a back out the platform has one, which this server does not make, and the tool may not say otherwise. */
+const cannot = (name: string): string => (name === 'snow_deploy_deployment_rollback' ? 'This tool does not back out an update set\\. ' : 'Not available over REST: ');
+
 describe('ARC-09-C335 — a tool that cannot do its work over REST refuses, and names the way that works', () => {
   it.each(NOT_OVER_REST)('%s asks the instance nothing', async (name, args, way) => {
     const { error, calls } = await call(name, args);
     expect(error).toMatchObject({ code: 'UNSUPPORTED_ON_THIS_INSTANCE', message: expect.stringMatching(way) });
-    expect(error!.message).toMatch(/^Not available over REST: .*Nothing was sent\./);
+    expect(error!.message).toMatch(new RegExp(`^${cannot(name)}.*Nothing was sent\\.`));
     expect(calls).toEqual([]);
   });
 
   it.each(NOT_OVER_REST)('%s says so before the approval question: in its description and in the contract', (name, _args, way) => {
     const tool = describeTool(name);
-    expect(tool.description).toMatch(/^\[Unsupported\] Not available over REST: /);
+    expect(tool.description).toMatch(new RegExp(`^\\[Unsupported\\] ${cannot(name)}`));
     expect(tool.description).toMatch(way);
     expect(tool).toMatchObject({ unsupported: true, mutates: true, gate: 'write' });
   });
