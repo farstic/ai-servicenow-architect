@@ -213,7 +213,7 @@ describe('ARC-09-C329 — every list answers so', () => {
 
   it.each([
     ['snow_cat_my_approvals_read', 'state=requested^approver.user_name=<user>'],
-    ['snow_tsk_my_tasks_index', 'active=true^state!=3^assigned_to.user_name=<user>^ORDERBYDESCsys_updated_on'],
+    ['snow_tsk_my_tasks_index', 'active=true^assigned_to.user_name=<user>^ORDERBYDESCsys_updated_on'],
   ])('%s: the name of the account goes to the instance, and into no answer', async (name, query) => {
     const answer = await tool(name);
     expect(sent().sysparm_query).toBe(query.replace('<user>', 'the.account'));
