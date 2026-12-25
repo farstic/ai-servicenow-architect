@@ -27,6 +27,8 @@ export interface CachedSchema {
   columns: ColumnSchema[];
   cachedAt: number;
   ttlMs: number;
+  /** The names that one record showed: the dictionary said nothing, so their types are not known, nor whether the instance filters by them. */
+  fromRecord?: boolean;
 }
 
 const DEFAULT_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -50,13 +52,14 @@ class SchemaCache {
   }
 
   /** Store schema for a table of an instance. */
-  set(instance: string, table: string, columns: ColumnSchema[], ttlMs = DEFAULT_TTL_MS): void {
+  set(instance: string, table: string, columns: ColumnSchema[], ttlMs = DEFAULT_TTL_MS, fromRecord = false): void {
     this.cache.set(keyOf(instance, table), {
       instance,
       table,
       columns,
       cachedAt: Date.now(),
       ttlMs,
+      fromRecord,
     });
   }
 

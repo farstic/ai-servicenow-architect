@@ -17,7 +17,8 @@ import { describePage, listAnswer } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
 import { namesIn, nearest, refusal, type WrongName } from './filter-names.js';
-import { schemaCache } from '../tools/schema-cache.js';
+import { textOf } from '../utils/record-values.js';
+import { schemaCache, type ColumnSchema } from '../tools/schema-cache.js';
 
 /** The host, for a message; the raw value when it cannot be parsed — this never throws. */
 const hostOfUrl = (url: string): string => { try { return new URL(url).host; } catch { return url; } };
@@ -262,14 +263,29 @@ const CHECK_LIMIT_MS = 5_000;
  */
 const isWhole = (both: number, all: number): boolean => both >= all * 0.9;
 
-/** Whether the columns that `snow_disco_table_discover` read have the name; one through a reference when those of its table were read too. */
-function inDictionary(table: string, name: string): boolean {
+/** The dictionary's column of that name, as `snow_disco_table_discover` read it; one through a reference when the columns of its table were read too. */
+function columnOf(table: string, name: string): ColumnSchema | undefined {
   const [first, ...rest] = name.split('.');
-  const column = schemaCache.get(currentInstanceOrNull()?.label ?? '', table)?.columns.find(({ element }) => element === first);
-  if (!column || rest.length === 0) return column !== undefined;
-  // The Table API gives a reference as { link, value }.
-  const to = column.reference as { value?: string } | string | undefined;
-  return to !== undefined && inDictionary(typeof to === 'string' ? to : to.value ?? '', rest.join('.'));
+  const schema = schemaCache.get(currentInstanceOrNull()?.label ?? '', table);
+  const column = schema?.fromRecord ? undefined : schema?.columns.find(({ element }) => element === first);
+  return !column || rest.length === 0 ? column : columnOf(textOf(column.reference), rest.join('.'));
+}
+
+/** The columns that hold a journal, for a table whose dictionary was not read. */
+const JOURNALS = ['work_notes', 'comments', 'comments_and_work_notes'];
+
+/**
+ * What is said of a journal in a filter; undefined for any other column. Its entries are records of another table
+ * (`markdown/api-reference/web-services/retrieving-journal-entries.md`), so the column is shown empty, and no page says what an instance does
+ * with a condition on it: it is neither counted nor refused (ARC-09-C344).
+ */
+function journalNote(table: string, name: string): string | undefined {
+  const last = name.split('.').at(-1)!;
+  const type = textOf(columnOf(table, name)?.internal_type);
+  if (type ? !type.startsWith('journal') : !JOURNALS.includes(last)) return undefined;
+  // A journal_list shows the entries of other fields (`markdown/platform-administration/c_JournalFields.md`).
+  const element = last === 'comments_and_work_notes' ? 'elementINcomments,work_notes^' : type === 'journal_list' ? '' : `element=${last}^`;
+  return `${name} (a journal: its entries are records of sys_journal_field, to be searched there with ${element}valueLIKE...)`;
 }
 
 export class ServiceNowClient {
@@ -730,7 +746,7 @@ export class ServiceNowClient {
       const query = queryParams.get('sysparm_query');
       const count = response.result.length;
       const checked = await this.checkFilter(params.table, params.asked === true ? query : params.asked,
-        { nothing: count === 0 && !total, row: response.result[0] });
+        { nothing: count === 0 && !total, rows: response.result });
 
       // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
       return {
@@ -1243,15 +1259,18 @@ export class ServiceNowClient {
    * The part of a filter that came from the caller of a tool, held against the instance (ARC-09-C344): `checkField` and `confirmNothing` for each
    * name in it, once for the session. All counts go out together, after the answer that they are about, so that a refused sign-in is met
    * once. `nothing`: that answer came out as nothing, which is when an instance that answers a name it does not know with no rows is found out.
-   * `row`: a row of it, whose names need no count. `more`: lists of names beside the filter.
+   * `rows`: what it shows. A name with a value in one of them needs no count; one that is empty in all of them may be a column that is shown and
+   * not filtered by. `more`: lists of names beside the filter.
    *
    * A name that is proven absent is refused. Whatever else happens to a count, the call goes on, and the part is named as not checked.
    */
-  async checkFilter(table: string, asked: string | null | undefined, { nothing = false, row = {}, more = [] }:
-  { nothing?: boolean; row?: Record<string, unknown>; more?: Array<string | undefined> } = {}): Promise<{ filter_not_checked?: string[] }> {
+  async checkFilter(table: string, asked: string | null | undefined, { nothing = false, rows = [], more = [] }:
+  { nothing?: boolean; rows?: ReadonlyArray<Record<string, unknown>>; more?: Array<string | undefined> } = {}): Promise<{ filter_not_checked?: string[] }> {
     const { names, unread } = namesIn(asked ?? '', more);
     const key = (name: string): string => `${table} ${name}`;
-    const unknown = names.filter((name) => !(name in row) && !inDictionary(table, name) && this.filterNames.get(key(name)) !== 'there');
+    const unseen = names.filter((name) => this.filterNames.get(key(name)) !== 'there' && !rows.some((row) => textOf(row[name]) !== ''));
+    const journals = unseen.flatMap((name) => journalNote(table, name) ?? []);
+    const unknown = unseen.filter((name) => !columnOf(table, name) && !journalNote(table, name));
     const barred = unknown.filter((name) => this.filterNames.has(key(name)));
     const asking = unknown.filter((name) => !barred.includes(name));
     const now = asking.slice(0, NAMES_A_CALL);
@@ -1296,7 +1315,7 @@ export class ServiceNowClient {
       for (const name of wrong) named.push({ name, ...await this.nearName(table, name, limit) });
       throw new ServiceNowError(refusal(table, named, noRows), 'INVALID_REQUEST');
     }
-    const left = [...unread, ...barred, ...open, ...asking.slice(NAMES_A_CALL)];
+    const left = [...unread, ...journals, ...barred, ...open, ...asking.slice(NAMES_A_CALL)];
     return left.length > 0 ? { filter_not_checked: left } : {};
   }
 

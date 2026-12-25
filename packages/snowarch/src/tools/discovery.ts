@@ -214,7 +214,7 @@ export async function dispatchDiscoveryAction(
         default_value: undefined,
       }));
 
-      schemaCache.set(instance, table, probed);
+      schemaCache.set(instance, table, probed, undefined, true);
 
       return {
         table,
