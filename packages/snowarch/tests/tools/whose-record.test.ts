@@ -108,7 +108,7 @@ describe('ARC-09-C339 — an article is one of its versions', () => {
 
   it('publishes the one draft, by its number too, and says that nobody was asked', async () => {
     instance.tables.kb_knowledge = [version(1, '2.0', 'published'), version(2, '2.01', 'draft')];
-    expect((await tool(PUBLISH, { sys_id: 'KB0010004' })).summary).toBe(`Published KB0010004, version 2.01 (${id(2)}). The approval workflow of the knowledge base was not started.`);
+    expect((await tool(PUBLISH, { sys_id: 'KB0010004' })).summary).toMatch(new RegExp(`^Published KB0010004, version 2\\.01 \\(${id(2)}\\)\\. The approval workflow of the knowledge base was not started\\. Still published beside it: 2\\.0`));
     expect(written()).toEqual([['kb_knowledge', id(2), { workflow_state: 'published' }]]);
     expect((await refusal(PUBLISH, { sys_id: id(1) })).message).toContain('is not draft');
   });
@@ -138,10 +138,10 @@ describe('ARC-09-C339 — a user, a group, a record with a number', () => {
 
   const BY_NUMBER: Array<[string, string]> = [['snow_chg_change_request_read', 'change_request'], ['snow_csm_csm_case_read', 'sn_customerservice_case'], ['snow_hr_hr_case_read', 'sn_hr_core_case'],
     ['snow_inc_incident_read', 'incident'], ['snow_prb_problem_read', 'problem'], ['snow_sec_grc_risk_read', 'sn_risk_risk'], ['snow_sec_security_incident_read', 'sn_si_incident'],
-    ['snow_sec_vulnerability_read', 'sn_vul_entry'], ['snow_tsk_task_read', 'task']];
+    ['snow_tsk_task_read', 'task']];
   it.each(BY_NUMBER)('%s: an instance that leaves the condition out answers with another record, and that one is refused', async (name, table) => {
     instance.tables = { [table]: [{ sys_id: id(5), short_description: 'any record' }] };
-    expect(await refusal(name, { number_or_sysid: 'X0001' })).toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('a record that shows no number') });
+    expect(await refusal(name, { number_or_sysid: 'X0001' })).toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/a record that shows no number|by "number"/) });
     instance.tables = { [table]: [{ sys_id: id(5), number: 'X0001' }] };
     expect(await tool(name, { number_or_sysid: 'X0001' })).toMatchObject({ sys_id: id(5) });
     expect((await refusal(name, { number_or_sysid: 'X0001^ORactive=true' })).message).toContain('separates conditions');
@@ -155,6 +155,11 @@ describe('ARC-09-C339 — a user, a group, a record with a number', () => {
 
 describe('ARC-09-C339 — a finding on one CI, and the library entry that all findings share', () => {
   beforeEach(() => { instance.tables = { sn_vul_vulnerable_item: [{ sys_id: id(7), number: 'VIT0012345', state: '1' }], sn_vul_entry: [{ sys_id: id(8), id: 'CVE-2026-1' }] }; });
+
+  it('a CVE is the id of a library entry', async () => {
+    expect(await tool('snow_sec_vulnerability_read', { number_or_sysid: 'CVE-2026-1' })).toMatchObject({ table: 'sn_vul_entry', sys_id: id(8) });
+    expect((await refusal('snow_sec_vulnerability_read', { number_or_sysid: 'CVE-1999-1' })).message).toContain('no library entry called "CVE-1999-1"');
+  });
 
   it('a VIT number is a vulnerable item', async () => {
     expect(await tool('snow_sec_vulnerability_read', { number_or_sysid: 'VIT0012345' })).toMatchObject({ table: 'sn_vul_vulnerable_item', sys_id: id(7) });

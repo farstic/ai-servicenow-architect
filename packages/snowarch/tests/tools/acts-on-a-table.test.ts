@@ -57,7 +57,7 @@ const LISTS = [
   { name: 'snow_scr_client_scripts_index', from: 'sys_script_client', column: 'table', key: 'client_scripts', everywhere: true, type: 'type',
     parent: 'on task, applies here only if its Inherited switch is on', fields: 'sys_id,name,table,type,active,sys_updated_on' },
   { name: 'snow_scr_ui_policies_index', from: 'sys_ui_policy', column: 'table', key: 'ui_policies', everywhere: false, type: undefined,
-    parent: 'on task, applies here only if its Inherit switch is on', fields: 'sys_id,short_description,model_table,active,conditions,sys_updated_on' },
+    parent: 'on task, applies here only if its Inherit switch is on', fields: 'sys_id,short_description,table,model_table,active,conditions,sys_updated_on' },
 ];
 const RULES = LISTS[0];
 /** One row of a list, for a table. */

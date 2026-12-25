@@ -256,7 +256,7 @@ describe('ARC-09-C329 — the ten methods that asked with an address of their ow
     ['snow_core_mid_servers_index', { active_only: true }, 'mid_servers', 'ecc_agent', 'status=Up', 1000],
     ['snow_core_mid_servers_index', {}, 'mid_servers', 'ecc_agent', null, 1000],
     ['snow_core_cmdb_ci_query', { query: 'name=a&b', limit: 7 }, 'records', 'cmdb_ci', 'name=a&b', 7],
-    ['snow_core_active_events_index', { limit: 7 }, 'records', 'em_event', null, 7],
+    ['snow_core_active_events_index', { limit: 7 }, 'records', 'em_event', 'ORDERBYDESCtime_of_event', 7],
   ])('%s: asks for so many, and says how many there are', async (name, args, key, table, query, limit) => {
     http.total = '2500';
     const answer = await tool(name, args);

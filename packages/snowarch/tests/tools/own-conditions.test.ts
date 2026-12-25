@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useLicensedSession } from '../helpers/licensed-session.js';
 import type { SmallInstance } from '../helpers/small-instance.js';
 import { runWithInstance, type InstanceRuntime } from '../../src/servicenow/context.js';
-import { ServiceNowClient } from '../../src/servicenow/client.js';
+import { ServiceNowClient, inEveryPart } from '../../src/servicenow/client.js';
 import { expandPreset } from '../../src/utils/permissions.js';
 
 const instance = vi.hoisted(() => ({ calls: [], tables: {} }) as unknown as SmallInstance);
@@ -54,7 +54,8 @@ describe('ARC-09-C352 — both parts of a query', () => {
     ?? (name === 'aggregate' ? 'COUNT' : s.type === 'array' ? [valueOf(name, s.items ?? {})] : s.type === 'number' ? 1 : s.type === 'boolean' ? true
       : /sys_?ids?$|_id$/.test(name) ? ID : /table|_class$/.test(name) ? 'incident' : '1');
   /** An argument that is looked up first: in an instance without records there is nothing that is called so. Cases of their own have it. */
-  const LOOKED_UP: Record<string, string> = { snow_sec_threat_intelligence_read: 'type', snow_cfg_system_properties_index: 'category', snow_cfg_properties_export: 'category' };
+  const LOOKED_UP: Record<string, string> = { snow_sec_threat_intelligence_read: 'type', snow_cfg_system_properties_index: 'category', snow_cfg_properties_export: 'category', snow_va_va_topics_full_index: 'category',
+    snow_sec_vulnerabilities_index: 'ci_sysid' };
   /** Without a query of their caller these two list what is active. With one they have no condition of their own. */
   const DEFAULTS = ['snow_usr_users_index', 'snow_usr_groups_index'];
 
@@ -65,6 +66,7 @@ describe('ARC-09-C352 — both parts of a query', () => {
     const passing: string[] = [];
     const wrong: string[] = [];
     const notSeen: string[] = [];
+    const odd = new Set<string>();
     for (const t of collectToolCatalog().filter((d) => !d.mutates && !d.unsupported)) {
       const { properties = {} } = t.inputSchema as Schema;
       if (!properties.query || t.name === 'snow_rpt_query_trend') continue;
@@ -74,6 +76,10 @@ describe('ARC-09-C352 — both parts of a query', () => {
         await tool(t.name, { ...args, ...more }).catch(() => undefined);
         return asked();
       };
+      // With its query alone as well: an own condition that was not asked for must not leave a caret behind. No argument here has one, so none is doubled.
+      for (const query of [...await sentWith({ query: 'a=1^NQb=2' }), ...await (async () => { instance.calls.length = 0; await tool(t.name, { query: 'a=1' }).catch(() => undefined); return asked(); })()]) {
+        if (/^\^|\^$/.test(query) || (query.includes('^^') && !/a=1\^\^NQb=2/.test(query))) odd.add(`${t.name}: ${query}`);
+      }
       const sent = (await sentWith({ query: 'a=1^NQb=2' })).filter((q) => /(^|\^)a=1(\^|$)/.test(q));
       if (sent.length === 0) {
         // Words to look for in a name are no query of the caller's.
@@ -94,15 +100,17 @@ describe('ARC-09-C352 — both parts of a query', () => {
       }
     }
     expect(wrong).toEqual([]);
+    expect([...odd]).toEqual([]);
     // This one hands its text to the search with AI.
-    expect(notSeen).toEqual(['snow_na_ai_query']);
+    // The pages are asked for only when the portal names some, and there is none here (right-table.test.ts has it).
+    expect(notSeen.sort()).toEqual(['snow_na_ai_query', 'snow_portal_portal_pages_index']);
     expect(passing.length, passing.join(' ')).toBeGreaterThanOrEqual(29);
   });
 
   // The walk holds a tool against its own call without a query, so it does not see an argument that is lost in both.
   it.each<[string, Record<string, unknown>, string]>([
     ['snow_cat_approvals_index', { state: 'requested' }, 'state=requested'],
-    ['snow_itam_assets_index', { state: '1', assigned_to: ID, location: 'Sofia' }, `install_status=1^assigned_to=${ID}^locationLIKESofia`],
+    ['snow_itam_assets_index', { state: '1', assigned_to: ID, location: ID }, `install_status=1^assigned_to=${ID}^location=${ID}`],
   ])('%s: every argument stands in both parts', async (name, args, own) => {
     instance.tables = new Proxy({}, { has: () => true, get: () => [] });
     await tool(name, { ...args, query: 'a=1^NQb=2' });
@@ -113,6 +121,12 @@ describe('ARC-09-C352 — both parts of a query', () => {
     await expect(tool('snow_rpt_query_trend', { table: 'incident', date_field: 'opened_at', group_by: 'state', query: 'a=1^NQb=2' })).rejects.toThrow(/\^NQ/);
     expect(instance.calls).toEqual([]);
   });
+});
+
+describe('ARC-09-C352 — an own condition that was not asked for', () => {
+  it.each<[string | undefined, string[], string | undefined]>([
+    ['x=1', ['', ''], 'x=1'], [undefined, ['', ''], undefined], ['x=1', ['', 'b=1'], 'b=1^x=1'], ['x=1^NQy=2', ['a=1', ''], 'a=1^x=1^NQa=1^y=2'], [undefined, ['a=1', ''], 'a=1'],
+  ])('%s with %j is %s', (query, own, sent) => { expect(inEveryPart(query, own)).toBe(sent); });
 });
 
 describe('ARC-09-C352 — a query that begins with OR', () => {

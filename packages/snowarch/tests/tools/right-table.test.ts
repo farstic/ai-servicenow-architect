@@ -88,6 +88,37 @@ describe('ARC-09-C347 — a link between two records stands in a table of its ow
   });
 });
 
+describe('ARC-09-C347 — a list that is not whole says so', () => {
+  const link = (n: number, item: number, category = 1) => ({ sys_id: id(n), sc_cat_item: ref('sc_cat_item', id(item)), sc_category: ref('sc_category', id(category)) });
+  beforeEach(() => {
+    instance.tables = { sc_category: [{ sys_id: id(1), title: 'Laptops' }, { sys_id: id(2), title: 'Laptops' }], sys_dictionary: points('sc_cat_item_category', { sc_cat_item: 'sc_cat_item', sc_category: 'sc_category' }),
+      sc_cat_item_category: [link(90, 13, 2)], sc_cat_item: [11, 12, 13].map((n) => ({ sys_id: id(n), name: `i${n}`, active: 'true', category: ref('sc_category', n === 13 ? id(3) : id(n - 10)) })) };
+  });
+
+  it('two categories of one title: the items of both', async () => {
+    const answer = await tool('snow_cat_catalog_items_index', { category: 'Laptops' });
+    expect(answer.catalog_items.map((i: Answer) => i.name)).toEqual(['i11', 'i12', 'i13']);
+    expect(answer.categories).toEqual([id(1), id(2)]);
+  });
+
+  it.each([['110 links', () => { instance.tables.sc_cat_item_category = Array.from({ length: 110 }, (_, n) => link(1_000 + n, 2_000 + n)); }], ['no dictionary', () => { delete instance.tables.sys_dictionary; }]])('%s: the items of the category itself, and a note', async (_what, change) => {
+    change();
+    const answer = await tool('snow_cat_catalog_items_index', { category: id(1) });
+    expect(answer.catalog_items.map((i: Answer) => i.name)).toEqual(['i11']);
+    expect(answer.note).toMatch(/through sc_cat_item_category are not in this list/);
+  });
+
+  it('a column that a field rule hides is no "nothing is linked"', async () => {
+    instance.tables = { ...instance.tables, alm_asset: [{ sys_id: id(1), asset_tag: 'P1' }], sys_dictionary: points('clm_m2m_contract_asset', { u_a: 'alm_asset', u_c: 'ast_contract' }), clm_m2m_contract_asset: [{ sys_id: id(5), u_a: ref('alm_asset', id(1)) }], ast_contract: [] };
+    expect((await refusal('snow_itam_asset_contracts_index', { asset_sys_id: 'P1' })).message).toContain('u_c');
+  });
+
+  it('a service without a row in svc_ci_assoc: not known, and not "0 CIs"', async () => {
+    instance.tables = { cmdb_ci_service: [{ sys_id: id(1), name: 'Mail' }], sys_dictionary: points('svc_ci_assoc', { service_id: 'cmdb_ci_service_auto', ci_id: 'cmdb_ci' }), svc_ci_assoc: [], cmdb_rel_ci: [] };
+    expect(await tool('snow_core_service_mapping_summary_read', { service_sys_id: id(1) })).toMatchObject({ related_cis_count: null, note: expect.stringContaining('mapped application services only') });
+  });
+});
+
 describe('ARC-09-C347 — an older and a newer table', () => {
   const PAIRS: Array<[string, Args, string, string, string]> = [
     ['snow_hr_hr_document_templates_index', {}, 'templates', 'sn_doc_template', 'sn_hr_core_document_template'],
@@ -116,6 +147,24 @@ describe('ARC-09-C347 — an older and a newer table', () => {
     expect((await refusal(name, args)).code).toBe('INVALID_REQUEST');
   });
 
+  it.each([false, true])('the title stands under another name, or the table has none of them (nothing for a name that cannot be read: %s)', async (strict) => {
+    instance.strict = strict;
+    instance.tables = { par_visualization: [{ sys_id: id(1), name: 'Sales' }], sys_report: [{ sys_id: id(2), title: 'Sales' }] };
+    expect((await tool('snow_rpt_reports_index', { search: 'Sales' })).reports).toHaveLength(2);
+    instance.tables = { par_visualization: [{ sys_id: id(1), label: 'Sales' }], sys_report: [{ sys_id: id(2), title: 'Sales' }], sys_metadata: [{ sys_id: id(3), label: 'x' }] };
+    resetColumnLimits();
+    expect((await tool('snow_rpt_reports_index', { search: 'Sales' })).not_read).toHaveProperty('par_visualization');
+    expect((await refusal('snow_deploy_artifact_query', { name: 'x' })).code).toBe('INVALID_REQUEST');
+  });
+
+  it.each([false, true])('N2, N3 — a column that a tool chose and the table does not have: refused, and nobody else\'s messages (%s)', async (strict) => {
+    instance.strict = strict;
+    instance.tables = { sys_cs_message: [{ sys_id: id(1), message: 'hello', sys_created_on: NOW }], sys_cs_conversation: [{ sys_id: id(2), consumer: 'x', sys_created_on: NOW }], sys_user: [{ sys_id: id(3), user_name: 'abel', email: '' }] };
+    expect((await refusal('snow_va_va_conversation_read', { conversation_id: id(9) })).message).toContain('"conversation"');
+    expect((await refusal('snow_va_va_conversations_index', { user_sys_id: id(3) })).message).toContain('"user"');
+    expect((await refusal('snow_va_va_conversation_read', { conversation_id: 'session-1' })).message).toContain('takes a sys_id');
+  });
+
   it('a refused sign-in ends it', async () => {
     instance.tables = { sys_cb_topic: [], sys_cs_topic: [] };
     instance.refuses = { sys_cb_topic: 401 };
@@ -136,13 +185,13 @@ describe('ARC-09-C347 — the scores of an indicator come from the Scorecards AP
   const asked: URL[] = [];
   const scores = (...values: Array<[string, number | null]>): void => {
     asked.length = 0;
-    instance.answers = { 'GET /api/now/pa/scorecards': ({ url }) => { asked.push(url); return { result: [{ name: 'Open incidents', unit: { display_value: '#', value: 'u' }, direction_label: 'Minimize', value: values[0]?.[1],
+    instance.answers = { 'GET /api/now/pa/scorecards': ({ url }) => { asked.push(url); return { result: [{ name: 'Open incidents', aggregate: { display_value: '7d running SUM', value: 'x' }, unit: { display_value: '#', value: 'u' }, direction_label: 'Minimize', value: values[0]?.[1],
       scores: values.map(([start_at, value]) => ({ start_at, end_at: start_at, value, period: start_at })) }] }; } };
   };
 
   it('the latest, the one before it, and the way between them', async () => {
     scores(['2026-12-03', 5], ['2026-12-04', 7]);
-    expect(await tool('snow_perf_pa_scorecard_read', { indicator_sys_id: id(1) })).toMatchObject({ indicator: { name: 'Open incidents', unit: '#' }, current_value: 7, previous_value: 5, trend: 'up', last_collected: '2026-12-04' });
+    expect(await tool('snow_perf_pa_scorecard_read', { indicator_sys_id: id(1) })).toMatchObject({ indicator: { name: 'Open incidents', unit: '#' }, aggregate: '7d running SUM', current_value: 7, previous_value: 5, trend: 'up', last_collected: '2026-12-04' });
     expect(asked[0]!.searchParams.get('sysparm_uuid')).toBe(id(1));
     scores(['2026-12-04', 7]);
     expect((await tool('snow_perf_pa_scorecard_read', { indicator_sys_id: id(1) })).trend).toBe('unknown: there is one score');
@@ -152,13 +201,13 @@ describe('ARC-09-C347 — the scores of an indicator come from the Scorecards AP
     scores(['2026-12-04', 7], ['2026-12-02', 1], ['2026-12-03', 5]);
     const answer = await tool('snow_perf_pa_time_series_read', { indicator_sys_id: id(1), breakdown_sys_id: id(2), element_sys_id: id(3), start_date: '2026-12-01', end_date: '2026-12-31', limit: 2 });
     expect(answer).toMatchObject({ total: 3, truncated: true, scores: [{ value: 5 }, { value: 7 }] });
-    expect(Object.fromEntries(asked[0]!.searchParams)).toMatchObject({ sysparm_uuid: `${id(1)}:${id(2)}:${id(3)}`, sysparm_from: '2026-12-01', sysparm_to: '2026-12-31' });
+    expect(Object.fromEntries(asked[0]!.searchParams)).toMatchObject({ sysparm_display: 'all', sysparm_uuid: `${id(1)}:${id(2)}:${id(3)}`, sysparm_from: '2026-12-01', sysparm_to: '2026-12-31' });
     expect((await refusal('snow_perf_pa_scorecard_read', { indicator_sys_id: id(1), breakdown_sys_id: id(2) })).message).toContain('pass both');
   });
 
   it('no card is no score of 0', async () => {
     instance.answers = { 'GET /api/now/pa/scorecards': () => ({ result: [] }) };
-    expect((await refusal('snow_perf_pa_scorecard_read', { indicator_sys_id: id(1) })).code).toBe('NOT_FOUND');
+    expect((await refusal('snow_perf_pa_scorecard_read', { indicator_sys_id: id(1) }))).toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining('pa_viewer') });
   });
 });
 
@@ -175,6 +224,11 @@ describe('ARC-09-C347 — one table instead of another', () => {
     const answer = await tool('snow_sec_vulnerabilities_index', { ci_sysid: id(5) });
     expect(answer.records.map((r: Answer) => r.sys_id)).toEqual([id(1)]);
     expect((await tool('snow_sec_vulnerabilities_index')).what).toMatch(/library .*not findings/);
+  });
+
+  it('a UI policy is found by its short description', async () => {
+    instance.tables = { sys_ui_policy: [1, 2].map((n) => ({ sys_id: id(n), short_description: n === 1 ? 'Lock priority' : 'Other', active: 'true' })) };
+    expect((await tool('snow_deploy_artifact_query', { name: 'lock', type: 'ui_policy' })).artifacts.map((a: Answer) => a.sys_id)).toEqual([id(1)]);
   });
 
   it('an artifact is found by sys_name, and an unknown type is refused', async () => {
@@ -207,8 +261,10 @@ describe('ARC-09-C347 — one table instead of another', () => {
   it('flow runs: the answer says how long they are kept, and a status that the table does not have is refused', async () => {
     instance.tables = { sys_flow_context: [{ sys_id: id(1), flow: ref('sys_hub_flow', id(2)), state: 'COMPLETE', sys_created_on: NOW }] };
     expect((await tool('snow_flow_flow_executions_index', { flow_sys_id: id(2) })).kept).toMatch(/two weeks/);
-    for (const [name, args] of [['snow_flow_flow_executions_index', { status: 'error' }], ['snow_flow_flow_error_log_read', {}]] as const) {
-      expect((await refusal(name, { flow_sys_id: id(2), ...args })).message).toContain('ignored the field "status"');
+    for (const strict of [false, true]) for (const [name, args] of [['snow_flow_flow_executions_index', { status: 'error' }], ['snow_flow_flow_error_log_read', {}]] as const) {
+      instance.strict = strict;
+      resetColumnLimits();
+      expect((await refusal(name, { flow_sys_id: id(2), ...args })).message).toContain('"status"');
     }
   });
 });

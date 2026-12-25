@@ -146,6 +146,27 @@ describe('ARC-09-C340 — snow_cmdb_reconcile, merge_duplicates', () => {
     expect(instance.written).toEqual([]);
   });
 
+  it('a retired CI is no survivor: refused, in the dry run too, with those that are in use', async () => {
+    instance.tables = cmdb(rel(10, DOUBLE, id(500)));
+    instance.tables.cmdb_ci![0]!.operational_status = '6';
+    for (const dry of [true, false]) {
+      const { code, message } = await refusal(RECONCILE, merge([KEPT, DOUBLE], dry));
+      expect(code).toBe('INVALID_REQUEST');
+      expect(message).toContain(`${KEPT} is retired`);
+      expect(message).toContain(`Not retired: ${DOUBLE}`);
+    }
+    expect(instance.written).toEqual([]);
+    expect((await tool(RECONCILE, merge([DOUBLE, KEPT], true))).results[1]).toMatchObject({ sys_id: KEPT, was_retired_already: true });
+  });
+
+  it('a rule that keeps the relationship where it was: it was not moved, and the duplicate is not retired', async () => {
+    instance.tables = cmdb(rel(10, DOUBLE, id(500)), rel(11, DOUBLE, id(501)));
+    instance.rule = (table, record) => { if (table === 'cmdb_rel_ci' && record.sys_id === id(11)) record.parent = ref('cmdb_ci', DOUBLE); };
+    const answer = await tool(RECONCILE, merge([KEPT, DOUBLE]));
+    expect(answer.results[1]).toMatchObject({ status: 'not retired', moved: 1, not_moved: [{ sys_id: id(11), code: 'VALUE_NOT_AS_SENT' }] });
+    expect(stateOf(DOUBLE)).toBe('1');
+  });
+
   it('the dry run reads and counts the same, and writes nothing', async () => {
     const links = [rel(10, KEPT, DOUBLE), rel(11, DOUBLE, id(500)), rel(12, id(501), DOUBLE)];
     instance.tables = cmdb(...links);

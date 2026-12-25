@@ -151,11 +151,13 @@ describe('ARC-09-C340 — rows of a class of CIs', () => {
   });
 
   it('the dry run asks the instance what it would do, and commits nothing', async () => {
-    engine(item(0, 'INSERT'), item(1, 'INSERT_AS_PARTIAL', { sysId: 'Unknown' }));
+    // As the page prints a simulated answer: a CI that would be new has no sysId.
+    engine(item(0, 'INSERT', { sysId: undefined }), item(1, 'INSERT_AS_PARTIAL', { sysId: 'Unknown' }));
     const answer = await load(servers({ dry_run: true }));
+    expect(answer.results).toEqual([expect.objectContaining({ row: 1, status: 'would be created' }), expect.objectContaining({ row: 2, error: expect.stringMatching(/^It would NOT come into the CMDB/) })]);
     expect(sent.map((s) => s.path)).toEqual([`${ENGINE}/query`]);
     expect(answer).toMatchObject({ action: 'dry_run', processed: 0, done: 1, failed: 1 });
-    expect(answer.summary).toBe('Nothing was written. This is what the instance would do. Of 2 row(s): 1 created. Failed (1): row 2.');
+    expect(answer.summary).toBe('Nothing was written. This is what the instance would do. Of 2 row(s): 1 would be created. Failed (1): row 2.');
   });
 
   it('a refusal of the whole request is that error, sent once', async () => {

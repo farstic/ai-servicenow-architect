@@ -286,7 +286,7 @@ describe('ARC-09-C338 — a list is filtered by a sys_id as well as by a name', 
     ['snow_agile_stories_index', { sprint: id(91) }, `sprint=${id(91)}`],
     ['snow_itam_assets_index', { location: id(31) }, `location=${id(31)}`],
   ])('%s %j', async (name, args, query) => {
-    instance.tables.alm_asset = [{ sys_id: HERE, location: '' }];
+    Object.assign(instance.tables, { alm_asset: [{ sys_id: HERE, location: '' }], sn_hr_core_case: [{ sys_id: HERE, subject_person: '', hr_service: '', active: 'true' }], rm_scrum_task: [{ sys_id: HERE, assigned_to: '' }] });
     await tool(name, args);
     const sent = instance.calls.map((u) => u.searchParams.get('sysparm_query')).filter((q) => q && !/ISEMPTY/.test(q));
     expect(sent[0]).toBe(query);

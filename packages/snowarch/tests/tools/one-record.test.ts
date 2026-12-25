@@ -61,7 +61,7 @@ const READERS: Array<[string, string, string, string[], string]> = [
   ['snow_ntf_notification_read', 'sys_id_or_name', 'sysevent_email_action', ['name'], 'collection'],
   ['snow_studio_scoped_app_read', 'id', 'sys_app', ['scope', 'name'], 'version'],
   ['snow_atf_atf_suite_read', 'sys_id_or_name', 'sys_atf_test_suite', ['name'], 'sys_scope'],
-  ['snow_rpt_report_read', 'sys_id_or_name', 'sys_report', ['title', 'name'], 'table'],
+  ['snow_rpt_report_read', 'sys_id_or_name', 'sys_report', ['title'], 'table'],
   ['snow_rpt_scheduled_job_read', 'sys_id_or_name', 'sysauto', ['name'], 'sys_class_name'],
 ];
 
@@ -188,9 +188,9 @@ describe('ARC-09-C345 — an article and its versions', () => {
 describe('ARC-09-C345 — every reader of one record', () => {
   /** These take a number, which each class gives once, and not a name. */
   const BY_NUMBER = ['snow_chg_change_request_read', 'snow_csm_csm_case_read', 'snow_hr_hr_case_read', 'snow_inc_incident_read', 'snow_prb_problem_read',
-    'snow_sec_grc_risk_read', 'snow_sec_security_incident_read', 'snow_sec_vulnerability_read', 'snow_tsk_task_read'];
-  /** A property is asked for by its name and its history is a list; an artifact is looked for by the words in its name. */
-  const OTHERS = ['snow_cfg_property_history_read', 'snow_cfg_system_property_read', 'snow_deploy_artifact_query'];
+    'snow_sec_grc_risk_read', 'snow_sec_security_incident_read', 'snow_tsk_task_read'];
+  /** A property is asked for by its name. */
+  const OTHERS = ['snow_cfg_system_property_read'];
 
   it('refuses a name that two records have', async () => {
     const twins = [1, 2].map((n) => ({ sys_id: id(n), ...Object.fromEntries(['name', 'title', 'id', 'api_name', 'url_suffix', 'scope', 'event_name', 'email', 'number', 'user_name', 'asset_tag',

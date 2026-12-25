@@ -360,6 +360,18 @@ describe('ARC-09-C329 - a page that comes short is not the end of the dictionary
     expect(schemaCache.get('test', 'u_plain')).toBeUndefined();
   });
 
+  it('ARC-09-C351 — an account that may not read the dictionary gets the names of a record, and the reason', async () => {
+    const queryRecords = async ({ table }: { table: string }) => { if (table === 'sys_dictionary') throw new ServiceNowError('no', 'INSUFFICIENT_PRIVILEGES'); return { count: 1, total: 1, records: [{ sys_id: 'a', name: 'u_x', super_class: '', u_name: 'x' }] }; };
+    const answer = await discover({ queryRecords } as unknown as ServiceNowClient, 'u_x');
+    expect(answer.columns.map((c: { element: string }) => c.element)).toContain('u_name');
+    expect(answer.note).toContain('The dictionary could not be read');
+  });
+
+  it('ARC-09-C351 — neither the dictionary nor a record: a missing right, and not a missing table', async () => {
+    const queryRecords = async ({ table }: { table: string }) => { if (table === 'sys_dictionary') throw new ServiceNowError('no', 'INSUFFICIENT_PRIVILEGES'); return { count: 0, total: 0, records: [] }; };
+    await expect(discover({ queryRecords } as unknown as ServiceNowClient, 'u_x')).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES', message: expect.stringContaining('The dictionary could not be read') });
+  });
+
   it('ARC-09-C351 — no row, readable or not: the columns are unknown, and that is no empty list', async () => {
     const { client } = instance({ u_plain: { columns: [] } });
     await expect(discover(client, 'u_plain')).rejects.toThrow('The columns of "u_plain" are unknown');

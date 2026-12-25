@@ -68,6 +68,7 @@ describe('ARC-09-C350 — snow_fluent_query', () => {
   it.each<[Args, string]>([
     [{ where: [['active', 'SOUNDS LIKE', 'x']] }, 'there are =, !='], [{ where: [['priority', 'BETWEEN', 1]] }, 'needs two values'],
     [{ where: [['a^b', '=', 1]] }, 'no name of a field'], [{ orWhere: [['active', '=', true]] }, 'there is none'],
+    [{ where: [['state', '!=', [6, 7]]] }, 'use IN or NOT IN'], [{ where: [['state', [1, 2]]] }, 'use IN or NOT IN'], [{ where: [['assigned_to', null]] }, 'use ISEMPTY'],
   ])('%j is refused, and not sent as something else', async (args, why) => {
     const { code, message } = await refusal('snow_fluent_query', { table: 'incident', ...args });
     expect([code, message.includes(why)]).toEqual(['INVALID_REQUEST', true]);
@@ -85,7 +86,7 @@ describe('ARC-09-C350 — snow_fluent_query', () => {
 
 describe('ARC-09-C350 — what an answer is, and what it is not', () => {
   it('a record without a script has not passed, and one with a script names the field that was read', async () => {
-    instance.tables = { sys_script: [{ sys_id: id(1), name: 'a', script: '', active: 'true' }, { sys_id: id(2), name: 'b', script: 'current.update();', active: 'true' }, { sys_id: id(3), name: 'c', script: 'gs.info(1);', active: 'true' }] };
+    instance.tables = { sys_script: [{ sys_id: id(1), name: 'a', description: 'calls eval() on demand', short_description: 'x', script: '', active: 'true' }, { sys_id: id(2), name: 'b', script: 'current.update();', active: 'true' }, { sys_id: id(3), name: 'c', script: 'gs.info(1);', active: 'true' }] };
     const look = (n: number) => tool('snow_deploy_artifact_validate', { table: 'sys_script', sys_id: id(n) });
     expect(await look(1)).toMatchObject({ status: 'nothing to check', fields_read: [] });
     expect(await look(2)).toMatchObject({ status: 'REVIEW', issues_found: 1, fields_read: [{ field: 'script', characters: 17 }] });
@@ -115,6 +116,12 @@ describe('ARC-09-C350 — a search finds every word, in any order', () => {
     expect(await tool('snow_kb_knowledge_query', { query: 'vpn' })).toMatchObject({ articles: [], in_other_states: 1, shown: expect.stringContaining('published articles only') });
   });
 
+  it('the empty list comes also when the others cannot be counted', async () => {
+    instance.tables = { kb_knowledge: [{ sys_id: id(1), short_description: 'x', text: 'x', workflow_state: 'draft' }] };
+    instance.refuses = { '/api/now/stats/kb_knowledge': 403 };
+    expect(await tool('snow_kb_knowledge_query', { query: 'x' })).toMatchObject({ articles: [], in_other_states: null });
+  });
+
   it('in the catalog', async () => {
     instance.tables = { sc_cat_item: [{ sys_id: id(1), name: 'Laptop, developer', short_description: '', active: 'true' }, { sys_id: id(2), name: 'Old phone', short_description: '', active: 'false' }] };
     expect((await tool('snow_cat_catalog_query', { query: 'developer laptop' })).catalog_items).toHaveLength(1);
@@ -130,6 +137,14 @@ describe('ARC-09-C350 — what a description promises beside the record', () => 
     expect((await tool('snow_cat_catalog_item_read', { sys_id_or_name: 'Laptop' })).variables.map((v: Answer) => v.name)).toEqual(['ram', 'who']);
     delete instance.tables.sys_dictionary;
     expect(await tool('snow_cat_catalog_item_read', { sys_id_or_name: 'Laptop' })).toMatchObject({ name: 'Laptop', variables: null, variables_note: expect.stringContaining('were not read') });
+  });
+
+  it('an asset, a task and a CI come with the columns that only their class has', async () => {
+    const both = (parent: string, cls: string) => ({ [parent]: [{ sys_id: id(1), sys_class_name: cls, number: 'N1' }], [cls]: [{ sys_id: id(1), sys_class_name: cls, number: 'N1', own: 'yes' }] });
+    for (const [name, args, parent, cls] of [['snow_itam_asset_read', { sys_id: id(1) }, 'alm_asset', 'alm_hardware'], ['snow_tsk_task_read', { number_or_sysid: 'N1' }, 'task', 'incident'], ['snow_core_cmdb_ci_read', { ci_sys_id: id(1) }, 'cmdb_ci', 'cmdb_ci_server']] as const) {
+      instance.tables = both(parent, cls);
+      expect((await tool(name, args)).own).toBe('yes');
+    }
   });
 
   it('a number that cannot be counted is null, and the record is shown all the same', async () => {

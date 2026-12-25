@@ -296,7 +296,7 @@ describe('snow_fluent_request_batch looks at every operation before the first is
       post(`/api/now/attachment/file?table_name=sys_script&table_sys_id=${ID}`),
       post('/api/now/identifyreconcile/query'),
       post('/api/now/v1/identifyreconcile/queryEnhanced?options=generate_summary:true'),
-      post('/api/now/v1/servicecatalog/items/x/order_now'),
+      post('/api/sn_sc/servicecatalog/items/x/order_now'),
       post('/api/now/ml/solution/x/train'),
     ];
     const r = await call('snow_fluent_request_batch', { operations }, WRITE_ONLY);

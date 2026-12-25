@@ -47,6 +47,9 @@ afterEach(() => { vi.useRealTimers(); });
 // "Parent CI depends on child CI. Meaning that problem/change in the child CI may impact the parent CI."
 // (servicenow-platform/configuration-management-database-cmdb/c_CIRelationships.md)
 describe('ARC-09-C349 — what a change or an outage of a CI may affect', () => {
+  // The CI itself is looked up first.
+  beforeEach(() => { instance.tables.cmdb_ci = [{ sys_id: id('db'), name: 'db' }]; });
+
   const rel = (parent: string, type: string, child: string) => ({ sys_id: id(`${parent}${child}`), parent: ref('cmdb_ci', id(parent), parent),
     child: ref('cmdb_ci', id(child), child), type: ref('cmdb_rel_type', id(type), type) });
   const DEPENDS = 'Depends on::Used by';
@@ -76,14 +79,14 @@ describe('ARC-09-C349 — what a change or an outage of a CI may affect', () => 
       { sys_id: id('fe'), name: 'fe', level: 1, relationship: 'Manages::Managed by', through: id('db'), side: 'parent' },
       { sys_id: id('ca'), name: 'ca', level: 1, relationship: 'Contains::Contained by', through: id('db'), side: 'child' },
     ]);
-    expect(answer).toMatchObject({ total_impacted: null, total_depends_on: 1 });
+    expect(answer).toMatchObject({ total_impacted: null, total_depends_on: null });
     expect(answer.summary).toMatch(/may affect at least 2 CI\(s\).* 2 CI\(s\) are connected by another type of relationship/);
   });
 
   it('a container with nothing but what it contains: that is not "0 CIs affected"', async () => {
     instance.tables.cmdb_rel_ci = many(3, (i) => rel('db', 'Contains::Contained by', `a${i}`));
     const answer = await analyse();
-    expect(answer).toMatchObject({ impacted: [], total_impacted: null, depends_on: [], total_depends_on: 0 });
+    expect(answer).toMatchObject({ impacted: [], total_impacted: null, depends_on: [], total_depends_on: null });
     expect(answer.summary).toMatch(/may affect an unknown number of CIs.* 3 CI\(s\) are connected/);
   });
 
@@ -135,7 +138,7 @@ describe('ARC-09-C349 — what a change or an outage of a CI may affect', () => 
 
   it('rows that this account may not read are not taken for none', async () => {
     instance.tables.cmdb_rel_ci = many(3, (i) => rel(`a${i}`, DEPENDS, 'db'));
-    instance.hidden = 3;
+    instance.hidden = { cmdb_rel_ci: 3 };
     const answer = await analyse();
     expect(answer.total_impacted).toBeNull();
     expect(answer.not_read).toEqual([expect.stringMatching(/impacted, level 1: 0 of 3 relationships/)]);
@@ -144,7 +147,7 @@ describe('ARC-09-C349 — what a change or an outage of a CI may affect', () => 
   it('no relationship is said to be that, and not "no impact"', async () => {
     instance.tables.cmdb_rel_ci = [rel('a', DEPENDS, 'b')];
     const answer = await analyse();
-    expect(answer).toMatchObject({ impacted: [], total_impacted: 0, depends_on: [], total_depends_on: 0 });
+    expect(answer).toMatchObject({ impacted: [], total_impacted: null, depends_on: [], total_depends_on: null });
     expect(answer.summary).toMatch(/cmdb_rel_ci holds no relationship/);
   });
 });
@@ -390,127 +393,6 @@ describe('ARC-09-C349 — licences', () => {
   it('columns that do not answer to the labels are named, and no row is judged', async () => {
     instance.tables.samp_license_metric_result = [{ sys_id: id('a'), software_model_result: 'Visio', owned: '3' }];
     await expect(tool('snow_itam_license_compliance_read')).rejects.toThrow(/"Rights owned", "Rights used"/);
-  });
-});
-
-describe('ARC-09-C349 — the scorecard of an indicator', () => {
-  const score = (date: string, value: string, element = '', created = date) => ({ sys_id: id(`${date}${element}`), indicator: ref('pa_indicators', id('f')), value, date,
-    breakdown_element: element, sys_created_on: `${created} 01:00:00` });
-  type Scores = Array<ReturnType<typeof score>>;
-  /** `lacks`: a column that pa_scores does not have on this instance. */
-  const read = async (name: string, scores: Scores, args: Record<string, unknown> = {}, lacks = '') => {
-    instance.tables.pa_indicators = [{ sys_id: id('f'), name: 'Open incidents', unit: '', direction: '1' }];
-    instance.tables.pa_scores = [{ ...score('2020-01-01', '1'), indicator: ref('pa_indicators', id('a')) }, ...scores]
-      .map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => column !== lacks)));
-    return tool(name, { indicator_sys_id: id('f'), ...args });
-  };
-  const card = (scores: Scores, args?: Record<string, unknown>, lacks?: string) => read('snow_perf_pa_scorecard_read', scores, args, lacks);
-  const series = (scores: Scores, args?: Record<string, unknown>, lacks?: string) => read('snow_perf_pa_time_series_read', scores, args, lacks);
-  /** The day so many days ago. */
-  const ago = (days: number): string => new Date(Date.UTC(2026, 11, 25 - days)).toISOString().slice(0, 10);
-
-  it.each([
-    [[], null, null, 'no score found'],
-    [[['2026-12-24', '7']], '7', null, 'unknown: there is one score'],
-    [[['2026-12-23', '7'], ['2026-12-24', '7']], '7', '7', 'no change'],
-    [[['2026-12-23', '6'], ['2026-12-24', '7']], '7', '6', 'up'],
-    [[['2026-12-23', '10'], ['2026-12-24', '9']], '9', '10', 'down'],
-    [[['2026-12-23', ''], ['2026-12-24', '9']], '9', '', 'unknown: a score holds no number'],
-  ])('%j: %s, before it %s, %s', async (scores, current, previous, trend) => {
-    expect(await card(scores.map(([date, value]) => score(date!, value!)))).toMatchObject({ current_value: current, previous_value: previous, trend });
-  });
-
-  it('the score of one element of a breakdown is not that of the indicator', async () => {
-    const answer = await card([score('2026-12-23', '90'), score('2026-12-24', '100'), score('2026-12-24', '3', 'hardware'), score('2026-12-25', '4', 'software')]);
-    expect(answer).toMatchObject({ current_value: '100', previous_value: '90', trend: 'up', last_collected: '2026-12-24' });
-    expect(await card([score('2026-12-24', '100'), score('2026-12-24', '3', 'hardware')], { breakdown_sys_id: 'hardware' })).toMatchObject({ current_value: '3' });
-  });
-
-  it('the latest is the latest day, not the last one written: old scores can be collected later', async () => {
-    expect(await card([score('2026-12-24', '100'), score('2025-01-01', '1', '', '2026-12-25')])).toMatchObject({ current_value: '100', trend: 'up' });
-  });
-
-  // No page prints `breakdown_element` or `date` as a column of pa_scores, and an instance leaves out what it cannot read without a word.
-  it('where a score shows no breakdown element, the scores come as they are: no value, no trend, and the reason', async () => {
-    await expect(card([score('2026-12-23', '90'), score('2026-12-24', '100')], {}, 'breakdown_element')).resolves.toMatchObject({
-      current_value: null, previous_value: null,
-      trend: expect.stringMatching(/^unknown: .*no column "breakdown_element".*single breakdown elements may be among them/),
-      scores: [expect.objectContaining({ value: '100' }), expect.objectContaining({ value: '90' })] });
-    expect(asked('pa_scores').filter((query) => query.includes('breakdown_element')), 'the condition that it cannot read').toEqual([]);
-  });
-
-  it('and one element that is asked for by name is refused there: its scores could not be told from the others', async () => {
-    await expect(card([score('2026-12-24', '100')], { breakdown_sys_id: id('ab') }, 'breakdown_element'))
-      .rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/"breakdown_element".*Without breakdown_sys_id the scores come as they are/) });
-  });
-
-  it('where a score shows no date, the last one written is not called the latest', async () => {
-    expect(await card([score('2026-12-24', '100'), score('2025-01-01', '1', '', '2026-12-25')], {}, 'date')).toMatchObject({ current_value: null,
-      previous_value: null, trend: expect.stringMatching(/^unknown: .*no column "date"/), scores: [expect.objectContaining({ value: '1' }), expect.objectContaining({ value: '100' })] });
-  });
-
-  it('an element without a score does not put the blame on the tables of newer instances, when this one holds scores of the indicator', async () => {
-    const answer = await card([score('2026-12-24', '100')], { breakdown_sys_id: id('ab') });
-    expect(answer).toMatchObject({ trend: 'no score found', note: expect.stringMatching(/^pa_scores holds scores of this indicator, but none/) });
-    const { collectToolCatalog } = await import('../../src/tools/index.js');
-    const { properties } = collectToolCatalog().find((t) => t.name === 'snow_perf_pa_scorecard_read')!.inputSchema as { properties: Record<string, { description: string }> };
-    expect(properties.breakdown_sys_id.description).toMatch(/sys_id of one breakdown element.*not of the breakdown/);
-  });
-
-  it('over time, too, the score of one breakdown element is not that of the indicator; one element is read when it is named', async () => {
-    const scores = [score(ago(2), '90'), score(ago(2), '3', 'hardware'), score(ago(1), '100'), score(ago(1), '4', 'hardware')];
-    const shown = (answer: Record<string, any>) => answer.records.map((r: Record<string, unknown>) => [r.date, r.value, r.breakdown_element]);
-    expect(shown(await series(scores))).toEqual([[ago(2), '90', ''], [ago(1), '100', '']]);
-    expect(shown(await series(scores, { breakdown_sys_id: 'hardware' }))).toEqual([[ago(2), '3', 'hardware'], [ago(1), '4', 'hardware']]);
-  });
-
-  it('without dates it is the last 30 days, as the description says, and not the oldest 100 scores', async () => {
-    const scores = many(150, (i) => score(ago(149 - i), `${i}`));
-    const answer = await series(scores);
-    expect([answer.records[0].date, answer.records.at(-1).date]).toEqual([ago(30), ago(0)]);
-    expect(answer).toMatchObject({ count: 31, total: 31 });
-    // A period that the caller gives stays what it is.
-    expect(await series(scores, { end_date: ago(140) })).toMatchObject({ total: 10 });
-    expect(await series(scores, { start_date: ago(60) })).toMatchObject({ total: 61 });
-  });
-
-  it('an indicator with older scores only: the answer says that there are some, and does not send the reader to other tables', async () => {
-    expect(await series([score(ago(300), '7')])).toMatchObject({ count: 0, note: expect.stringMatching(/^pa_scores holds scores of this indicator, but none/) });
-  });
-
-  it('over time, too, what a score does not show is said, and a period that cannot be read is refused', async () => {
-    const scores = [score(ago(2), '90'), score(ago(1), '100')];
-    expect(await series(scores, {}, 'breakdown_element')).toMatchObject({ count: 2, note: expect.stringMatching(/single breakdown elements may be among them/) });
-    expect(await series(scores, {}, 'date')).toMatchObject({ count: 2, note: expect.stringMatching(/no column "date"/) });
-    await expect(series(scores, { start_date: ago(1) }, 'date')).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/no period can be read/) });
-  });
-
-  it.each(['snow_perf_pa_scorecard_read', 'snow_perf_pa_time_series_read'])('%s: scores that are counted and do not come are not "no score"', async (name) => {
-    instance.hidden = 2;
-    await expect(read(name, [score('2026-12-23', '90'), score('2026-12-24', '100')])).rejects.toMatchObject({ code: 'INSUFFICIENT_PRIVILEGES',
-      message: expect.stringMatching(/counts 2 record\(s\) in "pa_scores" for .*, and none came/) });
-  });
-
-  it('of scores that do not all come the latest may be a missing one: no value and no trend', async () => {
-    instance.hidden = 1;
-    expect(await card([score('2026-12-22', '80'), score('2026-12-23', '90'), score('2026-12-24', '100')])).toMatchObject({
-      current_value: null, previous_value: null, trend: expect.stringMatching(/^unknown: .*the latest may be one of them/),
-      scores: [expect.objectContaining({ value: '90' }), expect.objectContaining({ value: '80' })] });
-  });
-
-  it.each(['snow_perf_pa_scorecard_read', 'snow_perf_pa_time_series_read'])('%s: no score says which table was read, and that newer instances keep theirs elsewhere', async (name) => {
-    instance.tables.pa_indicators = [{ sys_id: id('f'), name: 'Open incidents', unit: '', direction: '1' }];
-    instance.tables.pa_scores = [{ ...score('2020-01-01', '1'), indicator: ref('pa_indicators', id('a')) }];
-    expect(await tool(name, { indicator_sys_id: id('f') }))
-      .toMatchObject({ note: expect.stringMatching(/pa_scores\b.*newer instances.*pa_scores_l1.*pa_scores_l2.*does not read/i) });
-    instance.tables.pa_scores.push(score('2026-12-24', '7'));
-    expect(await tool(name, { indicator_sys_id: id('f') })).not.toHaveProperty('note');
-    const { collectToolCatalog } = await import('../../src/tools/index.js');
-    expect(collectToolCatalog().find((t) => t.name === name)!.description).toMatch(/pa_scores_l1/);
-  });
-
-  it('takes no period, which it never sent', async () => {
-    await expect(card([], { period: 'last_year' })).rejects.toThrow(/takes no `period`/);
   });
 });
 

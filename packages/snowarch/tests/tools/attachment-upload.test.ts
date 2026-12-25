@@ -103,7 +103,7 @@ describe('ARC-09-C342: the upload is a request like the others', () => {
   it.each([
     [401, 'User Not Authenticated', 'AUTHENTICATION_FAILED'],
     [403, 'ACL Exception Insert Failed due to security constraints', 'INSUFFICIENT_PRIVILEGES'],
-    [404, 'Invalid table incidnet', 'NOT_FOUND'],
+    [404, 'No record of incidnet', 'NOT_FOUND'],
     [400, 'Invalid request', 'INVALID_REQUEST'],
   ])('HTTP %i (%s) is %s, and the words are the instance\'s', async (status, message, code) => {
     const { error } = await upload(HELLO, [refusal(status, message)]);

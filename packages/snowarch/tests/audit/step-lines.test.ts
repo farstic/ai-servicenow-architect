@@ -286,6 +286,18 @@ describe('ARC-09-C342: the items of a batch', () => {
   });
 });
 
+describe('ARC-09-C342: a tool that reads one record and writes another', () => {
+  it('its line has the one that was written, and none when nothing was', async () => {
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    for (const name of ['snow_deploy_artifact_clone', 'snow_cat_catalog_item_order']) {
+      const tool = collectToolCatalog().find((t) => t.name === name)!;
+      auditCall({ runtime: runtime(), tool, args: { sys_id: ID }, ms: 1, answer: { sys_id: NEW } });
+      auditCall({ runtime: runtime(), tool, args: { sys_id: ID }, ms: 1, error: new ServiceNowError('no', 'NOT_FOUND') });
+      expect(lines().slice(-2).map((l) => l.sysId)).toEqual([NEW, null]);
+    }
+  });
+});
+
 describe('ARC-09-C342: the line of the call itself says how far it came', () => {
   const said = (tool: string, answer: unknown) => {
     auditCall({ runtime: runtime(), tool: { name: tool, gate: 'write', mutates: true }, args: {}, ms: 1, answer });

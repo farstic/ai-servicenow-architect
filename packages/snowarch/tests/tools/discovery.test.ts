@@ -70,7 +70,7 @@ describe('the catalogue does not change when a table is discovered', () => {
   it('the removed dispatcher is gone from the module', async () => {
     const mod = await import('../../src/tools/discovery.js') as Record<string, unknown>;
     // ARC-09-C337: `tableChain` is a helper that `states.ts` shares, not a dispatcher.
-    expect(Object.keys(mod).sort()).toEqual(['discoveryToolManifest', 'dispatchDiscoveryAction', 'tableChain']);
+    expect(Object.keys(mod).sort()).toEqual(['discoveryToolManifest', 'dispatchDiscoveryAction', 'tableChain', 'tableColumns']);
   });
 });
 
@@ -161,11 +161,9 @@ describe('dispatchDiscoveryAction', () => {
 
     expect(r.source).toBe('instance');
     expect(r.columns.map((c: { element: string }) => c.element)).toEqual(['sys_id', 'name', 'ip_address']);
-    // The placeholder types are declared as placeholders rather than passed off as dictionary
-    // values — a caller that trusted internal_type here would build the wrong query.
-    expect(r.note).toContain('placeholders');
-    expect(r.columns[0].read_only).toBe(true);   // sys_* is read-only
-    expect(r.columns[1].read_only).toBe(false);
+    // A type that nobody read is null, and not a word that a caller would build a query on.
+    expect(r.note).toContain('What is null is unknown');
+    expect(r.columns[0]).toMatchObject({ internal_type: null, read_only: null });
   });
 
   it('a table that is in neither is NOT_FOUND', async () => {
@@ -174,6 +172,6 @@ describe('dispatchDiscoveryAction', () => {
       .mockResolvedValueOnce({ count: 0, records: [] })
       .mockResolvedValueOnce({ count: 0, records: [] });
     await expect(dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'nope' }))
-      .rejects.toThrow('not found');
+      .rejects.toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining('are unknown') });
   });
 });

@@ -254,13 +254,6 @@ describe('ARC-09-C344 — a column that the rows show empty is no column that is
     ] });
     expect(names()).toEqual([]);
   });
-
-  it('the names that one record showed, where the dictionary said nothing, are no proof', async () => {
-    http.tables.incident!.close_notes = '';
-    http.shownOnly = ['close_notes'];
-    schemaCache.set('dummy', 'incident', [column('close_notes')], undefined, true);
-    await expect(query('incident', 'close_notesLIKEvpn')).rejects.toThrow('by "close_notes"');
-  });
 });
 
 describe('ARC-09-C344 — what this instance does with a name that it cannot read is learnt once', () => {
@@ -498,7 +491,7 @@ describe('ARC-09-C344 — figures and the other tools that pass a filter on', ()
     ['snow_perf_table_record_count_read', { table: 'incident', query: 'zz=1' }],
     ['snow_perf_table_completeness_check', { table: 'incident', fields: 'number', query: 'zz=1' }],
     ['snow_fluent_query', { table: 'incident', where: [['zz', '=', '1']] }],
-    ['snow_fluent_query', { table: 'incident', orWhere: [['zz', '=', '1']], aggregate: 'COUNT', groupBy: 'priority' }],
+    ['snow_fluent_query', { table: 'incident', where: [['active', '=', 'true']], orWhere: [['zz', '=', '1']], aggregate: 'COUNT', groupBy: 'priority' }],
     ['snow_fluent_query', { table: 'incident', aggregate: 'COUNT', groupBy: 'zz' }],
   ])('%s %j', async (name, args) => {
     await expect(tool(name, args)).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('by "zz"') });

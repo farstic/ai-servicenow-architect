@@ -33,6 +33,8 @@ export interface SmallInstance {
   noTotal?: boolean;
   /** Columns that this account may not read: they are filtered by and do not come. */
   unreadable?: string[];
+  /** Whether capitals count in a condition. Two pages contradict each other, so a case that depends on it runs both ways; an instance decides (C343). */
+  capitals?: boolean;
   /** The sys_id of the account that has signed in, for `javascript:gs.getUserID()` in a query. */
   me?: string;
   /** What was sent to be stored, in order. A create adds a record to its table and a change goes into the one it names, both as they were sent. */
@@ -45,27 +47,31 @@ const shown = (v: string | Reference | undefined): string => (typeof v === 'obje
 
 const CONDITION = /^([a-z][a-z0-9_.]*?)(ISNOTEMPTY|ISEMPTY|NOT IN|IN|LIKE|CONTAINS|STARTSWITH|!=|>=|<=|=|<|>)(.*)$/s;
 
-function holds(row: Record<string, string | Reference>, column: string, operator: string, value: string): boolean {
+function holds(row: Record<string, string | Reference>, column: string, operator: string, value: string, capitals = false): boolean {
   const has = raw(row[column]);
   // A comparison reads the date that a script gives; a reference is searched by its text (r_OpAvailableFiltersQueries.md).
   const days = /^javascript:gs\.daysAgo\((\d+)\)$/.exec(value)?.[1];
   const than = days ? new Date(Date.now() - Number(days) * 86_400_000).toISOString().slice(0, 19).replace('T', ' ') : value;
-  const text = shown(row[column]).toLowerCase();
+  const as = (v: string): string => (capitals ? v : v.toLowerCase());
+  const text = as(shown(row[column]));
   switch (operator) {
     case 'ISEMPTY': return has === '';
     case 'ISNOTEMPTY': return has !== '';
-    case 'IN': return value.split(',').includes(has);
-    case 'NOT IN': return !value.split(',').includes(has);
-    case 'LIKE': case 'CONTAINS': return text.includes(value.toLowerCase());
-    case 'STARTSWITH': return text.startsWith(value.toLowerCase());
-    case '!=': return has !== value;
+    case 'IN': return as(value).split(',').includes(as(has));
+    case 'NOT IN': return !as(value).split(',').includes(as(has));
+    case 'LIKE': case 'CONTAINS': return text.includes(as(value));
+    case 'STARTSWITH': return text.startsWith(as(value));
+    case '!=': return as(has) !== as(value);
     case '>=': return has >= than;
     case '<=': return has <= than;
     case '<': return has < than;
     case '>': return has > than;
-    default: return has === value;
+    default: return as(has) === as(value);
   }
 }
+
+/** Stands for a caret in a value while a query is taken apart: no query holds a NUL. */
+const CARET = String.fromCharCode(0);
 
 /** The records of a table that a query matches, in its order. */
 function matching(instance: SmallInstance, table: string, query: string): Array<Record<string, string | Reference>> {
@@ -73,10 +79,13 @@ function matching(instance: SmallInstance, table: string, query: string): Array<
   const columns = new Set(rows.flatMap((row) => Object.keys(row)));
   const sort: Array<[string, number]> = [];
   let unread = false;
-  const parts = query.split('^NQ').map((part) => {
+  // `^^` is a caret in a value (GlideStringUtilScopedAPI.md:145-166) and separates nothing; an empty condition is one that cannot be read.
+  const parts = query.replaceAll('^^', CARET).split('^NQ').map((part) => {
     // a^ORb^c is (a or b) and c.
     const all: Array<Array<[string, string, string]>> = [];
-    for (const term of part.split('^').filter(Boolean)) {
+    for (const escaped of query === '' ? [] : part.split('^')) {
+      const term = escaped.replaceAll(CARET, '^');
+      if (term === 'EQ') continue;
       const by = /^ORDERBY(DESC)?(.+)$/.exec(term);
       if (by) { if (columns.has(by[2]!)) sort.push([by[2]!, by[1] ? -1 : 1]); continue; }
       const or = term.startsWith('OR');
@@ -89,7 +98,7 @@ function matching(instance: SmallInstance, table: string, query: string): Array<
     return all;
   });
   if (unread && instance.strict) return [];
-  const found = rows.filter((row) => parts.some((all) => all.every((either) => either.some(([c, o, v]) => holds(row, c, o, v)))));
+  const found = rows.filter((row) => parts.some((all) => all.every((either) => either.some(([c, o, v]) => holds(row, c, o, v, instance.capitals)))));
   return sort.length === 0 ? found : [...found].sort((a, b) => {
     for (const [column, way] of sort) {
       const [x, y] = [shown(a[column]), shown(b[column])];
@@ -156,7 +165,8 @@ export function smallInstance(instance: SmallInstance): Record<string, unknown> 
       } else {
         const from = Number(given('offset') || 0);
         const hidden = typeof instance.hidden === 'object' ? instance.hidden[table] ?? 0 : instance.hidden ?? 0;
-        result = found.slice(hidden).slice(from, from + Number(given('limit') || 10_000)).map(show);
+        // The limit comes before the access rules (`markdown/api-reference/rest-apis/c_TableAPI.md:276`): a page with hidden rows is short.
+        result = found.map((row, n) => [row, n] as const).slice(from, from + Number(given('limit') || 10_000)).filter(([, n]) => n >= hidden).map(([row]) => show(row));
       }
       const missing = result === undefined;
       const code = status || (missing ? 404 : 200);

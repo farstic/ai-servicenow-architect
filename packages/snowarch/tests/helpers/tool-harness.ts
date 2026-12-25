@@ -17,6 +17,7 @@ import { runWithInstance, type InstanceRuntime } from '../../src/servicenow/cont
 import { snFetch } from '../../src/servicenow/http.js';
 import { resetColumnLimits, setDataPolicyCheckForTests } from '../../src/servicenow/stored-values.js';
 import { routeToolInvocation } from '../../src/tools/index.js';
+import { POINTS_TO } from './points-to.js';
 import { schemaCache } from '../../src/tools/schema-cache.js';
 import type { ToolDefinition } from '../../src/tools/types.js';
 import { ServiceNowError } from '../../src/utils/errors.js';
@@ -108,6 +109,7 @@ function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
     const found = finds(method === 'GET' ? ++reads : 0);
     if (!kind) {
       if (found === 0) throw new ServiceNowError('refused', 'NOT_FOUND', { status: 404 });
+      if (url.pathname.endsWith('/pa/scorecards')) return { result: [{ name: `${w.mark}_name`, scores: [{ start_at: '2026-01-01', value: w.n }] }] };
       const links = { progress: { id: id(w) }, results: { id: id(w) } };
       return { result: { status: '2', status_label: 'Successful', links } };
     }
@@ -145,10 +147,9 @@ function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
       const labels = [...new Set([...LABELS, ...textsIn(call.args)])];
       return { result: labels.map((label) => record({ sys_id: id(w), ...own(0), label, value: `${w.mark}_${String(own(0).element)}` })) };
     }
-    // The columns of the link table of the property categories stand in the dictionary alone.
-    if (table === 'sys_dictionary' && query?.startsWith('name=sys_properties_category_m2m') && found > 0) {
-      return { result: ['sys_properties', 'sys_properties_category'].map((to) => record({ sys_id: id(w), element: `${w.mark}_of_${to}`, reference: to })) };
-    }
+    // Which column of a link table points where stands in the dictionary alone.
+    const linked = table === 'sys_dictionary' && found > 0 ? POINTS_TO[/^name=(\w+)\^internal_type=reference$/.exec(query ?? '')?.[1] ?? ''] : undefined;
+    if (linked) return { result: linked.map((to) => record({ sys_id: id(w), element: `${w.mark}_of_${to}`, reference: to })) };
     const byId = Math.max(0, ...equal.filter((t) => t.column === 'sys_id').map((t) => t.values.length));
     const rows = [filled(w), { ...filled({ ...w, mark: `${w.mark}2`, n: w.n + 1 }), sys_id: id(w, '2') }];
     const cut = rows.slice(0, Math.min(found === 0 ? 0 : Math.max(found, byId), Number(p.get('sysparm_limit') ?? 2)));

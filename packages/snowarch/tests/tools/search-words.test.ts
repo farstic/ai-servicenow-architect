@@ -55,7 +55,11 @@ describe('ARC-09-C354 — the words of a caller in a condition', () => {
     const { collectToolCatalog } = await import('../../src/tools/index.js');
     const wrong = new Set<string>();
     const held = new Set<string>();
-    for (const t of collectToolCatalog().filter((d) => !d.mutates && !d.unsupported && !d.name.startsWith('snow_fluent_'))) {
+    // These start a program of this machine. snow_fluent_query takes its values in lists: it has cases of its own (as-described.test.ts).
+    const STARTS = ['snow_fluent_explain', 'snow_fluent_init', 'snow_fluent_build', 'snow_fluent_validate'];
+    // Empty tables, and tables with one record: some tools ask for more only when they have found something.
+    for (const rows of [[], [{ sys_id: ID, name: 'x', number: 'x', active: 'true', date: '2026-01-01', state: '1' }]]) for (const t of collectToolCatalog().filter((d) => !d.mutates && !d.unsupported && !STARTS.includes(d.name))) {
+      instance.tables = new Proxy({}, { has: () => true, get: () => rows });
       const { properties = {}, required = [] } = t.inputSchema as Schema;
       for (const [name, s] of Object.entries(properties)) {
         if ((s.type ?? 'string') !== 'string' || s.enum || isQuery(name, s)) continue;

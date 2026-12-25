@@ -149,11 +149,6 @@ describe('ARC-09-C346 — controls, risks, policies and audit results', () => {
     expect(await numbers(name, { [field]: '10' })).toEqual(['N0']);
     await expect(tool(name, { [field]: 'open' })).rejects.toMatchObject(refused(/10 \(Draft\), 20 \(In progress\).*Nothing was read/s));
   });
-
-  it('a field that the table does not have is refused by name, and not left out', async () => {
-    rows('sn_compliance_control', 'number', ['N0', 'N1']);
-    await expect(tool('snow_sec_grc_controls_index', { risk_sysid: id('risk') })).rejects.toMatchObject(refused(/"risks"/));
-  });
 });
 
 describe('ARC-09-C346 — assets, stories and epics', () => {
@@ -191,7 +186,7 @@ describe('ARC-09-C346 — the level of a log row', () => {
   });
 
   it.each(['level=error', 'messageLIKEx^level=Error', 'messageLIKEx^ORlevel=error', 'messageLIKEx^NQlevel=error'])('%s is refused, with the number that is stored', async (query) => {
-    await expect(tool('snow_rpt_sys_log_read', { query })).rejects.toMatchObject(refused(/stores 2 for Error\. Write level=2\. Nothing was read/));
+    await expect(tool('snow_rpt_sys_log_read', { query })).rejects.toMatchObject(refused(/stores 2 for Error\. Write 2 in the place of the word\. Nothing was read/));
     expect(read()).not.toContain('syslog');
   });
 

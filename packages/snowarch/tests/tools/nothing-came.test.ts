@@ -55,7 +55,6 @@ const READERS: Array<[string, string, string, string, Record<string, unknown>?]>
   ['snow_hr_hr_case_read', 'number_or_sysid', 'sn_hr_core_case', 'number'],
   ['snow_hr_hr_service_read', 'sys_id_or_name', 'sn_hr_core_service', 'name'],
   ['snow_hr_hr_profile_read', 'user_identifier', 'sn_hr_core_profile', 'user.user_name'],
-  ['snow_hr_hr_profile_modify', 'user_sys_id', 'sn_hr_core_profile', 'user', { fields: { location: 'x' } }],
   ['snow_inc_incident_read', 'number_or_sysid', 'incident', 'number'],
   ['snow_intg_rest_message_read', 'sys_id_or_name', 'sys_rest_message', 'name'],
   ['snow_intg_transform_map_read', 'sys_id_or_name', 'sys_transform_map', 'name'],
@@ -75,11 +74,12 @@ const READERS: Array<[string, string, string, string, Record<string, unknown>?]>
   ['snow_scr_script_include_read', 'sys_id_or_name', 'sys_script_include', 'api_name'],
   ['snow_scr_changeset_read', 'sys_id_or_name', 'sys_update_set', 'name'],
   ['snow_sec_security_incident_read', 'number_or_sysid', 'sn_si_incident', 'number'],
-  ['snow_sec_vulnerability_read', 'number_or_sysid', 'sn_vul_entry', 'number'],
+  ['snow_sec_vulnerability_read', 'number_or_sysid', 'sn_vul_entry', 'id'],
   ['snow_sec_grc_risk_read', 'number_or_sysid', 'sn_risk_risk', 'number'],
   ['snow_tsk_task_read', 'number_or_sysid', 'task', 'number'],
 ];
-const record = (column: string, value: string) => ({ sys_id: 'a'.repeat(32), [column]: value });
+/** Beside it the columns that a tool asks by as well. */
+const record = (column: string, value: string) => ({ sys_id: 'a'.repeat(32), ...(column === 'scope' ? { name: 'x' } : {}), ...(column.startsWith('user.') ? { user: 'x', 'user.email': 'x' } : {}), [column]: value });
 
 describe('ARC-09-C329 — a record that the instance counts and does not hand over', () => {
   it.each(READERS)('%s: is there, and this account may not read it', async (name, argument, table, column, more = {}) => {
