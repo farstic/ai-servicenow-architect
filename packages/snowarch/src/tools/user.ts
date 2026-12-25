@@ -133,6 +133,7 @@ export function userToolManifest(): ToolDefinition[] {
       gate: 'write',
       mutates: true,
       table: 'sys_user_grmember',
+      recordArgument: 'member_sys_id',
     },
   ];
 }

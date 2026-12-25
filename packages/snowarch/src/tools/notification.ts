@@ -166,6 +166,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       gate: 'write',
       mutates: true,
       table: 'sys_attachment',
+      recordArgument: 'attachment_sys_id',
     },
     {
       name: 'snow_ntf_attachment_upload',

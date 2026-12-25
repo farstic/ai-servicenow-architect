@@ -20,7 +20,7 @@ import { appendAudit } from './writer.js';
 export interface EndedCall {
   /** The instance that the call ran on; `null` when none was loaded. */
   runtime: InstanceRuntime | null;
-  tool: Pick<ToolDefinition, 'name' | 'gate' | 'mutates' | 'sessionMutates' | 'table'>;
+  tool: Pick<ToolDefinition, 'name' | 'gate' | 'mutates' | 'sessionMutates' | 'table' | 'recordArgument'>;
   args: Record<string, unknown>;
   ms: number;
   /** What it ended with: its answer or its error. */
@@ -35,6 +35,7 @@ export interface EndedCall {
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+const SYS_ID = /^[0-9a-f]{32}$/i;
 
 export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [], calledBy, note }: EndedCall): void {
   const ts = new Date().toISOString();
@@ -62,6 +63,8 @@ export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [
   if (!tool.mutates && !session) return;
 
   const ended = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
+  // The attachment or the membership that was removed is named by no other field, and it is taken only when it is a sys_id.
+  const other = tool.recordArgument === undefined ? undefined : args[tool.recordArgument];
   // A tool that wrote and then failed: the failure is the headline, the cut it left is the rest (ARC-09-C101).
   const found = summariseWarnings([...(error === undefined ? warningsOfResult(answer) : carriedWarnings(error)), ...warnings]);
   appendAudit({
@@ -76,7 +79,7 @@ export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [
     // the rule. Never a guess: a table name invented for an audit record is worse than a null.
     table: session ? null : (tool.table ?? str(args.table)),
     // For a create, the sys_id that the instance gave: the one field of an answer that is read here.
-    sysId: session ? null : (str(args.sys_id) ?? str(ended.sys_id)),
+    sysId: session ? null : (str(args.sys_id) ?? (SYS_ID.test(String(other)) ? String(other) : str(ended.sys_id))),
     // A query is a filter, not a payload. It can carry personal data and is recorded knowingly, see the writer's header
     // and the README.
     query: session ? null : (str(args.query) ?? str(args.sysparm_query)),
@@ -95,7 +98,6 @@ export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [
 }
 
 const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
-const SYS_ID = /^[0-9a-f]{32}$/i;
 
 /**
  * The lines of a batch that was sent: one for each item that writes, with the result of the item, in the order in which they

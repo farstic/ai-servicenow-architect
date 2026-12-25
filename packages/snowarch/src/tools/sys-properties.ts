@@ -266,7 +266,7 @@ export async function dispatchSysPropertiesAction(
       if (existing.count === 0) return { deleted: false, name: args.name, message: 'Property not found' };
       const sysId = String(existing.records[0].sys_id);
       await client.deleteRecord('sys_properties', sysId);
-      return { deleted: true, name: args.name, previous_value: existing.records[0].value };
+      return { deleted: true, name: args.name, sys_id: sysId, previous_value: existing.records[0].value };
     }
 
     case 'snow_cfg_system_properties_query': {
