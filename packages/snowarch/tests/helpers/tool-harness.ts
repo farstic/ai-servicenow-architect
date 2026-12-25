@@ -46,18 +46,20 @@ const INSTANCE = 'https://dev1.service-now.com';
 const id = (w: World, last = ''): string => w.hex.repeat(32 - last.length) + last;
 
 /** Columns that a tool looks at before it goes on. */
-const LOOKED_AT: Record<string, (w: World) => string> = {
+const LOOKED_AT: Record<string, (w: World, tool: string) => string> = {
   'sys_user_preference.value': (w) => id(w), 'sys_db_object.super_class': (w) => id(w),
   'sys_update_set.state': () => 'in progress', 'sys_data_policy2.conditions': () => '',
+  // An approval that waits is answered, a draft is published and a published article is retired.
+  'sysapproval_approver.state': () => 'requested', 'kb_knowledge.workflow_state': (_w, tool) => (tool.endsWith('_retire') ? 'published' : 'draft'),
   // Only a new change is submitted for approval.
   'change_request.state': () => '-5', 'change_request.type': () => 'normal',
 };
 
 /** One value for a column of a made-up record. */
-function made(table: string, column: string, w: World): string {
+function made(table: string, column: string, w: World, tool = ''): string {
   const name = column.split('.').at(-1)!;
   const known = LOOKED_AT[`${table}.${name}`];
-  if (known) return known(w);
+  if (known) return known(w, tool);
   // A record that is found through the table it extends is one of that table here.
   if (name === 'sys_class_name') return table;
   if (/(^|_)(sys_id|id)$/.test(name)) return id(w);
@@ -112,8 +114,8 @@ function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
     if (kind === 'stats') {
       // No record is empty and filled at once: the client asks that to see whether a column exists.
       const nothing = found === 0 || /ISEMPTY\^[^^]+ISNOTEMPTY$/.test(query?.replace(/\^OR.*/, '') ?? '');
-      // A merge refuses when fewer relationships come than are counted.
-      const stats = { count: nothing ? '0' : String(table === 'cmdb_rel_ci' ? found : w.n) };
+      // A merge refuses when fewer relationships come than are counted, and one approval is one.
+      const stats = { count: nothing ? '0' : String(['cmdb_rel_ci', 'sysapproval_approver'].includes(table) ? found : w.n) };
       const by = p.get('sysparm_group_by');
       return { result: by ? [{ stats, groupby_fields: [{ field: by, value: `${w.mark}_group` }] }] : { stats } };
     }
@@ -124,11 +126,11 @@ function clientOf(w: World, call: Call, finds: Finds): ServiceNowClient {
         // `then` is what `await` asks of any object.
         if (typeof name !== 'string' || name in target || name === 'then') return Reflect.get(target, name);
         asked.push(name);
-        return made(table, name, w);
+        return made(table, name, w, call.tool);
       },
     }));
     if (method !== 'GET') return { result: record({ ...body, sys_id: sysId ?? id(w) }) };
-    const filled = (of: World): Row => Object.fromEntries(asked.map((f) => [f, made(table, f, of)]));
+    const filled = (of: World): Row => Object.fromEntries(asked.map((f) => [f, made(table, f, of, call.tool)]));
     // The record that a copy is made of shows its title.
     const titled = table === CALLERS_TABLE ? { name: `${w.mark}_name` } : {};
     if (sysId) {

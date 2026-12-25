@@ -11,8 +11,6 @@ const mockClient = {
   createRecord: vi.fn(),
   updateRecord: vi.fn(),
   deleteRecord: vi.fn(),
-  getUser: vi.fn(),
-  getGroup: vi.fn(),
   searchCmdbCi: vi.fn(),
   getCmdbCi: vi.fn(),
   listRelationships: vi.fn(),

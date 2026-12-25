@@ -379,12 +379,11 @@ describe('ARC-09-C337: a task is completed by the states of its own class', () =
   });
 
   it('my tasks holds every active one, an incident On Hold too', async () => {
-    vi.stubEnv('SERVICENOW_USERNAME', 'the.account');
-    const mine = { active: 'true', 'assigned_to.user_name': 'the.account' };
+    const mine = { active: 'true', assigned_to: 'javascript:gs.getUserID()' };
     const { answer, calls } = await call('snow_tsk_my_tasks_index', {}, { lists: { task: [{ ...mine, number: 'INC1', state: '3' }, { ...mine, number: 'TASK1', state: '1' },
       { ...mine, number: 'TASK2', state: '3', active: 'false' }] } });
     expect(answer.tasks.map((t: Row) => t.number)).toEqual(['INC1', 'TASK1']);
-    expect(calls.map((c) => c.arg)).toEqual(['active=true^assigned_to.user_name=the.account']);
+    expect(calls.map((c) => c.arg)).toEqual(['active=true^assigned_to=javascript:gs.getUserID()']);
   });
 });
 

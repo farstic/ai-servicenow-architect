@@ -201,7 +201,7 @@ describe('ARC-09-C329 — every list answers so', () => {
           const [limit, offset] = ['limit', 'offset'].map((k) => Number(searchParams.get(`sysparm_${k}`)));
           // By its query too: one answer can hold two pages of the same table (ARC-09-C348).
           const said = pages.find((p) => p.read_from.table === table
-            && p.read_from.query?.replace('<user>', 'the.account') === (searchParams.get('sysparm_query') ?? undefined));
+            && (p.read_from.query ?? '') === (searchParams.get('sysparm_query') ?? ''));
           const right = said?.count === Math.min(3, limit) && said.total === 5000 && said.truncated === true && said.next_offset === offset + limit;
           if (!right) silent.add(`${t.name}: ${table}`);
         }
@@ -230,11 +230,11 @@ describe('ARC-09-C329 — every list answers so', () => {
   });
 
   it.each([
-    ['snow_cat_my_approvals_read', 'state=requested^approver.user_name=<user>'],
-    ['snow_tsk_my_tasks_index', 'active=true^assigned_to.user_name=<user>^ORDERBYDESCsys_updated_on'],
-  ])('%s: the name of the account goes to the instance, and into no answer', async (name, query) => {
+    ['snow_cat_my_approvals_read', 'state=requested^approver=javascript:gs.getUserID()'],
+    ['snow_tsk_my_tasks_index', 'active=true^assigned_to=javascript:gs.getUserID()^ORDERBYDESCsys_updated_on'],
+  ])('%s: the instance puts the account in, and no name is sent or told', async (name, query) => {
     const answer = await tool(name);
-    expect(sent().sysparm_query).toBe(query.replace('<user>', 'the.account'));
+    expect(sent().sysparm_query).toBe(query);
     expect(answer.read_from.query).toBe(query);
     expect(JSON.stringify(answer)).not.toContain('the.account');
   });
@@ -279,8 +279,10 @@ describe('ARC-09-C329 — the ten methods that asked with an address of their ow
     ['snow_core_user_read', { user_identifier: 'a+b@example.com' }, 'sys_user', 'user_name=a+b@example.com^ORemail=a+b@example.com'],
     ['snow_core_group_read', { group_identifier: 'R&D' }, 'sys_user_group', 'name=R&D'],
   ])('%s: a sign of an address in the name reaches the instance as it was written', async (name, args, table, query) => {
-    expect(await tool(name, args)).toMatchObject({ name: 'n0' });
-    expect(asked()).toEqual([`${table}?${query}`]);
+    // The rows here are called otherwise, so none is opened (ARC-09-C339): this is about what was asked.
+    http.rows = 1; http.total = '1';
+    await tool(name, args).catch(() => undefined);
+    expect(asked()[0]).toBe(`${table}?${query}`);
     http.rows = 0; http.total = '0';
     await expect(tool(name, args)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });

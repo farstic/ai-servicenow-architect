@@ -63,7 +63,7 @@ describe('HRSD tools', () => {
       mockClient.queryRecords.mockResolvedValue({ count: 0, records: [] });
       await expect(
         dispatchHrsdAction(mockClient, 'snow_hr_hr_case_read', { number_or_sysid: 'HRCS9999' })
-      ).rejects.toThrow('HR case not found');
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 

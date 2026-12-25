@@ -52,7 +52,7 @@ describe('dispatchIncidentAction – get_incident', () => {
 
   it('throws NOT_FOUND when incident does not exist', async () => {
     (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 0, records: [] });
-    await expect(dispatchIncidentAction(mockClient, 'snow_inc_incident_read', { number_or_sysid: 'INC9999' })).rejects.toThrow('Incident not found');
+    await expect(dispatchIncidentAction(mockClient, 'snow_inc_incident_read', { number_or_sysid: 'INC9999' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
 

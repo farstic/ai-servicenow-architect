@@ -138,8 +138,8 @@ describe('ARC-09-C338 — a name becomes the one record that has it', () => {
     const promised = collectToolCatalog().filter((t) => t.mutates && !t.unsupported).flatMap((t) => Object.entries((t.inputSchema as Schema).properties ?? {})
       .filter(([, s]) => s.type === 'string' && /\b(?:name|address|number)\b[^.]*\bor sys_?id|sys_?id\b[^.]*\bor\b[^.]*\b(?:name|address|number)\b/i.test(s.description ?? ''))
       .map(([argument]) => `${t.name} ${argument}`));
-    // The pipeline of a change stands in its description as it was given, and the CAB tool reads the change by its number itself (ARC-09-C339).
-    const elsewhere = ['snow_devops_devops_change_add pipeline', 'snow_chg_cab_meeting_schedule change_id'];
+    // The pipeline of a change stands in its description as it was given; a change and an article are read by their number itself (ARC-09-C339).
+    const elsewhere = ['snow_devops_devops_change_add pipeline', 'snow_chg_cab_meeting_schedule change_id', 'snow_kb_knowledge_article_publish sys_id'];
     expect(promised.filter((p) => !elsewhere.includes(p) && !NAMES.some(([name, , argument]) => p === `${name} ${argument}`))).toEqual([]);
     expect(promised.length).toBeGreaterThanOrEqual(35);
   });

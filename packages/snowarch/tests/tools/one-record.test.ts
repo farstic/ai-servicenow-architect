@@ -189,8 +189,8 @@ describe('ARC-09-C345 — every reader of one record', () => {
   /** These take a number, which each class gives once, and not a name. */
   const BY_NUMBER = ['snow_chg_change_request_read', 'snow_csm_csm_case_read', 'snow_hr_hr_case_read', 'snow_inc_incident_read', 'snow_prb_problem_read',
     'snow_sec_grc_risk_read', 'snow_sec_security_incident_read', 'snow_sec_vulnerability_read', 'snow_tsk_task_read'];
-  /** A user and a group are settled by ARC-09-C339. A property is asked for by its name and its history is a list; an artifact is looked for by the words in its name. */
-  const OTHERS = ['snow_cfg_property_history_read', 'snow_cfg_system_property_read', 'snow_core_group_read', 'snow_core_user_read', 'snow_deploy_artifact_query'];
+  /** A property is asked for by its name and its history is a list; an artifact is looked for by the words in its name. */
+  const OTHERS = ['snow_cfg_property_history_read', 'snow_cfg_system_property_read', 'snow_deploy_artifact_query'];
 
   it('refuses a name that two records have', async () => {
     const twins = [1, 2].map((n) => ({ sys_id: id(n), ...Object.fromEntries(['name', 'title', 'id', 'api_name', 'url_suffix', 'scope', 'event_name', 'email', 'number', 'user_name', 'asset_tag',
