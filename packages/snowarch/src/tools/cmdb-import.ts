@@ -60,18 +60,20 @@ const saidOf = (list: unknown): string[] => (Array.isArray(list) ? list : [])
   .map((one: { error?: unknown; message?: unknown } | null) => [textOf(one?.error), textOf(one?.message)].filter(Boolean).join(': ')).filter(Boolean);
 
 /** Why a row is not known to be a CI now, or nothing. */
-function notThere(item: Item | undefined): ServiceNowError | undefined {
+function notThere(item: Item | undefined, dryRun: boolean): ServiceNowError | undefined {
+  if (!item && dryRun) return new ServiceNowError('The answer does not speak of this row.', 'REQUEST_FAILED');
   if (!item) return markMayBeDone(new ServiceNowError('The answer does not speak of this row.', 'REQUEST_FAILED'));
   const operation = textOf(item.operation);
   const errors = saidOf(item.errors);
-  const done = operation in DONE && SYS_ID.test(textOf(item.sysId));
+  // A simulation makes no CI, so a new one has no sys_id there (`markdown/api-reference/server-api-reference/IdentificationEngineScopedAPI.md:6374`).
+  const done = operation in DONE && (SYS_ID.test(textOf(item.sysId)) || (dryRun && operation === 'INSERT'));
   if (done && errors.length === 0) return undefined;
   // Beside the operations of CIs the page has INSERT_AS_INCOMPLETE and INSERT_AS_PARTIAL: the row stands in a table of its own then, and no CI is there.
-  const aside = /_AS_(INCOMPLETE|PARTIAL)$/.test(operation) ? 'It is NOT in the CMDB: the instance has put the row aside. ' : '';
+  const aside = /_AS_(INCOMPLETE|PARTIAL)$/.test(operation) ? dryRun ? 'It would NOT come into the CMDB: the instance would put the row aside. ' : 'It is NOT in the CMDB: the instance has put the row aside. ' : '';
   const why = [...errors, ...saidOf(item.warnings)].join(' ') || `The engine answers ${operation || 'without an operation'}, and names no CI.`;
   const error = new ServiceNowError(`${aside}${why}`, 'INSTANCE_REFUSED');
   // An operation that was done with an error beside it: nobody here knows how much of it was.
-  return done ? markMayBeDone(error) : error;
+  return done && !dryRun ? markMayBeDone(error) : error;
 }
 
 /** The classes that these CIs have now, or why that is not known. The rows are written by then, so a refusal here must not hide what became of them. */
@@ -97,10 +99,11 @@ async function throughTheEngine(client: ServiceNowClient, table: string, rows: R
     const item = items.find(({ inputIndices }) => Array.isArray(inputIndices) && inputIndices.map(Number).includes(index));
     const [operation, sysId, cls] = [textOf(item?.operation), textOf(item?.sysId), textOf(item?.className)];
     const row = { row: index + 1, ...(SYS_ID.test(sysId) ? { sys_id: sysId } : {}), ...(cls ? { class: cls } : {}), ...(operation ? { operation } : {}) };
-    const error = notThere(item);
+    const error = notThere(item, dryRun);
     if (error) return { ...row, status: writes.fail(`row ${index + 1}`, error), code: error.code, error: error.message };
-    counts[DONE[operation]!] = (counts[DONE[operation]!] ?? 0) + 1;
-    return { ...row, status: DONE[operation] };
+    const status = `${dryRun ? 'would be ' : ''}${DONE[operation]}`;
+    counts[status] = (counts[status] ?? 0) + 1;
+    return { ...row, status };
   });
   const there = results.filter(({ status, operation }) => status !== 'failed' && status !== 'not known' && operation !== 'INSERT');
   const { classes, unread } = await classesOf(client, [...new Set(there.map(({ sys_id: id }) => String(id)))]);
@@ -111,7 +114,7 @@ async function throughTheEngine(client: ServiceNowClient, table: string, rows: R
   const told = writes.told(rows.length);
   if (told.done === 0 && !dryRun) throw writes.nothingDone();
   const also = Array.isArray(answer.additionalCommittedItems) ? answer.additionalCommittedItems.length : 0;
-  const what = Object.entries(counts).map(([status, n]) => `${n} ${status}`).join(', ') || 'none in the CMDB';
+  const what = Object.entries(counts).map(([status, n]) => `${n} ${status}`).join(', ') || (dryRun ? 'none would come into the CMDB' : 'none in the CMDB');
   return {
     summary: `${dryRun ? 'Nothing was written. This is what the instance would do. ' : ''}Of ${rows.length} row(s): ${what}.${writes.rest}`,
     ...told,

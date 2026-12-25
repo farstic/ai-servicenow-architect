@@ -693,8 +693,9 @@ export async function dispatchCoreAction(
     case 'snow_core_analysis_impact': {
       if (!args.ci_sys_id) throw new ServiceNowError('ci_sys_id is required', 'INVALID_REQUEST');
       const depth = Math.trunc(args.depth) > 0 ? Math.trunc(args.depth) : 2;
-      const up = await relatedCis(client, args.ci_sys_id, 'child', depth);
-      const down = await relatedCis(client, args.ci_sys_id, 'parent', depth);
+      const id = textOf((await oneByName(client, args.ci_sys_id, CI, 'Nothing was read.', 'sys_id,name')).sys_id);
+      const up = await relatedCis(client, id, 'child', depth);
+      const down = await relatedCis(client, id, 'parent', depth);
       const not_read = [...up.notRead.map((at) => `impacted, ${at}`), ...down.notRead.map((at) => `depends_on, ${at}`)];
       // Below the first level the way down leads through what the CI stands on, and an outage of the CI does not go there.
       const seen = new Set(up.cis.map((ci) => ci.sys_id));
@@ -702,15 +703,17 @@ export async function dispatchCoreAction(
         .filter(({ sys_id }) => !seen.has(sys_id) && seen.add(sys_id));
       // The first level down shows what else is tied to the CI, so a cut there leaves the impact open as well.
       const open = up.notRead.length + connected.length > 0 || down.notRead.some((at) => at.startsWith('level 1:'));
-      const total_impacted = open ? null : up.cis.length;
-      const total_depends_on = down.notRead.length > 0 ? null : down.cis.length;
+      // No relationship at all is no figure; and a CI tied to this one in a way that does not say who depends on whom may stand on either side.
+      const none = up.cis.length + down.cis.length + connected.length + not_read.length === 0;
+      const total_impacted = open || none ? null : up.cis.length;
+      const total_depends_on = down.notRead.length > 0 || none || connected.some(({ level }) => level === 1) ? null : down.cis.length;
       const many = (n: number, total: number | null): string => (total !== null ? `${n} CI(s)`
         : n > 0 ? `at least ${n} CI(s)` : 'an unknown number of CIs');
       return {
-        ci_sys_id: args.ci_sys_id, depth,
+        ci_sys_id: id, depth,
         impacted: up.cis, total_impacted, depends_on: down.cis, total_depends_on, connected_direction_not_known: connected,
         ...(not_read.length > 0 ? { not_read } : {}),
-        summary: up.cis.length + down.cis.length + connected.length + not_read.length === 0
+        summary: none
           ? 'cmdb_rel_ci holds no relationship of this CI that this account can see: what an outage of it affects is not known from the CMDB.'
           : `A change or an outage of this CI may affect ${many(up.cis.length, total_impacted)}, and it depends on ${
             many(down.cis.length, total_depends_on)}${not_read.length > 0 ? '; see not_read' : ''}.${connected.length > 0

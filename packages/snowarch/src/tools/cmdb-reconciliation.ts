@@ -239,7 +239,7 @@ export async function dispatchCmdbReconciliationAction(
         orderBy: matchFields.join(','),
         asked: matchFields.map((field) => `ORDERBY${field}`).join('^'),
         limit: args.limit || 100,
-        fields: [...new Set(['sys_id', 'name', 'sys_class_name', ...matchFields])].join(','),
+        fields: [...new Set(['sys_id', 'name', 'sys_class_name', 'operational_status', 'install_status', ...matchFields])].join(','),
       });
       mustShow(resp.records, ciClass, matchFields);
 
@@ -363,6 +363,12 @@ export async function dispatchCmdbReconciliationAction(
         if (targets.length < 2) throw new ServiceNowError('merge_duplicates requires at least 2 targets (first is survivor)', 'INVALID_REQUEST');
         const [survivor, ...duplicates] = targets as [string, ...string[]];
         const cis = await cisOf(client, targets);
+        const gone = (id: string): boolean => textOf(cis.get(id)?.operational_status) === String(RETIRED.operational_status);
+        if (gone(survivor)) {
+          const live = targets.filter((id) => !gone(id));
+          throw new ServiceNowError(`The first target is the one that is kept, and ${survivor} is retired: the relationships of the others would go to a retired CI. ${live.length > 0
+            ? `Not retired: ${listed(live)}. Put the one to keep first.` : 'None of the targets is in use.'} Nothing was written.`, 'INVALID_REQUEST');
+        }
         const plan = await planOf(client, survivor, duplicates);
         const moves = duplicates.reduce((sum, id) => sum + plan.get(id)!.move.length, 0);
         const results: Row[] = [{ ...cis.get(survivor), action: 'keep', status: dryRun ? 'dry_run' : 'completed', detail: dryRun ? 'Would be kept as the survivor CI' : 'Kept as survivor CI' }];
@@ -370,7 +376,8 @@ export async function dispatchCmdbReconciliationAction(
         let moved = 0;
         for (const id of duplicates) {
           const { move, stay } = plan.get(id)!;
-          const row: Row = { ...cis.get(id), action: 'retire', relationships: move.length + stay.length, ...(stay.length ? { stay_on_it: stay } : {}) };
+          const already = gone(id) ? { was_retired_already: true } : {};
+          const row: Row = { ...cis.get(id), action: 'retire', ...already, relationships: move.length + stay.length, ...(stay.length ? { stay_on_it: stay } : {}) };
           if (dryRun) {
             results.push({ ...row, status: 'dry_run', to_move: move.length, detail: `Would be retired after ${move.length} relationship(s) were moved to the survivor` });
             continue;
@@ -378,7 +385,11 @@ export async function dispatchCmdbReconciliationAction(
           const rows: Row[] = [];
           for (const { sys_id, side } of move) {
             rows.push(await writes.one(`relationship ${sys_id}`, { sys_id }, async () => {
-              await client.updateRecord('cmdb_rel_ci', sys_id, { [side]: survivor });
+              // A field rule can keep the old value, and the write is answered with 200 all the same.
+              const kept = textOf((await client.updateRecord('cmdb_rel_ci', sys_id, { [side]: survivor }))[side]);
+              if (kept !== '' && kept.toLowerCase() !== survivor) {
+                throw new ServiceNowError(`The instance took the change and kept ${side}=${kept}: the relationship was not moved.`, 'VALUE_NOT_AS_SENT');
+              }
               return { status: 'moved' };
             }));
           }
