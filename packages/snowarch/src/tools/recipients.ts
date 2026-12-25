@@ -7,7 +7,7 @@
  * (`markdown/platform-administration/r_EmailLogs.md`). The emergency message sent the sys_ids themselves and was reported as sent.
  */
 import { MAX_PAGE, type ServiceNowClient } from '../servicenow/client.js';
-import { ServiceNowError } from '../utils/errors.js';
+import { markMayBeDone, mayBeDone, ServiceNowError } from '../utils/errors.js';
 import { plain } from './atf-author.js';
 
 type Row = Record<string, unknown>;
@@ -80,15 +80,15 @@ async function peopleBehind(client: ServiceNowClient, named: readonly string[]) 
   return { people: [...people.values()], groups, unread: members.unread };
 }
 
-const byName = (who: readonly NotReached[]): string => who.slice(0, 10).map((p) => `${p.name} (${p.reason})`).join(', ')
-  + (who.length > 10 ? ` and ${who.length - 10} more, see not_reached` : '');
+const byName = (who: readonly NotReached[], list = 'not_reached'): string => who.slice(0, 10).map((p) => `${p.name} (${p.reason})`).join(', ')
+  + (who.length > 10 ? ` and ${who.length - 10} more, see ${list}` : '');
 
 /** Queues one message for everybody who can be reached. Whoever cannot be does not hold up the others, and is named. */
 export async function queueMail(client: ServiceNowClient, named: readonly string[], message: Row) {
   if (!named.length) throw nothingSent('recipients names nobody.');
   const { people, groups, unread } = await peopleBehind(client, named.filter((entry) => !ADDRESS.test(entry)));
-  const notReached: NotReached[] = []; const addresses = new Map<string, Person>();
-  const leftOut = (who: readonly Person[], reason: string) => notReached.push(...who.map((p) => ({ sys_id: p.sys_id, name: p.name, reason })));
+  const notReached: NotReached[] = []; const notKnown: NotReached[] = []; const addresses = new Map<string, Person>();
+  const leftOut = (who: readonly Person[], reason: string, list = notReached) => list.push(...who.map((p) => ({ sys_id: p.sys_id, name: p.name, reason })));
   for (const p of people) {
     const address = p.email.toLowerCase();
     if (p.why) leftOut([p], p.why);
@@ -100,7 +100,8 @@ export async function queueMail(client: ServiceNowClient, named: readonly string
   if (unread) notReached.push({ name: `${unread} group members`, reason: 'this account may not read them' });
   if (!addresses.size) throw nothingSent(`Nobody can be reached: ${byName(notReached)}.`);
 
-  const emails: Array<{ sys_id?: string; addresses: number }> = []; let failed: ServiceNowError | undefined;
+  const emails: Array<{ sys_id?: string; addresses: number }> = [];
+  let failed: ServiceNowError | undefined; let unanswered: ServiceNowError | undefined;
   for (const some of portions([...addresses.values()], PER_MAIL)) {
     if (failed?.code === 'AUTHENTICATION_FAILED') { leftOut(some, 'not tried'); continue; }
     try {
@@ -110,7 +111,17 @@ export async function queueMail(client: ServiceNowClient, named: readonly string
       const lost = some.filter((p) => !kept.includes(p.email.toLowerCase()));
       leftOut(lost, 'the instance did not keep the address');
       emails.push({ sys_id: plain(stored.sys_id), addresses: some.length - lost.length });
-    } catch (e) { failed = e as ServiceNowError; leftOut(some, 'the e-mail failed'); }
+    } catch (e) {
+      // ARC-09-C332: the instance may have taken it, and then a second one reaches the same people again.
+      if (mayBeDone(e)) { unanswered = e as ServiceNowError; leftOut(some, 'no answer: it may have gone out', notKnown); continue; }
+      failed = e as ServiceNowError; leftOut(some, 'the e-mail failed');
+    }
+  }
+  const lookFirst = notKnown.length ? ` NOT KNOWN (${notKnown.length}): ${byName(notKnown, 'not_known')}. Look for the subject in System Mailboxes `
+    + 'before you send it to them again.' : '';
+  if (!emails.length && unanswered) {
+    throw markMayBeDone(new ServiceNowError(`${unanswered.message}${lookFirst}`
+      + (notReached.length ? ` NOT reached (${notReached.length}): ${byName(notReached)}.` : ''), unanswered.code, unanswered.details));
   }
   if (!emails.length) throw failed;
   const count = emails.reduce((sum, e) => sum + e.addresses, 0);
@@ -118,8 +129,9 @@ export async function queueMail(client: ServiceNowClient, named: readonly string
     summary: `Queued for ${count} address${count === 1 ? '' : 'es'}${emails.length > 1 ? `, in ${emails.length} e-mails` : ''}.`
       + (notReached.length ? ` NOT reached (${notReached.length}): ${byName(notReached)}.` : '')
       + (failed ? ` The instance answered: ${failed.message} Send it again only to those in not_reached whose reason is "the e-mail failed" or "not tried"; `
-        + 'the others have it already.' : '')
+        + `the others have it already${notKnown.length ? ' or may have it' : ''}.` : '')
+      + lookFirst
       + ' This tool does not see whether it arrives: look into System Mailboxes.',
-    action: 'queued', emails, not_reached: notReached,
+    action: 'queued', emails, not_reached: notReached, ...(notKnown.length ? { not_known: notKnown } : {}),
   };
 }
