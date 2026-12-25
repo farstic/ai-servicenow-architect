@@ -12,6 +12,8 @@ import { SYS_ID, candidates, oneByName, oneByNumber } from './one-record.js';
 import { DEPARTMENT, GROUP, HR_SERVICE, LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import { inQuery } from '../utils/query-value.js';
+import { fromEach, pointsTo, type Source } from './other-tables.js';
+import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 
@@ -272,11 +274,11 @@ export function hrsdToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_hr_hr_document_templates_index',
-      description: 'List available HR document templates (offer letters, contracts, policies)',
+      description: 'List document templates: those of Document Templates (sn_doc_template) and those of the older HR Document Templates (sn_hr_core_document_template). record_table says where each stands',
       inputSchema: {
         type: 'object',
         properties: {
-          category: { type: 'string', description: 'Filter by category: onboarding, offboarding, benefits, policy' },
+          category: { type: 'string', description: 'Name or sys_id of the category (Document Templates) or of the document type (HR Document Templates)' },
           active: { type: 'boolean', description: 'Filter active only (default true)' },
           limit: { type: 'number', description: 'Max records (default 25)' },
         },
@@ -429,10 +431,17 @@ export async function dispatchHrsdAction(
       return await client.queryRecords({ table: 'sn_hr_le_lifecycle_event', query, limit: args.limit ?? 25 });
     }
     case 'snow_hr_hr_document_templates_index': {
-      const parts: string[] = [];
-      if (args.active !== false) parts.push('active=true');
-      if (args.category) parts.push(`category=${inQuery(args.category)}`);
-      return await client.queryRecords({ table: 'sn_hr_core_document_template', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      const source = (table: string, is: string, kind: string): Source => ({ table, is, query: async () => {
+        const own = args.active !== false ? ['active=true'] : [];
+        if (args.category) {
+          const [column] = await pointsTo(client, table, [kind], `Leave category out for all templates. ${NOTHING_READ}`) as [string];
+          own.push(SYS_ID.test(args.category) ? `${column}=${args.category}` : `${column}.name=${inQuery(args.category)}`);
+        }
+        return { query: own.join('^') || undefined, fields: '' };
+      } });
+      // `markdown/employee-service-management/hr-service-delivery/migration-hrdt-dt.md:21, 41-63`
+      return await fromEach(client, 'templates', [source('sn_doc_template', 'Document Templates', 'sn_doc_template_category'),
+        source('sn_hr_core_document_template', 'HR Document Templates, deprecated', 'sn_hr_core_document_type')], args.limit ?? 25);
     }
     default:
       return null;

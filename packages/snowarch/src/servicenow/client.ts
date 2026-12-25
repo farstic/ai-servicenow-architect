@@ -562,6 +562,8 @@ export class ServiceNowClient {
             const text = body.replace(/\s+/g, ' ').trim();
             if (text) errorMessage = `${errorMessage}: ${text.slice(0, NON_JSON_BODY_SHOWN)}`;
           }
+          // ARC-09-C347 — whether a product is installed is not what the instance says here.
+          if (/^Invalid table \S+$/.test(errorMessage)) errorMessage = `${errorMessage}: the instance does not have this table, or this account may not read it`;
           // ARC-09-C176 — the detail is where a refusal says what refused it (an ACL, a Business Rule, a
           // scope), so it is part of the message the caller reads, not only of `details`.
           if (errorDetail && !errorMessage.includes(errorDetail)) errorMessage = `${errorMessage}: ${errorDetail}`;
@@ -926,16 +928,6 @@ export class ServiceNowClient {
         read_from: { table: 'cmdb_ci_network_adapter', query: null },
       },
     };
-  }
-
-  /**
-   * Get service mapping summary
-   */
-  async serviceMappingSummary(serviceSysId: string): Promise<any> {
-    logger.info(`Getting service mapping summary for: ${serviceSysId}`);
-    const service = await this.getRecord('cmdb_ci_service', serviceSysId);
-    const related = await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${inQuery(serviceSysId)}^ORchild=${inQuery(serviceSysId)}`, limit: MAX_PAGE });
-    return listAnswer(related, 'related_cis', { service, related_cis_count: related.count });
   }
 
   /**

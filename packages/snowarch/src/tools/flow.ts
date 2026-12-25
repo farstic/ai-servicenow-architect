@@ -263,6 +263,9 @@ export function flowToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** `markdown/build-workflows/workflow-studio/flow-reporting.md:47-54` */
+const RUNS_KEPT = 'By default the instance keeps a completed run for two weeks and one in error or cancelled for six: an older run is not here, and that is no proof that there was none.';
+
 export async function dispatchFlowAction(
   client: ServiceNowClient,
   name: string,
@@ -292,7 +295,8 @@ export async function dispatchFlowAction(
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
       const parts = [`flow=${inQuery(args.flow_sys_id)}`];
       if (args.status) parts.push(`status=${inQuery(args.status)}`);
-      return await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), limit: args.limit ?? 25 });
+      if (args.status) await client.checkField('sys_flow_context', 'status', 'Leave status out.');
+      return { ...await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), orderBy: '-sys_created_on', limit: args.limit ?? 25 }), kept: RUNS_KEPT };
     }
     case 'snow_flow_subflows_index': {
       const parts: string[] = [];
@@ -356,7 +360,8 @@ export async function dispatchFlowAction(
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
       const days = args.days || 7;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      return await client.queryRecords({ table: 'sys_flow_context', query: `flow=${inQuery(args.flow_sys_id)}^status=error^sys_created_on>=${since}`, limit: args.limit ?? 25 });
+      await client.checkField('sys_flow_context', 'status', 'So the runs that failed cannot be told from the others: read all of them with snow_flow_flow_executions_index.');
+      return { ...await client.queryRecords({ table: 'sys_flow_context', query: `flow=${inQuery(args.flow_sys_id)}^status=error^sys_created_on>=${since}`, orderBy: '-sys_created_on', limit: args.limit ?? 25 }), kept: RUNS_KEPT };
     }
     default:
       return null;

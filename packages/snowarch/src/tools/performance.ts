@@ -9,19 +9,18 @@ import type { ErrorCodeName } from '../errors/codes.js';
 import { inEveryPart, validateQuery, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import type { ServiceNowRecord } from '../servicenow/types.js';
-import { nothingCame, pageOf } from '../utils/list-page.js';
-import { numberOf } from '../utils/record-values.js';
+import { numberOf, shownOf } from '../utils/record-values.js';
 import { oneByName } from './one-record.js';
 import { columnName, inQuery } from '../utils/query-value.js';
+import { SYS_ID } from './one-record.js';
+import { firstColumn, fromEach, inOneOf, type Source } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 
 /** The refusals that are about the table that was asked for, and not about the instance or the connection. */
 const SAID_OF_THE_TABLE: readonly ErrorCodeName[] = ['INSUFFICIENT_PRIVILEGES', 'NOT_FOUND', 'INVALID_REQUEST', 'VALIDATION_ERROR'];
 
 /** What `breakdown_sys_id` is compared with. */
-const ONE_ELEMENT = 'Optional: the sys_id of one breakdown element, a record that the breakdown groups by (one assignment group, '
-  + 'for example), and not of the breakdown. Without it the scores of the indicator as a whole are read';
+const ONE_ELEMENT = 'The sys_id of a breakdown (pa_breakdowns), together with element_sys_id: only the scores of that element';
 
 export function performanceToolManifest(): ToolDefinition[] {
   return [
@@ -59,8 +58,7 @@ export function performanceToolManifest(): ToolDefinition[] {
       name: 'snow_perf_pa_scorecard_read',
       description:
         'The latest score of a Performance Analytics indicator, the one before it, and whether it went up or down. Without two scores there is ' +
-        'no trend. Where a score shows no breakdown element or no date, the scores come as they are, without a trend. ' +
-        'For the scores of a period: snow_perf_pa_time_series_read. Reads pa_scores, not pa_scores_l1 of newer instances',
+        'no trend. For the scores of a period: snow_perf_pa_time_series_read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -69,6 +67,7 @@ export function performanceToolManifest(): ToolDefinition[] {
             type: 'string',
             description: ONE_ELEMENT,
           },
+          element_sys_id: { type: 'string', description: 'With breakdown_sys_id: the sys_id of one element of the breakdown, for example of a group' },
           include_scores: { type: 'boolean', description: 'Include individual score records (default false)' },
         },
         required: ['indicator_sys_id'],
@@ -78,13 +77,13 @@ export function performanceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_perf_pa_time_series_read',
-      description: 'The scores of a Performance Analytics indicator over time, the oldest first, or those of one breakdown element. '
-        + 'Reads pa_scores, not pa_scores_l1 of newer instances',
+      description: 'The scores of a Performance Analytics indicator over time, the oldest first, or those of one breakdown element',
       inputSchema: {
         type: 'object',
         properties: {
           indicator_sys_id: { type: 'string', description: 'PA indicator sys_id' },
           breakdown_sys_id: { type: 'string', description: ONE_ELEMENT },
+          element_sys_id: { type: 'string', description: 'With breakdown_sys_id: the sys_id of one element of the breakdown, for example of a group' },
           start_date: {
             type: 'string',
             description: 'Start date in YYYY-MM-DD format (default: 30 days ago; with an end_date alone, the first score)',
@@ -114,7 +113,7 @@ export function performanceToolManifest(): ToolDefinition[] {
     // ── Dashboards ───────────────────────────────────────────────────────────
     {
       name: 'snow_perf_pa_dashboards_index',
-      description: 'List Performance Analytics dashboards',
+      description: 'List dashboards by name: those of the Platform Analytics experience (par_dashboard) and those of the Core UI (pa_dashboards). record_table says where each stands',
       inputSchema: {
         type: 'object',
         properties: {
@@ -128,7 +127,7 @@ export function performanceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_perf_pa_dashboard_read',
-      description: 'Get details of a PA dashboard including its widgets/tabs',
+      description: 'Get the record of a dashboard: of the Platform Analytics experience by its sys_id, of the Core UI by its sys_id or its name. Its widgets and tabs are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -282,51 +281,37 @@ export function performanceToolManifest(): ToolDefinition[] {
   ];
 }
 
-/**
- * An instance that is newer than Istanbul, or whose scores were migrated, keeps them in two other tables, and the old one is emptied
- * (`markdown/now-intelligence/performance-analytics/pa-scores-migration.md`). So no score here is not "there is none" (ARC-09-C349).
- */
-const noScore = (count: number, others = false): { note?: string } => (count > 0 ? {} : { note: others
-  ? 'pa_scores holds scores of this indicator, but none that fits the query in read_from.'
-  : 'No score was found in pa_scores, the table that was read. Newer instances, '
-    + 'and those whose scores were migrated, keep them in pa_scores_l1 and pa_scores_l2, which this tool does not read.' });
+interface Score { value: number | null; period?: unknown; start_at?: unknown; end_at?: unknown }
 
 /**
- * How to ask for the scores of an indicator as a whole, or of one breakdown element. No page prints `breakdown_element` and
- * `date` as columns of pa_scores, and an instance leaves out a condition or a sort that it cannot read, so each is used only
- * when a score has shown it. Without one of them `doubt` says what cannot be told, and the scores come with every column that
- * they have. `found`: there is a score (ARC-09-C349).
+ * ARC-09-C347 — an indicator with its scores, from the Scorecards API (`markdown/api-reference/rest-apis/c_PerformanceAnalyticsAPI.md`). The tools read the table pa_scores,
+ * which is empty on newer instances and is emptied ten days after a migration (`markdown/now-intelligence/performance-analytics/pa-scores-migration.md`).
+ * The newest score comes first here, by the day it is for.
  */
-async function scoresOf(client: ServiceNowClient, { indicator_sys_id, breakdown_sys_id }: Record<string, any>):
-Promise<{ query: string; fields?: string; dated: boolean; doubt: string; found: boolean }> {
-  const query = `indicator=${inQuery(indicator_sys_id)}`;
-  // Five, and not one: a score that this account may not read is counted and does not come.
-  const page = await client.queryRecords({ table: 'pa_scores', query, limit: 5 });
-  const [score] = page.records;
-  if (!score && page.rows_left_out) throw nothingCame(page, '');
-  const found = score !== undefined;
-  const [split, dated] = ['breakdown_element', 'date'].map((column) => score?.[column] !== undefined);
-  if (found && !split && breakdown_sys_id) {
-    throw new ServiceNowError('A score of this indicator shows no column "breakdown_element": pa_scores has none here, or this '
-      + 'account may not read it. So the scores of one element cannot be told from the others. Without breakdown_sys_id the '
-      + 'scores come as they are.', 'INVALID_REQUEST');
+async function scorecard(client: ServiceNowClient, args: Record<string, any>, period: { from?: string; to?: string } = {}): Promise<{ card: Record<string, any>; scores: Score[] }> {
+  const { indicator_sys_id: indicator, breakdown_sys_id: breakdown, element_sys_id: element } = args;
+  if (Boolean(breakdown) !== Boolean(element)) {
+    throw new ServiceNowError('breakdown_sys_id is the breakdown and element_sys_id one element of it: pass both, or neither for the indicator as a whole. Nothing was read.', 'INVALID_REQUEST');
   }
-  const doubt = !found ? '' : [
-    !split && 'the scores show no column "breakdown_element", so scores of single breakdown elements may be among them',
-    !dated && 'the scores show no column "date", so they stand by the day on which they were written, which can be long after their own',
-  ].filter(Boolean).join('; ');
-  const element = breakdown_sys_id ? `breakdown_element=${inQuery(breakdown_sys_id)}` : 'breakdown_elementISEMPTY';
-  return { query: split ? `${query}^${element}` : query, dated, doubt, found,
-    fields: doubt ? undefined : 'sys_id,indicator,value,date,breakdown_element,sys_created_on' };
+  const query = new URLSearchParams({ sysparm_uuid: [indicator, breakdown, element].filter(Boolean).join(':'), sysparm_include_scores: 'true',
+    ...(period.from ? { sysparm_from: period.from } : {}), ...(period.to ? { sysparm_to: period.to } : {}) });
+  const answer = await client.readAddress(`/api/now/pa/scorecards?${query.toString()}`) as { result?: unknown } | undefined;
+  const cards = Array.isArray(answer?.result) ? answer.result as Array<Record<string, any>> : [];
+  if (cards.length === 0) throw new ServiceNowError(`The Scorecards API shows this account no indicator ${indicator}${element ? ` with the element ${element}` : ''}.`, 'NOT_FOUND');
+  const card = cards[0]!;
+  const scores = (Array.isArray(card.scores) ? card.scores as Array<Record<string, unknown>> : [])
+    .map(({ value, period: at, start_at, end_at }): Score => ({ value: numberOf(value), period: at, start_at, end_at }))
+    .sort((a, b) => String(b.start_at ?? '').localeCompare(String(a.start_at ?? '')));
+  return { card, scores };
 }
+const READ_FROM = { address: '/api/now/pa/scorecards' };
 
 /** The way from one score to the next: only from two numbers (ARC-09-C349). */
-function trendOf(latest?: ServiceNowRecord, before?: ServiceNowRecord): string {
+function trendOf([latest, before]: Score[]): string {
   if (!latest) return 'no score found';
   if (!before) return 'unknown: there is one score';
-  const [now, then] = [numberOf(latest.value), numberOf(before.value)];
-  if (now === null || then === null) return 'unknown: a score holds no number';
-  return now === then ? 'no change' : now > then ? 'up' : 'down';
+  if (latest.value === null || before.value === null) return 'unknown: a score holds no number';
+  return latest.value === before.value ? 'no change' : latest.value > before.value ? 'up' : 'down';
 }
 
 /** How many fields are counted at the same time. */
@@ -357,60 +342,26 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_pa_scorecard_read': {
       if (!args.indicator_sys_id) throw new ServiceNowError('indicator_sys_id is required', 'INVALID_REQUEST');
-      const { query, fields, dated, doubt, found } = await scoresOf(client, args);
-      const scores = await client.queryRecords({
-        table: 'pa_scores',
-        query,
-        fields,
-        limit: args.include_scores ? 50 : 5,
-        // The latest day; a score of an old one can be collected today.
-        orderBy: dated ? '-date,-sys_created_on' : '-sys_created_on',
-      });
-
-      // Get indicator metadata
-      const indicator = await client.getRecord('pa_indicators', args.indicator_sys_id);
-
-      const [latest, before] = scores.records;
-      if (!latest && scores.rows_left_out) throw nothingCame(scores, '');
-      const open = doubt || (scores.rows_left_out
-        ? 'the instance counts scores that this account may not read, and the latest may be one of them' : '');
+      const { card, scores } = await scorecard(client, args);
       return {
-        indicator: {
-          sys_id: indicator.sys_id,
-          name: indicator.name,
-          unit: indicator.unit,
-          direction: indicator.direction,
-        },
-        current_value: open ? null : latest?.value ?? null,
-        previous_value: open ? null : before?.value ?? null,
-        trend: latest && open ? `unknown: ${open}` : trendOf(latest, before),
-        ...noScore(scores.count, found),
-        last_collected: latest?.date ?? latest?.sys_created_on ?? null,
-        rows_read: pageOf(scores),
-        scores: args.include_scores || open ? scores.records : undefined,
+        indicator: { sys_id: args.indicator_sys_id, name: card.name, unit: shownOf(card.unit), direction: card.direction_label ?? card.direction },
+        current_value: scores[0]?.value ?? numberOf(card.value),
+        previous_value: scores[1]?.value ?? null,
+        trend: trendOf(scores),
+        last_collected: scores[0]?.start_at ?? null,
+        read_from: READ_FROM,
+        ...(args.include_scores ? { scores } : {}),
       };
     }
     case 'snow_perf_pa_time_series_read': {
       if (!args.indicator_sys_id) throw new ServiceNowError('indicator_sys_id is required', 'INVALID_REQUEST');
-      const { query, fields, dated, doubt, found } = await scoresOf(client, args);
-      if (found && !dated && (args.start_date || args.end_date)) {
-        throw new ServiceNowError('A score of this indicator shows no column "date": pa_scores has none here, or this account '
-          + 'may not read it. So no period can be read. Without start_date and end_date the scores come in the order in which '
-          + 'they were written.', 'INVALID_REQUEST');
-      }
       const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-      const start = args.start_date || (args.end_date ? undefined : monthAgo);
-      const parts = [query];
-      if (dated && start) parts.push(`date>=${start}`);
-      if (dated && args.end_date) parts.push(`date<=${inQuery(args.end_date)}`);
-      const scores = await client.queryRecords({
-        table: 'pa_scores',
-        query: parts.join('^'),
-        fields,
-        limit: args.limit ?? 100,
-        orderBy: dated ? 'date' : 'sys_created_on',
-      });
-      return { ...scores, ...(doubt ? { note: `Not certain: ${doubt}.` } : {}), ...(scores.rows_left_out ? {} : noScore(scores.count, found)) };
+      const from = args.start_date || (args.end_date ? undefined : monthAgo);
+      const { card, scores } = await scorecard(client, args, { from, to: args.end_date });
+      const limit = args.limit ?? 100;
+      // The oldest first; when there are more than the limit, the newest of them.
+      const shown = scores.slice(0, limit).reverse();
+      return { indicator: card.name, from: from ?? null, to: args.end_date ?? null, count: shown.length, total: scores.length, truncated: scores.length > shown.length, read_from: READ_FROM, scores: shown };
     }
     case 'snow_perf_pa_breakdowns_index': {
       const parts: string[] = [];
@@ -424,18 +375,21 @@ export async function dispatchPerformanceAction(
     }
     // ── Dashboards ───────────────────────────────────────────────────────────
     case 'snow_perf_pa_dashboards_index': {
-      const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
-      return await client.queryRecords({
-        table: 'pa_dashboards',
-        query: parts.join('^') || undefined,
-        limit: args.limit ?? 25,
-        fields: 'sys_id,name,description,sys_updated_on',
-      });
+      // `markdown/now-intelligence/data-migration-artefact-locations.md:21-28`
+      const source = (table: string, is: string, columns: string[]): Source => ({ table, is, query: async () => {
+        const name = columns.length > 1 && args.query ? await firstColumn(client, table, columns) : columns[0]!;
+        return { query: args.query ? `${name}LIKE${inQuery(args.query)}` : undefined, fields: `sys_id,${columns.join(',')},description,sys_updated_on` };
+      } });
+      return await fromEach(client, 'dashboards', [source('par_dashboard', 'Platform Analytics', ['name', 'title']), source('pa_dashboards', 'Core UI', ['name'])], args.limit ?? 25);
     }
     case 'snow_perf_pa_dashboard_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      return await oneByName(client, args.sys_id_or_name, { table: 'pa_dashboards', what: 'dashboard', by: ['name'], apart: ['sys_scope', 'active'] });
+      if (SYS_ID.test(args.sys_id_or_name)) {
+        const { table, record } = await inOneOf(client, ['par_dashboard', 'pa_dashboards'], args.sys_id_or_name);
+        return { record_table: table, ...record };
+      }
+      return { record_table: 'pa_dashboards', ...await oneByName(client, args.sys_id_or_name, { table: 'pa_dashboards', what: 'dashboard of the Core UI', by: ['name'], apart: ['sys_scope', 'active'] },
+        'Nothing was opened. One of the Platform Analytics experience is read by its sys_id: snow_perf_pa_dashboards_index lists both.') };
     }
     case 'snow_perf_homepages_index': {
       const parts: string[] = [];
@@ -453,10 +407,11 @@ export async function dispatchPerformanceAction(
       if (args.active !== false) parts.push('active=true');
       if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
-        table: 'pa_job',
+        // `markdown/now-intelligence/performance-analytics/r_PADU-copyJob_String_String.md:21`
+        table: 'sysauto_pa',
         query: parts.join('^') || '',
         limit: args.limit ?? 25,
-        fields: 'sys_id,name,active,schedule,sys_updated_on',
+        fields: 'sys_id,name,active,run_type,sys_updated_on',
       });
     }
     case 'snow_perf_pa_job_read': {

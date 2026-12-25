@@ -10,6 +10,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import { oneByName } from './one-record.js';
 import { columnName, inQuery } from '../utils/query-value.js';
+import { firstColumn, fromEach, type Source } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -28,12 +29,12 @@ export function reportingToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_rpt_reports_index',
-      description: 'List saved reports in the instance (latest release: /api/now/reporting)',
+      description: 'List saved reports by title: those of the Core UI (sys_report) and the visualizations of the Platform Analytics experience (par_visualization). record_table says where each stands',
       inputSchema: {
         type: 'object',
         properties: {
-          search: { type: 'string', description: 'Search reports by name (uses sysparm_contains)' },
-          category: { type: 'string', description: 'Filter by report category' },
+          search: { type: 'string', description: 'Words in the title' },
+          category: { type: 'string', description: 'Filter by report category; only reports of the Core UI have one, so the others are left out then' },
           limit: { type: 'number', description: 'Max results (default: 20)' },
         },
         required: [],
@@ -330,12 +331,12 @@ export async function dispatchReportingAction(
 ): Promise<any> {
   switch (name) {
     case 'snow_rpt_reports_index': {
-      // Latest release: /api/now/reporting supports sysparm_contains for name search
-      let query = '';
-      if (args.search) query = `nameLIKE${inQuery(args.search)}`;
-      if (args.category) query = query ? `${query}^categoryLIKE${inQuery(args.category)}` : `categoryLIKE${inQuery(args.category)}`;
-      const resp = await client.queryRecords({ table: 'sys_report', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,title,table,type,category,sys_updated_on,user' });
-      return listAnswer(resp, 'reports');
+      const core: Source = { table: 'sys_report', is: 'Core UI', query: async () => ({
+        query: [args.search ? `titleLIKE${inQuery(args.search)}` : '', args.category ? `categoryLIKE${inQuery(args.category)}` : ''].filter(Boolean).join('^') || undefined,
+        fields: 'sys_id,title,table,type,category,sys_updated_on,user' }) };
+      const newer: Source = { table: 'par_visualization', is: 'Platform Analytics', query: async () => ({
+        query: args.search ? `${await firstColumn(client, 'par_visualization', ['title', 'name'])}LIKE${inQuery(args.search)}` : undefined, fields: 'sys_id,title,name,type,sys_updated_on' }) };
+      return await fromEach(client, 'reports', args.category ? [core] : [core, newer], args.limit || 20);
     }
     case 'snow_rpt_report_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');

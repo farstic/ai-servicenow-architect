@@ -19,6 +19,7 @@ import { Writes, listed, portions, type Row } from './item-by-item.js';
 import { oneByName, type Named } from './one-record.js';
 import { NOTHING_READ } from './states.js';
 import { inQuery } from '../utils/query-value.js';
+import { linkedTo, pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 
 export function sysPropertiesToolManifest(): ToolDefinition[] {
@@ -200,7 +201,7 @@ export function sysPropertiesToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cfg_property_history_read',
-      description: 'Get audit history of changes to a system property',
+      description: 'The audited changes to the value of a system property, the newest first. Without audit rows it is not known whether it was ever changed: the table may not be audited',
       inputSchema: {
         type: 'object',
         properties: {
@@ -290,19 +291,10 @@ const LINKS = 'sys_properties_category_m2m';
  * tables are printed (`markdown/application-development/app-engine-studio/supported-features-metadata-custom-templates.md:77, 263`), the columns are
  * not, so the instance's own dictionary says which one points to what.
  */
-async function linkColumns(client: ServiceNowClient, way: string): Promise<{ property: string; category: string }> {
-  let why = 'its dictionary does not show which columns those are';
-  try {
-    const { records } = await client.queryRecords({ table: 'sys_dictionary', query: `name=${LINKS}^internal_type=reference`, fields: 'element,reference', limit: 50 });
-    const to = (table: string): string[] => records.filter(({ reference }) => textOf(reference) === table).map(({ element }) => textOf(element)).filter(Boolean);
-    const [property, category] = [to('sys_properties'), to(CATEGORY.table)];
-    if (property.length === 1 && category.length === 1) return { property: property[0]!, category: category[0]! };
-  } catch (e) {
-    if (!(e instanceof ServiceNowError) || !['INSUFFICIENT_PRIVILEGES', 'INVALID_REQUEST', 'NOT_FOUND'].includes(e.code)) throw e;
-    why = `its dictionary could not be read (${e.code})`;
-  }
-  throw new ServiceNowError(`The categories of properties are linked through "${LINKS}" of this instance, and ${why}. ${way}`, 'INVALID_REQUEST');
-}
+const linkColumns = async (client: ServiceNowClient, way: string): Promise<{ property: string; category: string }> => {
+  const [property, category] = await pointsTo(client, LINKS, ['sys_properties', CATEGORY.table], way) as [string, string];
+  return { property, category };
+};
 
 /** The condition that keeps a list to the properties of one category, or none. */
 async function inCategory(client: ServiceNowClient, asked: unknown): Promise<string> {
@@ -310,14 +302,9 @@ async function inCategory(client: ServiceNowClient, asked: unknown): Promise<str
   const way = `Leave category out and pass a query, for example nameSTARTSWITHglide.email. ${NOTHING_READ}`;
   const columns = await linkColumns(client, way);
   const { sys_id, name } = await oneByName(client, asked, CATEGORY, NOTHING_READ, 'sys_id,name');
-  const page = await client.queryRecords({ table: LINKS, query: `${columns.category}=${textOf(sys_id)}`, fields: columns.property, limit: 1_000 });
-  const ids = [...new Set(page.records.map((link) => textOf(link[columns.property])).filter(Boolean))];
   const called = `the category "${textOf(name) || String(asked)}"`;
-  if (page.rows_left_out) {
-    throw new ServiceNowError(`The instance counts ${page.total} links to ${called} and shows this account ${page.count}, so a list by it would leave some out. ${way}`, 'INSUFFICIENT_PRIVILEGES');
-  }
+  const ids = await linkedTo(client, LINKS, [columns.category, columns.property], textOf(sys_id), called, way);
   if (ids.length === 0) throw new ServiceNowError(`No property is linked to ${called}.`, 'NOT_FOUND');
-  if (portions(ids).length > 1) throw new ServiceNowError(`${ids.length} properties are linked to ${called}, more than one query can name. ${way}`, 'INVALID_REQUEST');
   return `sys_idIN${ids.join(',')}`;
 }
 
@@ -492,13 +479,16 @@ export async function dispatchSysPropertiesAction(
 
     case 'snow_cfg_property_history_read': {
       if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
+      // An audit row has the sys_id of its record (`markdown/platform-security/c_UnderstandingTheSysAuditTable.md:53-57`).
+      const property = await oneByName(client, args.name, { table: 'sys_properties', what: 'system property', by: ['name'], apart: ['value'] }, NOTHING_READ, 'sys_id,name');
       const resp = await client.queryRecords({
         table: 'sys_audit',
-        query: `tablename=sys_properties^fieldname=value^documentkey.name=${inQuery(args.name)}`,
+        query: `tablename=sys_properties^documentkey=${textOf(property.sys_id)}^fieldname=value`,
+        orderBy: '-sys_created_on',
         limit: args.limit || 20,
         fields: 'sys_created_on,sys_created_by,oldvalue,newvalue,reason',
       });
-      return listAnswer(resp, 'history', { name: args.name });
+      return listAnswer(resp, 'history', { name: args.name, ...(resp.count === 0 && !resp.rows_left_out ? { note: 'No audit rows: the value was not changed since auditing began, or sys_properties is not audited.' } : {}) });
     }
 
     default:

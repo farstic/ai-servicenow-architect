@@ -12,6 +12,7 @@ import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
 import { GROUP, SYS_ID_ONLY, USER, withSysIds, type References } from './references.js';
 import { inQuery } from '../utils/query-value.js';
+import { linkedTo, pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 import { nothingSent } from './recipients.js';
 
@@ -105,7 +106,7 @@ export function securityToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_sec_vulnerabilities_index',
-      description: 'List vulnerability entries from the Vulnerability Response module',
+      description: 'With ci_sysid: the active vulnerable items of that CI (sn_vul_vulnerable_item). Without it: the library of known vulnerabilities (sn_vul_entry), which says nothing about your CIs. `what` in the answer says which of the two it is',
       inputSchema: {
         type: 'object',
         properties: {
@@ -384,12 +385,13 @@ export async function dispatchSecurityAction(
       // No page names either field on this table, so the instance is asked before the list is filtered by one (ARC-09-C186).
       const fields = ['state', 'severity'].filter((field) => args[field]);
       const parts = fields.map((field) => choiceFilter(field, args[field]));
-      if (args.ci_sysid) parts.push(`cmdb_ci=${inQuery(args.ci_sysid)}`);
+      const table = args.ci_sysid ? ITEMS : LIBRARY;
+      if (args.ci_sysid) parts.push(`cmdb_ci=${inQuery(args.ci_sysid)}`, 'active=true');
       const query = inEveryPart(args.query, parts);
-      for (const field of fields) await client.checkField('sn_vul_entry', field, OWN_FILTER);
-      const resp = await client.queryRecords({ table: 'sn_vul_entry', query, asked: args.query, limit: args.limit ?? 25 });
-      if (resp.count === 0) for (const field of fields) await client.confirmNothing('sn_vul_entry', field, OWN_FILTER);
-      return resp;
+      for (const field of args.ci_sysid ? ['cmdb_ci', ...fields] : fields) await client.checkField(table, field, OWN_FILTER);
+      const resp = await client.queryRecords({ table, query, asked: args.query, limit: args.limit ?? 25 });
+      if (resp.count === 0) for (const field of fields) await client.confirmNothing(table, field, OWN_FILTER);
+      return { what: args.ci_sysid ? `active vulnerable items of the CI ${args.ci_sysid}` : 'the library of known vulnerabilities, not findings on CIs', ...resp };
     }
     case 'snow_sec_vulnerability_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -417,7 +419,14 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_grc_controls_index': {
       const parts: string[] = [];
-      if (args.risk_sysid) parts.push(`risks=${inQuery(args.risk_sysid)}`);
+      if (args.risk_sysid) {
+        // `markdown/governance-risk-compliance/grc-risk-management-workspace/r_TableInsWRisk.md:117-121`
+        const way = `Leave risk_sysid out for all controls. ${NOTHING_READ}`;
+        const [risk, control] = await pointsTo(client, 'sn_risk_m2m_risk_control', ['sn_risk_risk', 'sn_compliance_control'], way) as [string, string];
+        const ids = await linkedTo(client, 'sn_risk_m2m_risk_control', [risk, control], String(args.risk_sysid), `the risk ${args.risk_sysid}`, way);
+        if (ids.length === 0) return { records: [], count: 0, total: 0, summary: `No control is linked to the risk ${args.risk_sysid}: sn_risk_m2m_risk_control has no row for it.` };
+        parts.push(`sys_idIN${ids.join(',')}`);
+      }
       // Two fields (markdown/governance-risk-compliance/policy-and-compliance-management/t_CreateAControl.md:109-140): a control in Monitor can be non-compliant.
       if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_control', 'state', args.state, 'Compliant and Non-compliant are values of status.'));
       if (args.status) parts.push(await filterByLabel(client, 'sn_compliance_control', 'status', args.status));

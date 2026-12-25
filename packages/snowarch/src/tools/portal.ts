@@ -11,6 +11,8 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { oneByName } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
+import { textOf } from '../utils/record-values.js';
+import { pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
 export function portalToolManifest(): ToolDefinition[] {
@@ -87,7 +89,7 @@ export function portalToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_portal_portal_pages_index',
-      description: 'List pages that belong to a Service Portal',
+      description: 'List the pages that a portal record names (home page, login page and the like). A page belongs to no single portal: every portal can show every page',
       inputSchema: {
         type: 'object',
         properties: {
@@ -318,14 +320,16 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_portal_pages_index': {
       if (!args.portal_sys_id) throw new ServiceNowError('portal_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`sp_portal=${inQuery(args.portal_sys_id)}`];
-      if (args.query) parts.push(`titleCONTAINS${inQuery(args.query)}^ORidCONTAINS${inQuery(args.query)}`);
-      return await client.queryRecords({
-        table: 'sp_page',
-        query: parts.join('^'),
-        limit: args.limit ?? 50,
-        fields: 'sys_id,title,id,sp_portal,sys_updated_on',
+      // "Pages can be referenced in more than one portal" (`markdown/platform-user-interface/service-portal/c_Pages.md:19-20`), so the portal is asked, and not the page.
+      const portal = await client.getRecord('sp_portal', args.portal_sys_id);
+      const named = Object.entries(portal).filter(([, v]) => /\/sp_page\//.test(String((v as { link?: unknown } | null)?.link ?? ''))).map(([role, v]) => ({ role, id: textOf(v) }));
+      const words = args.query ? `^titleLIKE${inQuery(args.query)}^ORidLIKE${inQuery(args.query)}` : '';
+      const resp = named.length === 0 ? undefined : await client.queryRecords({
+        table: 'sp_page', query: `sys_idIN${named.map(({ id }) => id).join(',')}${words}`, limit: args.limit ?? 50, fields: 'sys_id,title,id,sys_updated_on',
       });
+      const pages = (resp?.records ?? []).map((page) => ({ ...page, named_as: named.filter(({ id }) => id === textOf(page.sys_id)).map(({ role }) => role) }));
+      return { portal: textOf(portal.title) || args.portal_sys_id, note: 'These are the pages that the portal record names. A page belongs to no single portal; for all pages use snow_core_records_query on sp_page.',
+        ...(resp ? pageOf(resp) : { count: 0, total: 0 }), pages };
     }
     case 'snow_portal_portal_page_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');

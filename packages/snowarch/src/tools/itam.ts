@@ -16,8 +16,9 @@ import type { QueryRecordsResponse } from '../servicenow/types.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { numberOf, shownOf, textOf } from '../utils/record-values.js';
 import { SYS_ID } from './one-record.js';
-import { choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
+import { NOTHING_READ, choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
 import { inQuery } from '../utils/query-value.js';
+import { linkedTo, pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 
 export function itamToolManifest(): ToolDefinition[] {
@@ -140,7 +141,7 @@ export function itamToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_itam_asset_contracts_index',
-      description: 'List asset maintenance and support contracts',
+      description: 'List contracts, or those that cover one asset: the link between the two stands in a table of its own (clm_m2m_contract_asset)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -351,13 +352,19 @@ export async function dispatchItamAction(
     }
 
     case 'snow_itam_asset_contracts_index': {
-      let query = args.active !== false ? 'active=true' : '';
-      if (args.asset_sys_id) query = query ? `${query}^asset=${inQuery(args.asset_sys_id)}` : `asset=${inQuery(args.asset_sys_id)}`;
+      const own = args.active !== false ? ['active=true'] : [];
+      if (args.asset_sys_id) {
+        const way = `Leave asset_sys_id out for all contracts. ${NOTHING_READ}`;
+        const [asset, contract] = await pointsTo(client, 'clm_m2m_contract_asset', ['alm_asset', 'ast_contract'], way) as [string, string];
+        const ids = await linkedTo(client, 'clm_m2m_contract_asset', [asset, contract], String(args.asset_sys_id), `the asset ${args.asset_sys_id}`, way);
+        if (ids.length === 0) return { contracts: [], count: 0, total: 0, summary: `No contract covers the asset ${args.asset_sys_id}: clm_m2m_contract_asset has no row for it.` };
+        own.push(`sys_idIN${ids.join(',')}`);
+      }
       const resp = await client.queryRecords({
         table: 'ast_contract',
-        query: query || undefined,
+        query: own.join('^') || undefined,
         limit: args.limit || 25,
-        fields: 'sys_id,number,short_description,vendor,start_date,end_date,cost,active,sys_updated_on',
+        fields: 'sys_id,number,short_description,vendor,starts,ends,cost,active,sys_updated_on',
       });
       return listAnswer(resp, 'contracts');
     }

@@ -17,6 +17,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 import { inQuery } from '../utils/query-value.js';
+import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 import { importRows } from './cmdb-import.js';
@@ -65,7 +66,7 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_deployment_history_index',
-      description: 'List deployment history — committed update sets and app installs over time',
+      description: 'List the update sets that were marked complete in a period, the newest first. Complete is a state of the set on this instance and no proof of a deployment elsewhere; app installs are not included',
       inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'Look-back period (default 30)' }, limit: { type: 'number' } }, required: [] },
       gate: 'none',
       mutates: false,
@@ -126,10 +127,16 @@ export async function dispatchDeploymentAction(
     case 'snow_deploy_artifact_query': {
       if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
       const tableMap: Record<string, string> = { business_rule: 'sys_script', script_include: 'sys_script_include', client_script: 'sys_script_client', ui_policy: 'sys_ui_policy', ui_action: 'sys_ui_action', widget: 'sp_widget', flow: 'sys_hub_flow', sys_properties: 'sys_properties' };
-      const table = args.type ? (tableMap[args.type] || args.type) : 'sys_metadata';
-      let query = `nameLIKE${inQuery(args.name)}`;
+      if (args.type && !(args.type in tableMap)) {
+        throw new ServiceNowError(`type is one of ${Object.keys(tableMap).join(', ')}, and not "${args.type}". For another table use snow_core_records_query. ${NOTHING_READ}`, 'INVALID_REQUEST');
+      }
+      const table = args.type ? tableMap[args.type]! : 'sys_metadata';
+      // Every artifact extends sys_metadata, which has no column "name".
+      const named = args.type ? 'name' : 'sys_name';
+      if (!args.type) await client.checkField(table, named, 'Pass a type.');
+      let query = `${named}LIKE${inQuery(args.name)}`;
       if (args.scope) query += `^sys_scope.name=${inQuery(args.scope)}`;
-      const resp = await client.queryRecords({ table, query, limit: args.limit || 25, fields: 'sys_id,name,sys_class_name,sys_scope,active,sys_updated_on' });
+      const resp = await client.queryRecords({ table, query, limit: args.limit || 25, fields: `sys_id,${named},sys_class_name,sys_scope,active,sys_updated_on` });
       return listAnswer(resp, 'artifacts');
     }
 
@@ -199,8 +206,8 @@ export async function dispatchDeploymentAction(
     case 'snow_deploy_deployment_history_index': {
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const resp = await client.queryRecords({ table: 'sys_update_set', query: `state=complete^sys_updated_on>=${since}`, limit: args.limit || 50, fields: 'sys_id,name,state,application,sys_created_by,sys_updated_on' });
-      return listAnswer(resp, 'deployments', { period_days: days });
+      const resp = await client.queryRecords({ table: 'sys_update_set', query: `state=complete^sys_updated_on>=${since}`, orderBy: '-sys_updated_on', limit: args.limit || 50, fields: 'sys_id,name,state,application,sys_created_by,sys_updated_on' });
+      return listAnswer(resp, 'deployments', { period_days: days, what: 'update sets marked complete on this instance; app installs are not included' });
     }
 
     case 'snow_deploy_solution_package_add': {

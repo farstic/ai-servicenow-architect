@@ -180,7 +180,7 @@ export function csmToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_csm_csm_products_index',
-      description: 'List products and services available in the CSM catalog',
+      description: 'List product models (cmdb_model), by name. What an account or a consumer has bought are sold products (sn_install_base_sold_product), which this tool does not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -266,7 +266,7 @@ export async function dispatchCsmAction(
     }
     case 'snow_csm_csm_products_index': {
       const q = args.query ? `nameCONTAINS${inQuery(args.query)}` : '';
-      return await client.queryRecords({ table: 'cmdb_ci_service', query: q, limit: args.limit ?? 50 });
+      return await client.queryRecords({ table: 'cmdb_model', query: q, limit: args.limit ?? 50 });
     }
     default:
       return null;

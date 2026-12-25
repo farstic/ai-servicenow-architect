@@ -20,12 +20,14 @@ import type {
 } from '../servicenow/types.js';
 import { requireForTable, TABLE_SWITCHES } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { nothingCame } from '../utils/list-page.js';
+import { nothingCame, pageOf } from '../utils/list-page.js';
+import { plain } from './atf-author.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { requireCmdbWrite, requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
 import { currentCapabilities, reloadInstances, serverStatus } from './status.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
+import { pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { oneByName } from './one-record.js';
@@ -290,7 +292,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_service_mapping_summary_read',
-      description: 'View service dependencies and related CIs for impact analysis',
+      description: 'The CIs that make up a service (svc_ci_assoc), and beside them the direct relationships of the service record',
       inputSchema: {
         type: 'object',
         properties: {
@@ -609,7 +611,21 @@ export async function dispatchCoreAction(
     case 'snow_core_service_mapping_summary_read': {
       const p = args as ServiceMappingSummaryParams;
       if (!p.service_sys_id) throw new ServiceNowError('service_sys_id is required', 'INVALID_REQUEST');
-      return await client.serviceMappingSummary(p.service_sys_id);
+      const service = await client.getRecord('cmdb_ci_service', p.service_sys_id);
+      const direct = await client.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${p.service_sys_id}^ORchild=${p.service_sys_id}`, limit: 1_000 });
+      const beside = { direct_relationships_read: pageOf(direct), direct_relationships: direct.records };
+      // "binds an application service and a CI" (`markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-tables-details.md:5699`).
+      let columns: string[];
+      try {
+        columns = await pointsTo(client, 'svc_ci_assoc', ['cmdb_ci_service', 'cmdb_ci'], 'The direct relationships of the service are in direct_relationships.');
+      } catch (e) {
+        if (!(e instanceof ServiceNowError) || e.code !== 'INVALID_REQUEST') throw e;
+        return { service, related_cis: null, related_cis_count: null, note: `Which CIs make up the service is not known. ${e.message}`, ...beside };
+      }
+      const [from, ci] = columns as [string, string];
+      const cis = await client.queryRecords({ table: 'svc_ci_assoc', query: `${from}=${p.service_sys_id}`, fields: `${ci},${ci}.name,${ci}.sys_class_name`, orderBy: ci, limit: 1_000 });
+      const related = cis.records.map((row) => ({ sys_id: plain(row[ci]), name: plain(row[`${ci}.name`]), sys_class_name: plain(row[`${ci}.sys_class_name`]) }));
+      return { service, related_cis_count: related.length, ...pageOf(cis), related_cis: related, ...beside };
     }
     case 'snow_core_natural_language_query':
       return await client.naturalLanguageSearch(args.query, args.limit);

@@ -11,13 +11,15 @@ import { listAnswer } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { oneByName } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
+import { linkedTo, pointsTo } from './other-tables.js';
+import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
 
 export function catalogToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_cat_catalog_items_index',
-      description: 'List available service catalog items',
+      description: 'List the active items of the service catalog, or those of one category: an item can stand in several',
       inputSchema: {
         type: 'object',
         properties: {
@@ -307,9 +309,17 @@ export async function dispatchCatalogAction(
   switch (name) {
     case 'snow_cat_catalog_items_index': {
       let query = 'active=true';
-      if (args.category) query += `^category.title=${inQuery(args.category)}^ORcategory=${inQuery(args.category)}`;
+      if (args.category) {
+        // An item has a category of its own and can stand in others (`markdown/servicenow-platform/service-catalog/r_UpgradToMultpleServiceCats.md:28`).
+        const category = await oneByName(client, args.category, { table: 'sc_category', what: 'catalog category', by: ['title'], apart: ['sc_catalog', 'active'] }, NOTHING_READ, 'sys_id,title');
+        const id = textOf(category.sys_id);
+        const way = `Leave category out for all items. ${NOTHING_READ}`;
+        const [item, of] = await pointsTo(client, 'sc_cat_item_category', ['sc_cat_item', 'sc_category'], way) as [string, string];
+        const ids = await linkedTo(client, 'sc_cat_item_category', [of, item], id, `the category "${textOf(category.title) || args.category}"`, way);
+        query += `^category=${id}${ids.length > 0 ? `^ORsys_idIN${ids.join(',')}` : ''}`;
+      }
       const resp = await client.queryRecords({ table: 'sc_cat_item', query, limit: args.limit || 20, fields: 'sys_id,name,short_description,category,price' });
-      return listAnswer(resp, 'catalog_items');
+      return listAnswer(resp, 'catalog_items', { shown: 'active items only' });
     }
     case 'snow_cat_catalog_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
