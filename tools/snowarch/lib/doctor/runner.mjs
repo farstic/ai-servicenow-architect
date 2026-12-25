@@ -116,11 +116,12 @@ async function runOne(check, ctx, now, budgetFor = timeoutFor) {
 }
 
 /**
- * ARC-09-C322 — the codes whose sentence stays true with the instance's LABEL where it says `<host>`: "no answer from `pdi` in time". The check knows the
- * label, and the placeholder reached the reader as it stands. The label and not the address, because the report is cached and an address may not be. Not in
- * the sentence of a name that does not resolve: there it is the address that is wrong, never the label.
+ * ARC-09-C322 — whether a sentence stays true with the instance's LABEL where it says `<host>`: "no answer from `pdi` in time". The check knows the label,
+ * and the placeholder reached the reader as it stands. The label and not the address, because the report is cached and an address may not be. It does when
+ * the host is the only place that is open in it. Where a name does not resolve or a certificate is not trusted, a proxy or an issuer stands open beside it,
+ * and there it is the address that is wrong, never the label. Read from the sentence, so that no code has to be named here.
  */
-export const LABEL_FOR_HOST = Object.freeze(['CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE']);
+const takesLabel = (remedy) => remedy.includes('`<host>`') && (remedy.match(/<[^<>]+>/g) ?? []).every((place) => place === '<host>');
 
 /**
  * Fill `remedy`/`command` from the contract when the check named a `code`.
@@ -145,7 +146,7 @@ export function applyContractRemedy(result, contract, spell) {
   }
   const entry = contract ? remedyFor(contract, result.code, spell) : undefined;
   if (!entry) return result;
-  const label = LABEL_FOR_HOST.includes(result.code) ? result.data?.label : undefined;
+  const label = takesLabel(entry.remedy) ? result.data?.label : undefined;
   const remedy = typeof label === 'string' ? entry.remedy.replaceAll('<host>', () => label) : entry.remedy;
   // ARC-09-C313 — the contract's second sentence for a refused BASIC sign-in. Only the check that signed in names its method (SV-04), and it names no words.
   const note = result.data?.signIn === 'basic' ? entry.basicNote : undefined;
