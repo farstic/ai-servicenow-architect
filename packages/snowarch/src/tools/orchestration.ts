@@ -258,7 +258,7 @@ async function checkPlaybook(steps: unknown): Promise<PlaybookStep[]> {
     if (!tool) return refuse(name === undefined ? `${at}.tool_name is missing.` : `${at}: there is no tool ${JSON.stringify(name)}.`);
     if (tool.name === 'snow_orch_playbook_exec') refuse(`${at}: a playbook cannot run another playbook; put its steps here.`);
     if (tool.sessionMutates) refuse(`${at}: ${tool.name} would send the steps after it to another instance; switch before the playbook starts.`);
-    if (tool.unsupported) refuse(`${at}: ${tool.name} is not available over REST.`);
+    if (tool.unsupported) refuse(`${at}: ${tool.name} always refuses. ${tool.description.replace(/^\[Unsupported\] /, '')}`);
     if (!isObject(args)) return refuse(`${at}.args_template must be an object.`);
     if (!ON_ERROR.includes(onError as never)) refuse(`${at}.on_error is ${ON_ERROR.join(', ')}, and not ${JSON.stringify(onError)}.`);
     try { refuseUndeclared(tool, args); } catch (err) {

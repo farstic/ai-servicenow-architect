@@ -1,7 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
- * ARC-09-C335 — what the platform does not offer over REST, and the way that works.
+ * ARC-09-C335 — what the platform does not offer over REST, or this server does not, and the way that works.
  *
  * Each of these tools answered as if it had done its work. What it had written was the record that such work leaves behind (the
  * status of a discovery, a push message that was attempted, the run-time copy of a topic), a column that is not there, or nothing at
@@ -20,34 +20,39 @@
  */
 import { ServiceNowError } from '../utils/errors.js';
 
+const none = (what: string): string => `Not available over REST: ${what}`;
+
+/** What the tool cannot do, and the way that works. */
 const NOT_OVER_REST = {
-  snow_deploy_solution_package_add: ['a package of update sets',
+  snow_deploy_solution_package_add: [none('a package of update sets'),
     'Give the update sets a common parent, which keeps them together as a batch, then open each complete set and select Export to XML.'],
-  snow_deploy_deployment_rollback: ['backing out an update set',
-    'Open the set in System Update Sets > Local Update Sets and select Back Out.'],
-  snow_ml_anomaly_detector_train: ['training an anomaly model',
+  // The platform does have a call for this one (`api-reference/rest-apis/cicd-update-set-api.md:869-879`); this server does not make it.
+  snow_deploy_deployment_rollback: ['This tool does not back out an update set',
+    'Use Back Out on the form (System Update Sets > Local Update Sets; the set complete, with a Release date, never the Default set, and a parent takes its '
+    + 'children along), or the CI/CD API: POST /api/sn_cicd/update_set/back_out, with its plugin and role.'],
+  snow_ml_anomaly_detector_train: [none('training an anomaly model'),
     'Metric Intelligence builds its models itself, in a daily job, from the metrics that it collects; '
     + 'snow_ml_anomalies_detect compares the values of one field and trains nothing.'],
-  snow_core_discovery_scan_exec: ['starting a discovery',
+  snow_core_discovery_scan_exec: [none('starting a discovery'),
     'Open the discovery schedule and select Discover now.'],
-  snow_intg_transform_map_exec: ['running a transform map on an import set',
+  snow_intg_transform_map_exec: [none('running a transform map on an import set'),
     'Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in.'],
-  snow_va_va_topic_add: ['a Virtual Agent topic',
+  snow_va_va_topic_add: [none('a Virtual Agent topic'),
     'Build and publish it in Conversational Interfaces > Virtual Agent > Designer.'],
-  snow_ntf_notification_schedule: ['a send time for a notification',
+  snow_ntf_notification_schedule: [none('a send time for a notification'),
     'A notification goes out when its condition or event occurs; to send at a set time, use a scheduled job or a flow with a scheduled trigger.'],
-  snow_rpt_scheduled_job_trigger: ['running a scheduled job at once',
+  snow_rpt_scheduled_job_trigger: [none('running a scheduled job at once'),
     'Open the job in System Definition > Scheduled Jobs and select Execute Now.'],
-  snow_mob_push_notification_send: ['sending a push message',
+  snow_mob_push_notification_send: [none('sending a push message'),
     'A push message goes out with a notification, when its condition or event occurs: System Notification > Create Push Notification.'],
 } as const;
 type NotOverRest = keyof typeof NOT_OVER_REST;
 
 /** The description of such a tool: whoever would ask for approval reads first that there is nothing to approve. */
-export const notOverRestText = (name: NotOverRest): string => `[Unsupported] Not available over REST: ${NOT_OVER_REST[name].join('. ')}`;
+export const notOverRestText = (name: NotOverRest): string => `[Unsupported] ${NOT_OVER_REST[name].join('. ')}`;
 
 /** The refusal, for a dispatcher to throw after its gate and before any request. */
 export const notOverRest = (name: NotOverRest): ServiceNowError => {
   const [what, way] = NOT_OVER_REST[name];
-  return new ServiceNowError(`Not available over REST: ${what}. Nothing was sent. ${way}`, 'UNSUPPORTED_ON_THIS_INSTANCE');
+  return new ServiceNowError(`${what}. Nothing was sent. ${way}`, 'UNSUPPORTED_ON_THIS_INSTANCE');
 };
