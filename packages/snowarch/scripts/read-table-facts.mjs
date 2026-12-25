@@ -5,9 +5,11 @@
  * ARC-09-C343: the facts of the tables that the tools use, read once from a developer instance.
  *
  * Reads `sys_db_object`, `sys_dictionary` and `sys_choice` (GET only) for every table of
- * tests/fixtures/table-needs.json, for its parents and for the tables that its dot-walks lead to, and writes
+ * tests/fixtures/table-needs.json, for its parents and for the tables that its dot-walks lead to, asks `sys_scope` whether
+ * the scope of a table that is not there is active, counts what no page says, and writes
  * tests/fixtures/table-facts.json. That file is committed, so it names no instance, account, address or record.
- * tests/tools/table-needs.test.ts holds every tool against it.
+ * tests/tools/table-needs.test.ts holds every tool against it. Activate the products of these tables first: without its product a right name is
+ * not there either.
  *
  * Usage: node packages/snowarch/scripts/read-table-facts.mjs <label> [<second label>]
  *   <label>         a developer instance of the store (environment pdi), with an account that sees every table
@@ -22,10 +24,16 @@ const FIXTURES = new URL('../tests/fixtures/', import.meta.url);
 const PAGE = 1000;
 /** A query of the client holds 4,096 characters at most. */
 const QUERY = 3000;
-/** The documentation names these where a tool asks for another table. */
-const ALSO = ['sys_atf_test_result', 'sys_cs_message', 'sysauto_pa'];
+/**
+ * The documentation names these where a tool asks for another table; the scores stand in one table or in two (pa-scores-migration.md), and the results
+ * of the reconciliation name their run by a column that no page names.
+ */
+export const ALSO = ['sys_atf_test_result', 'sys_cs_message', 'sysauto_pa', 'pa_scores_l1', 'pa_scores_l2', 'samp_license_metric_result', 'samp_product_result'];
 /** Tables of which an account may see a part of the rows. */
-const COUNTED = ['sys_dictionary', 'sys_choice', 'sys_properties', 'sys_ui_action', 'sys_metadata', 'sys_email', 'syslog'];
+const COUNTED = ['sys_dictionary', 'sys_choice', 'sys_properties', 'sys_ui_action', 'sys_metadata', 'sys_email', 'syslog', 'sys_db_object'];
+/** The rows of one reconciliation, and a name that no table has. */
+const RUNS = 'samp_license_metric_result';
+const NO_COLUMN = 'snowarch_no_such_column';
 
 const plain = (v) => String((v !== null && typeof v === 'object' ? v.value : v) ?? '');
 /** Columns that somebody made on this instance are nobody's baseline, and their names can be private. */
@@ -39,12 +47,12 @@ function choicesOf(facts, table, name) {
 
 /**
  * A column, looked for in a table and its parents, and through the reference of a dot-walk: `{ choices }`, or `{ why }`
- * when it stands nowhere, or `{ unread }`, the table that would have to be read to say so.
+ * when it stands nowhere, `{ gone }`, a table that is not there, or `{ unread }`, the table that would have to be read to say so.
  */
 function find(facts, table, path) {
   const [name, ...rest] = path.split('.');
   for (let at = table; at; at = facts.tables[at].parent) {
-    if (facts.not_there.includes(at)) return { why: `no table ${at}` };
+    if (facts.not_there.includes(at)) return { gone: at };
     if (!facts.tables[at]) return { unread: at };
     const column = facts.tables[at].columns[name];
     if (column && rest.length === 0) return { choices: choicesOf(facts, table, name) };
@@ -54,12 +62,37 @@ function find(facts, table, path) {
   return { why: `no column ${name}` };
 }
 
-/** What the tools use and the instance does not have, one sentence each, and apart from it what the facts cannot say. */
-export function missing(needs, facts) {
+/** The scopes that the name of a table can begin with: `sn_hr`, `sn_hr_core` for `sn_hr_core_case`. */
+const scopesIn = (table) => (/^sn_/.test(table) ? table.split('_').slice(1, -1).map((_, i, all) => ['sn', ...all.slice(0, i + 1)].join('_')) : []);
+
+/** Why a table is not there, as far as the facts say it. Without its product a right name is not there either. */
+function whyAbsent(facts, table) {
+  const scope = scopesIn(table).findLast((name) => facts.scopes?.includes(name));
+  if (scope) return `a wrong name: its scope ${scope} is there`;
+  return /^sn_/.test(table) && facts.scopes ? 'its product is not active' : 'not there, or its product is not active';
+}
+
+/** The tables that are not there, a line for each prefix and reason. */
+export function absences(facts) {
+  const lines = {};
+  for (const table of facts.not_there) {
+    const prefix = table.split('_').slice(0, /^sn_/.test(table) ? 2 : 1).join('_');
+    (lines[`${prefix} (${whyAbsent(facts, table)})`] ??= []).push(table);
+  }
+  return Object.entries(lines).map(([head, tables]) => `${head}: ${tables.join(', ')}`);
+}
+
+/**
+ * What the tools use and the instance does not have, one sentence each, and apart from it what the facts cannot say. `accepted`: tables that may be
+ * absent, because their product could not be activated.
+ */
+export function missing(needs, facts, accepted = []) {
   const out = { missing: [], not_known: [] };
+  const absent = (what, table) => out[accepted.includes(table) ? 'not_known' : 'missing'].push(`${what}: no table ${table} (${whyAbsent(facts, table)})`);
   const check = (what, kind, table, path, values) => {
-    const { unread, why, choices } = find(facts, table, path);
+    const { unread, gone, why, choices } = find(facts, table, path);
     if (unread) out.not_known.push(`${what}: ${unread} could not be read`);
+    if (gone) absent(what, gone);
     if (why) out.missing.push(`${what}: ${why}`);
     for (const value of choices ? values : []) {
       if (!choices[value]) out.missing.push(`${what}: no choice ${value} (${Object.keys(choices).join(', ')})`);
@@ -69,7 +102,7 @@ export function missing(needs, facts) {
   };
   for (const [tool, uses] of Object.entries(needs)) {
     for (const [table, kinds] of Object.entries(typeof uses === 'string' ? {} : uses)) {
-      if (facts.not_there.includes(table)) out.missing.push(`${tool}: no table ${table}`);
+      if (facts.not_there.includes(table)) absent(tool, table);
       else if (!facts.tables[table]) out.not_known.push(`${tool}: ${table} could not be read`);
       else for (const [kind, columns] of Object.entries(kinds)) {
         for (const [path, values] of Object.entries(columns)) check(`${tool}: ${kind} ${table}.${path}`, kind, table, path, values);
@@ -123,16 +156,48 @@ async function readTables(client, names, facts) {
   }
 }
 
-/** What an account is told of a table: how many of 100 rows came, beside the total of the answer; or the code of the refusal. */
-async function told(client, table) {
+/** An answer, or the code of the refusal. */
+async function orCode(answer) {
   try {
-    const { count, total } = await client.queryRecords({ table, fields: 'sys_id', limit: 100, retries: 0 });
-    return { asked: 100, rows: count, total };
+    return await answer;
   } catch (error) {
     // Not once more with these credentials: failed sign-ins can lock the account.
     if (!error.code || error.code === 'AUTHENTICATION_FAILED') throw error;
     return error.code;
   }
+}
+
+/** What an account is told of a table: how many of 100 rows came, beside the total of the answer; or the code of the refusal. */
+const told = (client, table) => orCode(client.queryRecords({ table, fields: 'sys_id', limit: 100, retries: 0 })
+  .then(({ count, total }) => ({ asked: 100, rows: count, total })));
+
+/** Of the tables that are not there, the scopes in their names that this instance has and that are active; null when some were not shown. */
+async function activeScopes(client, facts) {
+  const names = [...new Set(facts.not_there.flatMap(scopesIn))];
+  if (names.length === 0) return [];
+  const rows = await rowsOf(client, facts, 'sys_scope', `scopeIN${names.join(',')}`, 'scope,active');
+  return rows.hidden ? null : rows.filter((r) => plain(r.active) !== 'false').map((r) => plain(r.scope));
+}
+
+/**
+ * Numbers for what no page says: whether the text of a journal can be searched in its own table, what a grouping by a name that no table has
+ * answers, and by which column the rows of one reconciliation are known: the one with a group for each run.
+ */
+async function counted(client, facts) {
+  const out = {};
+  const count = async (table, query) => { out[[table, query].filter(Boolean).join(' ')] = await orCode(client.countRecords(table, query)); };
+  const group = async (table, by) => {
+    out[`${table} by ${by}`] = await orCode(client.runAggregateQuery(table, { groupBy: by })
+      .then((r) => (Array.isArray(r) ? `${r.length} group(s)` : 'one figure, no groups')));
+  };
+  for (const query of [undefined, 'work_notesLIKEa', 'work_notesISEMPTY^work_notesISNOTEMPTY', 'work_notesISEMPTY']) await count('incident', query);
+  await group('incident', NO_COLUMN);
+  const runs = facts.tables[RUNS];
+  if (runs) {
+    await count(RUNS);
+    for (const [name, { reference }] of Object.entries(runs.columns)) if (reference) await group(RUNS, name);
+  }
+  return out;
 }
 
 /** The facts. Any refusal of a table that is read for them ends the reading: a file with holes would pass for the instance. */
@@ -156,6 +221,8 @@ export async function readFacts(client, needs, second) {
     const known = new Set([undefined, ...Object.keys(facts.tables), ...facts.not_there, ...facts.not_readable]);
     next = [...next, ...parents, ...paths.map(([table, p]) => find(facts, table, p).unread)].filter((name) => !known.has(name));
   }
+  facts.scopes = await activeScopes(client, facts);
+  facts.answers.counted = await counted(client, facts);
   return facts;
 }
 
@@ -197,8 +264,8 @@ async function main(labels) {
   const accounts = entries.map((e) => e.client.getAuthUsername()).filter((name) => name && name !== 'admin');
   writeFileSync(new URL('table-facts.json', FIXTURES), textOf(facts, [new URL(entries[0].url).hostname.split('.')[0], ...accounts]));
   const { tables, not_there, not_readable, answers } = facts;
-  writeSync(1, `table-facts.json: ${Object.keys(tables).length} tables; not there: ${not_there.join(', ') || 'none'}; `
-    + `not readable: ${not_readable.join(', ') || 'none'}\n`
+  writeSync(1, `table-facts.json: ${Object.keys(tables).length} tables; not there: ${not_there.length || 'none'}; `
+    + `not readable: ${not_readable.join(', ') || 'none'}\n${absences(facts).map((line) => `not there: ${line}\n`).join('')}`
     // Rows that this account was not shown are holes in the file: read it again with an account that sees them.
     + Object.entries(answers.read).map(([table, { rows, total }]) => `${table}: ${rows} of ${total} rows\n`).join(''));
 }
