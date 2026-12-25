@@ -1,13 +1,18 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
- * Flow Designer tools — list, inspect, trigger, and monitor flows and subflows.
- * Read tools: Tier 0. Trigger/create tools: Tier 1 (WRITE_ENABLED=true).
+ * Flow Designer tools — list, inspect, create, and monitor flows and subflows.
+ * Read tools: Tier 0. Create tools: Tier 1 (WRITE_ENABLED=true).
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
+import { plain } from './atf-author.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 import type { ToolDefinition } from './types.js';
+
+/** Activate has its own checks and conditions (`build-workflows/workflow-studio/flow-activate.md`); no page says that the field alone does the same. */
+const NOT_CHECKED = 'Whether that does what Activate in Workflow Studio does was not checked.';
 
 export function flowToolManifest(): ToolDefinition[] {
   return [
@@ -42,7 +47,7 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_trigger',
-      description: 'Trigger a Flow Designer flow with optional input parameters (requires WRITE_ENABLED=true)',
+      description: notOverRestText('snow_flow_flow_trigger'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -53,7 +58,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
-      table: 'sys_hub_flow_trigger',
+      unsupported: true,
     },
     {
       name: 'snow_flow_flow_execution_read',
@@ -210,11 +215,11 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_publish',
-      description: 'Publish (activate) a draft flow or subflow. **[Write]**',
+      description: `Set active to true on the record of a flow or subflow. ${NOT_CHECKED} **[Write]**`,
       inputSchema: {
         type: 'object',
         properties: {
-          flow_sys_id: { type: 'string', description: 'Flow or subflow sys_id to publish' },
+          flow_sys_id: { type: 'string', description: 'Flow or subflow sys_id' },
           type: { type: 'string', description: 'Type: flow or subflow (default flow)' },
         },
         required: ['flow_sys_id'],
@@ -224,7 +229,7 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_test',
-      description: 'Execute a flow in test mode with sample inputs. **[Write]**',
+      description: notOverRestText('snow_flow_flow_test'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -234,10 +239,8 @@ export function flowToolManifest(): ToolDefinition[] {
         required: ['flow_sys_id'],
       },
       gate: 'write',
-      // It calls createRecord on sys_hub_flow_trigger. Declared `false` until ARC-04-S09, which kept it out of the
-      // generated §2.1 ask-list — a write that never prompted.
       mutates: true,
-      table: 'sys_hub_flow_trigger',
+      unsupported: true,
     },
     {
       name: 'snow_flow_flow_error_log_read',
@@ -281,10 +284,7 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_flow_trigger': {
       requireWrite();
-      if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
-      const payload = { sys_id: args.flow_sys_id, inputs: args.inputs ?? {} };
-      const result = await client.createRecord('sys_hub_flow_trigger', payload);
-      return { ...result, summary: `Triggered flow ${args.flow_sys_id}` };
+      throw notOverRest('snow_flow_flow_trigger');
     }
     case 'snow_flow_flow_execution_read': {
       if (!args.execution_sysid) throw new ServiceNowError('execution_sysid is required', 'INVALID_REQUEST');
@@ -355,13 +355,14 @@ export async function dispatchFlowAction(
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
       const table = args.type === 'subflow' ? 'sys_hub_subflow' : 'sys_hub_flow';
       const result = await client.updateRecord(table, args.flow_sys_id, { active: 'true' });
-      return { action: 'published', ...result };
+      const active = plain(result.active);
+      return { ...result, action: active === 'true' ? 'set_active' : 'not_active', summary: active === 'true'
+        ? `The flow record now reads active: true. ${NOT_CHECKED}`
+        : `The flow record does not read active: true: ${active === undefined ? 'the answer does not show the field' : `it reads "${active}"`}. Open the flow in Workflow Studio and select Activate.` };
     }
     case 'snow_flow_flow_test': {
       requireWrite();
-      if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sys_hub_flow_trigger', { sys_id: args.flow_sys_id, inputs: args.test_inputs ?? {}, test_mode: 'true' });
-      return { action: 'test_triggered', ...result };
+      throw notOverRest('snow_flow_flow_test');
     }
     case 'snow_flow_flow_error_log_read': {
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');

@@ -16,6 +16,7 @@
  *   conversational-interfaces/virtual-agent/installed-wth-virtual-agent.md, promote-demote-va-topics.md
  *   platform-administration/t_CreateANotification.md, build-workflows/workflow-studio/building-triggers.md
  *   platform-administration/time-configuration/t_ScheduleAScriptExecution.md, r_SpecialCasesInJobSchedules.md
+ *   build-workflows/workflow-studio/flow-activate.md, flow-test.md, api-access-flow-designer.md, integrate-applications/integration-hub/rest-trigger.md
  *   platform-administration/r_PushMessageArchitecture.md, t_CreatePushNotification.md, r_InstalledWithPushNotifications.md
  */
 import { ServiceNowError } from '../utils/errors.js';
@@ -43,6 +44,11 @@ const NOT_OVER_REST = {
     'A notification goes out when its condition or event occurs; to send at a set time, use a scheduled job or a flow with a scheduled trigger.'],
   snow_rpt_scheduled_job_trigger: [none('running a scheduled job at once'),
     'Open the job in System Definition > Scheduled Jobs and select Execute Now.'],
+  snow_flow_flow_trigger: [none('starting a flow by its sys_id'),
+    'A flow starts when its trigger fires; one with a REST API trigger has an endpoint of its own. To try a flow, open it in Workflow Studio and select Test; '
+    + 'a script on the server starts it through the FlowAPI.'],
+  snow_flow_flow_test: [none('testing a flow'),
+    'Open it in Workflow Studio and select Test, on an instance that is not production: a test creates and changes records.'],
   snow_mob_push_notification_send: [none('sending a push message'),
     'A push message goes out with a notification, when its condition or event occurs: System Notification > Create Push Notification.'],
 } as const;
