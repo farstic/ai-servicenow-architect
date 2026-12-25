@@ -76,6 +76,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_rest_message',
     },
     // ── Transform Maps ──────────────────────────────────────────────────────
     {
@@ -243,6 +244,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       // It calls createRecord on sysevent_register. Declared `false` until ARC-04-S09,
       // which left it out of the generated §2.1 ask-list — a write that never prompted.
       mutates: true,
+      table: 'sysevent_register',
     },
     {
       name: 'snow_intg_event_fire',
@@ -260,6 +262,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysevent',
     },
     {
       name: 'snow_intg_event_log_index',

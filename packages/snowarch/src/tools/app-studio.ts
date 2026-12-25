@@ -68,6 +68,7 @@ export function appStudioToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_app',
     },
     {
       name: 'snow_studio_scoped_app_modify',
@@ -86,6 +87,7 @@ export function appStudioToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_app',
     },
   ];
 }

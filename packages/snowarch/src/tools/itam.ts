@@ -167,6 +167,7 @@ export function itamToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'alm_asset',
     },
     {
       name: 'snow_itam_license_optimization_read',

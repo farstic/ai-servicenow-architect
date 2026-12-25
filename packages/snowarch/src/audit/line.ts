@@ -71,9 +71,10 @@ export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [
     tool: tool.name,
     calledBy,
     gate: tool.gate,
-    // `table` from the argument, else the tool's FIXED declaration. Never a guess: a table name invented for an audit
-    // record is worse than a null.
-    table: session ? null : (str(args.table) ?? tool.table ?? null),
+    // The table that the tool declares as the one it writes, else the argument. In this order: for a Business Rule, a report or
+    // an attachment the argument `table` is the one that the new record is about, and the line named that one with the sys_id of
+    // the rule. Never a guess: a table name invented for an audit record is worse than a null.
+    table: session ? null : (tool.table ?? str(args.table)),
     // For a create, the sys_id that the instance gave: the one field of an answer that is read here.
     sysId: session ? null : (str(args.sys_id) ?? str(ended.sys_id)),
     // A query is a filter, not a payload. It can carry personal data and is recorded knowingly, see the writer's header

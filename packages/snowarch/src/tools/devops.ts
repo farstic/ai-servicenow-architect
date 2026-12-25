@@ -92,6 +92,7 @@ export function devopsToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'change_request',
     },
     {
       name: 'snow_devops_deployment_track',
@@ -110,6 +111,7 @@ export function devopsToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_devops_deploy_task',
     },
     {
       name: 'snow_devops_devops_insights_read',

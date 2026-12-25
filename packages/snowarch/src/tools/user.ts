@@ -118,6 +118,7 @@ export function userToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_user_grmember',
     },
     {
       name: 'snow_usr_user_group_unassign',
@@ -131,6 +132,7 @@ export function userToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_user_grmember',
     },
   ];
 }

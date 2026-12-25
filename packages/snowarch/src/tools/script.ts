@@ -213,6 +213,7 @@ export function scriptToolManifest(): ToolDefinition[] {
       },
       gate: 'scripting',
       mutates: true,
+      table: 'sys_update_set',
     },
     {
       name: 'snow_scr_changeset_publish',
@@ -226,6 +227,7 @@ export function scriptToolManifest(): ToolDefinition[] {
       },
       gate: 'scripting',
       mutates: true,
+      table: 'sys_update_set',
     },
     // ── Client Script CRUD ───────────────────────────────────────────────────
     {

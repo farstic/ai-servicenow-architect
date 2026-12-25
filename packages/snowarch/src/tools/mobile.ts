@@ -36,6 +36,7 @@ export function mobileToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'App name' }, description: { type: 'string' }, branding_color: { type: 'string', description: 'Primary colour hex' } }, required: ['name'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_sg_mobile_app_config',
     },
     {
       name: 'snow_mob_mobile_applets_index',
@@ -50,6 +51,7 @@ export function mobileToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Applet name' }, table: { type: 'string', description: 'Applet data table' }, icon: { type: 'string', description: 'Applet icon' }, app_config: { type: 'string', description: 'Parent app config sys_id' } }, required: ['name', 'table'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_sg_mobile_applet',
     },
     {
       name: 'snow_mob_mobile_layouts_index',
@@ -64,6 +66,7 @@ export function mobileToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Layout name' }, table: { type: 'string', description: 'Target table' }, type: { type: 'string', description: 'Layout type: list, form, detail' } }, required: ['name', 'table'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_sg_mobile_layout',
     },
     {
       name: 'snow_mob_offline_sync_configure',
@@ -71,6 +74,7 @@ export function mobileToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Table to sync offline' }, query: { type: 'string', description: 'Filter query for sync scope' }, max_records: { type: 'number', description: 'Max offline records (default 500)' } }, required: ['table'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_sg_offline_sync',
     },
     {
       name: 'snow_mob_push_notification_send',

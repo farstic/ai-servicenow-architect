@@ -74,6 +74,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysevent_email_action',
     },
     {
       name: 'snow_ntf_notification_modify',
@@ -91,6 +92,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysevent_email_action',
     },
     // ── Email Log ────────────────────────────────────────────────────────────
     {
@@ -163,6 +165,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_attachment',
     },
     {
       name: 'snow_ntf_attachment_upload',
@@ -189,6 +192,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_attachment',
     },
     // ── Notification Templates ────────────────────────────────────────────────
     {
@@ -236,6 +240,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_email',
     },
     {
       name: 'snow_ntf_notification_schedule',

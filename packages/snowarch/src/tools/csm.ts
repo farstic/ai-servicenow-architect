@@ -34,6 +34,7 @@ export function csmToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_customerservice_case',
     },
     {
       name: 'snow_csm_csm_case_read',
@@ -61,6 +62,7 @@ export function csmToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_customerservice_case',
     },
     {
       name: 'snow_csm_csm_cases_index',
@@ -98,6 +100,7 @@ export function csmToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_customerservice_case',
     },
     {
       name: 'snow_csm_csm_account_read',

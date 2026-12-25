@@ -185,6 +185,7 @@ export function reportingToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysauto_script',
     },
     {
       name: 'snow_rpt_scheduled_job_modify',
@@ -202,6 +203,7 @@ export function reportingToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysauto',
     },
     {
       name: 'snow_rpt_scheduled_job_trigger',
@@ -243,6 +245,7 @@ export function reportingToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_report',
     },
     {
       name: 'snow_rpt_report_modify',
@@ -260,6 +263,7 @@ export function reportingToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_report',
     },
     {
       name: 'snow_rpt_job_run_history_index',
@@ -293,6 +297,7 @@ export function reportingToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_report_schedule',
     },
     {
       name: 'snow_rpt_kpi_add',
@@ -311,6 +316,7 @@ export function reportingToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'pa_indicators',
     },
   ];
 }

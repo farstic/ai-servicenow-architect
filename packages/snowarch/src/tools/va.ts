@@ -52,6 +52,7 @@ export function vaToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_cs_topic',
     },
     {
       name: 'snow_va_va_topic_read',

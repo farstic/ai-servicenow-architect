@@ -402,6 +402,7 @@ export function coreToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'cmdb_rel_ci',
     },
     {
       name: 'snow_core_analysis_impact',

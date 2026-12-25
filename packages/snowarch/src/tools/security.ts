@@ -49,6 +49,7 @@ export function securityToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_si_incident',
     },
     {
       name: 'snow_sec_security_incident_read',
@@ -76,6 +77,7 @@ export function securityToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_si_incident',
     },
     {
       name: 'snow_sec_security_incidents_index',
@@ -137,6 +139,7 @@ export function securityToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_vul_entry',
     },
     {
       name: 'snow_sec_grc_risks_index',
@@ -227,6 +230,7 @@ export function securityToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_si_playbook_execution',
     },
     // ─── Security Dashboard & Posture ─────────────────────────────────
     {
@@ -258,6 +262,7 @@ export function securityToolManifest(): ToolDefinition[] {
       // It calls createRecord on sn_vul_scan_request. Declared `false` until ARC-04-S09, which kept it out of the
       // generated §2.1 ask-list — a write that never prompted.
       mutates: true,
+      table: 'sn_vul_scan_request',
     },
     // ─── GRC Compliance ───────────────────────────────────────────────
     {
@@ -277,6 +282,7 @@ export function securityToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_risk_risk',
     },
     {
       name: 'snow_sec_compliance_policies_index',

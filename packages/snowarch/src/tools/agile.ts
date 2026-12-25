@@ -33,6 +33,7 @@ export function agileToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'rm_story',
     },
     {
       name: 'snow_agile_story_modify',
@@ -47,6 +48,7 @@ export function agileToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'rm_story',
     },
     {
       name: 'snow_agile_stories_index',
@@ -77,6 +79,7 @@ export function agileToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'rm_epic',
     },
     {
       name: 'snow_agile_epic_modify',
@@ -91,6 +94,7 @@ export function agileToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'rm_epic',
     },
     {
       name: 'snow_agile_epics_index',
@@ -121,6 +125,7 @@ export function agileToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'rm_scrum_task',
     },
     {
       name: 'snow_agile_scrum_task_modify',
@@ -135,6 +140,7 @@ export function agileToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'rm_scrum_task',
     },
     {
       name: 'snow_agile_scrum_tasks_index',

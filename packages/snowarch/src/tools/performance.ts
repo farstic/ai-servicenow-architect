@@ -193,6 +193,7 @@ export function performanceToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'pa_dashboards',
     },
     {
       name: 'snow_perf_dashboard_modify',
@@ -210,6 +211,7 @@ export function performanceToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'pa_dashboards',
     },
     // ── Data Quality ─────────────────────────────────────────────────────────
     {

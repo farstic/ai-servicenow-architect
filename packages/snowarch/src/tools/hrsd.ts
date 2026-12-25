@@ -38,6 +38,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_hr_core_case',
     },
     {
       name: 'snow_hr_hr_case_read',
@@ -65,6 +66,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_hr_core_case',
     },
     {
       name: 'snow_hr_hr_cases_index',
@@ -97,6 +99,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_hr_core_case',
     },
     {
       name: 'snow_hr_hr_services_index',
@@ -152,6 +155,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_hr_core_profile',
     },
     {
       name: 'snow_hr_hr_tasks_index',
@@ -182,6 +186,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_hr_core_task',
     },
     {
       name: 'snow_hr_hr_case_activity_read',
@@ -215,6 +220,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_hr_core_case',
     },
     {
       name: 'snow_hr_offboarding_case_add',
@@ -231,6 +237,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sn_hr_core_case',
     },
     {
       name: 'snow_hr_hr_lifecycle_events_read',

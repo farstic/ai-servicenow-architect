@@ -75,6 +75,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sc_cat_item',
     },
     {
       name: 'snow_cat_catalog_item_modify',
@@ -92,6 +93,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sc_cat_item',
     },
     {
       name: 'snow_cat_catalog_item_order',
@@ -141,6 +143,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysapproval_rule',
     },
     {
       name: 'snow_cat_my_approvals_read',
@@ -183,6 +186,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysapproval_approver',
     },
     {
       name: 'snow_cat_request_reject',
@@ -197,6 +201,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysapproval_approver',
     },
     // SLA tools
     {
@@ -247,6 +252,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'item_option_new',
     },
     {
       name: 'snow_cat_catalog_ui_policy_add',
@@ -263,6 +269,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'catalog_ui_policy',
     },
   ];
 }

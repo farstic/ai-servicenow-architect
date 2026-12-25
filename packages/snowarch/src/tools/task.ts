@@ -56,6 +56,7 @@ export function taskToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'task',
     },
     {
       name: 'snow_tsk_my_tasks_index',
@@ -84,6 +85,7 @@ export function taskToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'task',
     },
   ];
 }

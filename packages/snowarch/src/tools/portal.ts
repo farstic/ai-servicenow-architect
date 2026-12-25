@@ -50,6 +50,7 @@ export function portalToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sp_portal',
     },
     {
       name: 'snow_portal_portal_page_add',
@@ -66,6 +67,7 @@ export function portalToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sp_page',
     },
     {
       name: 'snow_portal_portal_read',
@@ -155,6 +157,7 @@ export function portalToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sp_widget',
     },
     {
       name: 'snow_portal_portal_widget_modify',
@@ -172,6 +175,7 @@ export function portalToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sp_widget',
     },
     {
       name: 'snow_portal_widget_instances_index',

@@ -112,6 +112,7 @@ export function changeToolManifest(): ToolDefinition[] {
       // It calls updateRecord on change_request. Declared `false` until ARC-04-S09, which kept it out of the
       // generated §2.1 ask-list — a write that never prompted.
       mutates: true,
+      table: 'change_request',
     },
     {
       name: 'snow_chg_change_request_close',
@@ -144,6 +145,7 @@ export function changeToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'change_request',
     },
   ];
 }

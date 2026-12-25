@@ -30,6 +30,7 @@ export function nowAssistSkillsToolManifest(): ToolDefinition[] {
       },
       gate: 'now_assist',
       mutates: true,
+      table: 'sn_now_assist_skill',
       alsoRequires: 'write',
     },
     {

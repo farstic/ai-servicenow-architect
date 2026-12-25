@@ -42,6 +42,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Page title' }, path: { type: 'string', description: 'URL path segment' }, app: { type: 'string', description: 'Parent UX app sys_id' }, layout: { type: 'string', description: 'Layout type: single, sidebar, tabbed (default single)' } }, required: ['title', 'path'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_ux_page',
     },
     {
       name: 'snow_ws_uib_page_modify',
@@ -49,6 +50,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { sys_id: { type: 'string', description: 'UIB page sys_id' }, title: { type: 'string', description: 'Page title. The column is not documented in the bundled corpus — verify on the instance.' }, path: { type: 'string', description: 'Page path. The column is not documented in the bundled corpus — verify on the instance.' }, layout: { type: 'string', description: 'Page layout. The column is not documented in the bundled corpus — verify on the instance.' } }, required: ['sys_id'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_ux_page',
     },
     {
       name: 'snow_ws_uib_page_remove',
@@ -56,6 +58,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { sys_id: { type: 'string', description: 'UIB page sys_id' } }, required: ['sys_id'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_ux_page',
     },
     // ─── UIB Components ────────────────────────────────────────────
     {
@@ -71,6 +74,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Component name' }, label: { type: 'string', description: 'Display label' }, description: { type: 'string' }, category: { type: 'string', description: 'Component category' } }, required: ['name', 'label'] },
       gate: 'scripting',
       mutates: true,
+      table: 'sys_ux_macroponent',
     },
     {
       name: 'snow_ws_uib_component_modify',
@@ -78,6 +82,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { sys_id: { type: 'string', description: 'Component sys_id' }, label: { type: 'string', description: 'Display label. The column is not documented in the bundled corpus — verify on the instance.' }, description: { type: 'string', description: 'Description. The column is not documented in the bundled corpus — verify on the instance.' } }, required: ['sys_id'] },
       gate: 'scripting',
       mutates: true,
+      table: 'sys_ux_macroponent',
     },
     // ─── UIB Data Brokers ──────────────────────────────────────────
     {
@@ -93,6 +98,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Broker name' }, table: { type: 'string', description: 'Source table' }, query: { type: 'string', description: 'Encoded query filter' }, page: { type: 'string', description: 'Target page sys_id' } }, required: ['name', 'table'] },
       gate: 'scripting',
       mutates: true,
+      table: 'sys_ux_data_broker_transform',
     },
     // ─── Configurable Workspaces ───────────────────────────────────
     {
@@ -115,6 +121,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Workspace name' }, description: { type: 'string' }, table: { type: 'string', description: 'Primary table (e.g. incident)' }, icon: { type: 'string', description: 'Workspace icon name' } }, required: ['name', 'table'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_aw_workspace',
     },
     {
       name: 'snow_ws_workspace_list_configure',
@@ -122,6 +129,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { workspace_sys_id: { type: 'string', description: 'Workspace sys_id' }, table: { type: 'string', description: 'List table' }, title: { type: 'string', description: 'List title' }, query: { type: 'string', description: 'Encoded query filter' }, columns: { type: 'string', description: 'Comma-separated field names' } }, required: ['workspace_sys_id', 'table', 'title'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_aw_list',
     },
     // ─── UX App Configuration ──────────────────────────────────────
     {
@@ -130,6 +138,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { app_sys_id: { type: 'string', description: 'UX app sys_id' }, path: { type: 'string', description: 'Route path' }, page_sys_id: { type: 'string', description: 'Target UIB page sys_id' }, title: { type: 'string', description: 'Route title' } }, required: ['app_sys_id', 'path', 'page_sys_id'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_ux_app_route',
     },
     {
       name: 'snow_ws_ux_experience_add',
@@ -137,6 +146,7 @@ export function workspaceToolManifest(): ToolDefinition[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Experience name' }, app_sys_id: { type: 'string', description: 'UX app sys_id' }, landing_page: { type: 'string', description: 'Landing page sys_id' } }, required: ['name', 'app_sys_id'] },
       gate: 'write',
       mutates: true,
+      table: 'sys_ux_app_config',
     },
   ];
 }

@@ -131,6 +131,7 @@ export function atfToolManifest(): ToolDefinition[] {
       },
       gate: 'atf',
       mutates: true,
+      table: 'sys_atf_test',
       alsoRequires: 'write',
     },
     {

@@ -53,6 +53,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_hub_flow_trigger',
     },
     {
       name: 'snow_flow_flow_execution_read',
@@ -170,6 +171,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_hub_flow',
     },
     {
       name: 'snow_flow_subflow_add',
@@ -186,6 +188,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_hub_subflow',
     },
     {
       name: 'snow_flow_flow_action_add',
@@ -203,6 +206,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'scripting',
       mutates: true,
+      table: 'sys_hub_action_type_definition',
     },
     {
       name: 'snow_flow_flow_publish',
@@ -233,6 +237,7 @@ export function flowToolManifest(): ToolDefinition[] {
       // It calls createRecord on sys_hub_flow_trigger. Declared `false` until ARC-04-S09, which kept it out of the
       // generated §2.1 ask-list — a write that never prompted.
       mutates: true,
+      table: 'sys_hub_flow_trigger',
     },
     {
       name: 'snow_flow_flow_error_log_read',
