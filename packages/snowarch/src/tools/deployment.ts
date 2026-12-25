@@ -18,6 +18,7 @@ import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
+import { importRows } from './cmdb-import.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 /** What the instance writes itself, and what speaks of the original: its names, and the package that it came with. */
@@ -89,8 +90,19 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_cmdb_data_import',
-      description: 'Import CI data into CMDB via import set (requires CMDB_WRITE_ENABLED=true). **[Write]**',
-      inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Target CMDB table (e.g. cmdb_ci_server)' }, data: { type: 'array', items: { type: 'object' }, description: 'Array of records to import' } }, required: ['table', 'data'] },
+      description: 'Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true). Rows of a class of configuration items go through identification and '
+        + 'reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created '
+        + 'one by one. The answer says of each row what became of it. **[Write]**',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          table: { type: 'string', description: 'Target table, as a rule a class of CIs (e.g. cmdb_ci_server)' },
+          data: { type: 'array', items: { type: 'object' }, description: 'The rows, at most 50, each an object of column names and values' },
+          data_source: { type: 'string', description: 'Required for a class of CIs: the source that the rows come from, a choice of the field discovery_source of cmdb_ci, by its value or its label. The instance weighs the sources of a CI against each other' },
+          dry_run: { type: 'boolean', description: 'Ask the instance what it would do with the rows, and write nothing (default false)' },
+        },
+        required: ['table', 'data'],
+      },
       gate: 'cmdb_write',
       mutates: true,
     },
@@ -214,16 +226,7 @@ export async function dispatchDeploymentAction(
       // ARC-09-C341: it takes any table, and the table decides. Without one it is a CMDB import.
       requireForTable(args.table ?? 'cmdb_ci');
       if (!args.table || !args.data?.length) throw new ServiceNowError('table and data are required', 'INVALID_REQUEST');
-      const results = [];
-      for (const record of args.data.slice(0, 50)) {
-        try {
-          const result = await client.createRecord(args.table, record);
-          results.push({ status: 'created', ...result });
-        } catch (err) {
-          results.push({ status: 'failed', error: err instanceof Error ? err.message : String(err) });
-        }
-      }
-      return { action: 'imported', total: args.data.length, processed: results.length, results };
+      return importRows(client, args);
     }
 
     case 'snow_deploy_data_quality_analyze': {
