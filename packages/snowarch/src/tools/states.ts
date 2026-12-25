@@ -115,31 +115,35 @@ export async function withOwnColumns(client: ServiceNowClient, parent: string, r
 }
 
 /**
- * The choice of this instance that has the label; a number is taken as it is. The first of `tables` that has choices
- * for the field is the one that counts. The columns are those of docs/PLATFORM-NOTES.md PN-25 and of
- * `markdown/api-reference/server-api-reference/ChangeSuccessScopedAPI.md:8616-8619`. Without one single match it is
- * refused before anything is written, with what the instance has, and with the `way` to pass the number.
+ * The choices of a field that this instance shows, those of the first of `tables` that has any. The columns are those of docs/PLATFORM-NOTES.md PN-25
+ * and of `markdown/api-reference/server-api-reference/ChangeSuccessScopedAPI.md:8616-8619`. `whole`: they are all that it has. `why`: none came.
+ */
+export async function choicesOf(client: ServiceNowClient, tables: string[], field: string, limit = 100): Promise<{ has: Choice[]; whole: boolean; why: string }> {
+  for (const table of new Set(tables)) {
+    try {
+      const { records, total } = await client.queryRecords({
+        table: 'sys_choice', query: `name=${table}^element=${field}^language=en^inactive=false`,
+        fields: 'value,label', limit,
+      });
+      if (records.length === 0) continue;
+      return { has: records.map((r) => ({ value: plain(r.value) ?? '', label: plain(r.label) ?? '' })), whole: total != null && total <= records.length, why: '' };
+    } catch (e) {
+      if (!(e instanceof ServiceNowError) || e.code !== 'INSUFFICIENT_PRIVILEGES') throw e;
+      return { has: [], whole: false, why: ` (${e.code})` };
+    }
+  }
+  return { has: [], whole: false, why: ': the instance shows this account none' };
+}
+
+/**
+ * The choice of this instance that has the label; a number is taken as it is. Without one single match it is refused before anything is written, with
+ * what the instance has, and with the `way` to pass the number.
  */
 export async function choiceByLabel(client: ServiceNowClient, tables: string[], field: string, asked: unknown,
   way: string, end = 'Nothing was changed.'): Promise<Choice> {
   const label = String(asked).trim();
   if (/^-?\d+$/.test(label)) return { value: label, label };
-  let has: Choice[] = [];
-  let why = ': the instance shows this account none';
-  for (const table of new Set(tables)) {
-    try {
-      const { records } = await client.queryRecords({
-        table: 'sys_choice', query: `name=${table}^element=${field}^language=en^inactive=false`,
-        fields: 'value,label', limit: 100,
-      });
-      has = records.map((r) => ({ value: plain(r.value) ?? '', label: plain(r.label) ?? '' }));
-    } catch (e) {
-      if (!(e instanceof ServiceNowError) || e.code !== 'INSUFFICIENT_PRIVILEGES') throw e;
-      why = ` (${e.code})`;
-      break;
-    }
-    if (has.length > 0) break;
-  }
+  const { has, why } = await choicesOf(client, tables, field);
   const byLabel = has.filter((c) => word(c.label) === word(label));
   const hits = byLabel.length > 0 ? byLabel : has.filter((c) => c.value === label);
   // A choice can stand there once for each value of another field that it depends on: one stored value is one match.

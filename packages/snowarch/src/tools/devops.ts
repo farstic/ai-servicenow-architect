@@ -13,7 +13,7 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer, pageOf } from '../utils/list-page.js';
+import { listAnswer } from '../utils/list-page.js';
 import { GROUP, USER, withSysIds, type References } from './references.js';
 import type { ToolDefinition } from './types.js';
 
@@ -222,18 +222,13 @@ export async function dispatchDevopsAction(
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
       if (args.pipeline_sys_id) query += `^pipeline=${args.pipeline_sys_id}`;
-      const resp = await client.queryRecords({
-        table: 'sn_devops_deploy_task',
-        query,
-        limit: 1000,
-        fields: 'status,sys_created_on',
-      });
-      const total = resp.count;
-      const success = resp.records.filter((r: any) => r.status === 'success').length;
-      const failed = resp.records.filter((r: any) => r.status === 'failed').length;
+      const table = 'sn_devops_deploy_task';
+      await client.checkField(table, 'status', 'So there is no share of successful deployments to tell.');
+      const total = await client.countRecords(table, query);
+      const success = await client.countRecords(table, `${query}^status=success`);
+      const failed = await client.countRecords(table, `${query}^status=failed`);
       return {
         period_days: days,
-        rows_read: pageOf(resp),
         total_deployments: total,
         successful: success,
         failed,

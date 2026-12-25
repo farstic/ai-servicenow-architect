@@ -499,13 +499,13 @@ export class ServiceNowClient {
     options: RequestInit = {},
     requestedRetries?: number,
     onResponse?: (response: { status?: number; headers?: { get?: (name: string) => string | null } }) => void,
-    limitMs: number = this.requestTimeoutMs
+    limitMs: number = this.requestTimeoutMs,
+    changes: boolean = (options.method ?? 'GET').toUpperCase() !== 'GET'
   ): Promise<T> {
     let lastError: Error | undefined;
     const maxRetries = requestedRetries !== undefined && Number.isInteger(requestedRetries) && requestedRetries >= 0
       ? Math.min(requestedRetries, this.maxRetries)
       : this.maxRetries;
-    const changes = (options.method ?? 'GET').toUpperCase() !== 'GET';
     const look = changes && requestedRetries === undefined ? LOOK_FIRST : '';
     let mayBeDone = false;
 
@@ -1158,6 +1158,29 @@ export class ServiceNowClient {
         'NOW_ASSIST_ERROR'
       );
     }
+  }
+
+  /** ARC-09-C340 - the answer of an address that is no table, read with a GET. */
+  async readAddress(path: string): Promise<unknown> {
+    await this.authenticate();
+    logger.info(`Reading ${path}`);
+    return await this.request<unknown>(`${this.baseUrl}${path}`);
+  }
+
+  /**
+   * ARC-09-C340 - configuration items through identification and reconciliation, all of them with one request, and the engine's word for each
+   * (`markdown/api-reference/rest-apis/c_IdentifyReconcileAPI.md`). `simulate` asks what it would do: that commits nothing, so it may be sent again
+   * like a read.
+   */
+  async identifyAndReconcile(items: Array<{ className: string; values: Record<string, unknown>; settings: Record<string, boolean> }>, source: string,
+    simulate = false): Promise<{ items?: unknown; additionalCommittedItems?: unknown }> {
+    for (const { className } of items) validateTableName(className);
+    await this.authenticate();
+    logger.info(`Sending ${items.length} item(s) through identification and reconciliation${simulate ? ' (simulated)' : ''}`);
+    const url = `${this.baseUrl}/api/now/identifyreconcile${simulate ? '/query' : ''}?sysparm_data_source=${encodeURIComponent(source)}`;
+    const answer = await this.request<{ result?: { items?: unknown; additionalCommittedItems?: unknown } } | undefined>(
+      url, { method: 'POST', body: JSON.stringify({ items }) }, undefined, undefined, undefined, !simulate);
+    return answer?.result ?? {};
   }
 
   /**

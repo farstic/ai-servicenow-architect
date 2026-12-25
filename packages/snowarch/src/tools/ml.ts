@@ -13,9 +13,9 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import type { ServiceNowRecord } from '../servicenow/types.js';
-import { listAnswer, pageOf } from '../utils/list-page.js';
-import { mustShow, numberOf } from '../utils/record-values.js';
+import type { QueryRecordsResponse, ServiceNowRecord } from '../servicenow/types.js';
+import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
+import { mustShow, numberOf, textOf } from '../utils/record-values.js';
 import { STATES, choiceOf, type Choice } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -215,6 +215,14 @@ export function mlToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** Starts the training of the solution that was found. What the instance refuses is an error: told as a result, a refused sign-in was followed by the next call. */
+async function train(client: ServiceNowClient, solutions: QueryRecordsResponse, none: string): Promise<Record<string, unknown>> {
+  const [solution] = solutions.records;
+  if (!solution) throw nothingCame(solutions, `${none} Nothing was started.`);
+  await client.callNowAssist(`/api/now/ml/solution/${textOf(solution.sys_id)}/train`, {});
+  return { action: 'training_triggered', solution: solution.name, sys_id: solution.sys_id };
+}
+
 export async function dispatchMlAction(
   client: ServiceNowClient,
   name: string,
@@ -285,31 +293,21 @@ export async function dispatchMlAction(
       let query = `sys_created_on>=${since}`;
       if (args.category) query += `^category=${args.category}`;
       if (args.priority) query += `^priority=${args.priority}`;
-      const resp = await client.queryRecords({ table: 'incident', query, limit: 5000, fields: 'sys_created_on' });
-      const dailyRate = resp.count / lookback;
-      return { historical_period_days: lookback, rows_read: pageOf(resp), total_incidents: resp.count, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) } };
+      const total = await client.countRecords('incident', query);
+      const dailyRate = total / lookback;
+      return { historical_period_days: lookback, total_incidents: total, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) } };
     }
 
     case 'snow_ml_incident_classifier_train': {
       requireWrite();
       const solutions = await client.queryRecords({ table: 'ml_solution', query: args.solution_name ? `name=${args.solution_name}` : 'solution_typeLIKEclassif^active=true', limit: 1, fields: 'sys_id,name,training_status' });
-      if (solutions.count === 0) return { error: 'No classification ML solution found. Enable Predictive Intelligence.' };
-      const sol = solutions.records[0];
-      try {
-        await client.callNowAssist(`/api/now/ml/solution/${sol.sys_id}/train`, {});
-        return { action: 'training_triggered', solution: sol.name, sys_id: sol.sys_id };
-      } catch (err) { return { action: 'training_failed', solution: sol.name, error: err instanceof Error ? err.message : String(err) }; }
+      return await train(client, solutions, 'No classification ML solution found. Enable Predictive Intelligence.');
     }
 
     case 'snow_ml_change_risk_train': {
       requireWrite();
       const solutions = await client.queryRecords({ table: 'ml_solution', query: args.solution_name ? `name=${args.solution_name}` : 'nameLIKEchange^active=true', limit: 1, fields: 'sys_id,name' });
-      if (solutions.count === 0) return { error: 'No change risk ML solution found.' };
-      const sol = solutions.records[0];
-      try {
-        await client.callNowAssist(`/api/now/ml/solution/${sol.sys_id}/train`, {});
-        return { action: 'training_triggered', solution: sol.name, sys_id: sol.sys_id };
-      } catch (err) { return { action: 'training_failed', error: err instanceof Error ? err.message : String(err) }; }
+      return await train(client, solutions, 'No change risk ML solution found.');
     }
 
     case 'snow_ml_anomaly_detector_train': {

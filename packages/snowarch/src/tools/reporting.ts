@@ -384,15 +384,8 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_performance_analytics_read': {
       if (!args.widget_sys_id) throw new ServiceNowError('widget_sys_id is required', 'INVALID_REQUEST');
-      // ServiceNow PA API: GET /api/now/pa/widget/{sys_id}
-      try {
-        const result = await client.callNowAssist(`/api/now/pa/widget/${args.widget_sys_id}`, {});
-        return { widget_sys_id: args.widget_sys_id, data: result };
-      } catch {
-        // Fallback: query PA data table
-        const resp = await client.queryRecords({ table: 'pa_job_log', query: `sys_id=${args.widget_sys_id}`, limit: 1 });
-        return { widget_sys_id: args.widget_sys_id, data: resp.records[0] || {} };
-      }
+      // A read, so a GET; and what the instance refuses is an error. Until ARC-09-C340 it was a widget without data.
+      return { widget_sys_id: args.widget_sys_id, data: await client.readAddress(`/api/now/pa/widget/${encodeURIComponent(String(args.widget_sys_id))}`) };
     }
     case 'snow_rpt_report_data_export': {
       if (!args.table) throw new ServiceNowError('table is required', 'INVALID_REQUEST');

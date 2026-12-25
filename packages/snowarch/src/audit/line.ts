@@ -39,11 +39,17 @@ const SYS_ID = /^[0-9a-f]{32}$/i;
 
 const count = (v: unknown): number => (Array.isArray(v) ? v.length : Number.isInteger(v) ? Number(v) : 0);
 
+/** Of a tool that answers item by item (src/tools/item-by-item.ts). */
+const itemByItem = ({ done, failed, not_known: unknown, not_tried: left }: Record<string, unknown>): string | undefined => (
+  count(failed) + count(unknown) + count(left) === 0 ? undefined
+    : `${count(done)} done, ${count(failed)} failed, ${count(unknown) > 0 ? `${count(unknown)} not known, ` : ''}${count(left)} not tried`);
+
 /**
  * How far a call came that has parts, in numbers only. A playbook that stopped and a batch whose items were refused end without
  * an error, so their line read `ok`; and what stopped a playbook can be a read or a value that was not there, which has no line.
  */
 const PARTS: Record<string, (answer: Record<string, unknown>) => string | undefined> = {
+  snow_cmdb_reconcile: itemByItem, snow_deploy_cmdb_data_import: itemByItem, snow_cfg_set_properties_bulk: itemByItem, snow_cfg_properties_import: itemByItem,
   snow_orch_playbook_exec: ({ executed, skipped, errors, not_tried: notTried, total_steps: all }) => (count(errors) + count(notTried) === 0 ? undefined
     : `${count(executed)} done, ${count(skipped) > 0 ? `${count(skipped)} skipped, ` : ''}${count(errors)} error${count(errors) === 1 ? '' : 's'}, `
       + `${count(notTried)} not tried of ${count(all)}`),

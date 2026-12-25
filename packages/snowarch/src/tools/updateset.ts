@@ -22,6 +22,12 @@ import { plain } from './atf-author.js';
 import { cliSpelling } from '../cli/tty.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 
+/**
+ * The changes of a set, with the one that was written last on the first page: the preview is how a caller sees that a write was captured
+ * (governance/mcp-protocols.md), and in a set of 340 changes a page in no order may not hold it. The sys_id keeps the pages apart.
+ */
+const NEWEST_FIRST = '-sys_updated_on,sys_id';
+
 export function updateSetToolManifest(): ToolDefinition[] {
   return [
     {
@@ -95,12 +101,13 @@ export function updateSetToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_us_update_set_preview',
-      description: 'Preview all changes contained in an Update Set',
+      description: 'Preview the changes contained in an Update Set, the newest first, page by page: `total` says how many there are',
       inputSchema: {
         type: 'object',
         properties: {
           sys_id: { type: 'string', description: 'Update Set sys_id' },
           limit: { type: 'number', description: 'Max records to list (default 100)' },
+          offset: { type: 'number', description: 'Where the page begins; the answer before it gives the next one as `next_offset`' },
         },
         required: ['sys_id'],
       },
@@ -109,11 +116,12 @@ export function updateSetToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_us_update_set_export',
-      description: 'List what an update set holds: name, type and action of each change. It makes no file: for one, open the set and select Export to XML.',
+      description: 'List what an update set holds: name, type and action of each change, the newest first, 500 on a page. It makes no file: for one, open the set and select Export to XML.',
       inputSchema: {
         type: 'object',
         properties: {
           sys_id: { type: 'string', description: 'Update Set sys_id' },
+          offset: { type: 'number', description: 'Where the page begins; the answer before it gives the next one as `next_offset`' },
         },
         required: ['sys_id'],
       },
@@ -314,8 +322,10 @@ export async function dispatchUpdateSetAction(
       const resp = await client.queryRecords({
         table: 'sys_update_xml',
         query: `update_set=${args.sys_id}`,
+        orderBy: NEWEST_FIRST,
         limit: args.limit || 100,
-        fields: 'sys_id,name,type,action,payload,sys_updated_on',
+        offset: args.offset,
+        fields: 'sys_id,name,type,action,sys_updated_on',
       });
       const updateSet = await client.getRecord('sys_update_set', args.sys_id);
       const changes = resp.records.map((r: any) => ({
@@ -337,8 +347,10 @@ export async function dispatchUpdateSetAction(
       const xmlRecords = await client.queryRecords({
         table: 'sys_update_xml',
         query: `update_set=${args.sys_id}`,
+        orderBy: NEWEST_FIRST,
         limit: 500,
-        fields: 'sys_id,name,type,action,payload',
+        offset: args.offset,
+        fields: 'sys_id,name,type,action',
       });
       const changes = xmlRecords.records.map((r: any) => ({ name: r.name, type: r.type, action: r.action }));
       return listAnswer({ ...xmlRecords, records: changes }, 'changes_summary', {

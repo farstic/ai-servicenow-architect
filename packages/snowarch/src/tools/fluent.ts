@@ -13,12 +13,13 @@
  */
 import { execFile as execFileCb } from 'child_process';
 import { promisify } from 'util';
-import { aggregateAsked, type ServiceNowClient } from '../servicenow/client.js';
+import { aggregateAsked, codeOfStatus, type ServiceNowClient } from '../servicenow/client.js';
 import { requireForBatch, TABLE_SWITCHES } from '../utils/table-family.js';
-import { ServiceNowError } from '../utils/errors.js';
+import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
 import { auditItems } from '../audit/line.js';
 import { listAnswer } from '../utils/list-page.js';
+import { Writes, listed } from './item-by-item.js';
 import type { ToolDefinition } from './types.js';
 
 const execFileAsync = promisify(execFileCb);
@@ -112,8 +113,8 @@ export function fluentToolManifest(): ToolDefinition[] {
         'Execute multiple ServiceNow REST API operations in a single HTTP call (the Batch API). ' +
         'Each operation specifies id, method, URL path (relative, with its query) and an optional body; the body is ' +
         'sent Base64 encoded, as the Batch API requires, and each result body comes back decoded (parsed when it is JSON). ' +
-        'This tool accepts at most 50 operations. If the platform reached a size or processing limit, the operations it did not ' +
-        'process are listed in `unserviced` with a `note`: they have NOT been run. ' +
+        'This tool accepts at most 50 operations. The answer begins with how many succeeded and which did not: `failed`, and `unserviced` ' +
+        'with a `note` for those that the platform did not process because of a size or processing limit: they have NOT been run. ' +
         `${TABLE_SWITCHES} One such operation refuses the whole batch before anything is sent.`,
       inputSchema: {
         type: 'object',
@@ -299,6 +300,46 @@ function mapOperator(op: string): string {
 
 // ─── Execution ──────────────────────────────────────────────────────────────
 
+/** What an item of a batch says when it is no success: the message of the instance, or the beginning of its text. */
+function saidBy(body: unknown): string {
+  const { message, detail } = ((body as { error?: { message?: unknown; detail?: unknown } } | null)?.error ?? {}) as { message?: unknown; detail?: unknown };
+  const text = [message, detail].filter(Boolean).map(String).join(': ') || (typeof body === 'string' ? body : JSON.stringify(body ?? ''));
+  return text.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+/**
+ * ARC-09-C340 - what became of the operations, in front of their answers. The batch is answered with 200 whatever its items say
+ * (`markdown/api-reference/rest-apis/batch-api.md`), and a long answer is cut at its end, where the refused ones can stand. An operation that changes
+ * something and was not done is a warning: a playbook went on after it as if it were.
+ */
+function countsFirst(operations: Array<{ id?: unknown; method?: unknown }>, answer: Record<string, any>): Record<string, unknown> {
+  const results: Array<{ id?: unknown; status_code?: unknown; body?: unknown }> = Array.isArray(answer.results) ? answer.results : [];
+  const unserviced: string[] = (Array.isArray(answer.unserviced) ? answer.unserviced : []).map(String);
+  const changes = new Set(operations.filter(({ method }) => String(method).toUpperCase() !== 'GET').map(({ id }) => String(id)));
+  const writes = new Writes();
+  const notDone = (id: string, error: ServiceNowError): void => { if (changes.has(id)) writes.fail(`operation ${id}`, error); };
+
+  const failed = results.filter(({ status_code: status }) => !(Number(status) >= 200 && Number(status) < 300)).map(({ id, status_code: status, body }) => {
+    const message = saidBy(body);
+    const error = new ServiceNowError(`HTTP ${status}${message ? `: ${message}` : ''}`, codeOfStatus(Number(status), message));
+    // The same line as for a single request (ARC-09-C332): a 5xx other than 503 does not say how far it came.
+    notDone(String(id), Number(status) >= 500 && Number(status) !== 503 ? markMayBeDone(error) : error);
+    return { id, status, message };
+  });
+  for (const id of unserviced) notDone(id, new ServiceNowError('It was not processed, so it has not been run.', 'BATCH_FAILED'));
+  const heardOf = new Set([...results.map(({ id }) => String(id)), ...unserviced]);
+  const silent = operations.map(({ id }) => String(id)).filter((id) => !heardOf.has(id));
+  for (const id of silent) notDone(id, markMayBeDone(new ServiceNowError('The answer does not speak of it: read the record before you send it again.', 'REQUEST_FAILED')));
+
+  const succeeded = results.length - failed.length;
+  const some = (what: string, ids: string[]): string => (ids.length > 0 ? ` ${what} (${ids.length}): ${listed(ids)}.` : '');
+  return {
+    summary: `${succeeded} of ${operations.length} operation(s) succeeded.${some('Failed', failed.map(({ id }) => String(id)))}${some('NOT RUN', unserviced)}${some('Without an answer', silent)}`,
+    batch_id: answer.batch_id, total: operations.length, succeeded, failed, unserviced, ...(silent.length > 0 ? { without_answer: silent } : {}),
+    ...(answer.note ? { note: answer.note } : {}), ...(writes.warnings.length > 0 ? { warnings: writes.warnings } : {}), results,
+  };
+}
+
 export async function dispatchFluentAction(
   client: ServiceNowClient,
   name: string,
@@ -388,7 +429,7 @@ export async function dispatchFluentAction(
       try {
         const answer = await client.batchRequest(operations);
         ended = { results: answer.results };
-        return answer;
+        return countsFirst(operations, answer);
       } catch (error) {
         ended = { error };
         throw error;
