@@ -9,6 +9,8 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireCmdbWrite } from '../utils/permissions.js';
 import { describePage, listAnswer, pageOf } from '../utils/list-page.js';
 import { mustShow, textOf } from '../utils/record-values.js';
+import { Writes, listed, portions, type Row } from './item-by-item.js';
+import { SYS_ID } from './one-record.js';
 import type { ToolDefinition } from './types.js';
 
 export function cmdbReconciliationToolManifest(): ToolDefinition[] {
@@ -68,7 +70,9 @@ export function cmdbReconciliationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cmdb_reconcile',
-      description: 'Act on duplicate, stale, or orphan CIs — merge, retire, or remove (requires CMDB_WRITE_ENABLED). Supports dry_run mode.',
+      description: 'Act on duplicate, stale or orphan CIs (requires CMDB_WRITE_ENABLED). merge_duplicates moves the relationships of the other targets to '
+        + 'the first one and retires them; retire_stale and remove_orphans retire each target that is stale or an orphan at that moment, '
+        + 'and skip the others with the reason. Nothing is deleted. A dry run, which is the default, asks the same questions and writes nothing',
       inputSchema: {
         type: 'object',
         properties: {
@@ -80,8 +84,9 @@ export function cmdbReconciliationToolManifest(): ToolDefinition[] {
           targets: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Array of CI sys_ids to act on',
+            description: 'Array of CI sys_ids to act on; for merge_duplicates the first one is kept',
           },
+          days_threshold: { type: 'number', description: 'For retire_stale: days without an update that make a CI stale (default 90, as in snow_cmdb_stale_query)' },
           dry_run: { type: 'boolean', description: 'Preview changes without applying (default true)' },
         },
         required: ['action', 'targets'],
@@ -124,6 +129,94 @@ async function inRelationship(client: ServiceNowClient, sysIds: string[]): Promi
     for (const { groupby_fields = [] } of groups) for (const { value } of groupby_fields) found.add(textOf(value));
   }
   return found;
+}
+
+/**
+ * The stored values of Retired (`markdown/operational-technology/industrial-process-manager/filter-out-non-operational-equipment-model-entities.md:36`,
+ * `markdown/it-operations-management/service-mapping/properties_tag_mapping.md:60`).
+ */
+const RETIRED = { operational_status: 6, install_status: 7 };
+const isRetired = ({ action, status }: Row): boolean => action === 'retire' && status === 'completed';
+
+const STALE_DAYS = 90;
+const staleFor = (days: number): string => `sys_updated_on<javascript:gs.daysAgo(${days})^operational_status=1`;
+
+/** The CIs with these sys_ids, all of them, read before the first is written. */
+async function cisOf(client: ServiceNowClient, ids: string[]): Promise<Map<string, Row>> {
+  const found = new Map<string, Row>();
+  for (const some of portions(ids)) {
+    const { records } = await client.queryRecords({ table: 'cmdb_ci', query: `sys_idIN${some.join(',')}`, limit: some.length, fields: 'sys_id,name,sys_class_name,operational_status,sys_updated_on' });
+    for (const record of records) found.set(textOf(record.sys_id), record);
+  }
+  const missing = ids.filter((id) => !found.has(id));
+  if (missing.length > 0) throw new ServiceNowError(`No CI that this account can see has the sys_id ${listed(missing)}. Nothing was written.`, 'NOT_FOUND');
+  return found;
+}
+
+/**
+ * Why a target is not retired, asked right before it would be: the same question as the list asks that found it. A list can be a day old, and nothing else holds a CI with four hundred
+ * relationships back from `remove_orphans`.
+ */
+async function notToRetire(client: ServiceNowClient, action: string, ci: Row, days: number): Promise<string | undefined> {
+  const id = textOf(ci.sys_id);
+  if (textOf(ci.operational_status) === String(RETIRED.operational_status)) return 'It is retired already.';
+  if (action === 'remove_orphans') {
+    const links = await client.countRecords('cmdb_rel_ci', `parent=${id}^ORchild=${id}`);
+    return links > 0 ? `It is no orphan: it has ${links} relationship(s).` : undefined;
+  }
+  const stale = await client.countRecords('cmdb_ci', `sys_id=${id}^${staleFor(days)}`);
+  return stale > 0 ? undefined : `It is not stale: updated on ${textOf(ci.sys_updated_on) || '(not shown)'}, operational_status=${textOf(ci.operational_status) || '(not shown)'}, and stale is operational without an update for ${days} days.`;
+}
+
+/** A merge writes each relationship with a request of its own. Above this it is the work of the instance's own wizard. */
+const MOVED_AT_MOST = 500;
+const MERGED_AT_MOST = 50;
+const REMEDIATOR = 'Use the Duplicate CI Remediator on the instance for it (a de-duplication task, in the CMDB Workspace). Nothing was written.';
+
+interface Relation { sys_id: string; parent: string; child: string; type: string }
+
+/** Every relationship that a query matches. One that is counted and does not come would stay behind on a retired CI without a word. */
+async function relations(client: ServiceNowClient, query: string): Promise<Relation[]> {
+  const count = await client.countRecords('cmdb_rel_ci', query);
+  if (count > MOVED_AT_MOST) throw new ServiceNowError(`${count} relationships are more than the ${MOVED_AT_MOST} that one call moves. ${REMEDIATOR}`, 'INVALID_REQUEST');
+  if (count === 0) return [];
+  const { records } = await client.queryRecords({ table: 'cmdb_rel_ci', query, limit: MOVED_AT_MOST, fields: 'sys_id,parent,child,type' });
+  if (records.length < count) {
+    throw new ServiceNowError(`The instance counts ${count} relationships and shows this account ${records.length}, so a merge would leave the others behind. Nothing was written.`,
+      'INSUFFICIENT_PRIVILEGES');
+  }
+  mustShow(records, 'cmdb_rel_ci', ['parent', 'child', 'type']);
+  return records.map(({ sys_id, parent, child, type }) => ({ sys_id: textOf(sys_id), parent: textOf(parent), child: textOf(child), type: textOf(type) }));
+}
+
+interface Plan { move: Array<{ sys_id: string; side: 'parent' | 'child' }>; stay: Array<{ sys_id: string; why: string }> }
+
+/**
+ * What a merge does with each relationship of the duplicates. One between the merged CIs would tie the survivor to itself, and one that it has already
+ * would stand there twice: both stay where they are. The platform's wizard deletes those (`markdown/servicenow-platform/
+ * configuration-management-database-cmdb/reconcile-dup-task.md:115`), and this tool deletes nothing.
+ */
+async function planOf(client: ServiceNowClient, survivor: string, duplicates: string[]): Promise<Map<string, Plan>> {
+  if (duplicates.length > MERGED_AT_MOST) throw new ServiceNowError(`${duplicates.length} duplicates are more than the ${MERGED_AT_MOST} of one call. ${REMEDIATOR}`, 'INVALID_REQUEST');
+  const merged = new Set([survivor, ...duplicates]);
+  const theirs = await relations(client, `parentIN${duplicates.join(',')}^ORchildIN${duplicates.join(',')}`);
+  const others = [...new Set(theirs.flatMap(({ parent, child }) => [parent, child]))].filter((id) => !merged.has(id));
+  const same = ({ parent, child, type }: Omit<Relation, 'sys_id'>): string => [parent, child, type].join(' ');
+  const has = new Set<string>();
+  for (const some of portions(others, 1_800)) {
+    const ids = some.join(',');
+    for (const one of await relations(client, `parent=${survivor}^childIN${ids}^NQchild=${survivor}^parentIN${ids}`)) has.add(same(one));
+  }
+  const plan = new Map<string, Plan>(duplicates.map((id) => [id, { move: [], stay: [] }]));
+  for (const { sys_id, parent, child, type } of theirs) {
+    const side = plan.has(parent) ? 'parent' : 'child';
+    const { move, stay } = plan.get(side === 'parent' ? parent : child)!;
+    const then = same({ parent, child, type, [side]: survivor });
+    if (merged.has(parent) && merged.has(child)) stay.push({ sys_id, why: 'it links two of the merged CIs' });
+    else if (has.has(then)) stay.push({ sys_id, why: 'the survivor has the same one' });
+    else { has.add(then); move.push({ sys_id, side }); }
+  }
+  return plan;
 }
 
 export async function dispatchCmdbReconciliationAction(
@@ -222,13 +315,13 @@ export async function dispatchCmdbReconciliationAction(
 
     case 'snow_cmdb_stale_query': {
       const ciClass = args.ci_class || 'cmdb_ci';
-      const daysThreshold = args.days_threshold || 90;
+      const daysThreshold = args.days_threshold || STALE_DAYS;
       const limit = args.limit || 50;
       const active = await activeOnly(client, ciClass);
 
       const resp = await client.queryRecords({
         table: ciClass,
-        query: `sys_updated_on<javascript:gs.daysAgo(${daysThreshold})^operational_status=1${active ? `^${active}` : ''}`,
+        query: `${staleFor(daysThreshold)}${active ? `^${active}` : ''}`,
         limit,
         fields: 'sys_id,name,sys_class_name,operational_status,sys_updated_on,discovery_source',
       });
@@ -252,92 +345,72 @@ export async function dispatchCmdbReconciliationAction(
       }
 
       const dryRun = args.dry_run !== false;
-      const results: { sys_id: string; action: string; status: string; detail: string }[] = [];
+      const targets = [...new Set(args.targets.map((id: unknown) => String(id).trim().toLowerCase()))] as string[];
+      const odd = targets.filter((id) => !SYS_ID.test(id));
+      if (odd.length > 0) throw new ServiceNowError(`targets takes sys_ids (got ${listed(odd.map((id) => `"${id}"`))}). Nothing was written.`, 'INVALID_REQUEST');
 
-      switch (args.action) {
-        case 'merge_duplicates': {
-          // First target is the survivor; remaining are merged into it
-          const [survivorId, ...duplicateIds] = args.targets;
-          if (duplicateIds.length === 0) {
-            throw new ServiceNowError('merge_duplicates requires at least 2 targets (first is survivor)', 'INVALID_REQUEST');
-          }
+      const writes = new Writes();
+      const retire = async (id: string): Promise<Row> => {
+        const kept = textOf((await client.updateRecord('cmdb_ci', id, RETIRED)).operational_status);
+        // A rule can put the state back, and the write is answered with 200 all the same.
+        if (kept !== '' && kept !== String(RETIRED.operational_status)) {
+          throw new ServiceNowError(`The instance took the change and kept operational_status=${kept}: the CI is not retired.`, 'VALUE_NOT_AS_SENT');
+        }
+        return { status: 'completed', detail: `Set operational_status=${RETIRED.operational_status} (retired)` };
+      };
 
+      if (args.action === 'merge_duplicates') {
+        if (targets.length < 2) throw new ServiceNowError('merge_duplicates requires at least 2 targets (first is survivor)', 'INVALID_REQUEST');
+        const [survivor, ...duplicates] = targets as [string, ...string[]];
+        const cis = await cisOf(client, targets);
+        const plan = await planOf(client, survivor, duplicates);
+        const moves = duplicates.reduce((sum, id) => sum + plan.get(id)!.move.length, 0);
+        const results: Row[] = [{ ...cis.get(survivor), action: 'keep', status: dryRun ? 'dry_run' : 'completed', detail: dryRun ? 'Would be kept as the survivor CI' : 'Kept as survivor CI' }];
+
+        let moved = 0;
+        for (const id of duplicates) {
+          const { move, stay } = plan.get(id)!;
+          const row: Row = { ...cis.get(id), action: 'retire', relationships: move.length + stay.length, ...(stay.length ? { stay_on_it: stay } : {}) };
           if (dryRun) {
-            results.push({ sys_id: survivorId, action: 'keep', status: 'dry_run', detail: 'Would be kept as the survivor CI' });
-            for (const dupId of duplicateIds) {
-              results.push({ sys_id: dupId, action: 'retire', status: 'dry_run', detail: 'Would be retired and relationships moved to survivor' });
-            }
-          } else {
-            results.push({ sys_id: survivorId, action: 'keep', status: 'completed', detail: 'Kept as survivor CI' });
-            for (const dupId of duplicateIds) {
-              // Move relationships from duplicate to survivor
-              const parentRels = await client.queryRecords({
-                table: 'cmdb_rel_ci',
-                query: `parent=${dupId}`,
-                limit: 200,
-                fields: 'sys_id,child,type',
-              });
-              for (const rel of parentRels.records) {
-                await client.updateRecord('cmdb_rel_ci', String(rel.sys_id), { parent: survivorId });
-              }
-
-              const childRels = await client.queryRecords({
-                table: 'cmdb_rel_ci',
-                query: `child=${dupId}`,
-                limit: 200,
-                fields: 'sys_id,parent,type',
-              });
-              for (const rel of childRels.records) {
-                await client.updateRecord('cmdb_rel_ci', String(rel.sys_id), { child: survivorId });
-              }
-
-              // Retire the duplicate
-              await client.updateRecord('cmdb_ci', dupId, {
-                operational_status: 6, // retired
-                install_status: 7,     // retired
-              });
-              results.push({ sys_id: dupId, action: 'retire', status: 'completed', detail: `Retired; ${parentRels.count + childRels.count} relationships moved to survivor` });
-            }
+            results.push({ ...row, status: 'dry_run', to_move: move.length, detail: `Would be retired after ${move.length} relationship(s) were moved to the survivor` });
+            continue;
           }
-          break;
-        }
-
-        case 'retire_stale': {
-          for (const sysId of args.targets) {
-            if (dryRun) {
-              results.push({ sys_id: sysId, action: 'retire', status: 'dry_run', detail: 'Would set operational_status=6 (retired)' });
-            } else {
-              await client.updateRecord('cmdb_ci', sysId, {
-                operational_status: 6,
-                install_status: 7,
-              });
-              results.push({ sys_id: sysId, action: 'retire', status: 'completed', detail: 'Set operational_status=6 (retired)' });
-            }
+          const rows: Row[] = [];
+          for (const { sys_id, side } of move) {
+            rows.push(await writes.one(`relationship ${sys_id}`, { sys_id }, async () => {
+              await client.updateRecord('cmdb_rel_ci', sys_id, { [side]: survivor });
+              return { status: 'moved' };
+            }));
           }
-          break;
+          const left = rows.filter((one) => one.status !== 'moved');
+          moved += rows.length - left.length;
+          // Retired with a relationship still on it, the duplicate would take that out of sight.
+          results.push(left.length > 0
+            ? { ...row, status: 'not retired', moved: rows.length - left.length, not_moved: left, detail: `Still in use: ${left.length} of ${move.length} relationships were not moved` }
+            : { ...await writes.one(`CI ${id}`, row, () => retire(id)), moved: rows.length });
         }
-
-        case 'remove_orphans': {
-          for (const sysId of args.targets) {
-            if (dryRun) {
-              results.push({ sys_id: sysId, action: 'retire', status: 'dry_run', detail: 'Would retire orphan CI (operational_status=6)' });
-            } else {
-              await client.updateRecord('cmdb_ci', sysId, {
-                operational_status: 6,
-                install_status: 7,
-              });
-              results.push({ sys_id: sysId, action: 'retire', status: 'completed', detail: 'Orphan CI retired (operational_status=6)' });
-            }
-          }
-          break;
-        }
+        const summary = dryRun
+          ? `Nothing was written. ${moves} relationship(s) would be moved and ${duplicates.length} CI(s) retired, each with a request of its own.`
+          : `${moved} of ${moves} relationship(s) moved, ${results.filter(isRetired).length} of ${duplicates.length} CI(s) retired.${writes.rest}`;
+        if (moved === 0 && writes.count('failed', 'not known') > 0 && !results.some(isRetired)) throw writes.nothingDone();
+        const counts = dryRun ? {} : writes.told(moved + results.filter(isRetired).length + writes.count('failed', 'not known', 'not tried'));
+        return { summary, action: args.action, dry_run: dryRun, target_count: targets.length, ...counts, results };
       }
 
+      const cis = await cisOf(client, targets);
+      const results: Row[] = [];
+      for (const id of targets) {
+        const row: Row = { ...cis.get(id), action: 'retire' };
+        results.push(await writes.one(`CI ${id}`, row, async () => {
+          const reason = await notToRetire(client, args.action, row, args.days_threshold || STALE_DAYS);
+          if (reason) return { status: 'skipped', detail: reason };
+          return dryRun ? { status: 'dry_run', detail: `Would set operational_status=${RETIRED.operational_status} (retired)` } : retire(id);
+        }));
+      }
+      const told = writes.summed(targets.length, dryRun ? 'CI(s) would be retired, each with a request of its own' : 'CI(s) retired');
       return {
-        action: args.action,
-        dry_run: dryRun,
-        target_count: args.targets.length,
-        results,
+        ...told, ...(dryRun ? { summary: `Nothing was written. ${told.summary}` } : {}),
+        action: args.action, dry_run: dryRun, target_count: targets.length, results,
       };
     }
 
