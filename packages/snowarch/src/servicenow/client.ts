@@ -10,7 +10,7 @@ import type {
   ServiceNowApiResponse,
   ServiceNowRecord,
 } from './types.js';
-import { ServiceNowError } from '../utils/errors.js';
+import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
 import { describePage, listAnswer } from '../utils/list-page.js';
@@ -628,13 +628,13 @@ export class ServiceNowClient {
         // The host is passed, so the server-facing message names the instance the request was
         // for rather than the registry's `<host>` placeholder.
         const diagnosis = classifyNetworkError(lastError, process.env, { host: hostOfUrl(this.baseUrl) });
-        throw new ServiceNowError(
+        throw markMayBeDone(new ServiceNowError(
           `${changes ? 'The request failed' : 'Failed to query records'}: ${(cause ?? lastError).message} — ${diagnosis.remedy}${after}`,
           diagnosis.code,
-        );
+        ), { mayBeDone });
       }
       if (after) lastError.message = lastError.message.replace(/\.?$/, after);
-      throw lastError;
+      throw markMayBeDone(lastError, { mayBeDone });
     }
     throw new Error('Request failed after retries');
   }
@@ -990,17 +990,17 @@ export class ServiceNowClient {
       // have discarded the insert. Refused here, with the status and the body, so no caller reports it as created.
       const record = typeof response === 'object' && response !== null ? response.result : undefined;
       if (!record || typeof record !== 'object' || !record.sys_id) {
-        throw new ServiceNowError(`No record returned for the create on ${table} (HTTP ${status ?? 'unknown'}); body: `
+        throw markMayBeDone(new ServiceNowError(`No record returned for the create on ${table} (HTTP ${status ?? 'unknown'}); body: `
           + `${shownBody(response)}. The instance may have discarded the insert: read ${table} before adding it again.`,
-        'CREATE_FAILED', { status, table });
+        'CREATE_FAILED', { status, table }));
       }
       return record;
     } catch (error) {
       if (error instanceof ServiceNowError) throw error;
-      throw new ServiceNowError(
+      throw markMayBeDone(new ServiceNowError(
         `Failed to create record in ${table}: ${error instanceof Error ? error.message : 'Unknown error'}`,
         'CREATE_FAILED'
-      );
+      ), error);
     }
   }
 
@@ -1021,10 +1021,10 @@ export class ServiceNowClient {
       return response.result;
     } catch (error) {
       if (error instanceof ServiceNowError) throw error;
-      throw new ServiceNowError(
+      throw markMayBeDone(new ServiceNowError(
         `Failed to update record ${sysId} in ${table}: ${error instanceof Error ? error.message : 'Unknown error'}`,
         'UPDATE_FAILED'
-      );
+      ), error);
     }
   }
 
@@ -1055,12 +1055,12 @@ export class ServiceNowClient {
           ? (sn.details as { detail?: string }).detail
           : undefined;
       logger.warn(`Delete failed (${code}) for ${table}/${sysId}: ${message}`);
-      throw new ServiceNowError(message, code, {
+      throw markMayBeDone(new ServiceNowError(message, code, {
         table,
         sysId,
         originalMessage: error instanceof Error ? error.message : 'Unknown error',
         detail,
-      });
+      }), error);
     }
   }
 
@@ -1377,8 +1377,8 @@ export class ServiceNowClient {
       }, 0, (r) => { status = r.status; });
       const record = typeof answer === 'object' && answer !== null ? answer.result : undefined;
       if (!record?.sys_id) {
-        throw new ServiceNowError(`No attachment returned for the upload to ${table}:${recordSysId} (HTTP ${status ?? 'unknown'}); body: `
-          + shownBody(answer), 'ATTACHMENT_UPLOAD_FAILED', { status });
+        throw markMayBeDone(new ServiceNowError(`No attachment returned for the upload to ${table}:${recordSysId} (HTTP ${status ?? 'unknown'}); body: `
+          + shownBody(answer), 'ATTACHMENT_UPLOAD_FAILED', { status }));
       }
       const size = String(record.size_bytes ?? '');
       return size === String(bytes.length) ? record : { ...record, warnings: [{
@@ -1388,8 +1388,8 @@ export class ServiceNowClient {
           + 'does not replace the first.',
       }] };
     } catch (error) {
-      const failed = error instanceof ServiceNowError ? error : new ServiceNowError(
-        `Failed to upload attachment: ${error instanceof Error ? error.message : 'Unknown error'}`, 'ATTACHMENT_UPLOAD_FAILED');
+      const failed = error instanceof ServiceNowError ? error : markMayBeDone(new ServiceNowError(
+        `Failed to upload attachment: ${error instanceof Error ? error.message : 'Unknown error'}`, 'ATTACHMENT_UPLOAD_FAILED'), error);
       const { status = 0 } = (failed.details ?? {}) as { status?: number };
       // An answer 4xx is a plain no. After anything else the file may be there, which is why it is sent once.
       if (!(status >= 400 && status < 500)) {
@@ -1462,10 +1462,10 @@ export class ServiceNowClient {
       };
     } catch (error) {
       if (error instanceof ServiceNowError) throw error;
-      throw new ServiceNowError(
+      throw markMayBeDone(new ServiceNowError(
         `Batch request failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         'BATCH_FAILED'
-      );
+      ), error);
     }
   }
 
