@@ -59,7 +59,7 @@ const READERS: Array<[string, string, string, string, Record<string, unknown>?]>
   ['snow_inc_incident_read', 'number_or_sysid', 'incident', 'number'],
   ['snow_intg_rest_message_read', 'sys_id_or_name', 'sys_rest_message', 'name'],
   ['snow_intg_transform_map_read', 'sys_id_or_name', 'sys_transform_map', 'name'],
-  ['snow_intg_event_registry_entry_read', 'name_or_sysid', 'sysevent_register', 'name'],
+  ['snow_intg_event_registry_entry_read', 'name_or_sysid', 'sysevent_register', 'event_name'],
   ['snow_itam_asset_lifecycle_track', 'asset_id', 'alm_asset', 'asset_tag', { new_stage: 'In use' }],
   ['snow_kb_knowledge_article_read', 'number_or_sysid', 'kb_knowledge', 'number'],
   ['snow_kb_knowledge_article_retire', 'article_id', 'kb_knowledge', 'number'],
