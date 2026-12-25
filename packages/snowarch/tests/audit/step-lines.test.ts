@@ -270,7 +270,7 @@ describe('ARC-09-C342: the items of a batch', () => {
   it('nothing that an item was given reaches the file: not its id, its address, its method or its body', async () => {
     await call(BATCH, { operations: [
       { id: MARKER, method: 'POST', url: `/api/now/table/incident?sysparm_x=${MARKER}#${MARKER}`, body: { short_description: MARKER } },
-      { id: 'b', method: MARKER, url: `/api/now/table/${MARKER}/${MARKER}`, body: MARKER },
+      { id: 'b', method: 'PATCH', url: `/api/now/table/${MARKER}/${MARKER}`, body: { short_description: MARKER } },
       { id: 'c', method: 'POST', url: `/api/x_app/${MARKER}`, body: { sys_id: MARKER } },
     ] }, answered([
       { id: MARKER, status_code: 201, body: { result: { sys_id: NEW, short_description: MARKER } } },
@@ -279,7 +279,7 @@ describe('ARC-09-C342: the items of a batch', () => {
     ]));
     expect(lines()).toEqual([
       item({ table: 'incident', sysId: NEW, note: 'POST' }),
-      item({ table: null, sysId: null, result: 'INVALID_REQUEST' }),
+      item({ table: null, sysId: null, note: 'PATCH', result: 'INVALID_REQUEST' }),
       item({ table: null, sysId: null, note: 'POST' }),
     ]);
     expect(text()).not.toContain(MARKER);

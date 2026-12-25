@@ -56,7 +56,7 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
     ['arguments that are no object', { tool_name: 'snow_core_record_add', args_template: 'x' }, /args_template must be an object/],
     ['a word that a step does not have', { ...add({ x: 1 }), conditions: 'context.go' }, /steps\[1\] takes tool_name, args_template, condition, on_error, and not conditions/],
     ['another word in on_error', add({ x: 1 }, { on_error: 'ignore' }), /on_error is stop, skip, continue, and not "ignore"/],
-    ['a step that is no object', 'snow_core_record_add', /steps\[1\] is not an object/],
+    ['a step that is no object', 'snow_core_record_add', /`playbook\.steps\[1\]` takes an object/],
   ])('%s: refused, and nothing is sent', async (_what, step, says) => {
     for (const go of [run, dry]) {
       const { error, fake } = await go(second(step));
@@ -113,7 +113,8 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
   });
 
   it('no steps', async () => {
-    for (const steps of [[], undefined, 'x']) expect((await run(steps)).error?.message).toBe('steps must be a list with at least one step. Nothing was sent.');
+    for (const steps of [[], undefined]) expect((await run(steps)).error?.message).toBe('steps must be a list with at least one step. Nothing was sent.');
+    expect((await run('x')).error?.message).toMatch(/`playbook\.steps` takes a list, and not "x"\. Nothing was sent\.$/);
   });
 });
 

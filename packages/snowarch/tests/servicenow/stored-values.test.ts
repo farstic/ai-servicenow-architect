@@ -449,7 +449,7 @@ describe('withWriteVerification - a Proxy that must not change what it wraps', (
       await v.client.createRecord('u_t', { u_a: LONG, u_b: LONG, u_c: LONG });
       const warnings = await v.settle();
       expect(warnings.map((x) => x.field)).toEqual(['u_a', 'u_b', 'u_c']);
-      expect(warnings.every((x) => x.confirmed)).toBe(true);
+      expect(warnings.every((x) => 'confirmed' in x && x.confirmed)).toBe(true);
       expect(real.lookups).toEqual([{
         table: 'sys_dictionary', query: 'name=u_t^elementINu_a,u_b,u_c', fields: 'element,max_length', limit: 3, retries: 0,
       }]);
@@ -491,7 +491,7 @@ describe('withWriteVerification - a Proxy that must not change what it wraps', (
         // One request, not three: a failed login that is repeated is how an account gets locked.
         expect(real.lookups, String(failure)).toHaveLength(1);
         expect(warnings).toHaveLength(3);
-        expect(warnings.every((x) => !x.confirmed)).toBe(true);
+        expect(warnings.every((x) => 'confirmed' in x && !x.confirmed)).toBe(true);
       }
     });
 

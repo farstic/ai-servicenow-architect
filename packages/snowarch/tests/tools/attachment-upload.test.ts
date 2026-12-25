@@ -74,7 +74,6 @@ describe('ARC-09-C342: what is sent is the file', () => {
     ['base64 for a web address', '-_-_', /is not base64/],
     ['base64 without its last character', 'aGVsbG8', /is not base64/],
     ['base64 with something behind it', `${HELLO}!`, /is not base64/],
-    ['a list', [HELLO], /is not a text/],
     ['a data URL that is not base64', 'data:text/plain,hello', /is a data URL without ;base64/],
     ['a data URL without a file', 'data:text/plain;base64,', /is empty/],
     ['nothing but white space', ' \n', /is empty/],

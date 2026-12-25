@@ -101,7 +101,7 @@ describe('ARC-09-C334 — a new update set is not made the default unless that w
   });
 
   it('a word where true or false belongs, and the release that no form has, are refused', async () => {
-    refused(await call('snow_us_update_set_add', { name: 'x', switch_to: 'yes' }), /switch_to must be true or false/);
+    refused(await call('snow_us_update_set_add', { name: 'x', switch_to: 'yes' }), /`switch_to` takes true or false/);
     refused(await call('snow_us_update_set_add', { name: 'x', release: '4.2' }), /takes no `release`/);
   });
 
@@ -136,7 +136,7 @@ describe('ARC-09-C334 — a copy does not run beside its original', () => {
   });
 
   it('a record without `active` is live at once, and the answer says so', async () => {
-    const { active: _active, ...row } = RULE;
+    const row = Object.fromEntries(Object.entries(RULE).filter(([column]) => column !== 'active'));
     const { result, writes } = await call('snow_deploy_artifact_clone', args, source(row));
     expect(writes[0].data).not.toHaveProperty('active');
     expect(result.summary).toMatch(/shows no `active` field, so the copy is live at once/);
@@ -145,7 +145,7 @@ describe('ARC-09-C334 — a copy does not run beside its original', () => {
   it('the scope is a sys_id or global; a name is refused', async () => {
     for (const scope of [OTHER, 'global']) expect((await call('snow_deploy_artifact_clone', { ...args, target_scope: scope }, source())).writes[0].data).toMatchObject({ sys_scope: scope });
     refused(await call('snow_deploy_artifact_clone', { ...args, target_scope: 'x_acme_claim' }, source()), /target_scope must be the sys_id of the application, or global/);
-    refused(await call('snow_deploy_artifact_clone', { ...args, active: 'true' }, source()), /active must be true or false/);
+    refused(await call('snow_deploy_artifact_clone', { ...args, active: 'yes' }, source()), /`active` takes true or false/);
   });
 
   it('the package and the display name of the original stay with it, so that a copy for another scope does not name two applications', async () => {
@@ -158,7 +158,7 @@ describe('ARC-09-C334 — a copy does not run beside its original', () => {
   });
 
   it.each(['short_description', 'title'])('a record without a name is named in its %s, and nowhere else', async (field) => {
-    const { name: _name, ...row } = RULE;
+    const row = Object.fromEntries(Object.entries(RULE).filter(([column]) => column !== 'name'));
     const { result, writes } = await call('snow_deploy_artifact_clone', args, source({ ...row, [field]: 'Lock fields' }));
     expect(writes[0].data).toMatchObject({ [field]: 'Set priority (copy)' });
     expect(writes[0].data).not.toHaveProperty('name');
@@ -167,7 +167,7 @@ describe('ARC-09-C334 — a copy does not run beside its original', () => {
   });
 
   it('a record without any title is not copied: nothing could tell the two apart', async () => {
-    const { name: _name, ...row } = RULE;
+    const row = Object.fromEntries(Object.entries(RULE).filter(([column]) => column !== 'name'));
     const { error, writes } = await call('snow_deploy_artifact_clone', args, source(row));
     expect(error).toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/shows no name, no short_description and no title.*Nothing was sent\.$/) });
     expect(writes).toEqual([]);
