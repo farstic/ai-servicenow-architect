@@ -15,7 +15,7 @@
  * ServiceNow tables: sys_update_set, sys_update_xml, sys_remote_update_set
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
-import { ServiceNowError } from '../utils/errors.js';
+import { markMayBeDone, mayBeDone, ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
@@ -181,8 +181,9 @@ async function makeDefault(client: ServiceNowClient, name: string, sysId: string
     };
   } catch (e) {
     const why = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
-    throw new ServiceNowError(`Update set "${name}" (${sysId}) was created, but it is not the default: ${why}. Do not add it again; snow_us_update_set_switch makes it the default.`,
-      e instanceof ServiceNowError ? e.code : 'UPDATE_FAILED', e instanceof ServiceNowError ? e.details : undefined);
+    const how = mayBeDone(e) ? 'and whether it became the default is not known' : 'but it is not the default';
+    throw markMayBeDone(new ServiceNowError(`Update set "${name}" (${sysId}) was created, ${how}: ${why}. Do not add it again; snow_us_update_set_switch makes it the default.`,
+      e instanceof ServiceNowError ? e.code : 'UPDATE_FAILED', e instanceof ServiceNowError ? e.details : undefined), e);
   }
 }
 

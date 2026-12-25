@@ -23,7 +23,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
-import { ServiceNowError } from '../utils/errors.js';
+import { mayBeDone, ServiceNowError } from '../utils/errors.js';
 import { assertMandatory } from '../servicenow/stored-values.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
 import { pageOf } from '../utils/list-page.js';
@@ -233,6 +233,10 @@ async function first(client: ServiceNowClient, table: string, query: string, pro
  * created, with the error's own code. Nothing is deleted. A failure of the first insert wrote nothing, and passes
  * through unchanged.
  */
+/** Whether the write of this step reached the instance, or may have: the step reads back what it stored, or the write got no answer. */
+const wasSent = (error: unknown, progress: Progress, table: string): boolean =>
+  progress.step.startsWith(`reading back ${table} `) || (progress.step.startsWith(`updating ${table} `) && mayBeDone(error));
+
 function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: string, stillActive = false): unknown {
   const [head, ...rest] = progress.created;
   if (!head) return error;
@@ -243,7 +247,9 @@ function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: 
   return new ServiceNowError(`${message} — while ${progress.step}; ${head.table} ${head.sysId} was created, but the call `
     + `did not finish${also}. `
     // ARC-09-C334: an inserted agent is active at once (PN-17), so an unfinished build leaves it on.
-    + (stillActive ? `The agent is ACTIVE, although active: false was asked, until active is false on its ${CONFIG} record (agent=${head.sysId}). ` : '')
+    + (!stillActive ? '' : wasSent(error, progress, CONFIG)
+      ? `The switch-off was sent and could not be confirmed: read active on its ${CONFIG} record (agent=${head.sysId}). `
+      : `The agent is ACTIVE, although active: false was asked, until active is false on its ${CONFIG} record (agent=${head.sysId}). `)
     + `Read them before trying again, and ${retry}. Nothing was deleted.${readBackNote}`,
   error instanceof ServiceNowError ? error.code : 'CREATE_FAILED', error instanceof ServiceNowError ? error.details : undefined);
 }
