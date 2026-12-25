@@ -16,7 +16,7 @@ import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { evaluateGate, gateError, requireNowAssist, type FlagName, type GateResult } from '../utils/permissions.js';
 import { beginStep, type CutValueWarning } from '../servicenow/stored-values.js';
-import { refuseUndeclared } from './arguments.js';
+import { refuseUndeclared, typedArguments } from './arguments.js';
 import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
@@ -261,7 +261,10 @@ async function checkPlaybook(steps: unknown): Promise<PlaybookStep[]> {
     if (tool.unsupported) refuse(`${at}: ${tool.name} always refuses. ${tool.description.replace(/^\[Unsupported\] /, '')}`);
     if (!isObject(args)) return refuse(`${at}.args_template must be an object.`);
     if (!ON_ERROR.includes(onError as never)) refuse(`${at}.on_error is ${ON_ERROR.join(', ')}, and not ${JSON.stringify(onError)}.`);
-    try { refuseUndeclared(tool, args); } catch (err) {
+    try {
+      refuseUndeclared(tool, args);
+      typedArguments(tool, args, true);
+    } catch (err) {
       if (err instanceof ServiceNowError) err.message = `${at}: ${err.message}`;
       throw err;
     }

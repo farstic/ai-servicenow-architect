@@ -11,7 +11,7 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { closeTool, refuseUndeclared } from './arguments.js';
+import { closeTool, refuseUndeclared, typedArguments } from './arguments.js';
 import { assertIntegrity, assertLicensed } from '../licence/session.js';
 
 // Core (existing 15 tools)
@@ -391,7 +391,7 @@ async function dispatchTool(
 export async function routeToolInvocation(
   client: ServiceNowClient,
   name: string,
-  args: Record<string, unknown>
+  given: Record<string, unknown>
 ): Promise<any> {
   // ARC-11-C1, ruling R1, on every build (C6): no valid licence, no tool — the instance-free ones and a
   // playbook's steps included. First, so a refused session learns nothing about any tool's arguments.
@@ -400,7 +400,9 @@ export async function routeToolInvocation(
   assertIntegrity();
   // ARC-09-C121: before anything else, so an instance-free tool and a playbook's step are checked too.
   const tool = TOOLS_BY_NAME.get(name);
-  if (tool) refuseUndeclared(tool, args);
+  if (tool) refuseUndeclared(tool, given);
+  // ARC-09-C336: and each argument is of the type that the tool declares, before the tool sees it.
+  const args = tool ? typedArguments(tool, given) : given;
   if (!client) return dispatchTool(client, name, args);
   const verified = withWriteVerification(client);
   // A check on a write that succeeded must never replace the result, or the real error, with its own.

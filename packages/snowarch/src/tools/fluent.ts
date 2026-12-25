@@ -34,6 +34,9 @@ async function runNowSdk(args: string[], timeoutMs = 30000): Promise<{ stdout: s
   }
 }
 
+/** The methods of an operation in a batch. */
+const METHODS = ['GET', 'POST', 'PATCH', 'DELETE'];
+
 export function fluentToolManifest(): ToolDefinition[] {
   return [
     {
@@ -120,7 +123,7 @@ export function fluentToolManifest(): ToolDefinition[] {
               type: 'object',
               properties: {
                 id: { type: 'string', description: 'Unique operation ID for correlating responses' },
-                method: { type: 'string', description: 'HTTP method: GET, POST, PATCH, DELETE', enum: ['GET', 'POST', 'PATCH', 'DELETE'] },
+                method: { type: 'string', description: 'HTTP method: GET, POST, PATCH, DELETE', enum: METHODS },
                 url: { type: 'string', description: 'API URL path (e.g., "/api/now/table/incident?sysparm_limit=5")' },
                 body: { type: 'object', description: 'Request body for POST/PATCH operations' },
               },
@@ -371,6 +374,10 @@ export async function dispatchFluentAction(
       }
       if (operations.length > 50) {
         throw new ServiceNowError('Maximum 50 operations per batch', 'INVALID_REQUEST');
+      }
+      const other = operations.findIndex(({ method }) => !METHODS.includes(String(method).toUpperCase()));
+      if (other >= 0) {
+        throw new ServiceNowError(`operations[${other}].method is one of ${METHODS.join(', ')}, and not ${JSON.stringify(operations[other].method)}. Nothing was sent.`, 'INVALID_REQUEST');
       }
 
       const started = performance.now();
