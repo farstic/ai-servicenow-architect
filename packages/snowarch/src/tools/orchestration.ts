@@ -58,7 +58,8 @@ interface StepResult {
 }
 
 const ARGS_HELP = 'The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, '
-  + 'where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step.';
+  + 'where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. '
+  + 'A reference field of a record (its group, its caller) is handed on as its sys_id.';
 const CONDITION_FORM = 'one comparison (==, !=, >, <, >=, <=) or one reference, where each side is a reference such as context.count or '
   + 'steps[0].result.count, a number, true, false, null (an empty value) or a text in quotes';
 const CONDITION_HELP = `The step runs only when this holds: ${CONDITION_FORM}.`;
@@ -271,15 +272,35 @@ function valueAt(root: unknown, path: string[]): unknown {
 }
 
 type Look = (ref: Reference) => unknown;
+
+/** A reference field as an instance answers it: the sys_id, and beside it the link or the name (`markdown/api-reference/rest-apis/c_TableAPI.md:822-829`). */
+const isReferenceField = (v: unknown): v is { value: unknown } =>
+  isObject(v) && Object.hasOwn(v, 'value') && Object.keys(v).every((key) => ['link', 'value', 'display_value'].includes(key));
+
+/**
+ * What a step answered, ready to be handed on: a reference field stands for its sys_id, in a whole record too. Until then the next step sent the object with
+ * the link, and the group, the caller or the CI of the new record was whatever the instance made of it.
+ */
+function plainValues(v: unknown): unknown {
+  if (isReferenceField(v)) return v.value;
+  if (Array.isArray(v)) return v.map(plainValues);
+  return isObject(v) ? Object.fromEntries(Object.entries(v).map(([key, x]) => [key, plainValues(x)])) : v;
+}
+const handedOn = (ref: Reference, look: Look): unknown => (ref.step === undefined ? look(ref) : plainValues(look(ref)));
 const kindOf = (v: unknown): string => (v === null ? 'empty (null)' : Array.isArray(v) ? `a list of ${v.length}` : 'an object');
 
 /** `value` with its references filled in. One that is the whole value keeps its type; one inside a text has to be text, a number or true or false. */
 function fillIn(value: unknown, look: Look): unknown {
   if (typeof value === 'string') {
     const whole = /^\{\{([^{}]*)\}\}$/.exec(value);
-    if (whole) return look(parseReference(whole[1])!);
+    if (whole) return handedOn(parseReference(whole[1])!, look);
     return value.replace(BRACES, (_all, text: string) => {
-      const found = look(parseReference(text)!);
+      const ref = parseReference(text)!;
+      const found = look(ref);
+      if (ref.step !== undefined && isReferenceField(found)) {
+        const names = ['value', 'display_value'].filter((key) => Object.hasOwn(found, key)).map((key) => `{{${ref.text}.${key}}}`);
+        throw new ServiceNowError(`{{${ref.text}}} is a reference field, and a text is needed here: name ${names.join(' or ')}.`, 'INVALID_REQUEST');
+      }
       if (typeof found === 'object') {
         throw new ServiceNowError(`{{${text.trim()}}} is ${kindOf(found)}, and a text is needed here: name the value in it that you want.`, 'INVALID_REQUEST');
       }
@@ -306,7 +327,7 @@ function isSame(a: unknown, b: unknown): boolean {
 function decide(when: Condition, look: Look): Decision {
   const valueOf = (side: Side): unknown => {
     if (!('ref' in side)) return side.value;
-    const found = look(side.ref) ?? '';
+    const found = handedOn(side.ref, look) ?? '';
     if (when.op && typeof found === 'object') {
       throw new ServiceNowError(`${side.ref.text} is ${kindOf(found)} and cannot be compared: name the value in it that you want.`, 'INVALID_REQUEST');
     }
