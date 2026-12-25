@@ -7,6 +7,7 @@
  * and "Incident Approval" stands in the name of "Major Incident Approval" too. A reader that takes the first row answers with the script, the
  * switch or the address of another record, and nothing in the answer says that there were others.
  */
+import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -39,7 +40,7 @@ export async function oneByNumber(client: ServiceNowClient, table: string, what:
   const number = String(asked).trim();
   if (SYS_ID.test(number)) return await client.getRecord(table, number);
   if (number.includes('^')) throw new ServiceNowError(`"${number}" is no number of a ${what}: ^ separates conditions. ${end}`, 'INVALID_REQUEST');
-  const page = await client.queryRecords({ table, query: `number=${number}`, limit: 1 });
+  const page = await client.queryRecords({ table, query: `number=${inQuery(number)}`, limit: 1 });
   const [record] = page.records;
   if (!record) throw nothingCame(page, `There is no ${what} ${number} that this account can see. ${end}`);
   const has = textOf(record.number);

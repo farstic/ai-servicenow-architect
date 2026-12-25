@@ -16,6 +16,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 
@@ -164,7 +165,7 @@ export async function dispatchWorkspaceAction(
   switch (name) {
     case 'snow_ws_uib_pages_index': {
       let query = '';
-      if (args.app) query = `application=${args.app}`;
+      if (args.app) query = `application=${inQuery(args.app)}`;
       const resp = await client.queryRecords({ table: 'sys_ux_page', query: query || undefined, limit: args.limit || 25, fields: 'sys_id,title,path,application,sys_updated_on' });
       return listAnswer(resp, 'pages');
     }
@@ -193,7 +194,7 @@ export async function dispatchWorkspaceAction(
       return { action: 'deleted', sys_id: args.sys_id };
     }
     case 'snow_ws_uib_components_index': {
-      const resp = await client.queryRecords({ table: 'sys_ux_macroponent', query: args.scope ? `sys_scope=${args.scope}` : undefined, limit: args.limit || 50, fields: 'sys_id,name,label,category,sys_scope,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'sys_ux_macroponent', query: args.scope ? `sys_scope=${inQuery(args.scope)}` : undefined, limit: args.limit || 50, fields: 'sys_id,name,label,category,sys_scope,sys_updated_on' });
       return listAnswer(resp, 'components');
     }
     case 'snow_ws_uib_component_add': {
@@ -209,7 +210,7 @@ export async function dispatchWorkspaceAction(
       return { action: 'updated', ...result };
     }
     case 'snow_ws_uib_data_brokers_index': {
-      const resp = await client.queryRecords({ table: 'sys_ux_data_broker_transform', query: args.page_sys_id ? `page=${args.page_sys_id}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,page,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'sys_ux_data_broker_transform', query: args.page_sys_id ? `page=${inQuery(args.page_sys_id)}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,page,sys_updated_on' });
       return listAnswer(resp, 'data_brokers');
     }
     case 'snow_ws_uib_data_broker_add': {
@@ -225,7 +226,7 @@ export async function dispatchWorkspaceAction(
     case 'snow_ws_workspace_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
       const ws = await client.getRecord('sys_aw_workspace', args.sys_id);
-      const lists = await client.queryRecords({ table: 'sys_aw_list', query: `workspace=${args.sys_id}`, limit: 50, fields: 'sys_id,title,table,query,columns' });
+      const lists = await client.queryRecords({ table: 'sys_aw_list', query: `workspace=${inQuery(args.sys_id)}`, limit: 50, fields: 'sys_id,title,table,query,columns' });
       return { ...ws, lists_read: pageOf(lists), lists: lists.records };
     }
     case 'snow_ws_workspace_add': {
@@ -240,7 +241,7 @@ export async function dispatchWorkspaceAction(
       if (String(args.title).includes('^')) throw new ServiceNowError('title cannot hold ^, because an existing list is looked up by it. Nothing was sent.', 'INVALID_REQUEST');
       const key: Record<string, string> = { workspace: args.workspace_sys_id, table: args.table, title: args.title };
       const change = { ...(args.query ? { query: args.query } : {}), ...(args.columns ? { columns: args.columns } : {}) };
-      const { records } = await client.queryRecords({ table: 'sys_aw_list', query: Object.entries(key).map(([k, v]) => `${k}=${v}`).join('^'), limit: 10 });
+      const { records } = await client.queryRecords({ table: 'sys_aw_list', query: Object.entries(key).map(([k, v]) => `${k}=${inQuery(v)}`).join('^'), limit: 10 });
       // ARC-09-C334: compared again here, because an instance leaves out a condition on a column that it does not know.
       const same = records.filter((r) => Object.entries(key).every(([k, v]) => plain(r[k]) === v));
       if (same.length > 1) {

@@ -11,6 +11,7 @@ import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { plain } from './atf-author.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { oneByName } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 /** Activate has its own checks and conditions (`build-workflows/workflow-studio/flow-activate.md`); no page says that the field alone does the same. */
@@ -271,8 +272,8 @@ export async function dispatchFlowAction(
     case 'snow_flow_flows_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.category) parts.push(`category=${args.category}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'sys_hub_flow', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_flow_read': {
@@ -289,14 +290,14 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_flow_executions_index': {
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`flow=${args.flow_sys_id}`];
-      if (args.status) parts.push(`status=${args.status}`);
+      const parts = [`flow=${inQuery(args.flow_sys_id)}`];
+      if (args.status) parts.push(`status=${inQuery(args.status)}`);
       return await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), limit: args.limit ?? 25 });
     }
     case 'snow_flow_subflows_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'sys_hub_subflow', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_subflow_read': {
@@ -305,8 +306,8 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_action_instances_index': {
       const parts: string[] = [];
-      if (args.category) parts.push(`category=${args.category}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'sys_hub_action_instance', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_process_automation_read': {
@@ -316,7 +317,7 @@ export async function dispatchFlowAction(
     case 'snow_flow_process_automations_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'pa_process', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_flow_add': {
@@ -355,7 +356,7 @@ export async function dispatchFlowAction(
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
       const days = args.days || 7;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      return await client.queryRecords({ table: 'sys_flow_context', query: `flow=${args.flow_sys_id}^status=error^sys_created_on>=${since}`, limit: args.limit ?? 25 });
+      return await client.queryRecords({ table: 'sys_flow_context', query: `flow=${inQuery(args.flow_sys_id)}^status=error^sys_created_on>=${since}`, limit: args.limit ?? 25 });
     }
     default:
       return null;

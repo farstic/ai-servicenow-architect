@@ -28,6 +28,7 @@ import { assertMandatory } from '../servicenow/stored-values.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
 import { pageOf } from '../utils/list-page.js';
 import { plain, write, type Progress } from './atf-author.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const AGENT = 'sn_aia_agent';
@@ -193,7 +194,7 @@ async function mustExist(client: ServiceNowClient, table: string, sysId: string,
 async function listedModes(client: ServiceNowClient, table: string): Promise<Set<string>> {
   let rows: ServiceNowRecord[];
   try {
-    rows = (await client.queryRecords({ table: 'sys_choice', query: `name=${table}^element=execution_mode^inactive=false`,
+    rows = (await client.queryRecords({ table: 'sys_choice', query: `name=${inQuery(table)}^element=execution_mode^inactive=false`,
       fields: 'value', limit: 100 })).records;
   } catch (e) {
     return refuse(`execution_mode cannot be checked: the choice list could not be read (${codeOf(e)}).`);
@@ -213,7 +214,7 @@ function checkMode(mode: string, listed: Set<string>, table: string): void {
 async function hasColumn(client: ServiceNowClient, table: string, column: string): Promise<void> {
   let rows: ServiceNowRecord[];
   try {
-    rows = (await client.queryRecords({ table: 'sys_dictionary', query: `name=${table}^element=${column}`,
+    rows = (await client.queryRecords({ table: 'sys_dictionary', query: `name=${inQuery(table)}^element=${column}`,
       fields: 'element', limit: 1 })).records;
   } catch (e) {
     return refuse(`${column} cannot be checked: the dictionary could not be read (${codeOf(e)}).`);
@@ -428,7 +429,7 @@ async function indexAgents(client: ServiceNowClient, args: Row): Promise<Row> {
   if (recordType !== undefined && recordType !== '' && !(typeof recordType === 'string' && CHOICE_VALUE.test(recordType))) {
     throw new ServiceNowError('record_type must be a plain choice value (letters and underscores)', 'INVALID_REQUEST');
   }
-  const query = recordType ? `record_type=${recordType}` : undefined;
+  const query = recordType ? `record_type=${inQuery(recordType)}` : undefined;
   const resp = await client.queryRecords({ table: AGENT, query, limit,
     fields: 'sys_id,name,description,agent_type,record_type,sys_scope,sys_updated_on' });
   const ids = resp.records.map((r) => plain(r.sys_id)).filter((v): v is string => Boolean(v));
@@ -450,9 +451,9 @@ async function readAgent(client: ServiceNowClient, args: Row): Promise<Row> {
   const agent = await client.getRecord(AGENT, sysId);
   if (!plain(agent?.sys_id)) throw new ServiceNowError(`${sysId} is not a ${AGENT} record on this instance`, 'NOT_FOUND');
   const config = await first(client, CONFIG, `agent=${sysId}`);
-  const versions = await client.queryRecords({ table: VERSION, query: `target_id=${sysId}`, limit: 20,
+  const versions = await client.queryRecords({ table: VERSION, query: `target_id=${inQuery(sysId)}`, limit: 20,
     fields: 'sys_id,version_name,version_number,state,active,sys_created_on' });
-  const linked = await client.queryRecords({ table: LINK, query: `agent=${sysId}`, limit: 50,
+  const linked = await client.queryRecords({ table: LINK, query: `agent=${inQuery(sysId)}`, limit: 50,
     fields: 'sys_id,name,tool,execution_mode,active,display_output' });
   const links = linked.records;
   const toolIds = [...new Set(links.map((l) => plain(l.tool)).filter((v): v is string => Boolean(v)))];

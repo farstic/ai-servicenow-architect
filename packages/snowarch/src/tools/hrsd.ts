@@ -11,6 +11,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { SYS_ID, candidates, oneByName, oneByNumber } from './one-record.js';
 import { DEPARTMENT, GROUP, HR_SERVICE, LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 
@@ -337,7 +338,7 @@ export async function dispatchHrsdAction(
       })).answer;
     }
     case 'snow_hr_hr_services_index': {
-      const q = args.query ? `nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}` : '';
+      const q = args.query ? `nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}` : '';
       const active = args.active !== false ? 'active=true^' : '';
       const resp = await client.queryRecords({ table: 'sn_hr_core_service', query: `${active}${q}`, limit: args.limit ?? 50 });
       return resp;
@@ -351,7 +352,7 @@ export async function dispatchHrsdAction(
       const who = String(args.user_identifier).trim();
       if (who.includes('^')) throw new ServiceNowError(`"${who}" is no user name and no e-mail address, because ^ separates conditions. Nothing was read.`, 'INVALID_REQUEST');
       const table = 'sn_hr_core_profile';
-      const query = SYS_ID.test(who) ? `user=${who}` : `user.user_name=${who}^ORuser.email=${who}`;
+      const query = SYS_ID.test(who) ? `user=${who}` : `user.user_name=${inQuery(who)}^ORuser.email=${inQuery(who)}`;
       const page = await client.queryRecords({ table, query, limit: 2 });
       const { records } = page;
       if (records.length === 1) return records[0];
@@ -365,7 +366,7 @@ export async function dispatchHrsdAction(
     case 'snow_hr_hr_profile_modify': {
       requireWrite();
       if (!args.user_sys_id || !args.fields) throw new ServiceNowError('user_sys_id and fields are required', 'INVALID_REQUEST');
-      const profileResp = await client.queryRecords({ table: 'sn_hr_core_profile', query: `user=${args.user_sys_id}`, limit: 1 });
+      const profileResp = await client.queryRecords({ table: 'sn_hr_core_profile', query: `user=${inQuery(args.user_sys_id)}`, limit: 1 });
       if (profileResp.count === 0) throw nothingCame(profileResp, `No HR profile found for user ${args.user_sys_id}`);
       const profileSysId = String(profileResp.records[0].sys_id);
       const result = await client.updateRecord('sn_hr_core_profile', profileSysId, args.fields);
@@ -375,7 +376,7 @@ export async function dispatchHrsdAction(
       if (!args.hr_case_sysid) throw new ServiceNowError('hr_case_sysid is required', 'INVALID_REQUEST');
       const other = 'ask snow_core_records_query on sn_hr_core_task';
       const state = args.state ? `^${choiceFilter('state', args.state, OPEN_OR_CLOSED, other)}` : '';
-      const q = `parent=${args.hr_case_sysid}${state}`;
+      const q = `parent=${inQuery(args.hr_case_sysid)}${state}`;
       return await client.queryRecords({ table: 'sn_hr_core_task', query: q, limit: 50 });
     }
     case 'snow_hr_hr_task_add': {
@@ -391,7 +392,7 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_case_activity_read': {
       if (!args.hr_case_sysid) throw new ServiceNowError('hr_case_sysid is required', 'INVALID_REQUEST');
-      return await client.queryRecords({ table: 'sys_journal_field', query: `element_id=${args.hr_case_sysid}`, orderBy: '-sys_created_on', limit: args.limit ?? 100 });
+      return await client.queryRecords({ table: 'sys_journal_field', query: `element_id=${inQuery(args.hr_case_sysid)}`, orderBy: '-sys_created_on', limit: args.limit ?? 100 });
     }
     case 'snow_hr_onboarding_case_add': {
       requireWrite();
@@ -423,14 +424,14 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_lifecycle_events_read': {
       if (!args.employee_sys_id) throw new ServiceNowError('employee_sys_id is required', 'INVALID_REQUEST');
-      let query = `employee=${args.employee_sys_id}`;
-      if (args.event_type) query += `^type=${args.event_type}`;
+      let query = `employee=${inQuery(args.employee_sys_id)}`;
+      if (args.event_type) query += `^type=${inQuery(args.event_type)}`;
       return await client.queryRecords({ table: 'sn_hr_le_lifecycle_event', query, limit: args.limit ?? 25 });
     }
     case 'snow_hr_hr_document_templates_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.category) parts.push(`category=${args.category}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
       return await client.queryRecords({ table: 'sn_hr_core_document_template', query: parts.join('^') || '', limit: args.limit ?? 25 });
     }
     default:

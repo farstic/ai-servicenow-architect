@@ -9,6 +9,7 @@
  * it reads from the record: a state model or a rule can put a record back, and the write is answered with 200 all
  * the same.
  */
+import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -122,7 +123,7 @@ export async function choicesOf(client: ServiceNowClient, tables: string[], fiel
   for (const table of new Set(tables)) {
     try {
       const { records, total } = await client.queryRecords({
-        table: 'sys_choice', query: `name=${table}^element=${field}^language=en^inactive=false`,
+        table: 'sys_choice', query: `name=${inQuery(table)}^element=${inQuery(field)}^language=en^inactive=false`,
         fields: 'value,label', limit,
       });
       if (records.length === 0) continue;

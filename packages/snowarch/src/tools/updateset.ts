@@ -17,6 +17,7 @@
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { markMayBeDone, mayBeDone, ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 import { cliSpelling } from '../cli/tty.js';
@@ -175,7 +176,7 @@ export function updateSetToolManifest(): ToolDefinition[] {
 async function makeDefault(client: ServiceNowClient, name: string, sysId: string, scope: string | undefined): Promise<Record<string, unknown>> {
   try {
     const before = scope ? (await client.queryRecords({ table: 'sys_update_set',
-      query: `is_default=true^application=${scope}^sys_id!=${sysId}`, limit: 1, fields: 'sys_id,name' })).records[0] : undefined;
+      query: `is_default=true^application=${scope}^sys_id!=${inQuery(sysId)}`, limit: 1, fields: 'sys_id,name' })).records[0] : undefined;
     const stored = await client.updateRecord('sys_update_set', sysId, { is_default: true });
     const isDefault = plain(stored.is_default) === 'true';
     const was = !scope ? 'Which set was the default before is not known: the answer did not show the scope.'
@@ -277,7 +278,7 @@ export async function dispatchUpdateSetAction(
     case 'snow_us_update_sets_index': {
       const resp = await client.queryRecords({
         table: 'sys_update_set',
-        query: inEveryPart(args.query, args.state ? `state=${args.state}` : ''),
+        query: inEveryPart(args.query, args.state ? `state=${inQuery(args.state)}` : ''),
         asked: args.query,
         limit: args.limit || 25,
         fields: 'sys_id,name,state,description,sys_updated_on,sys_updated_by',
@@ -321,7 +322,7 @@ export async function dispatchUpdateSetAction(
       // List all update XML records for this update set
       const resp = await client.queryRecords({
         table: 'sys_update_xml',
-        query: `update_set=${args.sys_id}`,
+        query: `update_set=${inQuery(args.sys_id)}`,
         orderBy: NEWEST_FIRST,
         limit: args.limit || 100,
         offset: args.offset,
@@ -346,7 +347,7 @@ export async function dispatchUpdateSetAction(
       const updateSet = await client.getRecord('sys_update_set', args.sys_id);
       const xmlRecords = await client.queryRecords({
         table: 'sys_update_xml',
-        query: `update_set=${args.sys_id}`,
+        query: `update_set=${inQuery(args.sys_id)}`,
         orderBy: NEWEST_FIRST,
         limit: 500,
         offset: args.offset,
@@ -465,7 +466,7 @@ export async function dispatchUpdateSetAction(
       // in-progress sets — not to anyone else's with the same name.
       const resp = await client.queryRecords({
         table: 'sys_update_set',
-        query: `name=${args.name}^state=in progress^sys_created_by=${ensureUser}`,
+        query: `name=${inQuery(args.name)}^state=in progress^sys_created_by=${ensureUser}`,
         limit: 1,
         fields: 'sys_id,name',
       });

@@ -17,6 +17,7 @@ import type { QueryRecordsResponse, ServiceNowRecord } from '../servicenow/types
 import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
 import { mustShow, numberOf, textOf } from '../utils/record-values.js';
 import { STATES, choiceOf, type Choice } from './states.js';
+import { columnName, inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
@@ -236,7 +237,7 @@ export async function dispatchMlAction(
       }
       const resp = await client.queryRecords({
         table: 'change_request',
-        query: `type=${args.type || 'normal'}${args.category ? `^category=${args.category}` : ''}`
+        query: `type=${inQuery(args.type || 'normal')}${args.category ? `^category=${inQuery(args.category)}` : ''}`
           + `^stateNOT IN${STATES.change_request.Canceled}`,
         orderBy: '-sys_created_on',
         limit: 100,
@@ -266,7 +267,7 @@ export async function dispatchMlAction(
       if (!args.table || !args.field) throw new ServiceNowError('table and field are required', 'INVALID_REQUEST');
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}`, asked: `ORDERBY${args.field}`,
+      const resp = await client.queryRecords({ table: args.table, query: `sys_created_on>=${since}`, asked: `ORDERBY${columnName(args.field)}`,
         orderBy: '-sys_created_on', limit: 1000, fields: `${args.field},sys_created_on` });
       mustShow(resp.records, args.table, [args.field]);
       // A record without a value has none: taken for 0 it would pull the mean down and be an anomaly itself.
@@ -291,8 +292,8 @@ export async function dispatchMlAction(
       const daysAhead = args.days_ahead || 7;
       const since = new Date(Date.now() - lookback * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
-      if (args.category) query += `^category=${args.category}`;
-      if (args.priority) query += `^priority=${args.priority}`;
+      if (args.category) query += `^category=${inQuery(args.category)}`;
+      if (args.priority) query += `^priority=${inQuery(args.priority)}`;
       const total = await client.countRecords('incident', query);
       const dailyRate = total / lookback;
       return { historical_period_days: lookback, total_incidents: total, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) } };
@@ -300,13 +301,13 @@ export async function dispatchMlAction(
 
     case 'snow_ml_incident_classifier_train': {
       requireWrite();
-      const solutions = await client.queryRecords({ table: 'ml_solution', query: args.solution_name ? `name=${args.solution_name}` : 'solution_typeLIKEclassif^active=true', limit: 1, fields: 'sys_id,name,training_status' });
+      const solutions = await client.queryRecords({ table: 'ml_solution', query: args.solution_name ? `name=${inQuery(args.solution_name)}` : 'solution_typeLIKEclassif^active=true', limit: 1, fields: 'sys_id,name,training_status' });
       return await train(client, solutions, 'No classification ML solution found. Enable Predictive Intelligence.');
     }
 
     case 'snow_ml_change_risk_train': {
       requireWrite();
-      const solutions = await client.queryRecords({ table: 'ml_solution', query: args.solution_name ? `name=${args.solution_name}` : 'nameLIKEchange^active=true', limit: 1, fields: 'sys_id,name' });
+      const solutions = await client.queryRecords({ table: 'ml_solution', query: args.solution_name ? `name=${inQuery(args.solution_name)}` : 'nameLIKEchange^active=true', limit: 1, fields: 'sys_id,name' });
       return await train(client, solutions, 'No change risk ML solution found.');
     }
 
@@ -325,7 +326,7 @@ export async function dispatchMlAction(
       if (!args.model_sys_id) throw new ServiceNowError('model_sys_id is required', 'INVALID_REQUEST');
       const days = args.days || 90;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      const runs = await client.queryRecords({ table: 'ml_solution_version', query: `solution=${args.model_sys_id}^sys_created_on>=${since}`, limit: 50, fields: 'sys_id,version,accuracy,training_status,sys_created_on' });
+      const runs = await client.queryRecords({ table: 'ml_solution_version', query: `solution=${inQuery(args.model_sys_id)}^sys_created_on>=${since}`, limit: 50, fields: 'sys_id,version,accuracy,training_status,sys_created_on' });
       return listAnswer(runs, 'training_runs', { model_sys_id: args.model_sys_id, period_days: days });
     }
 
@@ -333,7 +334,7 @@ export async function dispatchMlAction(
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
-      if (args.topic_sys_id) query += `^topic=${args.topic_sys_id}`;
+      if (args.topic_sys_id) query += `^topic=${inQuery(args.topic_sys_id)}`;
       const conversations = await client.queryRecords({ table: 'sys_cs_conversation', query, orderBy: '-sys_created_on', limit: 500,
         fields: 'state,topic,sys_created_on' });
       const scanned = conversations.count;
@@ -395,8 +396,8 @@ export async function dispatchMlAction(
       // first word was a field "(short_description", which an instance leaves out, and the last one was looked for with its bracket.
       const query = [
         'stateIN6,7',
-        ...(args.incident_sys_id ? [`sys_id!=${args.incident_sys_id}`] : []),
-        topKeywords.map((kw: string) => `short_descriptionLIKE${kw}`).join('^OR'),
+        ...(args.incident_sys_id ? [`sys_id!=${inQuery(args.incident_sys_id)}`] : []),
+        topKeywords.map((kw: string) => `short_descriptionLIKE${inQuery(kw)}`).join('^OR'),
       ].join('^');
 
       const resp = await client.queryRecords({

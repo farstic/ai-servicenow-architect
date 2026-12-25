@@ -11,6 +11,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { SYS_ID } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 /** What tells one version of an article from another. Version is a field of its form (`article-versioning-changes.md:43`, in the same folder as below). */
@@ -28,7 +29,7 @@ const versionOf = (article: ServiceNowRecord): Record<string, string> => ({
 async function publishedArticle(client: ServiceNowClient, number: string): Promise<Record<string, unknown>> {
   if (number.includes('^')) throw new ServiceNowError(`"${number}" is no number of an article. Nothing was read.`, 'INVALID_REQUEST');
   const page = await client.queryRecords({
-    table: 'kb_knowledge', query: `number=${number}`, displayValue: 'all', orderBy: '-sys_updated_on', limit: 100,
+    table: 'kb_knowledge', query: `number=${inQuery(number)}`, displayValue: 'all', orderBy: '-sys_updated_on', limit: 100,
     fields: 'sys_id,number,version,workflow_state,sys_updated_on',
   });
   const { records, total } = page;
@@ -71,7 +72,7 @@ async function toState(client: ServiceNowClient, asked: unknown, from: 'draft' |
   const fields = 'sys_id,number,version,workflow_state';
   const one = SYS_ID.test(given) ? await client.getRecord('kb_knowledge', given, fields, 'all') : undefined;
   const number = one ? textOf(one.number) : given;
-  const page = number ? await client.queryRecords({ table: 'kb_knowledge', query: `number=${number}`, displayValue: 'all', orderBy: '-sys_updated_on', limit: 100, fields }) : undefined;
+  const page = number ? await client.queryRecords({ table: 'kb_knowledge', query: `number=${inQuery(number)}`, displayValue: 'all', orderBy: '-sys_updated_on', limit: 100, fields }) : undefined;
   const versions = (page?.records ?? [one!]).filter((article) => textOf(article.number).toLowerCase() === number.toLowerCase());
   if (page && versions.length === 0) throw nothingCame(page, `There is no article "${number}" that this account can see. Nothing was written.`);
   const list = versions.slice(0, 10).map(named).join('; ');
@@ -210,8 +211,8 @@ export async function dispatchKnowledgeAction(
     }
     case 'snow_kb_knowledge_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
-      let query = `short_descriptionLIKE${args.query}^ORtextLIKE${args.query}^workflow_state=published`;
-      if (args.knowledge_base) query += `^kb_knowledge_base.title=${args.knowledge_base}^ORkb_knowledge_base=${args.knowledge_base}`;
+      let query = `short_descriptionLIKE${inQuery(args.query)}^ORtextLIKE${inQuery(args.query)}^workflow_state=published`;
+      if (args.knowledge_base) query += `^kb_knowledge_base.title=${inQuery(args.knowledge_base)}^ORkb_knowledge_base=${inQuery(args.knowledge_base)}`;
       const resp = await client.queryRecords({ table: 'kb_knowledge', query, limit: args.limit || 10, fields: 'sys_id,number,short_description,workflow_state,kb_knowledge_base,view_count' });
       return listAnswer(resp, 'articles');
     }

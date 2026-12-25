@@ -13,6 +13,7 @@ import { SYS_ID, oneByNumber } from './one-record.js';
 import { plain } from './atf-author.js';
 import { CI, GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, choiceOf, shown, stateWords, tellState } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const CHANGE = STATES.change_request;
@@ -168,7 +169,7 @@ Promise<Record<string, unknown> & { summary: string }> {
   if (refused === 'AUTHENTICATION_FAILED') return unread(refused);
   try {
     const resp = await client.queryRecords({
-      table: 'sysapproval_approver', query: `sysapproval=${sysId}^state=requested`, fields: 'sys_id,approver',
+      table: 'sysapproval_approver', query: `sysapproval=${inQuery(sysId)}^state=requested`, fields: 'sys_id,approver',
       displayValue: 'all', limit: 20,
     });
     const waiting = resp.total ?? resp.count;
@@ -177,7 +178,7 @@ Promise<Record<string, unknown> & { summary: string }> {
       approvals: resp.records.map((r) => ({ sys_id: plain(r.sys_id), approver: choiceOf(r.approver)?.label })),
       summary: waiting > 0 ? `${waiting} approval(s) are waiting, see approvals.`
         : 'No approval is waiting yet. The instance can make them after this answer: look again with '
-          + `snow_cat_approvals_index, query sysapproval=${sysId}.`,
+          + `snow_cat_approvals_index, query sysapproval=${inQuery(sysId)}.`,
     };
   } catch (e) {
     return unread(e instanceof ServiceNowError ? e.code : 'QUERY_FAILED');

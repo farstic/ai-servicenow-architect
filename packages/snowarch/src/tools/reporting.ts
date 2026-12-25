@@ -9,6 +9,7 @@ import { aggregateAsked, inEveryPart, type ServiceNowClient } from '../serviceno
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import { oneByName } from './one-record.js';
+import { columnName, inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -331,8 +332,8 @@ export async function dispatchReportingAction(
     case 'snow_rpt_reports_index': {
       // Latest release: /api/now/reporting supports sysparm_contains for name search
       let query = '';
-      if (args.search) query = `nameLIKE${args.search}`;
-      if (args.category) query = query ? `${query}^categoryLIKE${args.category}` : `categoryLIKE${args.category}`;
+      if (args.search) query = `nameLIKE${inQuery(args.search)}`;
+      if (args.category) query = query ? `${query}^categoryLIKE${inQuery(args.category)}` : `categoryLIKE${inQuery(args.category)}`;
       const resp = await client.queryRecords({ table: 'sys_report', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,title,table,type,category,sys_updated_on,user' });
       return listAnswer(resp, 'reports');
     }
@@ -361,6 +362,7 @@ export async function dispatchReportingAction(
     case 'snow_rpt_query_trend': {
       if (!args.table || !args.date_field || !args.group_by)
         throw new ServiceNowError('table, date_field, and group_by are required', 'INVALID_REQUEST');
+      columnName(args.date_field);
       if (String(args.query ?? '').includes('^NQ')) {
         throw new ServiceNowError('The query has several parts (^NQ), and the month would apply only to the last one, so every '
           + 'count would be too high. Ask for the trend of each part on its own.', 'INVALID_REQUEST');
@@ -464,8 +466,8 @@ export async function dispatchReportingAction(
     }
     case 'snow_rpt_job_run_history_index': {
       const parts: string[] = [];
-      if (args.job_sys_id) parts.push(`sysauto=${args.job_sys_id}`);
-      if (args.status) parts.push(`status=${args.status}`);
+      if (args.job_sys_id) parts.push(`sysauto=${inQuery(args.job_sys_id)}`);
+      if (args.status) parts.push(`status=${inQuery(args.status)}`);
       const resp = await client.queryRecords({
         table: 'sysauto_trigger_log',
         query: parts.join('^') || undefined,

@@ -9,6 +9,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 export function nowAssistSkillsToolManifest(): ToolDefinition[] {
@@ -115,7 +116,7 @@ export async function dispatchNowAssistSkillsAction(
 
     case 'snow_nas_now_assist_skills_index': {
       const parts: string[] = [];
-      if (args.active !== undefined) parts.push(`active=${args.active}`);
+      if (args.active !== undefined) parts.push(`active=${inQuery(args.active)}`);
       const resp = await client.queryRecords({
         table: 'sn_now_assist_skill',
         query: inEveryPart(args.query, parts),

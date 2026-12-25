@@ -10,6 +10,7 @@ import { ServiceNowError } from '../utils/errors.js';
 
 import { requireWrite } from '../utils/permissions.js';
 import { oneByName } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 export function portalToolManifest(): ToolDefinition[] {
@@ -303,7 +304,7 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_portals_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`titleCONTAINS${args.query}^ORurl_suffixCONTAINS${args.query}`);
+      if (args.query) parts.push(`titleCONTAINS${inQuery(args.query)}^ORurl_suffixCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sp_portal',
         query: parts.join('^') || undefined,
@@ -317,8 +318,8 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_portal_pages_index': {
       if (!args.portal_sys_id) throw new ServiceNowError('portal_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`sp_portal=${args.portal_sys_id}`];
-      if (args.query) parts.push(`titleCONTAINS${args.query}^ORidCONTAINS${args.query}`);
+      const parts = [`sp_portal=${inQuery(args.portal_sys_id)}`];
+      if (args.query) parts.push(`titleCONTAINS${inQuery(args.query)}^ORidCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sp_page',
         query: parts.join('^'),
@@ -333,7 +334,7 @@ export async function dispatchPortalAction(
     // ── Widgets ──────────────────────────────────────────────────────────────
     case 'snow_portal_portal_widgets_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sp_widget',
         query: parts.join('^') || undefined,
@@ -376,7 +377,7 @@ export async function dispatchPortalAction(
       if (!args.widget_sys_id) throw new ServiceNowError('widget_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sp_instance',
-        query: `sp_widget=${args.widget_sys_id}`,
+        query: `sp_widget=${inQuery(args.widget_sys_id)}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,sp_widget,sp_container,sp_page,sys_updated_on',
       });
@@ -384,7 +385,7 @@ export async function dispatchPortalAction(
     // ── UI Builder ──────────────────────────────────────────────────────────
     case 'snow_portal_ux_apps_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_ux_app_config',
         query: parts.join('^') || undefined,
@@ -398,8 +399,8 @@ export async function dispatchPortalAction(
     }
     case 'snow_portal_ux_pages_index': {
       if (!args.app_sys_id) throw new ServiceNowError('app_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`ux_app_config=${args.app_sys_id}`];
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      const parts = [`ux_app_config=${inQuery(args.app_sys_id)}`];
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_ux_page',
         query: parts.join('^'),

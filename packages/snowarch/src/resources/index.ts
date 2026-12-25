@@ -14,6 +14,7 @@
  *   @ci:<name>       — CMDB CI by name
  *   @kb:<title>      — Knowledge article by title
  */
+import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { STATES } from '../tools/states.js';
 
@@ -118,7 +119,7 @@ export async function readResource(client: ServiceNowClient, uri: string): Promi
     const ciName = decodeURIComponent(ciMatch[1]!);
     return client.queryRecords({
       table: 'cmdb_ci',
-      query: `nameLIKE${ciName}`,
+      query: `nameLIKE${inQuery(ciName)}`,
       limit: 5,
       fields: 'name,sys_class_name,operational_status,install_status,ip_address,sys_id',
     });
@@ -129,7 +130,7 @@ export async function readResource(client: ServiceNowClient, uri: string): Promi
     const kbTitle = decodeURIComponent(kbMatch[1]!);
     return client.queryRecords({
       table: 'kb_knowledge',
-      query: `short_descriptionLIKE${kbTitle}^ORtextLIKE${kbTitle}`,
+      query: `short_descriptionLIKE${inQuery(kbTitle)}^ORtextLIKE${inQuery(kbTitle)}`,
       limit: 5,
       fields: 'number,short_description,workflow_state,text,category,sys_id',
     });

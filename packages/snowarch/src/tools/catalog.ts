@@ -10,6 +10,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { oneByName } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 export function catalogToolManifest(): ToolDefinition[] {
@@ -306,13 +307,13 @@ export async function dispatchCatalogAction(
   switch (name) {
     case 'snow_cat_catalog_items_index': {
       let query = 'active=true';
-      if (args.category) query += `^category.title=${args.category}^ORcategory=${args.category}`;
+      if (args.category) query += `^category.title=${inQuery(args.category)}^ORcategory=${inQuery(args.category)}`;
       const resp = await client.queryRecords({ table: 'sc_cat_item', query, limit: args.limit || 20, fields: 'sys_id,name,short_description,category,price' });
       return listAnswer(resp, 'catalog_items');
     }
     case 'snow_cat_catalog_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
-      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `nameLIKE${args.query}^ORshort_descriptionLIKE${args.query}^active=true`, limit: args.limit || 10 });
+      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `nameLIKE${inQuery(args.query)}^ORshort_descriptionLIKE${inQuery(args.query)}^active=true`, limit: args.limit || 10 });
       return listAnswer(resp, 'catalog_items');
     }
     case 'snow_cat_catalog_item_read': {
@@ -377,12 +378,12 @@ export async function dispatchCatalogAction(
       };
     }
     case 'snow_cat_my_approvals_read': {
-      const query = `state=${args.state || 'requested'}^approver=${ME}`;
+      const query = `state=${inQuery(args.state || 'requested')}^approver=${ME}`;
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query, limit: 20, fields: 'sys_id,state,approver,sysapproval,comments,sys_updated_on' });
       return listAnswer(resp, 'approvals');
     }
     case 'snow_cat_approvals_index': {
-      const query = inEveryPart(args.query, args.state ? `state=${args.state}` : '');
+      const query = inEveryPart(args.query, args.state ? `state=${inQuery(args.state)}` : '');
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query, asked: args.query, limit: args.limit || 10 });
       return listAnswer(resp, 'approvals');
     }
@@ -398,7 +399,7 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_sla_details_read': {
       if (!args.task_sys_id) throw new ServiceNowError('task_sys_id is required', 'INVALID_REQUEST');
-      const resp = await client.queryRecords({ table: 'task_sla', query: `task=${args.task_sys_id}`, fields: 'sys_id,sla,stage,has_breached,percentage,pause_time,business_time_left,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'task_sla', query: `task=${inQuery(args.task_sys_id)}`, fields: 'sys_id,sla,stage,has_breached,percentage,pause_time,business_time_left,sys_updated_on' });
       return listAnswer(resp, 'slas');
     }
     case 'snow_cat_active_slas_index': {

@@ -13,6 +13,7 @@ import type {
 import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
+import { columnName, inQuery } from '../utils/query-value.js';
 import { describePage, listAnswer } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
@@ -667,6 +668,7 @@ export class ServiceNowClient {
     // Validate inputs
     validateTableName(params.table);
     if (params.query) validateQuery(params.query);
+    if (params.orderBy) columnName(params.orderBy);
 
     // Authenticate before making API calls
     await this.authenticate();
@@ -868,7 +870,7 @@ export class ServiceNowClient {
    */
   async listRelationships(ciSysId: string): Promise<any> {
     logger.info(`Listing relationships for CI: ${ciSysId}`);
-    return listAnswer(await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${ciSysId}^ORchild=${ciSysId}`, limit: MAX_PAGE }),
+    return listAnswer(await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${inQuery(ciSysId)}^ORchild=${inQuery(ciSysId)}`, limit: MAX_PAGE }),
       'relationships');
   }
 
@@ -932,7 +934,7 @@ export class ServiceNowClient {
   async serviceMappingSummary(serviceSysId: string): Promise<any> {
     logger.info(`Getting service mapping summary for: ${serviceSysId}`);
     const service = await this.getRecord('cmdb_ci_service', serviceSysId);
-    const related = await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${serviceSysId}^ORchild=${serviceSysId}`, limit: MAX_PAGE });
+    const related = await this.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${inQuery(serviceSysId)}^ORchild=${inQuery(serviceSysId)}`, limit: MAX_PAGE });
     return listAnswer(related, 'related_cis', { service, related_cis_count: related.count });
   }
 
@@ -1235,6 +1237,7 @@ export class ServiceNowClient {
    * (ARC-09-C186, C344). `advice` is for a tool that chose the name itself: its caller has none to check.
    */
   async checkField(table: string, field: string, advice = 'Check the name.'): Promise<void> {
+    columnName(field);
     const both = await this.countRecords(table, `${field}ISEMPTY^${field}ISNOTEMPTY`);
     if (both > 0 && isWhole(both, await this.countRecords(table))) {
       throw new ServiceNowError(`The instance ignored the field "${field}": the table "${table}" does not seem to have it, and the `
@@ -1375,7 +1378,7 @@ export class ServiceNowClient {
     // this would use NLP to determine the table and build the query
     logger.info(`Natural language search: ${query}`);
 
-    const searchQuery = `short_descriptionLIKE${query}^ORdescriptionLIKE${query}`;
+    const searchQuery = `short_descriptionLIKE${inQuery(query)}^ORdescriptionLIKE${inQuery(query)}`;
 
     return this.queryRecords({
       table: 'incident',

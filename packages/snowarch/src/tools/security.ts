@@ -11,6 +11,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { shownOf, textOf } from '../utils/record-values.js';
 import { NOTHING_READ, OPEN_OR_CLOSED, choiceFilter, filterByLabel, word } from './states.js';
 import { GROUP, SYS_ID_ONLY, USER, withSysIds, type References } from './references.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { nothingSent } from './recipients.js';
 
@@ -375,15 +376,15 @@ export async function dispatchSecurityAction(
     case 'snow_sec_security_incidents_index': {
       const parts: string[] = [];
       if (args.state) parts.push(choiceFilter('state', args.state, OPEN_OR_CLOSED));
-      if (args.severity) parts.push(`severity=${args.severity}`);
-      if (args.category) parts.push(`category=${args.category}`);
+      if (args.severity) parts.push(`severity=${inQuery(args.severity)}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
       return await client.queryRecords({ table: 'sn_si_incident', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
     }
     case 'snow_sec_vulnerabilities_index': {
       // No page names either field on this table, so the instance is asked before the list is filtered by one (ARC-09-C186).
       const fields = ['state', 'severity'].filter((field) => args[field]);
       const parts = fields.map((field) => choiceFilter(field, args[field]));
-      if (args.ci_sysid) parts.push(`cmdb_ci=${args.ci_sysid}`);
+      if (args.ci_sysid) parts.push(`cmdb_ci=${inQuery(args.ci_sysid)}`);
       const query = inEveryPart(args.query, parts);
       for (const field of fields) await client.checkField('sn_vul_entry', field, OWN_FILTER);
       const resp = await client.queryRecords({ table: 'sn_vul_entry', query, asked: args.query, limit: args.limit ?? 25 });
@@ -407,7 +408,7 @@ export async function dispatchSecurityAction(
     case 'snow_sec_grc_risks_index': {
       const parts: string[] = [];
       if (args.state) parts.push(await filterByLabel(client, 'sn_risk_risk', 'state', args.state));
-      if (args.category) parts.push(`category=${args.category}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
       return await client.queryRecords({ table: 'sn_risk_risk', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
     }
     case 'snow_sec_grc_risk_read': {
@@ -416,7 +417,7 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_grc_controls_index': {
       const parts: string[] = [];
-      if (args.risk_sysid) parts.push(`risks=${args.risk_sysid}`);
+      if (args.risk_sysid) parts.push(`risks=${inQuery(args.risk_sysid)}`);
       // Two fields (markdown/governance-risk-compliance/policy-and-compliance-management/t_CreateAControl.md:109-140): a control in Monitor can be non-compliant.
       if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_control', 'state', args.state, 'Compliant and Non-compliant are values of status.'));
       if (args.status) parts.push(await filterByLabel(client, 'sn_compliance_control', 'status', args.status));
@@ -425,7 +426,7 @@ export async function dispatchSecurityAction(
     case 'snow_sec_threat_intelligence_read': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
       const type = args.type ? `${await observableTypes(client, args.type)}^` : '';
-      const resp = await client.queryRecords({ table: 'sn_ti_observable', query: `${type}valueCONTAINS${args.query}`, displayValue: 'all', limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table: 'sn_ti_observable', query: `${type}valueCONTAINS${inQuery(args.query)}`, displayValue: 'all', limit: args.limit ?? 25 });
       // Every field as it is stored, and the name of the type beside its sys_id.
       const stored = (field: unknown): unknown => {
         const link = (field as { link?: unknown } | null)?.link;
@@ -437,7 +438,7 @@ export async function dispatchSecurityAction(
     case 'snow_sec_security_playbooks_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.category) parts.push(`category=${args.category}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
       return await client.queryRecords({ table: 'sn_si_playbook', query: parts.join('^') || '', limit: args.limit ?? 25 });
     }
     case 'snow_sec_security_playbook_exec': {
@@ -484,7 +485,7 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_compliance_assessment_read': {
       if (!args.policy_sys_id && !args.control_sys_id) throw new ServiceNowError('policy_sys_id or control_sys_id is required', 'INVALID_REQUEST');
-      const query = args.policy_sys_id ? `policy=${args.policy_sys_id}` : `control=${args.control_sys_id}`;
+      const query = args.policy_sys_id ? `policy=${inQuery(args.policy_sys_id)}` : `control=${inQuery(args.control_sys_id)}`;
       return await client.queryRecords({ table: 'sn_compliance_assessment', query, limit: 50 });
     }
     case 'snow_sec_audit_results_index': {

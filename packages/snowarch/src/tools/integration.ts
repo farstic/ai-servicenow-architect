@@ -13,6 +13,7 @@ import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { tableChain } from './discovery.js';
 import { oneByName } from './one-record.js';
 import { NOTHING_READ, choiceByLabel, filterByLabel, word } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
@@ -327,7 +328,7 @@ export async function dispatchIntegrationAction(
     // ── Outbound REST Messages ───────────────────────────────────────────────
     case 'snow_intg_rest_messages_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_rest_message',
         query: parts.join('^') || undefined,
@@ -343,7 +344,7 @@ export async function dispatchIntegrationAction(
       if (!args.rest_message_sys_id) throw new ServiceNowError('rest_message_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sys_rest_message_fn',
-        query: `rest_message=${args.rest_message_sys_id}`,
+        query: `rest_message=${inQuery(args.rest_message_sys_id)}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,name,http_method,relative_path,rest_message,sys_updated_on',
       });
@@ -364,8 +365,8 @@ export async function dispatchIntegrationAction(
     // ── Transform Maps ──────────────────────────────────────────────────────
     case 'snow_intg_transform_maps_index': {
       const parts: string[] = [];
-      if (args.target_table) parts.push(`target_table=${args.target_table}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORtarget_tableCONTAINS${args.query}`);
+      if (args.target_table) parts.push(`target_table=${inQuery(args.target_table)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORtarget_tableCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_transform_map',
         query: parts.join('^') || undefined,
@@ -385,7 +386,7 @@ export async function dispatchIntegrationAction(
       if (!args.transform_map_sys_id) throw new ServiceNowError('transform_map_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sys_transform_entry',
-        query: `map=${args.transform_map_sys_id}`,
+        query: `map=${inQuery(args.transform_map_sys_id)}`,
         limit: args.limit ?? 50,
         fields: 'sys_id,map,source_field,target_field,coalesce,use_source_script,sys_updated_on',
       });
@@ -426,8 +427,8 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_data_sources_index': {
       const parts: string[] = [];
-      if (args.type) parts.push(`type=${args.type}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.type) parts.push(`type=${inQuery(args.type)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_data_source',
         query: parts.join('^') || undefined,
@@ -438,7 +439,7 @@ export async function dispatchIntegrationAction(
     // ── Event Registry ──────────────────────────────────────────────────────
     case 'snow_intg_event_registry_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sysevent_register',
         query: parts.join('^') || undefined,
@@ -496,8 +497,8 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_event_log_index': {
       const parts: string[] = [];
-      if (args.event_name) parts.push(`nameCONTAINS${args.event_name}`);
-      if (args.state) parts.push(`state=${args.state}`);
+      if (args.event_name) parts.push(`nameCONTAINS${inQuery(args.event_name)}`);
+      if (args.state) parts.push(`state=${inQuery(args.state)}`);
       return await client.queryRecords({
         table: 'sysevent',
         query: parts.join('^') || undefined,
@@ -509,7 +510,7 @@ export async function dispatchIntegrationAction(
     // ── OAuth ────────────────────────────────────────────────────────────────
     case 'snow_intg_oauth_applications_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORclient_idCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORclient_idCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'oauth_entity',
         query: parts.join('^') || undefined,
@@ -523,7 +524,7 @@ export async function dispatchIntegrationAction(
         parts.push(await filterByLabel(client, 'sys_alias', 'type', args.type,
           'The kind of sign-in (basic, OAuth 2.0, API key, certificate) stands on the credential record (discovery_credential), not on the alias.'));
       }
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_alias',
         query: parts.join('^') || undefined,

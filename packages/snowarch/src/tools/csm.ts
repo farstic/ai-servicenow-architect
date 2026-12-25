@@ -10,6 +10,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { oneByName, oneByNumber } from './one-record.js';
 import { ACCOUNT, CONTACT, GROUP, SYS_ID_ONLY, USER, refersTo, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, stateWords, tellState } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const CASE = STATES.sn_customerservice_case;
@@ -223,7 +224,7 @@ export async function dispatchCsmAction(
       if (args.account) parts.push(refersTo('account', args.account, ACCOUNT));
       if (args.contact) parts.push(refersTo('contact', args.contact, CONTACT));
       if (args.state) parts.push(choiceFilter('state', args.state, stateWords(CASE)));
-      if (args.priority) parts.push(`priority=${args.priority}`);
+      if (args.priority) parts.push(`priority=${inQuery(args.priority)}`);
       const resp = await client.queryRecords({ table: 'sn_customerservice_case', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
       return resp;
     }
@@ -245,7 +246,7 @@ export async function dispatchCsmAction(
     }
     case 'snow_csm_csm_accounts_index': {
       const active = args.active !== false ? 'active=true' : '';
-      const q = args.query ? `nameCONTAINS${args.query}` : '';
+      const q = args.query ? `nameCONTAINS${inQuery(args.query)}` : '';
       const query = [active, q].filter(Boolean).join('^');
       return await client.queryRecords({ table: 'customer_account', query, limit: args.limit ?? 50 });
     }
@@ -255,16 +256,16 @@ export async function dispatchCsmAction(
     }
     case 'snow_csm_csm_contacts_index': {
       const parts: string[] = [];
-      if (args.account_sysid) parts.push(`account=${args.account_sysid}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORemail=${args.query}`);
+      if (args.account_sysid) parts.push(`account=${inQuery(args.account_sysid)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORemail=${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'customer_contact', query: parts.join('^') || '', limit: args.limit ?? 25 });
     }
     case 'snow_csm_csm_case_sla_read': {
       if (!args.case_sysid) throw new ServiceNowError('case_sysid is required', 'INVALID_REQUEST');
-      return await client.queryRecords({ table: 'task_sla', query: `task=${args.case_sysid}`, orderBy: '-sys_created_on', limit: args.limit ?? 10 });
+      return await client.queryRecords({ table: 'task_sla', query: `task=${inQuery(args.case_sysid)}`, orderBy: '-sys_created_on', limit: args.limit ?? 10 });
     }
     case 'snow_csm_csm_products_index': {
-      const q = args.query ? `nameCONTAINS${args.query}` : '';
+      const q = args.query ? `nameCONTAINS${inQuery(args.query)}` : '';
       return await client.queryRecords({ table: 'cmdb_ci_service', query: q, limit: args.limit ?? 50 });
     }
     default:

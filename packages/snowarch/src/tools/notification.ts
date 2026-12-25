@@ -11,6 +11,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { oneByName } from './one-record.js';
 import { word } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { listOf, nothingSent, queueMail } from './recipients.js';
@@ -273,10 +274,10 @@ export async function dispatchNotificationAction(
     // ── Email Notifications ──────────────────────────────────────────────────
     case 'snow_ntf_notifications_index': {
       const parts: string[] = [];
-      if (args.active !== undefined) parts.push(`active=${args.active}`);
-      if (args.table) parts.push(`collection=${args.table}`);
-      if (args.event) parts.push(`event_name=${args.event}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.active !== undefined) parts.push(`active=${inQuery(args.active)}`);
+      if (args.table) parts.push(`collection=${inQuery(args.table)}`);
+      if (args.event) parts.push(`event_name=${inQuery(args.event)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sysevent_email_action',
         query: parts.join('^') || undefined,
@@ -318,10 +319,10 @@ export async function dispatchNotificationAction(
         if (!type) {
           throw new ServiceNowError(`No email has the state "${args.state}": use ${MAIL_TYPES.join(', ')}. Nothing was read.`, 'INVALID_REQUEST');
         }
-        parts.push(`type=${type}`);
+        parts.push(`type=${inQuery(type)}`);
       }
-      if (args.recipient) parts.push(`recipientsCONTAINS${args.recipient}`);
-      if (args.subject) parts.push(`subjectCONTAINS${args.subject}`);
+      if (args.recipient) parts.push(`recipientsCONTAINS${inQuery(args.recipient)}`);
+      if (args.subject) parts.push(`subjectCONTAINS${inQuery(args.subject)}`);
       return await client.queryRecords({
         table: 'sys_email',
         query: parts.join('^') || undefined,
@@ -341,7 +342,7 @@ export async function dispatchNotificationAction(
       }
       return await client.queryRecords({
         table: 'sys_attachment',
-        query: `table_name=${args.table}^table_sys_id=${args.record_sys_id}`,
+        query: `table_name=${inQuery(args.table)}^table_sys_id=${inQuery(args.record_sys_id)}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,file_name,content_type,size_bytes,table_name,table_sys_id,sys_created_on',
       });
@@ -379,7 +380,7 @@ export async function dispatchNotificationAction(
     // ── Templates ────────────────────────────────────────────────────────────
     case 'snow_ntf_email_templates_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sysevent_email_template',
         query: parts.join('^') || undefined,
@@ -390,8 +391,8 @@ export async function dispatchNotificationAction(
     // ── Subscriptions ────────────────────────────────────────────────────────
     case 'snow_ntf_notification_subscriptions_index': {
       const parts: string[] = [];
-      if (args.user_sys_id) parts.push(`user=${args.user_sys_id}`);
-      if (args.notification_sys_id) parts.push(`notification=${args.notification_sys_id}`);
+      if (args.user_sys_id) parts.push(`user=${inQuery(args.user_sys_id)}`);
+      if (args.notification_sys_id) parts.push(`notification=${inQuery(args.notification_sys_id)}`);
       return await client.queryRecords({
         table: 'sys_notif_subscription',
         query: parts.join('^') || undefined,

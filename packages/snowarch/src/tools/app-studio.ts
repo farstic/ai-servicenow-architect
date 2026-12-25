@@ -10,6 +10,7 @@ import { ServiceNowError } from '../utils/errors.js';
 
 import { requireWrite } from '../utils/permissions.js';
 import { oneByName } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 export function appStudioToolManifest(): ToolDefinition[] {
@@ -102,8 +103,8 @@ export async function dispatchAppStudioAction(
   switch (name) {
     case 'snow_studio_scoped_apps_index': {
       const parts: string[] = [];
-      if (args.active !== undefined) parts.push(`active=${args.active}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORscopeCONTAINS${args.query}`);
+      if (args.active !== undefined) parts.push(`active=${inQuery(args.active)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORscopeCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_app',
         query: parts.join('^') || undefined,

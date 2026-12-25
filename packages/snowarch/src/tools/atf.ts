@@ -16,6 +16,7 @@ import {
   sysIdArg,
 } from './atf-cicd.js';
 import { oneByName } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const BUDGET_PROPERTY = {
@@ -284,14 +285,14 @@ export async function dispatchAtfAction(
     }
     case 'snow_atf_atf_test_results_index': {
       let query = '';
-      if (args.suite_result_sys_id) query = `test_suite_result=${args.suite_result_sys_id}`;
+      if (args.suite_result_sys_id) query = `test_suite_result=${inQuery(args.suite_result_sys_id)}`;
       const resp = await client.queryRecords({ table: 'sys_atf_result', query: query || undefined, limit: args.limit || 50, fields: 'sys_id,test,status,message,test_suite_result,sys_updated_on' });
       return listAnswer(resp, 'results');
     }
     case 'snow_atf_atf_failure_insight_read': {
       if (!args.result_sys_id) throw new ServiceNowError('result_sys_id is required', 'INVALID_REQUEST');
       // ATF Failure Insight: query sys_atf_failure_insight table
-      const resp = await client.queryRecords({ table: 'sys_atf_failure_insight', query: `test_suite_result=${args.result_sys_id}` });
+      const resp = await client.queryRecords({ table: 'sys_atf_failure_insight', query: `test_suite_result=${inQuery(args.result_sys_id)}` });
       const page = pageOf(resp);
       const whole = page.truncated === false && !page.rows_left_out;
       return {

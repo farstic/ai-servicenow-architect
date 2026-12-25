@@ -4,6 +4,7 @@
  * Core platform tools – the original 15 tools migrated from tools/index.ts.
  * These are always available (Tier 0).
  */
+import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { DEFAULT_MAX_RECORDS, MAX_PAGE } from '../servicenow/client.js';
 import type {
@@ -494,7 +495,7 @@ async function relatedCis(client: ServiceNowClient, start: string, from: 'child'
   const notRead: string[] = [];
   const read = async (n: number, level: string[], at: 'child' | 'parent', limit: number): Promise<RelatedCi[]> => {
     const side = at === 'child' ? 'parent' : 'child';
-    const resp = await client.queryRecords({ table: 'cmdb_rel_ci', query: `${at}IN${level.join(',')}`,
+    const resp = await client.queryRecords({ table: 'cmdb_rel_ci', query: `${at}IN${inQuery(level.join(','))}`,
       fields: 'parent,child,type', displayValue: 'all', limit });
     if (resp.truncated !== false || resp.rows_left_out) {
       notRead.push(`level ${n}${at === from ? '' : ', the children of impacted CIs'}: ${resp.count} of ${
@@ -507,7 +508,7 @@ async function relatedCis(client: ServiceNowClient, start: string, from: 'child'
   };
   for (let n = 1, level = [start]; level.length > 0; n += 1) {
     if (n > depth) {
-      const beyond = await client.countRecords('cmdb_rel_ci', `${from}IN${level.join(',')}`);
+      const beyond = await client.countRecords('cmdb_rel_ci', `${from}IN${inQuery(level.join(','))}`);
       if (beyond > 0) notRead.push(`level ${n}: ${beyond} relationship(s), beyond the depth of ${depth}`);
       break;
     }

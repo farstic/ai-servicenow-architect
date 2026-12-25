@@ -16,6 +16,7 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
@@ -155,7 +156,7 @@ export async function dispatchVaAction(
     case 'snow_va_va_topics_full_index': {
       const own: string[] = [];
       if (args.active !== false) own.push('active=true');
-      if (args.category) own.push(`category.title=${args.category}`);
+      if (args.category) own.push(`category.title=${inQuery(args.category)}`);
       const resp = await client.queryRecords({
         table: 'sys_cs_topic',
         query: inEveryPart(args.query, own),
@@ -170,7 +171,7 @@ export async function dispatchVaAction(
       if (!args.conversation_id) throw new ServiceNowError('conversation_id is required', 'INVALID_REQUEST');
       const resp = await client.queryRecords({
         table: 'sys_cs_conversation_message',
-        query: `conversation=${args.conversation_id}`,
+        query: `conversation=${inQuery(args.conversation_id)}`,
         limit: args.limit || 50,
         fields: 'sys_id,message,speaker,sys_created_on',
       });
@@ -179,8 +180,8 @@ export async function dispatchVaAction(
 
     case 'snow_va_va_conversations_index': {
       let query = '';
-      if (args.topic_sys_id) query = `topic=${args.topic_sys_id}`;
-      if (args.user_sys_id) query = query ? `${query}^user=${args.user_sys_id}` : `user=${args.user_sys_id}`;
+      if (args.topic_sys_id) query = `topic=${inQuery(args.topic_sys_id)}`;
+      if (args.user_sys_id) query = query ? `${query}^user=${inQuery(args.user_sys_id)}` : `user=${inQuery(args.user_sys_id)}`;
       const resp = await client.queryRecords({
         table: 'sys_cs_conversation',
         query: query || undefined,

@@ -15,6 +15,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
 import { GROUP, USER, withSysIds, type References } from './references.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const CHANGE_REFERENCES: References = { assigned_to: USER, assignment_group: GROUP };
@@ -159,9 +160,9 @@ export async function dispatchDevopsAction(
 
     case 'snow_devops_deployments_index': {
       let query = '';
-      if (args.pipeline_sys_id) query = `pipeline=${args.pipeline_sys_id}`;
-      if (args.environment) query = query ? `${query}^stage=${args.environment}` : `stage=${args.environment}`;
-      if (args.state) query = query ? `${query}^status=${args.state}` : `status=${args.state}`;
+      if (args.pipeline_sys_id) query = `pipeline=${inQuery(args.pipeline_sys_id)}`;
+      if (args.environment) query = query ? `${query}^stage=${inQuery(args.environment)}` : `stage=${inQuery(args.environment)}`;
+      if (args.state) query = query ? `${query}^status=${inQuery(args.state)}` : `status=${inQuery(args.state)}`;
       const resp = await client.queryRecords({
         table: 'sn_devops_deploy_task',
         query: query || undefined,
@@ -221,7 +222,7 @@ export async function dispatchDevopsAction(
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
-      if (args.pipeline_sys_id) query += `^pipeline=${args.pipeline_sys_id}`;
+      if (args.pipeline_sys_id) query += `^pipeline=${inQuery(args.pipeline_sys_id)}`;
       const table = 'sn_devops_deploy_task';
       await client.checkField(table, 'status', 'So there is no share of successful deployments to tell.');
       const total = await client.countRecords(table, query);

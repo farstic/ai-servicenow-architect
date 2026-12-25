@@ -13,6 +13,7 @@ import type { ServiceNowRecord } from '../servicenow/types.js';
 import { nothingCame, pageOf } from '../utils/list-page.js';
 import { numberOf } from '../utils/record-values.js';
 import { oneByName } from './one-record.js';
+import { columnName, inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 /** The refusals that are about the table that was asked for, and not about the instance or the connection. */
@@ -298,7 +299,7 @@ const noScore = (count: number, others = false): { note?: string } => (count > 0
  */
 async function scoresOf(client: ServiceNowClient, { indicator_sys_id, breakdown_sys_id }: Record<string, any>):
 Promise<{ query: string; fields?: string; dated: boolean; doubt: string; found: boolean }> {
-  const query = `indicator=${indicator_sys_id}`;
+  const query = `indicator=${inQuery(indicator_sys_id)}`;
   // Five, and not one: a score that this account may not read is counted and does not come.
   const page = await client.queryRecords({ table: 'pa_scores', query, limit: 5 });
   const [score] = page.records;
@@ -314,7 +315,7 @@ Promise<{ query: string; fields?: string; dated: boolean; doubt: string; found: 
     !split && 'the scores show no column "breakdown_element", so scores of single breakdown elements may be among them',
     !dated && 'the scores show no column "date", so they stand by the day on which they were written, which can be long after their own',
   ].filter(Boolean).join('; ');
-  const element = breakdown_sys_id ? `breakdown_element=${breakdown_sys_id}` : 'breakdown_elementISEMPTY';
+  const element = breakdown_sys_id ? `breakdown_element=${inQuery(breakdown_sys_id)}` : 'breakdown_elementISEMPTY';
   return { query: split ? `${query}^${element}` : query, dated, doubt, found,
     fields: doubt ? undefined : 'sys_id,indicator,value,date,breakdown_element,sys_created_on' };
 }
@@ -341,8 +342,8 @@ export async function dispatchPerformanceAction(
     case 'snow_perf_pa_indicators_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.category) parts.push(`category=${args.category}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'pa_indicators',
         query: parts.join('^') || '',
@@ -401,7 +402,7 @@ export async function dispatchPerformanceAction(
       const start = args.start_date || (args.end_date ? undefined : monthAgo);
       const parts = [query];
       if (dated && start) parts.push(`date>=${start}`);
-      if (dated && args.end_date) parts.push(`date<=${args.end_date}`);
+      if (dated && args.end_date) parts.push(`date<=${inQuery(args.end_date)}`);
       const scores = await client.queryRecords({
         table: 'pa_scores',
         query: parts.join('^'),
@@ -413,7 +414,7 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_pa_breakdowns_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'pa_breakdowns',
         query: parts.join('^') || undefined,
@@ -424,7 +425,7 @@ export async function dispatchPerformanceAction(
     // ── Dashboards ───────────────────────────────────────────────────────────
     case 'snow_perf_pa_dashboards_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'pa_dashboards',
         query: parts.join('^') || undefined,
@@ -438,7 +439,7 @@ export async function dispatchPerformanceAction(
     }
     case 'snow_perf_homepages_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`titleCONTAINS${args.query}`);
+      if (args.query) parts.push(`titleCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_ui_hp',
         query: parts.join('^') || undefined,
@@ -450,7 +451,7 @@ export async function dispatchPerformanceAction(
     case 'snow_perf_pa_jobs_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'pa_job',
         query: parts.join('^') || '',
@@ -465,7 +466,7 @@ export async function dispatchPerformanceAction(
     // ── Data Quality ─────────────────────────────────────────────────────────
     case 'snow_perf_table_completeness_check': {
       if (!args.table || !args.fields) throw new ServiceNowError('table and fields are required', 'INVALID_REQUEST');
-      const fields: string[] = [...new Set<string>(args.fields.split(',').map((f: string) => f.trim()).filter(Boolean))];
+      const fields: string[] = [...new Set<string>(args.fields.split(',').map((f: string) => columnName(f).trim()).filter(Boolean))];
       // The first request on its own: a refused sign-in is met once.
       const total = await client.countRecords(args.table, args.query);
       const unchecked = new Set((await client.checkFigure(args.table, args.query, total)).filter_not_checked);

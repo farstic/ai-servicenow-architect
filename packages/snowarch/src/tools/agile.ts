@@ -11,6 +11,7 @@ import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
 import { SYS_ID_ONLY, USER, refersTo, task, withSysIds, type References } from './references.js';
 import { STATES, choiceFilter, filterByLabel, stateWords } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const TABLE_PREFIX = process.env.AGILE_TABLE_PREFIX || 'rm_';
@@ -212,7 +213,7 @@ export async function dispatchAgileAction(
     }
     case 'snow_agile_epics_index': {
       const parts: string[] = [];
-      if (args.project) parts.push(`project=${args.project}`);
+      if (args.project) parts.push(`project=${inQuery(args.project)}`);
       if (args.state) parts.push(await filterByLabel(client, epicTable, 'state', args.state));
       const resp = await client.queryRecords({ table: epicTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
       return listAnswer(resp, 'epics');
@@ -235,7 +236,7 @@ export async function dispatchAgileAction(
     }
     case 'snow_agile_scrum_tasks_index': {
       const parts: string[] = [];
-      if (args.story_sys_id) parts.push(`story=${args.story_sys_id}`);
+      if (args.story_sys_id) parts.push(`story=${inQuery(args.story_sys_id)}`);
       if (args.assigned_to) parts.push(refersTo('assigned_to', args.assigned_to, USER));
       const resp = await client.queryRecords({ table: scrumTaskTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
       return listAnswer(resp, 'scrum_tasks');

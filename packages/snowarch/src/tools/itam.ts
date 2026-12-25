@@ -17,6 +17,7 @@ import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { numberOf, shownOf, textOf } from '../utils/record-values.js';
 import { SYS_ID } from './one-record.js';
 import { choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 export function itamToolManifest(): ToolDefinition[] {
@@ -233,7 +234,7 @@ Promise<{ page: QueryRecordsResponse; rows: LicenceResult[]; said: { note?: stri
   }
   const names = Object.values(LABELS).map(column).filter((name) => name !== undefined);
   page = await client.queryRecords({ table: RESULTS, fields: [...names, 'sys_created_on'].join(','), displayValue: 'all',
-    limit: 100, orderBy: '-sys_created_on', query: software ? `${column(LABELS.license)}LIKE${software}` : undefined });
+    limit: 100, orderBy: '-sys_created_on', query: software ? `${column(LABELS.license)}LIKE${inQuery(software)}` : undefined });
   const of = (row: Record<string, unknown>, label: string): unknown => row[column(label) ?? ''];
   const note = 'Newest first. The table can hold the results of several reconciliation runs, so one licence can stand here, '
     + 'and be counted, more than once: sys_created_on tells the runs apart.';
@@ -281,8 +282,8 @@ export async function dispatchItamAction(
       const table = args.asset_class || 'alm_asset';
       const own: string[] = [];
       if (args.state) own.push(await filterByLabel(client, table, 'install_status', args.state));
-      if (args.assigned_to) own.push(`assigned_to=${args.assigned_to}`);
-      if (args.location) own.push(SYS_ID.test(args.location) ? `location=${args.location}` : `locationLIKE${args.location}`);
+      if (args.assigned_to) own.push(`assigned_to=${inQuery(args.assigned_to)}`);
+      if (args.location) own.push(SYS_ID.test(args.location) ? `location=${inQuery(args.location)}` : `locationLIKE${inQuery(args.location)}`);
       const resp = await client.queryRecords({
         table,
         query: inEveryPart(args.query, own),
@@ -351,7 +352,7 @@ export async function dispatchItamAction(
 
     case 'snow_itam_asset_contracts_index': {
       let query = args.active !== false ? 'active=true' : '';
-      if (args.asset_sys_id) query = query ? `${query}^asset=${args.asset_sys_id}` : `asset=${args.asset_sys_id}`;
+      if (args.asset_sys_id) query = query ? `${query}^asset=${inQuery(args.asset_sys_id)}` : `asset=${inQuery(args.asset_sys_id)}`;
       const resp = await client.queryRecords({
         table: 'ast_contract',
         query: query || undefined,
@@ -367,7 +368,7 @@ export async function dispatchItamAction(
         throw new ServiceNowError('asset_id and new_stage are required', 'INVALID_REQUEST');
       let sysId = args.asset_id;
       if (!/^[0-9a-f]{32}$/i.test(args.asset_id)) {
-        const resp = await client.queryRecords({ table: 'alm_asset', query: `asset_tag=${args.asset_id}^ORsys_id=${args.asset_id}`, limit: 1 });
+        const resp = await client.queryRecords({ table: 'alm_asset', query: `asset_tag=${inQuery(args.asset_id)}^ORsys_id=${inQuery(args.asset_id)}`, limit: 1 });
         if (resp.count === 0) throw nothingCame(resp, `Asset not found: ${args.asset_id}`);
         sysId = resp.records[0].sys_id;
       }

@@ -20,6 +20,7 @@ import { currentInstanceOrNull } from '../servicenow/context.js';
 import { parseLimit } from '../servicenow/stored-values.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { schemaCache, type ColumnSchema } from './schema-cache.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 export function discoveryToolManifest(): ToolDefinition[] {
@@ -95,7 +96,7 @@ export interface Chain {
  */
 export async function tableChain(client: ServiceNowClient, table: string): Promise<Chain> {
   const tables = [table];
-  let query = `name=${table}`;
+  let query = `name=${inQuery(table)}`;
   for (let depth = 0; depth <= MAX_DEPTH; depth++) {
     let row: Record<string, unknown> | undefined;
     try {

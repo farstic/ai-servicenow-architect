@@ -14,6 +14,7 @@ import { listAnswer, pageOf } from '../utils/list-page.js';
 import { mustShow, shownOf, textOf } from '../utils/record-values.js';
 import { tableChain } from './discovery.js';
 import { oneByName } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { completeUpdateSet } from './updateset.js';
 
@@ -516,7 +517,7 @@ function refuseAclRoles(fields: unknown): void {
 
 /** The conditions that the arguments set, each on its column. */
 const conditions = (args: Record<string, any>, columns: Record<string, string>): string[] =>
-  Object.entries(columns).filter(([arg]) => (args[arg] ?? '') !== '').map(([arg, column]) => `${column}=${args[arg]}`);
+  Object.entries(columns).filter(([arg]) => (args[arg] ?? '') !== '').map(([arg, column]) => `${column}=${inQuery(args[arg])}`);
 
 /**
  * The names under which stands what acts on one table (ARC-09-C348): the table, the tables that it extends, the nearest
@@ -537,7 +538,7 @@ Promise<{ names: string[]; said: { tables: string[]; not_read?: string } }> {
   if (chain.tables.length === 1 && !problem) {
     // The chain ends here for a table without a parent, for a parent that is not shown, and for a name that is no table.
     const { records: [row], total } = await client.queryRecords({
-      table: 'sys_db_object', query: `name=${table}`, fields: 'name,super_class', limit: 1 });
+      table: 'sys_db_object', query: `name=${inQuery(table)}`, fields: 'name,super_class', limit: 1 });
     if (total === 0) {
       throw new ServiceNowError(`This instance has no table "${table}" (sys_db_object). Check the name.`, 'NOT_FOUND');
     }
@@ -753,7 +754,7 @@ export async function dispatchScriptAction(
       return { ...result, summary: `Updated business rule ${args.sys_id}` };
     }
     case 'snow_scr_script_includes_index': {
-      const query = inEveryPart(args.query, args.active !== undefined ? `active=${args.active}` : '');
+      const query = inEveryPart(args.query, args.active !== undefined ? `active=${inQuery(args.active)}` : '');
       const resp = await client.queryRecords({ table: 'sys_script_include', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,api_name,active,access,sys_updated_on' });
       return listAnswer(resp, 'script_includes');
     }
@@ -785,7 +786,7 @@ export async function dispatchScriptAction(
     }
     case 'snow_scr_changesets_index': {
       let query = '';
-      if (args.state) query = `state=${args.state}`;
+      if (args.state) query = `state=${inQuery(args.state)}`;
       const resp = await client.queryRecords({ table: 'sys_update_set', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,state,description,application,sys_updated_on' });
       return listAnswer(resp, 'changesets', { note: 'Latest ReleaseOps provides automated deployment pipelines for changesets' });
     }
@@ -905,7 +906,7 @@ export async function dispatchScriptAction(
       // A UI page, a processor or a script include can have the name of a table, and a rule `*` (acl-rule-types.md:191-242).
       const rulesOf = (of: string[], most: number, orderBy: string) => client.queryRecords({
         table, limit: most, orderBy, fields: `${fields},decision_type`,
-        query: ['type=record', ...where, of.map((name) => `name=${name}^ORnameSTARTSWITH${name}.`).join('^OR')].join('^') });
+        query: ['type=record', ...where, of.map((name) => `name=${inQuery(name)}^ORnameSTARTSWITH${inQuery(name)}.`).join('^OR')].join('^') });
       const answer = listAnswer(await rulesOf(names.slice(0, 1), limit, 'name,sys_id'), 'acls', said);
       if (names.length === 1) return answer;
       // From z to a: a cut then leaves out rules of `*` and not those of a parent.
