@@ -275,6 +275,13 @@ describe('ARC-09-C349 — licences', () => {
     expect(await tool(name)).toMatchObject({ count: 0, note: expect.stringMatching(/reconciliation.*has not run/) });
   });
 
+  it.each(['snow_itam_license_compliance_read', 'snow_itam_license_optimization_read'])('%s: software_name without a column for the software is refused by its label', async (name) => {
+    instance.tables.samp_license_metric_result = [{ sys_id: id('1'), rights_owned: '10', rights_used: '12' }];
+    // All results would come back as if they had been filtered.
+    await expect(tool(name, { software_name: 'Visio' })).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(/no column for "Software model result"/) });
+    expect(await tool(name)).toMatchObject({ total: 1 });
+  });
+
   it('columns that do not answer to the labels are named, and no row is judged', async () => {
     instance.tables.samp_license_metric_result = [{ sys_id: id('a'), software_model_result: 'Visio', owned: '3' }];
     await expect(tool('snow_itam_license_compliance_read')).rejects.toThrow(/"Rights owned", "Rights used"/);
@@ -309,6 +316,17 @@ describe('ARC-09-C349 — the scorecard of an indicator', () => {
 
   it('the latest is the latest day, not the last one written: old scores can be collected later', async () => {
     expect(await card([score('2026-12-24', '100'), score('2025-01-01', '1', '', '2026-12-25')])).toMatchObject({ current_value: '100', trend: 'up' });
+  });
+
+  it.each(['snow_perf_pa_scorecard_read', 'snow_perf_pa_time_series_read'])('%s: no score says which table was read, and that newer instances keep theirs elsewhere', async (name) => {
+    instance.tables.pa_indicators = [{ sys_id: id('f'), name: 'Open incidents', unit: '', direction: '1' }];
+    instance.tables.pa_scores = [{ ...score('2020-01-01', '1'), indicator: ref('pa_indicators', id('a')) }];
+    expect(await tool(name, { indicator_sys_id: id('f') }))
+      .toMatchObject({ note: expect.stringMatching(/pa_scores\b.*newer instances.*pa_scores_l1.*pa_scores_l2.*does not read/i) });
+    instance.tables.pa_scores.push(score('2026-12-24', '7'));
+    expect(await tool(name, { indicator_sys_id: id('f') })).not.toHaveProperty('note');
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    expect(collectToolCatalog().find((t) => t.name === name)!.description).toMatch(/pa_scores_l1/);
   });
 
   it('takes no period, which it never sent', async () => {
@@ -364,6 +382,12 @@ describe('ARC-09-C349 — similar incidents, a suggested category and unusual va
       instance.tables.incident = [incident(20, 'x'), incident(21, 'x')];
       await expect(tool('snow_ml_anomalies_detect', { table: 'incident', field })).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringMatching(words) });
     });
+
+  it('without a single record there is no mean: null, and not 0', async () => {
+    instance.tables.incident = [incident(20, 'x', { sys_created_on: '2020-01-01 00:00:00' })];
+    expect(await tool('snow_ml_anomalies_detect', { table: 'incident', field: 'reassignment_count' }))
+      .toMatchObject({ total_records: 0, records_with_a_number: 0, mean: null, std_dev: null, anomaly_count: 0 });
+  });
 
   it('a field that this account may not read is named, and not called one without a number', async () => {
     instance.tables.incident = [incident(20, 'x'), incident(21, 'x')];
