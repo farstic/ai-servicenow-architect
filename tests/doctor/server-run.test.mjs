@@ -87,7 +87,7 @@ test('the run ends by its own stop before the runner gives up on the check that 
 });
 
 test('a check may name the time it needs, in whole milliseconds and nothing else', () => {
-  const check = { id: 'E-99', title: 'the case', section: 'engine', severity: 'warn', quick: true, network: false, spawns: false, fixable: false,
+  const check = { id: 'E-99', title: 'the case', section: 'repo', severity: 'warn', quick: true, network: false, spawns: false, fixable: false,
     run: () => ({ status: 'ok', detail: 'fine', data: {} }) };
   assert.doesNotThrow(() => registry.defineCheck(check));
   assert.doesNotThrow(() => registry.defineCheck({ ...check, budgetMs: 30_000 }));
@@ -138,6 +138,9 @@ test('the sentence for a refused or silent instance names the instance, and no o
   }
   // Here the address is what is wrong, so the label would be a false statement.
   assert.match(remedy('DNS_FAILURE'), /`<host>`/);
+  // Of all sentences only these three take the label: the others have another open place beside it, or the host is a part of an address in them.
+  assert.deepEqual(contract.errorCodes.filter((e) => /`a label`/.test(remedy(e.code, 'a label') ?? '')).map((e) => e.code).sort(),
+    ['CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE']);
   // A label is the user's own text: `$&` in one is not a pattern.
   assert.match(remedy('CONNECTION_TIMEOUT', 'a$&b'), /`a\$&b`/);
 });

@@ -230,6 +230,9 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: 'citation counts and the corpus branch are not probed on ', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/panel.mjs)' },
     { at: '~ Licence: missing Engine: snowarch ~ · contract ~ Docs:', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/panel.mjs)' },
   ]],
+  ['tests/doctor/server-run.test.mjs', [
+    { at: 'SV-05 the server did not finish starting within 165 s on', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/checks/host.mjs)' },
+  ]],
   ['tests/doctor/status-command.test.mjs', [
     { at: 'E-00 FAIL a check: it did not — ~ fix-it', kind: 'DERIVED', n: 1, why: 'no product line carries this sentence' },
     { at: 'Mode: unknown — doctor unavailable after it failed (Erro', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/commands/status.mjs)' },
@@ -303,6 +306,9 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '[B02/09] docs … skipped (--docs skip) — the doctor will ', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (scripts/gen-doctor-docs.mjs)' },
     { at: '^\\d+ dead citation\\(s\\) — see ~ docs verify$', kind: 'DERIVED', n: 1, why: 'regex syntax in the sentence' },
     { at: 'area it-service-management missing — run ~ docs sync onc', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (scripts/gen-doctor-docs.mjs)' },
+  ]],
+  ['tools/snowarch/tests/b08-silent-instance.test.mjs', [
+    { at: 'Remedy: Run ~ again; it continues at B08.', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/steps/B08.mjs)' },
   ]],
   ['tools/snowarch/tests/b09-summary.test.mjs', [
     { at: 'E-10 FAIL settings.local toggles match the recorded mode', kind: 'PINNED', n: 1, why: 'no product line carries this sentence' },
