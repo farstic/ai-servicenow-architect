@@ -98,7 +98,7 @@ export async function choiceByLabel(client: ServiceNowClient, tables: string[], 
   const label = String(asked).trim();
   if (/^-?\d+$/.test(label)) return { value: label, label };
   let has: Choice[] = [];
-  let none = 'It shows this account no choices for it.';
+  let why = ': the instance shows this account none';
   for (const table of new Set(tables)) {
     try {
       const { records } = await client.queryRecords({
@@ -108,7 +108,7 @@ export async function choiceByLabel(client: ServiceNowClient, tables: string[], 
       has = records.map((r) => ({ value: plain(r.value) ?? '', label: plain(r.label) ?? '' }));
     } catch (e) {
       if (!(e instanceof ServiceNowError) || e.code !== 'INSUFFICIENT_PRIVILEGES') throw e;
-      none = `Its choices could not be read (${e.code}).`;
+      why = ` (${e.code})`;
       break;
     }
     if (has.length > 0) break;
@@ -117,9 +117,9 @@ export async function choiceByLabel(client: ServiceNowClient, tables: string[], 
   const hits = byLabel.length > 0 ? byLabel : has.filter((c) => c.value === label);
   // A choice can stand there once for each value of another field that it depends on: one stored value is one match.
   if (new Set(hits.map((c) => c.value)).size === 1) return hits[0]!;
-  throw new ServiceNowError(`This instance has no single ${field} "${label}" for ${tables[0] ?? 'this record'}. `
-    + `${has.length ? `It has ${has.map(shown).join(', ')}.` : none} ${way} ${end}`,
-  'INVALID_REQUEST');
+  const of = tables[0] ?? 'this record';
+  throw new ServiceNowError(`${has.length ? `This instance has no single ${field} "${label}" for ${of}. It has ${has.map(shown).join(', ')}.`
+    : `The choices of ${field} for ${of} could not be read${why}, so it is not known which value stands for "${label}".`} ${way} ${end}`, 'INVALID_REQUEST');
 }
 
 /**
