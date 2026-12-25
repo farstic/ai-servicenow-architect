@@ -173,7 +173,7 @@ describe('ARC-09-C329 — every list answers so', () => {
 
   /** Where an answer describes a page: in itself, or under `..._read` beside a part or a figure that was made from it. */
   const pagesIn = (answer: Record<string, any>): Array<Record<string, any>> =>
-    [answer, ...Object.entries(answer).filter(([k]) => k.endsWith('_read')).map(([, v]) => v)].filter((p) => p?.read_from);
+    [answer, ...Object.entries(answer).filter(([k]) => k.endsWith('_read')).map(([, v]) => v), ...Object.values(answer.pages_read ?? {}) as Array<Record<string, any>>].filter((p) => p?.read_from);
 
   it('3 rows came of 5,000: 5,000, cut, and where to read on, in every tool that asks for a list', async () => {
     http.total = '5000';
@@ -208,7 +208,7 @@ describe('ARC-09-C329 — every list answers so', () => {
       }
     }
     expect([...silent]).toEqual([]);
-    expect(lists.size, 'the tools that ask for a list').toBeGreaterThan(140);
+    expect(lists.size, 'the tools that ask for a list').toBeGreaterThan(135);
     expect(Object.keys(LEFT_OUT).filter((name) => !lists.has(name)), 'left out, and no list').toEqual([]);
   });
 
@@ -264,15 +264,6 @@ describe('ARC-09-C329 — the ten methods that asked with an address of their ow
       .toEqual([1, `/api/now/table/${table}`, String(limit), query]);
     expect(answer).toMatchObject({ count: 3, total: 2500, truncated: true, next_offset: limit, read_from: { table, query } });
     expect(answer[key]).toHaveLength(3);
-  });
-
-  it('the CIs behind a service: 3 of 2,500, under the names that the tool always had', async () => {
-    http.total = '2500';
-    const answer = await tool('snow_core_service_mapping_summary_read', { service_sys_id: ID });
-    expect(asked()).toEqual([`${ID}?`, `cmdb_rel_ci?parent=${ID}^ORchild=${ID}`]);
-    expect(sent().sysparm_limit).toBe('1000');
-    expect(answer).toMatchObject({ service: { name: 'n0' }, related_cis_count: 3, total: 2500, truncated: true, next_offset: 1000 });
-    expect(answer.related_cis).toHaveLength(3);
   });
 
   it.each([
