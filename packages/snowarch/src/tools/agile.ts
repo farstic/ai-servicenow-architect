@@ -1,3 +1,4 @@
+import { nameOrNone, type Named } from './one-record.js';
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
@@ -196,6 +197,7 @@ export async function dispatchAgileAction(
       if (args.sprint) parts.push(refersTo('sprint', args.sprint, SPRINT));
       if (args.state) parts.push(choiceFilter('state', args.state, stateWords(STATES.rm_story)));
       const resp = await client.queryRecords({ table: storyTable, query: parts.join('^') || undefined, limit: args.limit || 20, fields: 'sys_id,number,short_description,state,story_points,sprint,epic,assigned_to' });
+      await nameOrNone(client, resp, args.sprint, SPRINT);
       return listAnswer(resp, 'stories');
     }
     case 'snow_agile_epic_add': {
@@ -236,9 +238,11 @@ export async function dispatchAgileAction(
     }
     case 'snow_agile_scrum_tasks_index': {
       const parts: string[] = [];
-      if (args.story_sys_id) parts.push(`story=${inQuery(args.story_sys_id)}`);
+      if (args.story_sys_id) parts.push(refersTo('story', args.story_sys_id, SCRUM_TASK_REFERENCES.story as Named));
       if (args.assigned_to) parts.push(refersTo('assigned_to', args.assigned_to, USER));
       const resp = await client.queryRecords({ table: scrumTaskTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
+      await nameOrNone(client, resp, args.story_sys_id, SCRUM_TASK_REFERENCES.story as Named);
+      await nameOrNone(client, resp, args.assigned_to, USER);
       return listAnswer(resp, 'scrum_tasks');
     }
     default:

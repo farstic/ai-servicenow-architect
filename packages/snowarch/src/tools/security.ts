@@ -403,8 +403,9 @@ export async function dispatchSecurityAction(
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
       const { table } = await vulnerability(client, args.sys_id);
-      const result = await client.updateRecord(table, args.sys_id, args.fields);
-      return { ...result, summary: table === ITEMS ? `Updated the vulnerable item ${textOf(result.number) || args.sys_id}`
+      const { data, said } = table === ITEMS ? await withSysIds(client, args.fields, REFERENCES) : { data: args.fields, said: {} };
+      const result = await client.updateRecord(table, args.sys_id, data);
+      return { ...result, ...said, summary: table === ITEMS ? `Updated the vulnerable item ${textOf(result.number) || args.sys_id}`
         : `Updated ${args.sys_id} in the library of vulnerabilities: every vulnerable item that refers to it is affected, and none of them was changed itself` };
     }
     case 'snow_sec_grc_risks_index': {

@@ -8,11 +8,11 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
-import { DEPARTMENT, GROUP, USER, withSysIds, type References } from './references.js';
+import { LOCATION, DEPARTMENT, GROUP, USER, withSysIds, type References } from './references.js';
 import type { ToolDefinition } from './types.js';
 
 /** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
-const USER_REFERENCES: References = { department: DEPARTMENT, manager: USER };
+const USER_REFERENCES: References = { department: DEPARTMENT, manager: USER, location: LOCATION };
 const GROUP_REFERENCES: References = { manager: USER };
 
 export function userToolManifest(): ToolDefinition[] {

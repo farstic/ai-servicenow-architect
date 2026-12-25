@@ -60,6 +60,17 @@ export async function candidates(client: ServiceNowClient, table: string, query:
 }
 
 /**
+ * A list by a name that came back empty: is there anything that is called so? Only "there is none" is thrown, with the candidates. Several of one name are lawful for a
+ * list, and what cannot be looked up leaves the empty list as it is.
+ */
+export async function nameOrNone(client: ServiceNowClient, page: { count: number; total?: number | null; rows_left_out?: true }, asked: unknown, kind: Named): Promise<void> {
+  if (asked === undefined || page.count > 0 || page.total || page.rows_left_out || SYS_ID.test(String(asked).trim())) return;
+  try { await oneByName(client, asked, kind, 'Nothing was listed.', ['sys_id', ...kind.by].join(',')); } catch (e) {
+    if (!(e instanceof ServiceNowError) || e.code === 'NOT_FOUND' || e.code === 'AUTHENTICATION_FAILED') throw e;
+  }
+}
+
+/**
  * The record with this sys_id or with exactly this name. None or several is an error that lists the candidates, and `end` says what was not done.
  * `fields` are the columns that come with it: all of them, unless it is looked up only to be pointed to.
  */
@@ -74,20 +85,29 @@ export async function oneByName(client: ServiceNowClient, asked: unknown, { tabl
   const page = await client.queryRecords({ table, query: either('='), limit: 2, ...(fields ? { fields } : {}) });
   const { records } = page;
   // One that the instance counts and does not hand over exists: that is no "not found", and no reason to look for names near it.
-  if (records.length === 0 && page.rows_left_out) throw nothingCame(page, '');
+  if (records.length === 0 && page.rows_left_out) {
+    const hidden = nothingCame(page, '');
+    throw new ServiceNowError(`${hidden.message} ${end}`, hidden.code);
+  }
   if (records.length > 0 && !records.some((record) => by.some((column) => column in record))) {
     throw new ServiceNowError(`A ${what} came for "${name}", but it does not show ${by.join(' or ')}, so it is not certain that it is the one: `
       + `pass the sys_id. ${end}`, 'INVALID_REQUEST');
   }
   // The instance leaves out a condition that it cannot read, and then any record comes (markdown/api-reference/rest-apis/c_TableAPI.md, sysparm_query).
   const same = records.filter((record) => by.some((column) => textOf(record[column]).toLowerCase() === name.toLowerCase()));
-  if (same.length === 1 && records.length === 1) return same[0]!;
+  if (same.length === 1 && records.length === 1) {
+    if (page.rows_left_out) {
+      throw new ServiceNowError(`The instance counts ${page.total} ${what}s called "${name}" and shows this account one: ${textOf(same[0]!.sys_id)}. Pass the sys_id if that is the one. ${end}`,
+        'INSUFFICIENT_PRIVILEGES');
+    }
+    return same[0]!;
+  }
   if (same.length > 0) {
     const { count, list } = await candidates(client, table, either('='), [...by, ...apart]);
     throw new ServiceNowError(`${count} ${what}s are called "${name}": ${list}. ${end} Pass the sys_id of the one you mean.`, 'INVALID_REQUEST');
   }
   const { count, list } = await candidates(client, table, either('CONTAINS', [...by, ...near]), [...by, ...apart]);
-  throw new ServiceNowError(count === 0 ? `There is no ${what} called "${name}" that this account can see, and none with these words in its name.`
+  throw new ServiceNowError(count === 0 ? `There is no ${what} called "${name}" that this account can see, and none with these words in its name. ${end}`
     : `There is no ${what} called "${name}" that this account can see. With these words in the name: ${list}. ${end} `
       + 'Pass the exact name or the sys_id.', 'NOT_FOUND');
 }

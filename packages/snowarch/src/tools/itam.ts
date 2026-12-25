@@ -13,13 +13,16 @@ import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse } from '../servicenow/types.js';
-import { listAnswer, nothingCame } from '../utils/list-page.js';
+import { listAnswer } from '../utils/list-page.js';
 import { numberOf, shownOf, textOf } from '../utils/record-values.js';
-import { SYS_ID } from './one-record.js';
+import { SYS_ID, nameOrNone, oneByName } from './one-record.js';
+import { LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
 import { NOTHING_READ, choiceByLabel, classLine, filterByLabel, tellState } from './states.js';
 import { inQuery } from '../utils/query-value.js';
 import { linkedTo, pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
+
+const ASSET_REFERENCES: References = { assigned_to: USER, location: LOCATION };
 
 export function itamToolManifest(): ToolDefinition[] {
   return [
@@ -283,7 +286,7 @@ export async function dispatchItamAction(
       const table = args.asset_class || 'alm_asset';
       const own: string[] = [];
       if (args.state) own.push(await filterByLabel(client, table, 'install_status', args.state));
-      if (args.assigned_to) own.push(`assigned_to=${inQuery(args.assigned_to)}`);
+      if (args.assigned_to) own.push(refersTo('assigned_to', args.assigned_to, USER));
       if (args.location) own.push(SYS_ID.test(args.location) ? `location=${inQuery(args.location)}` : `locationLIKE${inQuery(args.location)}`);
       const resp = await client.queryRecords({
         table,
@@ -292,6 +295,7 @@ export async function dispatchItamAction(
         limit: args.limit || 25,
         fields: 'sys_id,display_name,asset_tag,serial_number,install_status,assigned_to,location,cost,purchase_date,sys_updated_on',
       });
+      await nameOrNone(client, resp, args.assigned_to, USER);
       return listAnswer(resp, 'assets');
     }
 
@@ -307,15 +311,17 @@ export async function dispatchItamAction(
       const payload: Record<string, any> = { display_name: args.display_name };
       const fields = ['asset_tag', 'model_category', 'model', 'serial_number', 'assigned_to', 'location', 'cost', 'cost_center', 'purchase_date'];
       for (const f of fields) { if (args[f] !== undefined) payload[f] = args[f]; }
-      const result = await client.createRecord('alm_asset', payload);
-      return { action: 'created', display_name: args.display_name, ...result };
+      const { data, said } = await withSysIds(client, payload, ASSET_REFERENCES);
+      const result = await client.createRecord('alm_asset', data);
+      return { action: 'created', display_name: args.display_name, ...result, ...said };
     }
 
     case 'snow_itam_asset_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('alm_asset', args.sys_id, args.fields);
-      return { action: 'updated', sys_id: args.sys_id, ...result };
+      const { data, said } = await withSysIds(client, args.fields, ASSET_REFERENCES);
+      const result = await client.updateRecord('alm_asset', args.sys_id, data);
+      return { action: 'updated', sys_id: args.sys_id, ...result, ...said };
     }
 
     case 'snow_itam_asset_retire': {
@@ -375,9 +381,7 @@ export async function dispatchItamAction(
         throw new ServiceNowError('asset_id and new_stage are required', 'INVALID_REQUEST');
       let sysId = args.asset_id;
       if (!/^[0-9a-f]{32}$/i.test(args.asset_id)) {
-        const resp = await client.queryRecords({ table: 'alm_asset', query: `asset_tag=${inQuery(args.asset_id)}^ORsys_id=${inQuery(args.asset_id)}`, limit: 1 });
-        if (resp.count === 0) throw nothingCame(resp, `Asset not found: ${args.asset_id}`);
-        sysId = resp.records[0].sys_id;
+        sysId = textOf((await oneByName(client, args.asset_id, { table: 'alm_asset', what: 'asset', by: ['asset_tag'], apart: ['display_name', 'serial_number'] }, 'Nothing was written.', 'sys_id,asset_tag')).sys_id);
       }
       const tables = await assetTables(client, sysId);
       const stage = await choiceByLabel(client, tables, 'install_status', args.new_stage,

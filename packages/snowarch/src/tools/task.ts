@@ -9,6 +9,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
 import { oneByNumber } from './one-record.js';
+import { GROUP, USER, withSysIds } from './references.js';
 import { choiceByLabel, classLine, ownTable, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 
@@ -104,8 +105,9 @@ export async function dispatchTaskAction(
     case 'snow_tsk_task_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord(await ownTable(client, 'task', args.sys_id), args.sys_id, args.fields);
-      return { ...result, summary: `Updated task ${args.sys_id}` };
+      const { data, said } = await withSysIds(client, args.fields, { assigned_to: USER, assignment_group: GROUP });
+      const result = await client.updateRecord(await ownTable(client, 'task', args.sys_id), args.sys_id, data);
+      return { ...result, ...said, summary: `Updated task ${args.sys_id}` };
     }
     case 'snow_tsk_my_tasks_index': {
       // ARC-09-C339: the instance puts in the account that has signed in (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). The name came

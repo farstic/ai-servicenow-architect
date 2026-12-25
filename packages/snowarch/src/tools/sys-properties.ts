@@ -331,8 +331,11 @@ export async function dispatchSysPropertiesAction(
       requireWrite();
       if (!args.name || args.value === undefined) throw new ServiceNowError('name and value are required', 'INVALID_REQUEST');
       // Check if exists
-      const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${inQuery(args.name)}`, limit: 1, fields: 'sys_id,value' });
-      if (existing.rows_left_out) throw nothingCame(existing, '');
+      const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${inQuery(args.name)}`, limit: 2, fields: 'sys_id,value' });
+      if (existing.rows_left_out && existing.count === 0) throw nothingCame(existing, '');
+      if (existing.count > 1 || existing.rows_left_out) {
+        throw new ServiceNowError(`The instance has ${existing.total ?? existing.count} properties called "${args.name}", so it is not known which one is meant. Nothing was written.`, 'INVALID_REQUEST');
+      }
       if (existing.count > 0) {
         const sysId = String(existing.records[0].sys_id);
         const payload: Record<string, any> = { value: args.value };
@@ -363,8 +366,11 @@ export async function dispatchSysPropertiesAction(
     case 'snow_cfg_system_property_remove': {
       requireWrite();
       if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
-      const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${inQuery(args.name)}`, limit: 1, fields: 'sys_id,value' });
-      if (existing.rows_left_out) throw nothingCame(existing, '');
+      const existing = await client.queryRecords({ table: 'sys_properties', query: `name=${inQuery(args.name)}`, limit: 2, fields: 'sys_id,value' });
+      if (existing.rows_left_out && existing.count === 0) throw nothingCame(existing, '');
+      if (existing.count > 1 || existing.rows_left_out) {
+        throw new ServiceNowError(`The instance has ${existing.total ?? existing.count} properties called "${args.name}", so it is not known which one is meant. Nothing was written.`, 'INVALID_REQUEST');
+      }
       if (existing.count === 0) return { deleted: false, name: args.name, message: 'Property not found' };
       const sysId = String(existing.records[0].sys_id);
       await client.deleteRecord('sys_properties', sysId);

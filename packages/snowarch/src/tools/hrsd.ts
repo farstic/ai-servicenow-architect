@@ -4,11 +4,12 @@
  * HR Service Delivery (HRSD) tools — full lifecycle for HR cases, services, and profiles.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
+import { textOf } from '../utils/record-values.js';
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
-import { SYS_ID, candidates, oneByName, oneByNumber } from './one-record.js';
+import { SYS_ID, candidates, nameOrNone, oneByName, oneByNumber } from './one-record.js';
 import { DEPARTMENT, GROUP, HR_SERVICE, LOCATION, USER, refersTo, withSysIds, type References } from './references.js';
 import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } from './states.js';
 import { inQuery } from '../utils/query-value.js';
@@ -18,6 +19,7 @@ import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 
 /** ARC-09-C338: these stand for records, in the arguments of the tools that write a case and in the fields of the one that changes it. */
+const PROFILE_REFERENCES: References = { department: DEPARTMENT, location: LOCATION, manager: USER };
 const CASE_REFERENCES: References = { hr_service: HR_SERVICE, subject_person: USER, assignment_group: GROUP, assigned_to: USER, department: DEPARTMENT, location: LOCATION };
 const TASK_REFERENCES: References = { parent: { table: 'sn_hr_core_case', what: 'HR case', by: ['number'], apart: ['short_description', 'state'] }, assigned_to: USER };
 
@@ -164,7 +166,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           user_sys_id: { type: 'string', description: 'sys_id of the user whose profile to update' },
-          fields: { type: 'object', description: 'HR profile fields to update (e.g., {"department": "Engineering"})' },
+          fields: { type: 'object', description: 'HR profile fields to update ' },
         },
         required: ['user_sys_id', 'fields'],
       },
@@ -178,7 +180,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          hr_case_sysid: { type: 'string', description: 'sys_id of the parent HR case' },
+          hr_case_sysid: { type: 'string', description: 'HR case: sys_id or number' },
           state: { type: 'string', description: 'Filter by task state: open, closed, or its number on this instance' },
         },
         required: ['hr_case_sysid'],
@@ -209,7 +211,7 @@ export function hrsdToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          hr_case_sysid: { type: 'string', description: 'sys_id of the HR case' },
+          hr_case_sysid: { type: 'string', description: 'HR case: sys_id or number' },
           limit: { type: 'number', description: 'Max entries (default 100)' },
         },
         required: ['hr_case_sysid'],
@@ -290,6 +292,10 @@ export function hrsdToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** The sys_id of an HR case by its number: the tool that adds a task to it takes the number too. */
+const caseOf = async (client: ServiceNowClient, asked: unknown): Promise<string> =>
+  (SYS_ID.test(String(asked).trim()) ? String(asked).trim() : textOf((await oneByNumber(client, 'sn_hr_core_case', 'HR case', asked, NOTHING_READ)).sys_id));
+
 export async function dispatchHrsdAction(
   client: ServiceNowClient,
   name: string,
@@ -321,6 +327,8 @@ export async function dispatchHrsdAction(
       if (args.subject_person) parts.push(refersTo('subject_person', args.subject_person, USER));
       if (args.hr_service) parts.push(refersTo('hr_service', args.hr_service, HR_SERVICE));
       const resp = await client.queryRecords({ table: 'sn_hr_core_case', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
+      await nameOrNone(client, resp, args.subject_person, USER);
+      await nameOrNone(client, resp, args.hr_service, HR_SERVICE);
       return resp;
     }
     case 'snow_hr_hr_case_close': {
@@ -328,12 +336,13 @@ export async function dispatchHrsdAction(
       if (!args.sys_id || !args.close_notes) throw new ServiceNowError('sys_id and close_notes are required', 'INVALID_REQUEST');
       // ARC-09-C337: no page prints the numbers of the states of an HR case.
       const tables = [...(await classLine(client, 'sn_hr_core_case', args.sys_id)).tables, 'sn_hr_core_case'];
+      const code = args.close_code ? await choiceByLabel(client, tables, 'close_code', args.close_code, 'Pass the stored value with snow_hr_hr_case_modify, fields.close_code.') : undefined;
       const closed = await choiceByLabel(client, tables, 'state', 'Closed Complete',
         'Pass the right number with snow_hr_hr_case_modify, fields.state.');
       const result = await client.updateRecord('sn_hr_core_case', args.sys_id, {
         state: closed.value,
         close_notes: args.close_notes,
-        ...(args.close_code ? { close_code: args.close_code } : {}),
+        ...(code ? { close_code: code.value } : {}),
       });
       return (await tellState(client, result, {
         table: tables[0]!, sysId: args.sys_id, what: 'HR case', did: 'Closed', ...closed,
@@ -368,17 +377,20 @@ export async function dispatchHrsdAction(
     case 'snow_hr_hr_profile_modify': {
       requireWrite();
       if (!args.user_sys_id || !args.fields) throw new ServiceNowError('user_sys_id and fields are required', 'INVALID_REQUEST');
-      const profileResp = await client.queryRecords({ table: 'sn_hr_core_profile', query: `user=${inQuery(args.user_sys_id)}`, limit: 1 });
-      if (profileResp.count === 0) throw nothingCame(profileResp, `No HR profile found for user ${args.user_sys_id}`);
-      const profileSysId = String(profileResp.records[0].sys_id);
-      const result = await client.updateRecord('sn_hr_core_profile', profileSysId, args.fields);
-      return { ...result, summary: `Updated HR profile for user ${args.user_sys_id}` };
+      const { data: who, said: found } = await withSysIds(client, { user: String(args.user_sys_id) }, { user: USER });
+      const { data, said } = await withSysIds(client, args.fields, PROFILE_REFERENCES);
+      const page = await client.queryRecords({ table: 'sn_hr_core_profile', query: `user=${inQuery(who.user)}`, limit: 2 });
+      if (page.count === 0) throw nothingCame(page, `No HR profile found for user ${args.user_sys_id}. Nothing was written.`);
+      if (page.count > 1 || page.rows_left_out) throw new ServiceNowError(`${page.total ?? page.count} HR profiles have the user ${args.user_sys_id}, so it is not known which one is meant. Nothing was written.`, 'INVALID_REQUEST');
+      const result = await client.updateRecord('sn_hr_core_profile', textOf(page.records[0]!.sys_id), data);
+      const looked_up = { ...found.looked_up, ...said.looked_up };
+      return { ...result, ...(Object.keys(looked_up).length > 0 ? { looked_up } : {}), summary: `Updated HR profile for user ${args.user_sys_id}` };
     }
     case 'snow_hr_hr_tasks_index': {
       if (!args.hr_case_sysid) throw new ServiceNowError('hr_case_sysid is required', 'INVALID_REQUEST');
       const other = 'ask snow_core_records_query on sn_hr_core_task';
       const state = args.state ? `^${choiceFilter('state', args.state, OPEN_OR_CLOSED, other)}` : '';
-      const q = `parent=${inQuery(args.hr_case_sysid)}${state}`;
+      const q = `parent=${await caseOf(client, args.hr_case_sysid)}${state}`;
       return await client.queryRecords({ table: 'sn_hr_core_task', query: q, limit: 50 });
     }
     case 'snow_hr_hr_task_add': {
@@ -394,7 +406,7 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_case_activity_read': {
       if (!args.hr_case_sysid) throw new ServiceNowError('hr_case_sysid is required', 'INVALID_REQUEST');
-      return await client.queryRecords({ table: 'sys_journal_field', query: `element_id=${inQuery(args.hr_case_sysid)}`, orderBy: '-sys_created_on', limit: args.limit ?? 100 });
+      return await client.queryRecords({ table: 'sys_journal_field', query: `element_id=${await caseOf(client, args.hr_case_sysid)}`, orderBy: '-sys_created_on', limit: args.limit ?? 100 });
     }
     case 'snow_hr_onboarding_case_add': {
       requireWrite();
@@ -406,7 +418,12 @@ export async function dispatchHrsdAction(
         ...(args.department ? { department: args.department } : {}),
         ...(args.location ? { location: args.location } : {}),
         ...caseNotes('description', { 'Job title': args.job_title, Manager: args.manager }),
-      }, CASE_REFERENCES);
+      }, CASE_REFERENCES).catch((e: unknown) => {
+        if (!args.hr_service && e instanceof ServiceNowError && e.message.includes('HR service')) {
+          e.message += ' "New Hire Onboarding" is the default of this tool: pass hr_service with the name or the sys_id that this instance has (snow_hr_hr_services_index lists them).';
+        }
+        throw e;
+      });
       const result = await client.createRecord('sn_hr_core_case', data);
       return { action: 'created', type: 'onboarding', ...result, ...said, summary: oneCase(result) };
     }
@@ -426,7 +443,7 @@ export async function dispatchHrsdAction(
     }
     case 'snow_hr_hr_lifecycle_events_read': {
       if (!args.employee_sys_id) throw new ServiceNowError('employee_sys_id is required', 'INVALID_REQUEST');
-      let query = `employee=${inQuery(args.employee_sys_id)}`;
+      let query = refersTo('employee', args.employee_sys_id, USER);
       if (args.event_type) query += `^type=${inQuery(args.event_type)}`;
       return await client.queryRecords({ table: 'sn_hr_le_lifecycle_event', query, limit: args.limit ?? 25 });
     }

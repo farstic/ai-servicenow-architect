@@ -8,7 +8,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { oneByNumber } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
-import { GROUP, USER, withSysIds, type References } from './references.js';
+import { CI, GROUP, USER, withSysIds, type References } from './references.js';
 import { STATES, choiceByLabel, tellState } from './states.js';
 import type { ToolDefinition } from './types.js';
 import { glideDateTime } from '../utils/glide-time.js';
@@ -22,7 +22,7 @@ import { glideDateTime } from '../utils/glide-time.js';
 const RESOLUTIONS = ['Fix Applied', 'Risk Accepted'];
 
 /** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
-const REFERENCES: References = { assigned_to: USER, assignment_group: GROUP };
+const REFERENCES: References = { assigned_to: USER, assignment_group: GROUP, cmdb_ci: CI };
 
 export function problemToolManifest(): ToolDefinition[] {
   return [
