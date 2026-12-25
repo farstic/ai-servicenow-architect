@@ -173,7 +173,7 @@ Better yet — reconsider whether `count` is needed at all; the log line is the 
 
 ### [BEST][block] No `c.get(caseId)` return-value check
 **Location:** `route()`, second line.
-**Issue:** `c.get(caseId)` return value is discarded. If the case sys_id is invalid, `c.account.toString()` evaluates against an empty record and returns `''`, then routes against an empty account.
+**Issue:** `c.get(caseId)` return value is discarded. If the case sys_id is invalid, the method goes on with a record that was never loaded and routes without the case's account.
 **Impact:** Silent miss-routing on invalid input.
 **Recommendation:** Guard explicitly:
 ```javascript

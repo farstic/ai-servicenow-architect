@@ -27,7 +27,7 @@ Access: read-heavy aggregate over a large historical window. Freshness: daily is
 - Do **not** compute the 90-day aggregate synchronously on every incident open. **Precompute** the per-group scores: a PA indicator on `task_sla` with a group breakdown, its own nightly **data collection job**, read through the `PAScorecard` API — never a system property, since by default each change flushes all server-side caches *(citation: `markdown/platform-administration/t_AddAPropertyUsingSysPropsList.md`)* — and read the stored value at open. Idempotent re-run.
 
 ## Data-lifecycle constraints
-- 3M+ incidents: an **archive rule** for old closed incidents (Table Rotation is not possible on Task tables), so the window query stays fast.
+- 3M+ incidents: an **archive rule** for old closed incidents, with their Task SLA records added as related records (Table Rotation is not possible on Task tables), so the window query on `task_sla` stays fast.
 
 ## Reporting-at-scale constraints
 - If this also drives a dashboard, use a **PA indicator**, not a live aggregate per page load.
@@ -63,7 +63,7 @@ precompute; read the cached value in the BR (per the Constraint Note).
 
 ### [DATA][consider] No archival assumption
 **Issue:** Window query degrades as `incident` grows past 3 years.
-**Recommendation:** Confirm an archive rule for old closed incidents.
+**Recommendation:** Confirm an archive rule for old closed incidents and their Task SLA records.
 
 ## Verdict rationale
 The synchronous 3M-row scan in an interactive transaction is a hard production blocker — rework to the

@@ -60,7 +60,7 @@ Learning objectives · prerequisites · modules (concept → demo → guided exe
 Task-oriented ("How do I…"), screenshots/placeholders, plain language, happy path + common errors + where to get help.
 
 ## §1.1 Baseline-First — the documentation reading
-- **Configuration (not §1.1):** KBAs in `kb_knowledge`, a new **knowledge base** (`kb_knowledge_base`), categories, article templates, the review/publish workflow.
+- **Configuration (not §1.1):** KBAs in `kb_knowledge`, a new **knowledge base** (`kb_knowledge_base`), categories, the article templates that ship, the review/publish workflow. A **new** article template creates a child table of `kb_knowledge`: raise it as a §1.1 question first *(citation: `markdown/servicenow-platform/knowledge-management/create-a-new-article-templates.md`)*.
 - **§1.1 triggers (approval, halt protocol):** a **custom table to store documentation/runbooks/training** (use `kb_knowledge` + KBs, or external doc storage); a **custom publish workflow** duplicating baseline review/publish; a **new scoped app** for docs. A custom "runbook table" is a §1.1 violation. Return the four-part proposal.
 
 ## Output format

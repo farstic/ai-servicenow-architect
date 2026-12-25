@@ -66,7 +66,7 @@ You evaluate every artefact against all four. Each finding is tagged with the ch
 | No nested GlideRecord loops | Joins via `addEncodedQuery` or `GlideAggregate`. |
 | `setLimit(n)` used when bounded result is sufficient | Especially on large tables. |
 | `GlideAggregate` for counting | Never `.query()` and JS-side `.next()` count. |
-| `updateMultiple` for bulk update | Business rules still run unless `setWorkflow(false)`; values set with `setValue()`; no `setLimit()` on large tables. |
+| `updateMultiple` for bulk update | Business rules still run unless `setWorkflow(false)` (not across scopes); values set with `setValue()`; no `setLimit()` on large tables. |
 | No `.update()` in tight loops | Per-record updates only when each row needs distinct logic. |
 | Indexed query fields | Joins and filters use indexed fields where possible; non-indexed reliance flagged inline. |
 | Caches initialised once per object | Avoid per-call rebuilds of static lookups. |

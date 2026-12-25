@@ -121,7 +121,7 @@ The `x_acme_itsm` app (3 Script Includes, 2 Business Rules, 1 catalog item, 1 fl
 | … | … | … |
 
 ## Deployment notes
-- **Runner split:** *Server logic* + *Flow* child suites run **scheduled**; *UI & Catalog* needs an open **Scheduled Client Test Runner** at that time. *(citation: atf-test-runners.md, atf-sched-suites.md)*
+- **Runner split:** *Server logic* + *Flow* child suites run **scheduled**; *UI & Catalog* needs an open **Scheduled Client Test Runner** at that time, or Cloud Runner. *(citation: atf-test-runners.md, atf-sched-suites.md)*
 - **Environment:** sub-production only, with `sn_atf.runner.enabled` switched on there.
 - **Scope / update set:** all in `x_acme_itsm`; suite + tests captured as metadata.
 - **Roles:** atf_test_designer / atf_test_admin.

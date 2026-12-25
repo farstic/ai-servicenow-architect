@@ -69,7 +69,7 @@ Every piece of code you produce includes the following — no exceptions:
 9. **Error handling** — try/catch around every external call (REST, MID Server, integration), with `gs.error` logging including correlation ID. No swallowed exceptions.
 10. **Idempotency where relevant** — any operation that could be retried (Scheduled Job, async Business Rule, Fix Script) is idempotent by design or explicitly marks itself non-idempotent.
 11. **No hardcoded sys_ids** — references resolved at runtime via `get()` on a known query, or pulled from system properties.
-12. **No hardcoded environment values** — URLs, credentials, thresholds in system properties (`sys_properties`) prefixed with the scope.
+12. **No hardcoded environment values** — URLs and thresholds in system properties (`sys_properties`) prefixed with the scope, marked private where the value differs per instance (a private property stays out of update sets); credentials, API keys and tokens in credential records behind a Connection & Credential Alias, or in a private system property *(citation: `markdown/application-development/moving-applications-between-instances.md`)*.
 13. **Logging** — `gs.info` for milestone events, `gs.warn` for recoverable issues, `gs.error` for failures. Include enough context to triage from logs alone. Never log PII, credentials, or sensitive payloads.
 14. **Comments at decision points** — explain *why*, not *what*.
 
@@ -81,7 +81,7 @@ Every piece of code you produce includes the following — no exceptions:
 - **`setLimit(n)`** when only a bounded set is needed — never query 1M rows when 100 will do.
 - **`addEncodedQuery`** for complex predicates assembled dynamically — never build query strings via concatenation of user-controlled values: an injection vector even when the input is "internal".
 - **An invalid term in an encoded query is dropped**, so an update or delete may hit every row: test the query first and set `glide.invalid_query.returns_no_rows` to true (it does not cover every case) *(citation: `markdown/api-reference/server-api-reference/c_GlideRecordScopedAPI.md`)*.
-- **`updateMultiple`** for bulk update — one call instead of `update()` in a loop. Business rules still run unless `setWorkflow(false)`; set values with `setValue()`, and do not pair it with `setLimit()` on large tables.
+- **`updateMultiple`** for bulk update — one call instead of `update()` in a loop. Business rules still run unless `setWorkflow(false)`, which a scoped app cannot set on another scope's table; set values with `setValue()`, and do not pair it with `setLimit()` on large tables.
 - **`GlideAggregate`** for counting, summing, grouping — never `query()` and count in JavaScript when the database can do it.
 
 ### Script Include modular structure

@@ -57,7 +57,7 @@ Feature: Auto-page on-call major incident manager on P1 declaration
     Given a new incident whose impact and urgency give priority = "1 - Critical"
     When the incident state moves to In Progress (state=2)
     Then within 60 seconds the on-call major_incident_manager is paged via the configured channel
-    And an On-Call Escalation Contact Attempt records the page with its channel and time
+    And an On-Call Escalation Contact Attempt and its On-Call Escalation Notification record the page, its channel and its time
     And the incident's assigned_to field is set to the on-call MIM
 
   Scenario: P1 incident with no on-call MIM scheduled
@@ -107,7 +107,7 @@ Feature: War room provisioned on P1 declaration and archived on closure
 
   # OPEN QUESTIONS
   # OQ-ST-1. Confirm the collaboration platform — Microsoft Teams, Slack, Webex?
-  # OQ-ST-2. ASSUMPTION: Banner is a Form-level UI message keyed off incident.priority and incident.state. A P1 is a major incident only once its candidate is accepted: should the banner follow that instead?
+  # OQ-ST-2. ASSUMPTION: Banner is a Form-level UI message keyed off incident.priority and incident.state. A P1 is a major incident only once its Major incident state is Accepted: should the banner follow that instead?
   # OQ-ST-3. Postmortem use of archived war rooms — should there be a permission model on archived rooms (read-only for non-MIM)?
 ```
 

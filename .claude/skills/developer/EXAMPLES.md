@@ -136,7 +136,9 @@ SLABreachRiskCalculator.prototype = {
         sla.query();
         if (!sla.next()) return 0;
 
-        var pct = parseFloat(sla.percentage.toString());
+        // business_percentage follows the SLA's schedule; percentage counts 24x7. With no schedule the business
+        // fields can be empty. verify on the instance: schedule as the element of the task SLA's schedule
+        var pct = parseFloat(sla.getValue(sla.getValue('schedule') ? 'business_percentage' : 'percentage'));
         return isNaN(pct) ? 0 : pct;
     },
 
