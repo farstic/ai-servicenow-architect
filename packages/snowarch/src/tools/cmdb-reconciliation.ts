@@ -16,7 +16,8 @@ export function cmdbReconciliationToolManifest(): ToolDefinition[] {
     {
       name: 'snow_cmdb_duplicates_query',
       description: 'Find duplicate CIs: records of a class with the same value in every match field. Compares the first `limit` records in the order '
-        + 'of those fields; the answer says how many that is out of how many',
+        + 'of those fields; the answer says how many that is out of how many. A group names the match fields that are empty in it '
+        + '(empty_fields). Records that share the name and nothing else that was compared are no duplicates: they stand in same_name_only',
       inputSchema: {
         type: 'object',
         properties: {
@@ -24,7 +25,8 @@ export function cmdbReconciliationToolManifest(): ToolDefinition[] {
           match_fields: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Fields to match on for duplicate detection (default: name, serial_number, ip_address)',
+            description: 'Fields to match on for duplicate detection (default: name, serial_number, ip_address). The name alone finds no '
+              + 'duplicates, only same_name_only',
           },
           limit: { type: 'number', description: 'How many CIs to compare (default 100, max 1000)' },
         },
@@ -155,8 +157,14 @@ export async function dispatchCmdbReconciliationAction(
         const key = values.join('||');
         groups.set(key, [...groups.get(key) ?? [], record]);
       }
-      const duplicates = [...groups].filter(([, records]) => records.length > 1)
-        .map(([match_key, records]) => ({ match_key, count: records.length, records }));
+      const same = [...groups].filter(([, records]) => records.length > 1).map(([match_key, records]) => ({
+        match_key, empty_fields: matchFields.filter((field) => textOf(records[0][field]) === ''), count: records.length, records,
+      }));
+      // One Tomcat on each host: many CIs share a name by nature.
+      const nameOnly = ({ empty_fields }: { empty_fields: string[] }): boolean =>
+        matchFields.every((field) => field === 'name' || empty_fields.includes(field));
+      const duplicates = same.filter((group) => !nameOnly(group));
+      const same_name_only = same.filter(nameOnly);
 
       return {
         ci_class: ciClass,
@@ -165,8 +173,11 @@ export async function dispatchCmdbReconciliationAction(
         rows_read: pageOf(resp),
         duplicate_groups: duplicates.length,
         duplicates,
+        same_name_only,
         summary: `Compared ${resp.count} of ${resp.total ?? 'an unknown number of'} record(s) of "${ciClass}", in the order of ${matchFields.join(', ')}`
-          + `${resp.truncated === false ? '' : '. A duplicate among the others is not seen: raise `limit`, or look in a smaller class'}.`,
+          + `${resp.truncated === false ? '' : '. A duplicate among the others is not seen: raise `limit`, or look in a smaller class'}.`
+          + (same_name_only.length > 0
+            ? ` ${same_name_only.length} group(s) share the name and nothing else that was compared: see same_name_only.` : ''),
       };
     }
 
