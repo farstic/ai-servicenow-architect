@@ -210,6 +210,15 @@ describe('ARC-09-C337: a tool that sets a state sends the state of that class, a
     expect(answer.summary).toBe(`Not closed: change request ${ID}. The instance stored 4 (Canceled), not Closed.`);
   });
 
+  // In the state model before Geneva -4, -3 and -2 are "(Not used)" (state-model-activate-tasks.md), and the Table API keeps a number that no choice has.
+  it('a number that the instance has no name for is no state that was reached', async () => {
+    const old: Choices = { 'change_request.state': [['-5', 'Pending'], ['1', 'Open'], ['3', 'Closed']] };
+    const { answer } = await call('snow_chg_change_for_approval_submit', { sys_id: ID }, { choices: old,
+      record: { sys_class_name: 'change_request', state: '-5', type: 'normal' } });
+    expect(answer.summary).toContain(`Not confirmed: change request ${ID}. It stored -4, which this instance has no name for.`);
+    expect(answer.summary).not.toContain('Submitted');
+  });
+
   it('a state that cannot be read back: the write is done, so nothing is thrown, and only what the write answered is said', async () => {
     const fails: Setup['fails'] = (c) => (c.op === 'get' ? 'INSUFFICIENT_PRIVILEGES' : undefined);
     const told = await call(CLOSE_CHANGE.tool, CLOSE_CHANGE.args, { record: before(CLOSE_CHANGE), fails });
@@ -262,7 +271,7 @@ describe('ARC-09-C337: a change is submitted from New, to the state that its typ
     const unread = await submit({ type: 'normal' }, { fails: (c) => (c.table === 'sysapproval_approver' ? 'INSUFFICIENT_PRIVILEGES' : undefined) });
     expect(unread.answer.summary).toBe(`Submitted change request ${ID}. The instance stored -4 (Assess). Its approvals could not be read (INSUFFICIENT_PRIVILEGES).`);
     const written = (earlier: RecordedCall[]): boolean => earlier.some((c) => c.op === 'update');
-    const out = await submit({ type: 'normal' }, { fails: (c, earlier) => (written(earlier) ? 'AUTHENTICATION_FAILED' : undefined) });
+    const out = await submit({ type: 'normal' }, { fails: (_c, earlier) => (written(earlier) ? 'AUTHENTICATION_FAILED' : undefined) });
     expect(out.answer.summary).toBe(`Submitted change request ${ID}. The instance stored -4. Its approvals could not be read (AUTHENTICATION_FAILED).`);
     expect(out.calls.slice(out.calls.findIndex((c) => c.op === 'update') + 1)).toHaveLength(1);
   });
@@ -290,12 +299,20 @@ describe('ARC-09-C337: a number that no page prints is read from the instance, b
   it.each<[string, Choices, string]>([
     ['no such label', { 'sn_hr_core_case.state': [['51', 'Ready'], ['55', 'Done']] }, '51 (Ready), 55 (Done)'],
     ['the label twice', { 'sn_hr_core_case.state': [['53', 'Closed Complete'], ['56', 'Closed complete']] }, '53 (Closed Complete), 56 (Closed complete)'],
-    ['no choices, in the class and in what it extends', { 'sn_hr_core_case.state': [], 'task.state': [] }, 'It shows this account no choices for it.'],
   ])('%s: refused, with what the instance has and the way to pass the number', async (_what, choices, has) => {
     const message = refused(await hr({ choices }));
     expect(message).toContain('no single state "Closed Complete"');
     expect(message).toContain(has);
     expect(message).toMatch(/snow_hr_hr_case_modify, fields\.state/);
+  });
+
+  // The role personalize_choices "also" reads the choices table (c_ChoiceListSecurity.md), so an account without it may see none.
+  it.each<[string, Setup, string]>([
+    ['shows none, in the class and in what it extends', { choices: { 'sn_hr_core_case.state': [], 'task.state': [] } }, ': the instance shows this account none'],
+    ['refuses to show them', { fails: (c) => (c.table === 'sys_choice' ? 'INSUFFICIENT_PRIVILEGES' : undefined) }, ' (INSUFFICIENT_PRIVILEGES)'],
+  ])('the instance %s: it is not said that the instance has no such choice', async (_what, setup, why) => {
+    expect(refused(await hr(setup))).toMatch(new RegExp('^The choices of state for sn_hr_core_case_payroll could not be read'
+      + `${why.replace(/[()]/g, '\\$&')}, so it is not known which value stands for "Closed Complete"\\. .*snow_hr_hr_case_modify, fields\\.state`));
   });
 
   it('a choice list that this account may not read: refused, with the same way; a refused sign-in stays one', async () => {
@@ -329,7 +346,7 @@ describe('ARC-09-C337: a number that no page prints is read from the instance, b
     const twin = await resolve({ resolution_code: 'Duplicate' });
     expect(refused(twin)).toMatch(/"Fix Applied" or "Risk Accepted"/);
     expect(twin.calls).toEqual([]);
-    expect(refused(await resolve({}, { choices: { 'problem.resolution_code': [] } }))).toMatch(/no single resolution_code "Fix Applied".*snow_prb_problem_modify/);
+    expect(refused(await resolve({}, { choices: { 'problem.resolution_code': [] } }))).toMatch(/^The choices of resolution_code for problem could not be read.*"Fix Applied".*snow_prb_problem_modify/);
     const { resolution_code } = (collectToolCatalog().find((t) => t.name === 'snow_prb_problem_resolve')!.inputSchema as any).properties;
     expect(resolution_code.enum).toEqual(['Fix Applied', 'Risk Accepted']);
   });
