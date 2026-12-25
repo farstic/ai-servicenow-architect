@@ -14,7 +14,7 @@ import { auditCall } from '../audit/line.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { evaluateGate, gateError, requireNowAssist } from '../utils/permissions.js';
+import { evaluateGate, gateError, requireNowAssist, type FlagName, type GateResult } from '../utils/permissions.js';
 import { beginStep, type CutValueWarning } from '../servicenow/stored-values.js';
 import { refuseUndeclared } from './arguments.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -30,6 +30,8 @@ interface PlaybookStep {
   args_template: Record<string, unknown>;
   on_error: (typeof ON_ERROR)[number];
   when?: Condition;
+  /** The gates of its tool that are closed on this instance, in the order in which they are asked. */
+  closed: GateResult[];
 }
 
 /** `context.a.b[0].c`, or `steps[2].result.a[0].b` with `step` = 2. `[0]` and `.0` are the same part of a path. */
@@ -47,8 +49,9 @@ interface StepResult {
   step_index: number;
   tool_name: string;
   status: 'executed' | 'skipped' | 'error' | 'dry_run';
-  /** In the dry run: whether this step writes to the instance. */
+  /** In the dry run: whether this step writes to the instance, and the flags without which the run is refused. */
   writes?: boolean;
+  not_allowed?: string;
   condition?: Decision;
   result?: any;
   error?: string;
@@ -221,13 +224,28 @@ function checkCondition(text: unknown, i: number, where: string): Condition {
   return condition;
 }
 
+/** Every gate of `tool` that is closed here. A gate names one flag at a time, so each is taken as open and the gate is asked again. */
+function closedGates(tool: ToolDefinition): GateResult[] {
+  const flags = { ...currentInstance().effectiveFlags };
+  const closed: GateResult[] = [];
+  for (const gate of [tool.gate, tool.alsoRequires ?? 'none'] as const) {
+    for (let held = evaluateGate(gate, tool.mutates, flags); !held.ok; held = evaluateGate(gate, tool.mutates, flags)) {
+      closed.push(held);
+      if (!held.missing?.length) break;
+      for (const flag of held.missing) flags[flag] = 'true';
+    }
+  }
+  return closed;
+}
+const flagsOf = (closed: GateResult[]): FlagName[] => [...new Set(closed.flatMap((held) => held.missing ?? []))];
+
 /**
  * The steps, each of them checked. Called before anything is sent, so what it refuses has changed nothing: a tool that
  * does not exist, cannot work over REST, would move the session to another instance or is a playbook itself; an argument
- * that the tool does not declare; a reference or a condition that is not understood; and, for a run, a flag that is off
- * and that one of the steps needs.
+ * that the tool does not declare; a reference or a condition that is not understood. A flag that a step needs and that is
+ * off is for the caller to decide on: a run is refused, and a dry run shows the plan with a mark on the step.
  */
-async function checkPlaybook(steps: unknown, { forRun }: { forRun: boolean }): Promise<PlaybookStep[]> {
+async function checkPlaybook(steps: unknown): Promise<PlaybookStep[]> {
   if (!Array.isArray(steps) || steps.length === 0) return refuse('steps must be a list with at least one step.');
   const { toolByName } = await import('./index.js');                       // the two modules need each other, so not at the top
   return steps.map((step: unknown, i): PlaybookStep => {
@@ -248,14 +266,8 @@ async function checkPlaybook(steps: unknown, { forRun }: { forRun: boolean }): P
       throw err;
     }
     checkReferences(args, i, `${at}.args_template`);
-    if (forRun) {
-      for (const gate of [tool.gate, tool.alsoRequires ?? 'none'] as const) {
-        const held = evaluateGate(gate, tool.mutates, currentInstance().effectiveFlags);
-        if (!held.ok) throw gateError(held);
-      }
-    }
     return {
-      tool, tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'],
+      tool, tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'], closed: closedGates(tool),
       ...(condition === undefined || condition === '' ? {} : { when: checkCondition(condition, i, `${at}.condition`) }),
     };
   });
@@ -366,7 +378,7 @@ export async function dispatchOrchestrationAction(
       requireNowAssist();
       if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
       if (!args.description) throw new ServiceNowError('description is required', 'INVALID_REQUEST');
-      await checkPlaybook(args.steps, { forRun: false });
+      await checkPlaybook(args.steps);
       return {
         message: 'The playbook was checked, and nothing was stored on the instance: this server keeps no playbooks. '
           + 'Keep the definition and pass it to snow_orch_playbook_exec as `playbook`.',
@@ -376,9 +388,16 @@ export async function dispatchOrchestrationAction(
 
     case 'snow_orch_playbook_exec': {
       requireNowAssist();
-      const steps = await checkPlaybook(args.playbook?.steps, { forRun: true });
+      const steps = await checkPlaybook(args.playbook?.steps);
       const context: unknown = args.context ?? {};
       const dryRun = args.dry_run !== false;
+      const blocked = steps.findIndex((step) => step.closed.length > 0);
+      if (!dryRun && blocked >= 0) {
+        // The preset that it names has to open this tool too, or the next try is refused for the playbook itself.
+        const refusal = gateError({ ...steps[blocked].closed[0], missing: [...flagsOf(steps.flatMap((step) => step.closed)), 'NOW_ASSIST_ENABLED'] });
+        refusal.message = `Nothing was sent. steps[${blocked}] (${steps[blocked].tool_name}): ${refusal.message}`;
+        throw refusal;
+      }
       const stepResults: StepResult[] = [];
       let halted: { step: number; reason: string } | undefined;
       const { routeToolInvocation } = await import('./index.js');
@@ -420,8 +439,10 @@ export async function dispatchOrchestrationAction(
         }
 
         if (dryRun) {
+          const off = flagsOf(step.closed);
           stepResults.push({
             step_index: i, tool_name: step.tool_name, status: 'dry_run', writes: step.tool.mutates, ...(condition ? { condition } : {}),
+            ...(off.length > 0 ? { not_allowed: `needs ${off.join(' and ')}, which ${off.length > 1 ? 'are' : 'is'} off on this instance` } : {}),
             result: { resolved_args: resolvedArgs },
           });
           continue;
