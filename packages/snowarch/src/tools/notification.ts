@@ -234,7 +234,7 @@ export function notificationToolManifest(): ToolDefinition[] {
         properties: {
           subject: { type: 'string', description: 'Broadcast subject' },
           body: { type: 'string', description: 'Message body' },
-          recipients: { type: 'string', description: 'Comma-separated user/group sys_ids' },
+          recipients: { type: 'string', description: 'Comma-separated: the sys_ids of users and of groups, and e-mail addresses' },
           channels: { type: 'string', description: 'Only "email", which is the default: this tool sends no sms and no push message' },
         },
         required: ['subject', 'body', 'recipients'],

@@ -59,7 +59,7 @@ const personOf = (row: Row, id: string, at = ''): Person => {
 /** The people behind these sys_ids, each once: a user, and the members of a group. A sys_id of neither is refused. */
 async function peopleBehind(client: ServiceNowClient, named: readonly string[]) {
   const odd = named.filter((id) => !SYS_ID.test(id));
-  if (odd.length) throw nothingSent(`${odd.map((id) => `"${id}"`).join(', ')} is no sys_id of a user or a group.`);
+  if (odd.length) throw nothingSent(`${odd.map((id) => `"${id}"`).join(', ')} is no sys_id of a user or a group, and no e-mail address.`);
   const ids = [...new Set(named.map((id) => id.toLowerCase()))];
   const people = new Map<string, Person>();
   for (const row of (await rowsOf(client, 'sys_user', 'sys_id', ids, 'sys_id,name,user_name,email,active')).rows) {
@@ -86,7 +86,7 @@ const byName = (who: readonly NotReached[]): string => who.slice(0, 10).map((p) 
 /** Queues one message for everybody who can be reached. Whoever cannot be does not hold up the others, and is named. */
 export async function queueMail(client: ServiceNowClient, named: readonly string[], message: Row) {
   if (!named.length) throw nothingSent('recipients names nobody.');
-  const { people, groups, unread } = await peopleBehind(client, named);
+  const { people, groups, unread } = await peopleBehind(client, named.filter((entry) => !ADDRESS.test(entry)));
   const notReached: NotReached[] = []; const addresses = new Map<string, Person>();
   const leftOut = (who: readonly Person[], reason: string) => notReached.push(...who.map((p) => ({ sys_id: p.sys_id, name: p.name, reason })));
   for (const p of people) {
@@ -94,6 +94,8 @@ export async function queueMail(client: ServiceNowClient, named: readonly string
     if (p.why) leftOut([p], p.why);
     else if (!addresses.has(address)) addresses.set(address, p);
   }
+  // A duty number outside or a distribution list has no user record, so an address goes along as it is.
+  for (const entry of named) if (ADDRESS.test(entry) && !addresses.has(entry.toLowerCase())) addresses.set(entry.toLowerCase(), { name: entry, email: entry });
   for (const g of groups) if (!g.members) notReached.push({ sys_id: g.sys_id, name: `group ${g.name}`, reason: 'no members' });
   if (unread) notReached.push({ name: `${unread} group members`, reason: 'this account may not read them' });
   if (!addresses.size) throw nothingSent(`Nobody can be reached: ${byName(notReached)}.`);
