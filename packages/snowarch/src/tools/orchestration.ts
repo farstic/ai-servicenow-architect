@@ -15,7 +15,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { evaluateGate, gateError, requireNowAssist, type FlagName, type GateResult } from '../utils/permissions.js';
-import { beginStep, type CutValueWarning } from '../servicenow/stored-values.js';
+import { beginStep, type WriteWarning } from '../servicenow/stored-values.js';
 import { refuseUndeclared, typedArguments } from './arguments.js';
 import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
@@ -56,8 +56,8 @@ interface StepResult {
   result?: any;
   error?: string;
   duration_ms?: number;
-  /** Cut values stored by the writes of THIS step (ARC-09-C100). Absent when there were none. */
-  warnings?: CutValueWarning[];
+  /** What the writes of THIS step did not store as it was sent (ARC-09-C100, ARC-09-C336). Absent when there was nothing. */
+  warnings?: WriteWarning[];
 }
 
 const ARGS_HELP = 'The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, '
@@ -242,7 +242,7 @@ const flagsOf = (closed: GateResult[]): FlagName[] => [...new Set(closed.flatMap
 /**
  * The steps, each of them checked. Called before anything is sent, so what it refuses has changed nothing: a tool that
  * does not exist, cannot work over REST, would move the session to another instance or is a playbook itself; an argument
- * that the tool does not declare; a reference or a condition that is not understood. A flag that a step needs and that is
+ * that the tool does not declare, or of another type; a reference or a condition that is not understood. A flag that a step needs and that is
  * off is for the caller to decide on: a run is refused, and a dry run shows the plan with a mark on the step.
  */
 async function checkPlaybook(steps: unknown): Promise<PlaybookStep[]> {
@@ -465,7 +465,7 @@ export async function dispatchOrchestrationAction(
           failure = err;
         }
         // Whether the step returned or threw: a tool that wrote and then failed has still written.
-        const cuts = scope ? await scope.end({ step: i, tool: step.tool_name }) : [];
+        const cuts = scope ? await scope.end({ step: i, tool: step.tool_name, answer: result }) : [];
         const withCuts = cuts.length > 0 ? { warnings: cuts } : {};
         const ms = Date.now() - startTime;
         // ARC-09-C342: now, and not with the line of the playbook, so that a run that dies half way has left the lines of its writes.
@@ -513,7 +513,8 @@ export async function dispatchOrchestrationAction(
         if (onError === 'stop' && (cuts.length > 0 || ownWarnings > 0)) {
           halted = {
             step: i,
-            reason: `Step ${i} (${step.tool_name}) ${cuts.length > 0 ? 'stored a cut value' : 'returned a warning'}; `
+            reason: `Step ${i} (${step.tool_name}) ${cuts.some((w) => w.code === 'VALUE_TRUNCATED') ? 'stored a cut value'
+              : cuts.length > 0 ? 'did not store everything as it was sent' : 'returned a warning'}; `
               + 'on_error "stop" does not run the steps after it. Set on_error to "continue" for a step whose warning is acceptable.',
           };
           break;

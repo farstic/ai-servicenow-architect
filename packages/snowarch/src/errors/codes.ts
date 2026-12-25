@@ -582,7 +582,7 @@ export const ERROR_CODES = [
   },
   {
     code: 'FIELD_NOT_STORED',
-    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the platform's response (for `snow_scr_business_rule_add`: `filter_condition` or `advanced`), or, for the ATF authoring tools, in the record read back after the write — a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result.",
+    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the record that came back — the table has no such column (the message says so where the dictionary could be read), the instance did not store it, or this account may not read it. For the ATF authoring tools it is the record read back after the write, a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result (or as a note on the error of a tool that failed after it wrote).",
     remedy: "read the record back; if the field is not set, set it with a modify rather than adding the record again, and if the record is active set `active` to false first. If it is set, the response did not echo it: the column names are not documented in the bundled corpus, so check them on the instance",
     showInRule: true,
     warning: true,
@@ -595,7 +595,7 @@ export const ERROR_CODES = [
   },
   {
     code: 'VALUE_NOT_AS_SENT',
-    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent reads back with a different value — neither missing nor a cut prefix — once line endings are normalised (the ATF authoring tools, ARC-09-C95). It names the field, the first differing offset and both lengths, never the values. Also raised when more than one row holds a step input that should be held once.",
+    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent holds a different value in the record that came back — neither missing nor cut at its column. A rule of the instance set it, the write to that field was not taken, or a reference was given a text that is no sys_id. Values that are the same in another form (`true` and `1`, `1.50` and `1.5`, line endings) are not told, and journal, password, date and HTML columns are not compared. The message has both values, or for long ones both lengths and where they first differ; for the ATF authoring tools never the values. Also raised when more than one row holds a step input that should be held once.",
     remedy: "the record exists with the stored value: read it back and, if that value is wrong, correct it with a modify — do not add it again, which would make a second record",
     showInRule: true,
     warning: true,

@@ -22,6 +22,7 @@ import { shownOf, textOf } from '../utils/record-values.js';
 import { requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
 import { currentCapabilities, reloadInstances, serverStatus } from './status.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 
@@ -453,6 +454,16 @@ function notReturned(fields: unknown, records: Array<Record<string, unknown>>): 
   return asked.filter((f) => !records.some((r) => Object.prototype.hasOwnProperty.call(r, f)));
 }
 
+/**
+ * The answer of a write to a table that the caller names: what was done and where, then the record. A client script has a
+ * column `table` of its own, and it stood in the place of the table that was written (ARC-09-C336).
+ */
+function saidOf(said: { action: string; table: unknown; sys_id?: unknown }, written: ServiceNowRecord): Record<string, unknown> {
+  const { action, table, ...record } = written ?? {};
+  const own = Object.fromEntries(Object.entries({ action, table }).filter(([, value]) => value !== undefined));
+  return { ...said, ...record, ...(Object.keys(own).length > 0 ? { record_columns: own } : {}) };
+}
+
 /** How many relationships are read of one level of a walk. */
 const LEVEL_ROWS = 100;
 
@@ -540,14 +551,14 @@ export async function dispatchCoreAction(
       requireWrite();
       if (!args.table || !args.fields) throw new ServiceNowError('table and fields are required', 'INVALID_REQUEST');
       const created = await client.createRecord(args.table, args.fields);
-      return { action: 'created', table: args.table, ...created };
+      return saidOf({ action: 'created', table: args.table }, created);
     }
 
     case 'snow_core_record_modify': {
       requireWrite();
       if (!args.table || !args.sys_id || !args.fields) throw new ServiceNowError('table, sys_id, and fields are required', 'INVALID_REQUEST');
       const updated = await client.updateRecord(args.table, args.sys_id, args.fields);
-      return { action: 'updated', table: args.table, sys_id: args.sys_id, ...updated };
+      return saidOf({ action: 'updated', table: args.table, sys_id: args.sys_id }, updated);
     }
 
     case 'snow_core_record_remove': {
