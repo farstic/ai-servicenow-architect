@@ -11,11 +11,16 @@ import { OPEN_OR_CLOSED, choiceByLabel, choiceFilter, classLine, tellState } fro
 import type { ToolDefinition } from './types.js';
 import { plain } from './atf-author.js';
 
-/** ARC-09-C335: what not every instance has a column for stands in the description of the case, a line each. */
-const caseNotes = (notes: Record<string, unknown>) => {
-  const description = Object.entries(notes).filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join('\n');
-  return description ? { description } : {};
+/** ARC-09-C335: what not every instance has a column for stands in a text of the case, a line each. */
+const caseNotes = (field: 'description' | 'work_notes', notes: Record<string, unknown>) => {
+  const text = Object.entries(notes).filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join('\n');
+  return text ? { [field]: text } : {};
 };
+/**
+ * The employee is the subject person of their own offboarding. They may see the case, with its description (`t_CreateAnHRCase.md`,
+ * `quick-start-tests-hr.md`), and the work notes they do not see. So a reason such as "termination" goes into the notes.
+ */
+const SEEN_BY_EMPLOYEE = 'The employee is the subject person of the case and may see it, with its title';
 const oneCase = (stored: Record<string, unknown>): string =>
   `Created one HR case${plain(stored.number) ? `, ${plain(stored.number)}` : ''}. No tasks were created and nobody was assigned by this tool.`;
 
@@ -224,14 +229,15 @@ export function hrsdToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_hr_offboarding_case_add',
-      description: 'Create one HR case for an offboarding. No tasks are created: a lifecycle event case, with its activities, is made on the instance. **[Write]**',
+      description: `Create one HR case for an offboarding. ${SEEN_BY_EMPLOYEE} "Employee Offboarding - <last day>"; reason and manager go into the work `
+        + 'notes, which the subject person does not see. No tasks are created: a lifecycle event case, with its activities, is made on the instance. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
           employee_sys_id: { type: 'string', description: 'Departing employee user sys_id' },
           last_day: { type: 'string', description: 'Last working day (ISO 8601)' },
-          reason: { type: 'string', description: 'Offboarding reason (resignation, termination, retirement), for the description of the case' },
-          manager: { type: 'string', description: 'Manager user sys_id, for the description of the case; the manager is not made the assignee' },
+          reason: { type: 'string', description: 'Offboarding reason (resignation, termination, retirement), for the work notes of the case' },
+          manager: { type: 'string', description: 'Manager user sys_id, for the work notes of the case; the manager is not made the assignee' },
         },
         required: ['employee_sys_id', 'last_day'],
       },
@@ -388,7 +394,7 @@ export async function dispatchHrsdAction(
         subject_person: args.employee_sys_id,
         ...(args.department ? { department: args.department } : {}),
         ...(args.location ? { location: args.location } : {}),
-        ...caseNotes({ 'Job title': args.job_title, Manager: args.manager }),
+        ...caseNotes('description', { 'Job title': args.job_title, Manager: args.manager }),
       });
       return { action: 'created', type: 'onboarding', ...result, summary: oneCase(result) };
     }
@@ -399,9 +405,10 @@ export async function dispatchHrsdAction(
         short_description: `Employee Offboarding - ${args.last_day}`,
         hr_service: 'Offboarding',
         subject_person: args.employee_sys_id,
-        ...caseNotes({ Reason: args.reason, Manager: args.manager }),
+        ...caseNotes('work_notes', { Reason: args.reason, Manager: args.manager }),
       });
-      return { action: 'created', type: 'offboarding', ...result, summary: oneCase(result) };
+      return { action: 'created', type: 'offboarding', ...result, summary: `${oneCase(result)} ${SEEN_BY_EMPLOYEE}.`
+        + (args.reason || args.manager ? ' Reason and manager stand in the work notes, which the subject person does not see.' : '') };
     }
     case 'snow_hr_hr_lifecycle_events_read': {
       if (!args.employee_sys_id) throw new ServiceNowError('employee_sys_id is required', 'INVALID_REQUEST');
