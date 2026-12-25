@@ -269,11 +269,15 @@ export async function callsOf(tool: ToolDefinition, w: World): Promise<Call[]> {
   return calls;
 }
 
+/** The tables that each tool was seen to write, once `needsOf` has called it; the one that its caller names is `callers_table`. */
+export const written: Record<string, string[]> = {};
+
 /** What a tool uses, or the sentence that says why no table is known for it. */
 export async function needsOf(tool: ToolDefinition): Promise<Uses | string> {
   if (STARTS_THE_SDK.includes(tool.name)) return 'never called here: it starts the ServiceNow SDK on this machine';
   const worlds = [await callsOf(tool, WORLDS[0]!), await callsOf(tool, WORLDS[1]!)];
   const calls = worlds[0]!;
+  written[tool.name] = [...new Set(calls.flatMap((c) => c.sent).filter((s) => s.table && s.method !== 'GET').map((s) => s.table!))].sort();
   if (calls.every((c) => c.error)) return `refuses every call: ${calls[0]!.error!.code}`;
   const uses = ownUses(worlds);
   if (Object.keys(uses).length > 0) return uses;

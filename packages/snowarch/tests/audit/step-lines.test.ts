@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { auditCall } from '../../src/audit/line.js';
 import type { ServiceNowClient } from '../../src/servicenow/client.js';
 import { runWithInstance, type Flags, type InstanceRuntime } from '../../src/servicenow/context.js';
 import { routeToolInvocation } from '../../src/tools/index.js';
@@ -127,7 +128,7 @@ describe('ARC-09-C342: the steps of a playbook', () => {
     expect(lines()).toEqual([
       line({ tool: 'snow_core_record_add', calledBy: PLAYBOOK, table: 'u_cut', sysId: NEW, warnings: [{ code: 'VALUE_TRUNCATED', table: 'u_cut', fields: ['name'], count: 1 }] }),
       line({ tool: 'snow_core_record_add', calledBy: PLAYBOOK, table: 'u_whole', sysId: 'created-u_whole' }),
-      line({ tool: 'snow_scr_business_rule_add', calledBy: PLAYBOOK, gate: 'scripting', table: 'incident', sysId: ID,
+      line({ tool: 'snow_scr_business_rule_add', calledBy: PLAYBOOK, gate: 'scripting', table: 'sys_script', sysId: ID,
         warnings: [{ code: 'FIELD_NOT_STORED', table: 'sys_script', fields: ['filter_condition'], count: 1 }] }),
     ]);
   });
@@ -149,13 +150,39 @@ describe('ARC-09-C342: the steps of a playbook', () => {
     expect(lines()[0]!.result).not.toBe('ok');
   });
 
+  it.each<[string, Record<string, unknown>, string]>([
+    ['snow_ntf_attachment_remove', { attachment_sys_id: ID }, 'sys_attachment'],
+    ['snow_usr_user_group_unassign', { member_sys_id: ID }, 'sys_user_grmember'],
+    ['snow_cfg_system_property_remove', { name: 'x.y' }, 'sys_properties'],
+    ['snow_ws_uib_page_remove', { sys_id: ID }, 'sys_ux_page'],
+  ])('%s: the line says what was removed, also when it was refused', async (tool, args, table) => {
+    const found = { queries: { 'sys_properties?name=x.y': [{ sys_id: ID, value: '1' }] } };
+    class Refuses extends FakeRestClient {
+      override async deleteRecord(): Promise<never> { throw new ServiceNowError('User Not Authorized', 'INSUFFICIENT_PRIVILEGES'); }
+    }
+    const step = [{ tool_name: tool, args_template: args }];
+    await run(step, new FakeRestClient(found));
+    await run(step, new Refuses(found));
+    expect(lines().map((l) => [l.tool, l.table, l.sysId, l.result])).toEqual([[tool, table, ID, 'ok'], [tool, table, 'name' in args ? null : ID, 'INSUFFICIENT_PRIVILEGES']]);
+    // What is no sys_id is not copied.
+    await run([{ tool_name: 'snow_ntf_attachment_remove', args_template: { attachment_sys_id: MARKER } }]);
+    expect(lines().at(-1)!.sysId).toBeNull();
+  });
+
+  it('an uploaded file is a record of sys_attachment, not of the table that it hangs on', async () => {
+    const uploads = { uploadAttachment: async () => ({ sys_id: NEW, file_name: 'a.txt' }) } as unknown as ServiceNowClient;
+    await call(PLAYBOOK, { dry_run: false, playbook: { name: 'p', steps: [{ tool_name: 'snow_ntf_attachment_upload',
+      args_template: { table: 'incident', record_sys_id: ID, file_name: 'a.txt', content_type: 'text/plain', content_base64: 'YQ==' } }] } }, uploads);
+    expect(lines().map((l) => [l.table, l.sysId])).toEqual([['sys_attachment', NEW]]);
+  });
+
   it('nothing that a step was given reaches the file', async () => {
     const rule = { name: '{{context.x}}', table: 'incident', when: 'before', script: `gs.info('${MARKER}');` };
     await call(PLAYBOOK, {
       playbook: { name: MARKER, description: MARKER, steps: [add('u_note', {}, { name: MARKER, u: { deep: [MARKER] } }), { tool_name: 'snow_scr_business_rule_add', args_template: rule }] },
       context: { x: MARKER }, dry_run: false,
     }, new FakeRestClient().asClient());
-    expect(lines().map((l) => l.table)).toEqual(['u_note', 'incident']);
+    expect(lines().map((l) => l.table)).toEqual(['u_note', 'sys_script']);
     expect(text()).not.toContain(MARKER);
   });
 });
@@ -256,5 +283,37 @@ describe('ARC-09-C342: the items of a batch', () => {
       item({ table: null, sysId: null, note: 'POST' }),
     ]);
     expect(text()).not.toContain(MARKER);
+  });
+});
+
+describe('ARC-09-C342: the line of the call itself says how far it came', () => {
+  const said = (tool: string, answer: unknown) => {
+    auditCall({ runtime: runtime(), tool: { name: tool, gate: 'write', mutates: true }, args: {}, ms: 1, answer });
+    return [lines().at(-1)!.result, lines().at(-1)!.note];
+  };
+
+  it.each<[Record<string, unknown>, string | undefined]>([
+    [{ total_steps: 4, executed: 1, skipped: 0, errors: 1, not_tried: [{}, {}] }, '1 done, 1 error, 2 not tried of 4'],
+    [{ total_steps: 5, executed: 1, skipped: 1, errors: 3 }, '1 done, 1 skipped, 3 errors, 0 not tried of 5'],
+    [{ total_steps: 3, executed: 1, skipped: 0, errors: 0, not_tried: [{}, {}] }, '1 done, 0 errors, 2 not tried of 3'],
+    [{ total_steps: 3, executed: 2, skipped: 1, errors: 0 }, undefined],
+    [{ dry_run: true, total_steps: 2, executed: 0, skipped: 0, errors: 1, not_tried: [{}] }, undefined],
+  ])('a playbook that ended with %j', (answer, note) => {
+    expect(said(PLAYBOOK, { playbook_name: MARKER, steps: [{ error: MARKER }], ...answer })).toEqual(['ok', note]);
+    expect(text()).not.toContain(MARKER);
+  });
+
+  it('a batch with refused and unprocessed items, and one without', () => {
+    const results = [201, 403, 200, 500].map((status_code) => ({ status_code, body: MARKER }));
+    expect(said(BATCH, { results, unserviced: [] })).toEqual(['ok', '2 refused of 4']);
+    expect(said(BATCH, { results, unserviced: ['x'] })).toEqual(['ok', '2 refused, 1 not processed of 5']);
+    expect(said(BATCH, { results: results.slice(0, 1), unserviced: [] })).toEqual(['ok', undefined]);
+    expect(text()).not.toContain(MARKER);
+  });
+
+  it('through the router: a playbook that a read stopped, which has no line of its own', async () => {
+    const gone = Object.assign(new FakeRestClient(), { getRecord: async () => { throw new ServiceNowError('No Record found', 'NOT_FOUND'); } });
+    const { result } = await run([add('u_note'), { tool_name: 'snow_core_record_read', args_template: { table: 'u_note', sys_id: ID } }, add('u_note')], gone);
+    expect(said(PLAYBOOK, result)[1]).toBe('1 done, 1 error, 1 not tried of 3');
   });
 });

@@ -9,7 +9,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import { collectToolCatalog } from '../../src/tools/index.js';
 import { useLicensedSession } from '../helpers/licensed-session.js';
 import { refused } from '../helpers/no-programs.js';
-import { needsOf, needsOfEveryWrite, type Uses } from '../helpers/tool-harness.js';
+import { needsOf, needsOfEveryWrite, written, type Uses } from '../helpers/tool-harness.js';
 
 // A tool that starts a program of this machine, or asks the network past the harness, is refused and noted.
 vi.mock('node:child_process', async () => (await import('../helpers/no-programs.js')).noPrograms());
@@ -44,6 +44,15 @@ it('tells the choice of a tool from the words of the caller', () => {
   });
   expect(now.snow_us_active_update_set_ensure).toMatchObject({ sys_update_set: { filter: { state: ['in progress'], sys_created_by: [] } } });
   expect(now.snow_core_record_add).toBe('only the table that the caller names');
+});
+
+it('a tool that writes one table of its own says which: the line of the change record takes it from there', () => {
+  const wrong = collectToolCatalog().filter((t) => t.mutates && !t.unsupported).flatMap((t) => {
+    const tables = written[t.name] ?? [];
+    const own = tables.length === 1 && tables[0] !== 'callers_table' ? tables[0] : undefined;
+    return t.table === own ? [] : [`${t.name} declares ${t.table ?? 'none'} and writes ${tables.join(', ') || 'through another endpoint'}`];
+  });
+  expect(wrong).toEqual(['snow_ntf_attachment_upload declares sys_attachment and writes through another endpoint']);
 });
 
 it('gets through every tool but these', () => {
