@@ -209,15 +209,15 @@ Promise<{ page: QueryRecordsResponse; rows: LicenceResult[]; said: { note?: stri
 
   const words = (name: string): string => name.toLowerCase().split(/[ _]+/).sort().join(' ');
   const column = (label: string): string | undefined => Object.keys(record).find((name) => words(name) === words(label));
-  const missing = [LABELS.owned, LABELS.in_use].filter((label) => !column(label));
+  // Without the column of the software all results would come back as if they had been filtered.
+  const missing = [LABELS.owned, LABELS.in_use, ...(software ? [LABELS.license] : [])].filter((label) => !column(label));
   if (missing.length > 0) {
     throw new ServiceNowError(`A record of ${RESULTS} shows no column for ${missing.map((label) => `"${label}"`).join(', ')}, so no licence can be judged: `
       + 'this account may not read it, or it has another name here (snow_disco_table_discover lists the columns).', 'INVALID_REQUEST');
   }
   const names = Object.values(LABELS).map(column).filter((name) => name !== undefined);
-  const license = column(LABELS.license);
   page = await client.queryRecords({ table: RESULTS, fields: names.join(','), displayValue: 'all', limit: 100,
-    query: software && license ? `${license}LIKE${software}` : undefined });
+    query: software ? `${column(LABELS.license)}LIKE${software}` : undefined });
   const of = (row: Record<string, unknown>, label: string): unknown => row[column(label) ?? ''];
   return { page, said: {}, rows: page.records.map((row) => ({
     license: shownOf(of(row, LABELS.license)), metric: shownOf(of(row, LABELS.metric)),

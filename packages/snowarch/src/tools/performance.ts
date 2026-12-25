@@ -53,7 +53,7 @@ export function performanceToolManifest(): ToolDefinition[] {
       name: 'snow_perf_pa_scorecard_read',
       description:
         'The latest score of a Performance Analytics indicator, the one before it, and whether it went up or down. Without two scores there is ' +
-        'no trend. For the scores of a period: snow_perf_pa_time_series_read',
+        'no trend. For the scores of a period: snow_perf_pa_time_series_read. Reads pa_scores, not pa_scores_l1 of newer instances',
       inputSchema: {
         type: 'object',
         properties: {
@@ -71,7 +71,7 @@ export function performanceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_perf_pa_time_series_read',
-      description: 'Get historical time-series data for a PA indicator to identify trends',
+      description: 'The scores of a Performance Analytics indicator over time. Reads pa_scores, not pa_scores_l1 of newer instances',
       inputSchema: {
         type: 'object',
         properties: {
@@ -271,6 +271,13 @@ export function performanceToolManifest(): ToolDefinition[] {
   ];
 }
 
+/**
+ * An instance that is newer than Istanbul, or whose scores were migrated, keeps them in two other tables, and the old one is emptied
+ * (`markdown/now-intelligence/performance-analytics/pa-scores-migration.md`). So no score here is not "there is none" (ARC-09-C349).
+ */
+const noScore = (count: number): { note?: string } => (count > 0 ? {} : { note: 'No score was found in pa_scores, the table that was read. Newer instances, '
+  + 'and those whose scores were migrated, keep them in pa_scores_l1 and pa_scores_l2, which this tool does not read.' });
+
 /** The way from one score to the next: only from two numbers (ARC-09-C349). */
 function trendOf(latest?: ServiceNowRecord, before?: ServiceNowRecord): string {
   if (!latest) return 'no score found';
@@ -343,6 +350,7 @@ export async function dispatchPerformanceAction(
         current_value: latest?.value ?? null,
         previous_value: before?.value ?? null,
         trend: trendOf(latest, before),
+        ...noScore(scores.count),
         last_collected: latest?.date ?? latest?.sys_created_on ?? null,
         rows_read: pageOf(scores),
         scores: args.include_scores ? scores.records : undefined,
@@ -353,13 +361,14 @@ export async function dispatchPerformanceAction(
       const parts = [`indicator=${args.indicator_sys_id}`];
       if (args.start_date) parts.push(`date>=${args.start_date}`);
       if (args.end_date) parts.push(`date<=${args.end_date}`);
-      return await client.queryRecords({
+      const scores = await client.queryRecords({
         table: 'pa_scores',
         query: parts.join('^'),
         limit: args.limit ?? 100,
         orderBy: 'date',
         fields: 'sys_id,indicator,value,date,sys_created_on',
       });
+      return { ...scores, ...noScore(scores.count) };
     }
     case 'snow_perf_pa_breakdowns_index': {
       const parts: string[] = [];

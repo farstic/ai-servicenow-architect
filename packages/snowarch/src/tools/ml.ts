@@ -246,7 +246,7 @@ export async function dispatchMlAction(
       const threshold = args.threshold || 2;
       const anomalies = measured.filter(({ value }) => Math.abs(value - mean) > threshold * stdDev).map(({ record }) => record);
       return { period_days: days, rows_read: pageOf(resp), total_records: resp.count, records_with_a_number: measured.length,
-        mean: Math.round(mean * 100) / 100, std_dev: Math.round(stdDev * 100) / 100, threshold_sigma: threshold,
+        mean: measured.length > 0 ? Math.round(mean * 100) / 100 : null, std_dev: measured.length > 0 ? Math.round(stdDev * 100) / 100 : null, threshold_sigma: threshold,
         anomaly_count: anomalies.length, anomalies: anomalies.slice(0, 20) };
     }
 
