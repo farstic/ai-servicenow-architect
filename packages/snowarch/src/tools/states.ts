@@ -151,8 +151,12 @@ Promise<{ answer: ServiceNowRecord & { summary: string }; code?: ServiceNowError
   const what = `${set.what} ${sysId}`;
   let now: Choice | undefined;
   let code: ServiceNowError['code'] | undefined;
+  let nameless = false;
   try {
-    now = choiceOf((await client.getRecord(table, sysId, field, 'all'))?.[field]);
+    const read = (await client.getRecord(table, sysId, field, 'all'))?.[field];
+    now = choiceOf(read);
+    // A number for which no choice stands comes back as its own label: the instance keeps it and does not know it.
+    nameless = now !== undefined && typeof read === 'object' && now.label === now.value && /^-?\d+$/.test(now.value);
   } catch (e) {
     code = e instanceof ServiceNowError ? e.code : 'QUERY_FAILED';
   }
@@ -160,8 +164,9 @@ Promise<{ answer: ServiceNowRecord & { summary: string }; code?: ServiceNowError
   let summary = `Not confirmed: ${what}. ${shown(set)} was sent and the instance took the write, but its ${field} `
     + `could not be read back${code ? ` (${code})` : ''}.`;
   if (now) {
-    summary = now.value === value ? `${did} ${what}. The instance stored ${shown(now)}.`
-      : `Not ${did.toLowerCase()}: ${what}. The instance stored ${shown(now)}, not ${label}.`;
+    summary = nameless ? `Not confirmed: ${what}. It stored ${now.value}, which this instance has no name for.`
+      : now.value === value ? `${did} ${what}. The instance stored ${shown(now)}.`
+        : `Not ${did.toLowerCase()}: ${what}. The instance stored ${shown(now)}, not ${label}.`;
   }
   return { answer: { ...result, ...(now ? { [field]: now.value } : {}), summary }, code };
 }
