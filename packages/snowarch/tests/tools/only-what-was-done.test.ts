@@ -129,7 +129,7 @@ describe('ARC-09-C335 — a completed update set was completed, not published', 
   it('a preference that cannot be read is said, and does not hold up the set; a refused sign-in ends the call', async () => {
     class Unreadable extends FakeRestClient {
       code = 'INSUFFICIENT_PRIVILEGES';
-      override async queryRecords(p: { table: string }) { await super.queryRecords(p); throw new ServiceNowError('no', this.code as never); }
+      override async queryRecords(p: { table: string }): Promise<never> { await super.queryRecords(p); throw new ServiceNowError('no', this.code as never); }
     }
     const { result } = await call(TOOLS[0], { sys_id: ID }, new Unreadable(SET));
     expect(result.summary).toMatch(/could not be read whether.*captured in this set/i);
@@ -185,7 +185,7 @@ describe('ARC-09-C335 — an HR case is one case', () => {
       description: `Job title: Analyst\nManager: ${OTHER}` }],
     ['snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31', reason: 'termination', manager: OTHER }, {
       short_description: 'Employee Offboarding - 2027-01-31', hr_service: 'Offboarding', subject_person: ID,
-      description: `Reason: termination\nManager: ${OTHER}` }],
+      work_notes: `Reason: termination\nManager: ${OTHER}` }],
   ];
 
   it.each(CASES)('%s: the manager is not the assignee, and nothing goes to a column that the instance may not have', async (tool, args, data) => {
@@ -195,9 +195,22 @@ describe('ARC-09-C335 — an HR case is one case', () => {
     expect(describeTool(tool).description).toMatch(/one HR case.*No tasks/i);
   });
 
-  it('without title, reason and manager there is no description', async () => {
-    const { writes } = await call('snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31' });
-    expect(writes[0].data).not.toHaveProperty('description');
+  it('without title, reason and manager there is no description and no note', async () => {
+    const { result, writes } = await call('snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31' });
+    expect(Object.keys(writes[0].data!).sort()).toEqual(['hr_service', 'short_description', 'subject_person']);
+    expect(result.summary).not.toMatch(/work notes/);
+  });
+
+  // The employee who leaves may read their own case on the Employee Center, possibly before anybody has spoken to them.
+  it('an offboarding: before the approval and after it one reads what the employee may see, and the reason is not among it', async () => {
+    const tool = describeTool('snow_hr_offboarding_case_add');
+    expect(tool.description).toMatch(/The employee is the subject person of the case and may see it, with its title "Employee Offboarding - <last day>"; reason and manager go into the work notes/);
+    for (const name of ['reason', 'manager']) expect((tool.inputSchema.properties as Record<string, { description: string }>)[name]!.description).toMatch(/for the work notes of the case/);
+    const { result, writes } = await call('snow_hr_offboarding_case_add', { employee_sys_id: ID, last_day: '2027-01-31', reason: 'termination' });
+    const { work_notes: notes, ...seen } = writes[0].data!;
+    expect(notes).toBe('Reason: termination');
+    expect(JSON.stringify(seen)).not.toMatch(/termination/);
+    expect(result.summary).toMatch(/The employee is the subject person of the case and may see it, with its title\. Reason and manager stand in the work notes, which the subject person does not see\.$/);
   });
 });
 
@@ -252,7 +265,7 @@ class Directory extends FakeRestClient {
   /** Without X-Total-Count, and with so many rows taken out of each page. */
   noTotal = false; takenOut = 0;
   /** What the instance does with the nth e-mail: refuse it with this code, or keep the first so many addresses. */
-  mails: Array<{ code?: string; keep?: number }> = [];
+  mails: Array<{ code?: string; keep?: number; unanswered?: boolean }> = [];
   constructor(users: Person[], groups: Record<string, { name: string; members: Person[] }> = {}) {
     super();
     this.tables = {
@@ -274,7 +287,9 @@ class Directory extends FakeRestClient {
   override async createRecord(table: string, data: Record<string, unknown>) {
     const nth = this.calls.filter((c) => c.op === 'create').length;
     const stored = await super.createRecord(table, data);
-    const { code, keep } = this.mails[nth] ?? {};
+    const { code, keep, unanswered } = this.mails[nth] ?? {};
+    // As the client marks it: a change that nobody knows the end of.
+    if (unanswered) throw Object.assign(new ServiceNowError(`mail ${nth + 1} got no answer.`, 'CONNECTION_TIMEOUT'), { mayBeDone: true });
     if (code) throw new ServiceNowError(`mail ${nth + 1} was refused`, code as never);
     const recipients = String(data.recipients ?? '').split(',').slice(0, keep).join(',');
     return { ...stored, ...(table === 'sys_email' ? { recipients } : {}), sys_id: sysId(nth, 'd') };
@@ -307,17 +322,17 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
       [GROUP]: { name: 'Night shift', members: [{ ...cid, email: '' }, { ...dan, email: 'none' }] }, [EMPTY]: { name: 'Day shift', members: [] } });
     const { result, writes } = await send(dir, [ann.sys_id, bob.sys_id, GROUP, EMPTY].join(','));
     expect(writes.map(to)).toEqual([['p1@example.com']]);
-    expect(result.summary).toMatch(new RegExp('^Queued for 1 address\\. NOT reached \\(4\\): Person 2 \\(not active\\), Person 3 \\(no e-mail address\\), '
-      + 'Person 4 \\(no e-mail address\\), group Day shift \\(no members\\)\\. '));
+    expect(result.summary).toMatch(new RegExp('^Queued for 1 address\\. NOT reached \\(4\\): Person 2 \\(not active\\), Person 3 \\(no e-mail address is shown\\), '
+      + 'Person 4 \\(no e-mail address is shown\\), group Day shift \\(no members\\)\\. '));
     expect(result.not_reached).toEqual([
-      { sys_id: bob.sys_id, name: 'Person 2', reason: 'not active' }, { sys_id: cid.sys_id, name: 'Person 3', reason: 'no e-mail address' },
-      { sys_id: dan.sys_id, name: 'Person 4', reason: 'no e-mail address' }, { sys_id: EMPTY, name: 'group Day shift', reason: 'no members' }]);
+      { sys_id: bob.sys_id, name: 'Person 2', reason: 'not active' }, { sys_id: cid.sys_id, name: 'Person 3', reason: 'no e-mail address is shown' },
+      { sys_id: dan.sys_id, name: 'Person 4', reason: 'no e-mail address is shown' }, { sys_id: EMPTY, name: 'group Day shift', reason: 'no members' }]);
   });
 
   it('many who are left out: ten by name, all of them in not_reached', async () => {
     const dir = new Directory([person(1), ...many(15).slice(1).map((p) => ({ ...p, email: '' }))]);
     const { result } = await send(dir, many(15).map((p) => p.sys_id).join(','));
-    expect(result.summary).toMatch(/NOT reached \(14\): Person 2 .*Person 11 \(no e-mail address\) and 4 more, see not_reached\. /);
+    expect(result.summary).toMatch(/NOT reached \(14\): Person 2 .*Person 11 \(no e-mail address is shown\) and 4 more, see not_reached\. /);
     expect(result.not_reached).toHaveLength(14);
   });
 
@@ -327,15 +342,43 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
     expect((await send(dir, GROUP)).result.summary).toMatch(/^Queued for 3 addresses\. NOT reached \(1\): 2 group members \(this account may not read them\)\. /);
   });
 
+  it('a member whose record this account may not read is not called inactive', async () => {
+    const [ann, bob, cid] = many(3);
+    const dir = new Directory([], { [GROUP]: { name: 'Night shift', members: [ann!, bob!, cid!] } });
+    const [, hidden, half] = dir.tables.sys_user_grmember!;
+    for (const field of ['name', 'user_name', 'email', 'active']) hidden![`user.${field}`] = '';
+    delete half!['user.active']; delete half!['user.email'];
+    const { result } = await send(dir, GROUP);
+    expect(result.not_reached).toEqual([
+      { sys_id: bob!.sys_id, name: bob!.sys_id, reason: 'this account may not read the user\'s record' },
+      { sys_id: cid!.sys_id, name: 'Person 3', reason: 'no e-mail address is shown' }]);
+    // The keys may be missing as well, and an address without `active` is still an address.
+    for (const field of ['name', 'user_name', 'email', 'active']) delete hidden![`user.${field}`];
+    half!['user.email'] = 'p3@example.com';
+    const again = await send(dir, GROUP);
+    expect(again.result.not_reached).toEqual([{ sys_id: bob!.sys_id, name: bob!.sys_id, reason: 'this account may not read the user\'s record' }]);
+    expect(again.writes.map(to).at(-1)).toEqual(['p1@example.com', 'p3@example.com']);
+  });
+
+  it('an entry that is an address is taken as one, once, beside the users', async () => {
+    const [ann] = many(1);
+    const { result, writes } = await send(new Directory([ann!]), `Duty@example.com, ${ann!.sys_id},duty@EXAMPLE.com,P1@example.com`);
+    expect(writes.map(to)).toEqual([['p1@example.com', 'Duty@example.com']]);
+    expect(result).toMatchObject({ not_reached: [], emails: [{ addresses: 2 }] });
+    const alone = await send(new Directory([]), 'duty@example.com');
+    expect(alone.calls.map((c) => c.op)).toEqual(['create']);
+    expect((describeTool(TOOL).inputSchema.properties as Record<string, { description: string }>).recipients!.description).toMatch(/users and of groups, and e-mail addresses/);
+  });
+
   it('nobody can be reached: refused', async () => {
-    refused(await send(new Directory([{ ...person(1), email: '' }]), sysId(1)), /Nobody can be reached: Person 1 \(no e-mail address\)/);
+    refused(await send(new Directory([{ ...person(1), email: '' }]), sysId(1)), /Nobody can be reached: Person 1 \(no e-mail address is shown\)/);
     refused(await send(new Directory([], { [EMPTY]: { name: 'Day shift', members: [] } }), EMPTY), /group Day shift \(no members\)/);
   });
 
   it('a sys_id of no user and no group, and a name, are refused', async () => {
     refused(await send(new Directory([person(1)]), `${sysId(1)},${NEW}`), new RegExp(`${NEW} is no user and no group that this account can read`));
     const named = await send(new Directory([person(1)]), `${sysId(1)},Night shift`);
-    refused(named, /"Night shift" is no sys_id/);
+    refused(named, /"Night shift" is no sys_id of a user or a group, and no e-mail address/);
     expect(named.calls).toEqual([]);
     refused(await send(new Directory([]), ' , '), /recipients names nobody/);
   });
@@ -392,6 +435,32 @@ describe('ARC-09-C335 — the emergency message goes to addresses, and names who
     expect(writes).toHaveLength(2);
     expect(result.not_reached.filter((p: { reason: string }) => p.reason === 'not tried')).toHaveLength(50);
     expect(result.summary).toMatch(/mail 2 was refused.*Send it again only to those in not_reached/);
+  });
+
+  it('an e-mail without an answer may have gone out: its people are a group of their own, and nobody is told to send it again', async () => {
+    const dir = new Directory(many(250)); dir.mails = [{}, { unanswered: true }];
+    const { result, writes } = await send(dir, many(250).map((p) => p.sys_id).join(','));
+    expect(writes).toHaveLength(3);
+    expect(result.not_reached).toEqual([]);
+    expect(result.not_known).toHaveLength(100);
+    expect(result.not_known[0]).toMatchObject({ name: 'Person 101', reason: 'no answer: it may have gone out' });
+    expect(result.summary).toMatch(/^Queued for 150 addresses, in 2 e-mails\. NOT KNOWN \(100\): .* and 90 more, see not_known\. Look for the subject in System Mailboxes before you send it to them again\. /);
+    expect(result.summary).not.toMatch(/Send it again only/);
+  });
+
+  it('one e-mail without an answer and one refused: only the people of the refused one are to get it again', async () => {
+    const dir = new Directory(many(250)); dir.mails = [{ unanswered: true }, { code: 'INSERT_FAILED' }];
+    const { result } = await send(dir, many(250).map((p) => p.sys_id).join(','));
+    expect([result.emails.length, result.not_reached.length, result.not_known.length]).toEqual([1, 100, 100]);
+    expect(result.summary).toMatch(/Send it again only to those in not_reached .*; the others have it already or may have it\. NOT KNOWN \(100\): /);
+  });
+
+  it('the only e-mail got no answer: an error, which names whom and says where to look first', async () => {
+    const dir = new Directory([...many(1), { ...person(2), email: '' }]); dir.mails = [{ unanswered: true }];
+    const { error } = await send(dir, `${sysId(1)},${sysId(2)}`);
+    expect(error).toMatchObject({ code: 'CONNECTION_TIMEOUT', mayBeDone: true });
+    expect(error!.message).toBe('mail 1 got no answer. NOT KNOWN (1): Person 1 (no answer: it may have gone out). Look for the subject in System Mailboxes '
+      + 'before you send it to them again. NOT reached (1): Person 2 (no e-mail address is shown).');
   });
 
   it('nothing was queued: the error of the instance is the answer', async () => {
