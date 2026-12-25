@@ -148,13 +148,14 @@ export declare const ERROR_CODES: readonly [{
     readonly showInRule: false;
 }, {
     readonly code: "STORE_UNREADABLE";
-    readonly meaning: "The store exists but is not valid JSON.";
-    readonly remedy: "repair or recreate it; the message names the parse error";
+    readonly meaning: string;
+    readonly remedy: string;
+    readonly command: "<cli> store backups";
     readonly showInRule: false;
 }, {
     readonly code: "STORE_SCHEMA_INVALID";
     readonly meaning: "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.";
-    readonly remedy: "the message names the field path; correct it in the store";
+    readonly remedy: string;
     readonly showInRule: false;
 }, {
     readonly code: "STORE_SCHEMA_OUTDATED";

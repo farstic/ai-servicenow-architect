@@ -84,6 +84,8 @@ export interface CheckContext {
    * flags an entry actually states — the loaded runtime has had every absent one filled in.
    */
   storeEntry?: (label: string) => { flags?: Record<string, string | undefined> } | undefined;
+  /** ARC-09-C322 — called once, with the instance's label, when SV-04 has waited `WAITING_AFTER_MS` for its answer. The caller owns the words and the channel. */
+  onWaiting?: (label: string) => void;
   /**
    * ARC-09-C272 — the Windows lock tools, injected for the reason `fluent` is: SV-02 reads who can read the store through them, and a test
    * never runs icacls. Absent means the real ones for this process.
@@ -177,6 +179,8 @@ export interface DoctorReport {
     environment: string;
     preset: string;
     status: 'loaded' | 'not_loaded';
+    /** The instance the server is on, which a new session starts on (ARC-09-C309). At most one entry is. */
+    active?: boolean;
     /** Masked at the source (ARC-08-S04) — `s***@corp.example.com`, never the account. */
     username?: string;
     /** The store's own record. STATUSES ONLY; the doctor reads it and never writes it. */

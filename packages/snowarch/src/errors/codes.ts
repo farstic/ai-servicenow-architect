@@ -171,15 +171,27 @@ export const ERROR_CODES = [
     showInRule: false,
   },
   {
+    // ARC-09-C307 — two forms of one error, and neither quotes what the file held (a store holds passwords, and a parser's own sentence quotes
+    // the first characters of a file that is not JSON; an operating system's error carries an absolute path). The wizard, `instance add`, the
+    // 1.x import and the installer refuse a store like this before they write, and say so with this code.
     code: 'STORE_UNREADABLE',
-    meaning: "The store exists but is not valid JSON.",
-    remedy: "repair or recreate it; the message names the parse error",
+    meaning: "The store file is there and cannot be used as a store: either it is not valid JSON, or the file cannot be read at all. "
+      + "The message says which: `<path> is not valid JSON`, or `<path> cannot be read (<error code>)` with the operating system's own "
+      + "error code, for example `EACCES`. It never quotes what the file held.",
+    // ARC-09-C316: two problems, two remedies, and the second line of every command that refuses the store says the one for the case.
+    remedy: "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` writes them; "
+      + "`store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says "
+      + "`cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns "
+      + "it; on Windows ask the owner or an administrator), and a backup is not the fix; a failed read that is not a permission error "
+      + "(`EISDIR`, `ENOENT`) means something else is at that path. No command that adds an instance saves over a store that cannot be read",
+    command: "<cli> store backups",
     showInRule: false,
   },
   {
     code: 'STORE_SCHEMA_INVALID',
     meaning: "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.",
-    remedy: "the message names the field path; correct it in the store",
+    remedy: "the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one "
+      + "(`store restore` with its file name), or move the file aside and add the instances again",
     showInRule: false,
   },
   {
@@ -298,6 +310,13 @@ export const ERROR_CODES = [
     meaning: "The connection timed out with no proxy configured.",
     remedy: "no answer from `<host>` in time. If this network needs a proxy, set `HTTPS_PROXY=http://proxy:port` (and `NO_PROXY` for internal hosts) and run again. An idle PDI may be hibernating — wake it at developer.servicenow.com",
     showInRule: true,
+  },
+  {
+    // ARC-09-C322. Not in the rule file: the message of the client carries this remedy already.
+    code: 'INSTANCE_SENT_WEB_PAGE',
+    meaning: "The instance answered with a web page and not with data. A developer instance that is asleep does this.",
+    remedy: "open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com",
+    showInRule: false,
   },
   {
     code: 'NETWORK_ERROR',

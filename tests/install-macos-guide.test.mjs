@@ -1087,19 +1087,17 @@ test('ARC-09-C300 — the small commands make `drawio` and `soffice` that pass t
   assert.equal(packs.drawio.how, join(bin, 'drawio'), 'the doctor does not find draw.io through the command of 2f');
   assert.equal(packs.pdf.how, join(bin, 'soffice'), 'the doctor does not find LibreOffice through the command of 2g');
 
-  // The renderers. The one of the diagrams is SOURCED, which defines `find_drawio` and runs nothing, and asked where it would look: it only looks. The
-  // one of the PDFs cannot be sourced, so the one line of it that looks is run, and nothing else of it. The folder of PATH leads with the home folder's own.
+  // The renderers are SOURCED, which defines `find_drawio` and `find_soffice` and runs nothing, and asked where they would look: they only look. The
+  // folder of PATH leads with the home folder's own.
   const empty = join(home, 'empty');
   mkdirSync(empty);
   const onPath = { PATH: `${bin}:/usr/bin:/bin`, HOME: home };
   // unlicensed start: the case sources the diagram renderer, which only looks for draw.io (find_drawio) and starts nothing
   const sourced = spawnSync('bash', ['-c', 'source "$1" "$2" && find_drawio > /dev/null && printf %s "$DRAWIO"', 'bash', join(root, 'scripts', 'render-drawio.sh'), empty], { encoding: 'utf8', env: onPath });
   assert.equal(sourced.stdout, join(bin, 'drawio'), `the diagram renderer does not choose the command of 2f: ${sourced.stderr}`);
-  const lookup = /^SOFFICE="\$\(command -v soffice \|\| true\)"$/m.exec(read('scripts/render-pdf.sh'));
-  assert.ok(lookup, 'the PDF renderer\'s line that looks for soffice on PATH is not the one this case runs');
-  // unlicensed start: the case runs the one line of the PDF renderer that looks for soffice on PATH, and starts nothing
-  const looked = spawnSync('bash', ['-c', `${lookup[0]}; printf %s "$SOFFICE"`], { encoding: 'utf8', env: onPath });
-  assert.equal(looked.stdout, join(bin, 'soffice'), 'the PDF renderer does not choose the command of 2g');
+  // unlicensed start: the case sources the PDF renderer, which only looks for LibreOffice (find_soffice) and starts nothing
+  const looked = spawnSync('bash', ['-c', 'source "$1" "$2" && find_soffice > /dev/null && printf %s "$SOFFICE"', 'bash', join(root, 'scripts', 'render-pdf.sh'), empty], { encoding: 'utf8', env: onPath });
+  assert.equal(looked.stdout, join(bin, 'soffice'), `the PDF renderer does not choose the command of 2g: ${looked.stderr}`);
 });
 
 const DARWIN = { skip: process.platform === 'darwin' ? false : 'disk images are opened on a Mac' };

@@ -39,9 +39,8 @@ import {
   probesJson, storeLabelFor, type StoreLabel,
 } from './format.js';
 import { appendAudit, type CliAuditEntry } from '../audit/writer.js';
-import { CORE_TOOLS_UNCONFIGURED } from '../tools/status.js';
 import {
-  detectCloudSync, globalStorePath, maskPath, maskUsername, type StoreSource,
+  detectCloudSync, globalStorePath, maskPath, maskUsername, shellClause, type StoreSource,
 } from '../store/paths.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
@@ -49,8 +48,10 @@ import { probeAll, PROBE_FIELDS, probeFieldText, toLastProbe, type AuthProbe, ty
   type ProbeClient } from '../servicenow/probes.js';
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
 import { nameList, type AclTools } from '../store/acl.js';
-import { loadStore, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
-import { STORE_VERSION, completeFlags, type Store, type StoreInstance } from '../store/schema.js';
+import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js';
+import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
+import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
+import { startOfStore, type StartsOn } from '../store/start.js';
 import { FLAG_NAMES, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
 
 export const EXIT_OK = 0;
@@ -98,6 +99,30 @@ export const labelExists = (label: string): string => {
   const remedy = remedyFor('LABEL_EXISTS').remedy;
   return `LABEL_EXISTS — "${label}" already exists. ${remedy.charAt(0).toUpperCase()}${remedy.slice(1)}.`;
 };
+
+/**
+ * What a command says when the store is there and did not load (ARC-09-C307, ARC-09-C316): two lines, and the second is what makes the first
+ * a refusal. The first is the store's own error, as `instance list` prints it; the second says that nothing was done, and what to do for
+ * THAT class: restore a backup only if one is listed, the permission fix for a file this account cannot read, the upgrade for a schema from
+ * a newer release, `store migrate` for an older one. `nothing` is the command's own word for "it did not do what it was for" (`Nothing saved`,
+ * `Nothing imported`, `Nothing changed`); `cli` is the launcher as this platform spells it, and `platform` is what the run says it is (a
+ * Windows run is told no POSIX command).
+ *
+ * WHAT A STORE THAT CANNOT BE READ MAY HOLD is the reason for the long sentences: saved passwords. So the file is left alone, and the way
+ * forward that costs nothing is a backup, if there is one. The one that starts again (moving the file aside) is named for what it does, an
+ * empty store, because a person who does it believing the instances are still there finds out later.
+ *
+ * The words are the architect's, 2026-11-22 and 2026-12-19, and are in `store/refusal.ts`, which imports nothing, because the installer says
+ * them too. They are not in the error registry: the registry holds the store's own errors, which this line quotes, and one more code for
+ * "a writer refused" would have to be explained in `docs/TROUBLESHOOTING.md` next to the ones it quotes.
+ */
+export function storeRefusalLines(error: StoreError, path: string, nothing: StoreRefusalNothing, cli: string,
+  platform: NodeJS.Platform = process.platform): string[] {
+  return [
+    `${error.code} — ${error.message}`,
+    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: shellClause('chmod 600', path) }),
+  ];
+}
 
 /**
  * The 401 re-entry question, with its REASON rendered from the registry.
@@ -776,12 +801,17 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
       : resolveStorePath().path ?? projectStorePath());
   const label = options.label as string;
 
-  // The store is read FIRST, so a duplicate label costs nobody a password.
-  const existing = loadStore(storePath);
-  const store: Store = 'store' in existing
-    ? existing.store
-    : { version: STORE_VERSION, instances: {} } as Store;
-  if ('store' in existing && store.instances[label] && !options.replace) {
+  // The store is read FIRST, so a duplicate label costs nobody a password, and a store that is there and does not load costs nobody every
+  // password they had saved (ARC-09-C307). Only a path with NOTHING at it is a new store: an error from the loader used to be read as
+  // that, and the save below replaced the file, whatever it was, with a store of one instance.
+  const opened = openStoreForWrite(storePath);
+  if (opened.state === 'refused') {
+    const message = storeRefusalLines(opened.error, storePath, 'Nothing saved', cliSpelling(platform, env), platform).join('\n');
+    io.write(`${message}\n`);
+    return { saved: false, exitCode: EXIT_FAILED, message };
+  }
+  const store: Store = opened.store;
+  if (opened.state === 'loaded' && store.instances[label] && !options.replace) {
     io.write(`${labelExists(label)}\n`);
     return { saved: false, exitCode: EXIT_USAGE, message: labelExists(label) };
   }
@@ -1431,19 +1461,43 @@ export const removeQuestion = (label: string, storePath: string): string =>
   `Remove instance "${label}"? This deletes its stored credentials from `
   + `${maskPath(storePath)}. [y/N] `;
 
-export const WAS_DEFAULT = (label: string): string =>
-  `"${label}" was the default instance; the server will start unconfigured until you run set-default.`;
+/**
+ * What `instance remove` says when the instance it removed was the default (ARC-09-C308, the architect's words of 2026-11-22).
+ *
+ * It said "the server will start unconfigured until you run set-default". With other instances left the server starts on the first saved instance that
+ * loads, in the order the store holds them (`store/start.ts`, the loader's rule), which can be a production instance, and it is unconfigured only when none
+ * loads or none is left (and then set-default cannot help). `left.start` is what a new session starts on once the instance is gone: the loader's answer,
+ * not a guess, and `left.count` how many instances the store still holds.
+ */
+export const WAS_DEFAULT = (label: string, left: { start: StartsOn | null; count: number }): string => {
+  const cli = cliSpelling();
+  if (left.count === 0) return `"${label}" was the default instance and the last one saved, so the server will start unconfigured until you add an instance.`;
+  if (left.start === null) {
+    return `"${label}" was the default instance. No default is set now, and none of the saved instances loads, so the server will start unconfigured. Run ${cli} instance list to see why.`;
+  }
+  return `"${label}" was the default instance. No default is set now, so a new session starts on "${left.start.label}" (${left.start.environment}), `
+    + `the first saved instance that loads. Choose one with ${cli} instance set-default <label>.`;
+};
 
 /**
- * The `set-default` sentence, with the reload tool named from the CONTRACT's own list.
+ * The `set-default` sentence (ARC-09-C308, the architect's words of 2026-11-22).
  *
- * A retyped tool token is what L01 exists to catch: the name appears in the contract, in
- * `governance/`, in the rule file and here, and four spellings of it is three chances to be
- * wrong on the day a name changes.
+ * It said the running server picks the new default up after a reload. A reload keeps an open session on its own instance (ARC-09-C245, `tools/status.ts`),
+ * so what is true is: new sessions start on it, an open one stays where it is, and a person moves it by asking it to switch, or by restarting. `start` is what
+ * a new session starts on now (the loader's rule): the instance itself when it loads, and when it does not (a production instance raised without the
+ * acknowledgement) the one it falls back to, or nothing.
  */
-export const defaultChanged = (label: string): string =>
-  `Default instance is now "${label}". The running server picks it up after `
-  + `${CORE_TOOLS_UNCONFIGURED[1]} (or /snowarch setup-instance --resume).`;
+export const defaultChanged = (label: string, start: StartsOn | null): string => {
+  const cli = cliSpelling();
+  if (start !== null && start.label === label) {
+    return `Default instance is now "${label}". New sessions start on it. A session that is already open stays on its own instance: ask it to switch to "${label}", or restart Claude.`;
+  }
+  if (start !== null) {
+    return `Default instance is now "${label}", but it does not load, so a new session starts on "${start.label}" (${start.environment}), `
+      + `the first saved instance that loads. Run ${cli} instance list to see why.`;
+  }
+  return `Default instance is now "${label}", but none of the saved instances loads, so the server will start unconfigured. Run ${cli} instance list to see why.`;
+};
 
 export interface ManageOptions {
   label?: string;
@@ -1523,7 +1577,7 @@ export function targetStore(deps: { storePath?: string }, options: { global?: bo
   };
 }
 
-function openStore(deps: ManageDeps, options: ManageOptions = {}): { ok: true; opened: OpenStore }
+function openStore(deps: ManageDeps, options: ManageOptions = {}, nothing: StoreRefusalNothing = 'Nothing saved'): { ok: true; opened: OpenStore }
 | { ok: false; message: string; exitCode: number } {
   const { path, source } = targetStore(deps, options);
   if (!existsSync(path)) {
@@ -1531,7 +1585,11 @@ function openStore(deps: ManageDeps, options: ManageOptions = {}): { ok: true; o
   }
   const loaded = loadStore(path);
   if ('error' in loaded) {
-    return { ok: false, message: `${loaded.error.code} — ${loaded.error.message}`, exitCode: EXIT_USAGE };
+    // ARC-09-C316 — the first line is the loader's, as it was, and the exit code is the usage code it always was; the second says what to do for
+    // this class (`list` says "Nothing listed" and `test` "Nothing changed": neither had anything to save, and `list` never changes anything).
+    const platform = deps.platform ?? process.platform;
+    const lines = storeRefusalLines(loaded.error, path, nothing, cliSpelling(platform, deps.env ?? process.env), platform);
+    return { ok: false, message: lines.join('\n'), exitCode: EXIT_USAGE };
   }
   return { ok: true, opened: { path, source, store: loaded.store } };
 }
@@ -1561,7 +1619,7 @@ function audit(entry: CliAuditEntry): void {
 // ── list ──────────────────────────────────────────────────────────────────────────────────
 
 export function runList(options: ManageOptions, io: AddIo, deps: ManageDeps = {}): number {
-  const opened = openStore(deps, options);
+  const opened = openStore(deps, options, 'Nothing listed');
   if (!opened.ok) { io.write(`${opened.message}\n`); return opened.exitCode; }
   if (options.verbose) io.write(`${verboseStoreLine(opened.opened.path)}\n`);
 
@@ -1627,7 +1685,7 @@ function bothStores(opened: OpenStore): {
  */
 export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDeps = {}): Promise<number> {
   const env = deps.env ?? process.env;
-  const opened = openStore(deps, options);
+  const opened = openStore(deps, options, 'Nothing changed');
   if (!opened.ok) { io.write(`${opened.message}\n`); return opened.exitCode; }
   if (options.all && !options.json) {
     io.write('instance test --all prints JSON only — add --json\n');
@@ -1677,6 +1735,8 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
     writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
     if (!quiet) {
       io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
+      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
+      if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail) io.write(`${all.auth.detail}\n`);
     }
   }
 
@@ -1968,12 +2028,13 @@ export function runSetDefault(options: ManageOptions, io: AddIo, deps: ManageDep
   if (!found.ok) { io.write(`${found.message}\n`); return EXIT_USAGE; }
   if (options.verbose) io.write(`${verboseStoreLine(opened.opened.path)}\n`);
 
-  saveStore(opened.opened.path, { ...opened.opened.store, defaultInstance: label } as Store);
+  const next = { ...opened.opened.store, defaultInstance: label } as Store;
+  saveStore(opened.opened.path, next);
   mirrorDefault(configFor(opened.opened.path, deps), label);
   audit({ ts: (deps.now ?? (() => new Date().toISOString()))(), instance: label,
     environment: found.entry.environment, tool: null, actor: 'cli', action: 'set-default',
     result: 'ok' });
-  io.write(`${defaultChanged(label)}\n`);
+  io.write(`${defaultChanged(label, startOfStore(next))}\n`);
   return EXIT_OK;
 }
 
@@ -2005,6 +2066,6 @@ export async function runRemove(options: ManageOptions, io: AddIo, deps: ManageD
   audit({ ts: (deps.now ?? (() => new Date().toISOString()))(), instance: label,
     environment: found.entry.environment, tool: null, actor: 'cli', action: 'remove', result: 'ok' });
   io.write(`Removed instance "${label}".\n`);
-  if (wasDefault) io.write(`${WAS_DEFAULT(label)}\n`);
+  if (wasDefault) io.write(`${WAS_DEFAULT(label, { start: startOfStore(next), count: Object.keys(next.instances).length })}\n`);
   return EXIT_OK;
 }

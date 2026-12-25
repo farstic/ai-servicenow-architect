@@ -507,6 +507,12 @@ The pin-level comparisons went with it: a tool the server advertises that the co
 know is SV-05's finding now, and the `used_by` reporting it used to print is covered statically by
 L01 and by B05's contract check at install time.
 
+**An instance that does not answer does not fail an installation (ARC-09-C322).** SV-04 reports it as a
+warning, B08 prints that warning with its remedy and ends `warn`; a refused sign-in is still a failure.
+The step then runs `instance test` for every configured instance, which is how the last result gets into
+the store, except for the instance that has just not answered: its result is stored from SV-04's answer,
+because one more test is one more wait and one more sign-in on the user's account.
+
 #### `.local/upgrade-check.json` v1 — the other thing the banner reads
 
 A second contract, for the same reason as the first: the SessionStart banner has a 300 ms budget on
@@ -1202,7 +1208,10 @@ whatever it costs). They are required rather than defaulted — the failure mode
 **The runner owns three promises.** Every selected check runs: one that throws becomes a `fail`
 carrying its message, one that hangs becomes a `fail` after its timeout (15 s, 25 s for a network
 check), and a report that stopped at the first bad answer would describe a checkout as healthy up to
-the point where it stopped looking. Nothing reaches the output unredacted — the redaction pass is
+the point where it stopped looking. The server's checks are the exception to the two limits: they share
+one run of the server package's doctor, started by whichever of them is asked first, so the run has the
+limit and not the check (`SERVER_STOP_MS`, 165 s, the sum of named parts and some to spare; ARC-09-C322). When it is
+reached, SV-05 says so and the others are skipped. Nothing reaches the output unredacted — the redaction pass is
 applied by the runner, so a check cannot forget it. And a check that names an error `code` gets its
 remedy from the contract: `docs/TROUBLESHOOTING.md` is generated from the same entries, so the two
 cannot disagree. A check that sets both a code and its own remedy is refused.

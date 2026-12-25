@@ -31,6 +31,7 @@ import { askOnce } from '../ask.mjs';
 import { versionInfo } from '../version-info.mjs';
 import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
+import { stillWaiting } from './checks/server.mjs';
 import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
 import { applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
@@ -42,7 +43,7 @@ import { effectiveDocsMode } from '../docs/sync.mjs';
 import { renderText, useColour } from './report-text.mjs';
 import { exitCodeFor, runChecks, selectSections } from './runner.mjs';
 import { maskForJson, storeMaskValues } from './json-boundary.mjs';
-import { readStoreSummaries } from '../../../../packages/snowarch/dist/store/label.js';
+import { readDefaultLabel, readStoreSummaries } from '../../../../packages/snowarch/dist/store/label.js';
 
 /**
  * ARC-07-W17 — A FUNCTION, and the reason is a cycle rather than a preference.
@@ -187,13 +188,25 @@ function storeSummaries(root, config) {
   }
 }
 
+/** The store's default instance, from the same store `storeSummaries` reads (ARC-09-C309): what the Mode line needs to name the instance a new session starts on. */
+function storeDefault(root) {
+  const path = process.env.SNOW_STORE || storePath(root);
+  try {
+    return readDefaultLabel(path)?.label ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runDoctor({ root, config, registry = engineRegistry(), sections = null,
   quick = false, noNetwork = false, fix = false, section = null, writeCache = 'auto', exclude = [],
   env = process.env, home = '', now = () => Date.now(), started = null,
   // ARC-07-W17 — the PLATFORM, so the Mode line's spelling is the one this run was TOLD about rather
   // than the machine's. A fixture capture pins it (`make-status-fixtures.mjs` passes `linux`), which is
   // what stops a committed fixture depending on the shell that captured it.
-  platform = process.platform } = {}) {
+  platform = process.platform,
+  // ARC-09-C322 — called with the instance's label when SV-04 has waited ten seconds for it.
+  onWaiting = null } = {}) {
   const startedAt = started ?? now();
   const options = { quick, noNetwork: noNetwork || quick, fix, section, sections, exclude };
 
@@ -236,6 +249,7 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
      * not wrapped, in both directions.
      */
     now,
+    ...(onWaiting ? { onWaiting } : {}),
   };
 
   const checks = registry.all();
@@ -261,6 +275,7 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
   const derived = deriveMode({
     toggles: { enabled: serverEnabled(root, config) },
     instances: probed ? instances : fromStore,
+    defaultInstance: storeDefault(root),
     probed,
     bootstrapped: existsSync(statePath(root)),
     // ARC-08-C16 — which entry carries the server. Our own record, read from
@@ -544,6 +559,8 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     section: options.section,
     writeCache: flags['no-cache'] === true ? false : 'auto',
     started,
+    // On stderr, with and without `--json`: stdout carries the report and nothing else.
+    onWaiting: (label) => err.write(`${stillWaiting(label)}\n`),
   };
 
   let report;

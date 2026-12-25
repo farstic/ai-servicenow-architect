@@ -36,6 +36,7 @@ const fold = (s) => s.replace(/\s+/g, ' ').trim();
 
 // The launchers the page types are the product's own spelling of them, never a copy kept here.
 const { cliSpelling } = await import(href('packages/snowarch/dist/cli/tty.js'));
+const { defaultChanged } = await import(href('packages/snowarch/dist/cli/instance.js'));
 const { renderVersion } = await import(href('tools/snowarch/lib/version-info.mjs'));
 const { collectRoster, REFERENCE_SKILLS } = await import(href('tools/snowarch/lib/roster.mjs'));
 const { namesEngineering } = await import(href('scripts/lib/distribution.mjs'));
@@ -779,4 +780,53 @@ test('ARC-09-C310 — wherever the page names the install of the SDK it shows a 
   assert.ok(rows.length >= 1, 'no troubleshooting row names the install of the SDK');
   for (const r of rows) assert.ok(r.do.includes(`in Windows PowerShell ${WIN}`), `${r.id}: the row does not tell a Windows reader to type npm.cmd`);
   assert.equal(data.trouble.find((r) => r.id === 'fluent').do, `Install the ServiceNow SDK for your user: ${MAC}, or in Windows PowerShell ${WIN}, then open a new window.`);
+});
+
+// ── ARC-09-C307: what 2.2.8 does with a store the product cannot use ───────────────────────────────────────────────────────────────────────────
+// The page of 2.2.7 said, in five places, that a store the product could not read was counted as none and saved over (the instance added, the
+// 1.x import, the wizard the installer starts), and told the reader to list first because of it. 2.2.8 refuses instead, so those sentences are
+// untrue for the build that carries this page, and an edit that brought one back would be telling the reader what the product no longer does.
+const OVERWRITE_CLAIMS = [
+  /counts as none/i, /saves a store that holds only the new one/i, /(?:would|will) (?:then )?save only (?:a |the )?new/i,
+  /saves only the new instance/i, /would save only the new one/i, /keeps only the imported instances/i,
+];
+const OVERWRITE_OF_2_2_7 = [
+  'When the store cannot be read, adding an instance saves a store that holds only the new one: every other saved instance, and its password, is lost.',
+  'because a wizard started over a store it cannot read saves only the new instance.',
+  'because an import over a store it cannot read keeps only the imported instances.',
+  'A store it cannot read counts as none, and the wizard would then save only a new instance',
+  'do not add an instance first: that would save only the new one.',
+];
+
+test('ARC-09-C307 — the page does not say that a store the product cannot use is saved over, and says what 2.2.8 does in the places that did', () => {
+  for (const claim of OVERWRITE_CLAIMS) assert.doesNotMatch(pageText, claim, `a sentence that says a store the product cannot use is saved over is back: ${claim}`);
+  const says = (re, where) => assert.match(pageText, re, `the page does not say, ${where}`);
+  says(/When the store cannot be used, adding an instance refuses and saves nothing, and its second line says what to do in that case, for example: restore a backup if .*store backups.* lists one, or give your account read access to the file\. Otherwise, ask for help\./, 'in the box "First list, and stop on any error", that adding an instance refuses and what its second line says, as examples');
+  // ARC-09-C316 — two problems, two remedies: a file that is not JSON (a backup, only if one is listed, else move it aside), a file this account cannot read (read access; a backup is not the fix)
+  says(/Adding an instance refuses until the store can be read, and its second line says what to do\. If the first line says the file is not valid JSON: restore a backup if .*store backups lists one.*, or move the file aside, which starts an empty store, and add the instances again\. If it says the file cannot be read, do what its second line says: for EACCES or EPERM, give your account read access to the file, since a backup is not the fix; for any other reason, look at what is at that path and move it aside\./, 'in the row of a store that is unreadable, what to do for each of its two kinds');
+  says(/When the store cannot be used, the wizard does not start: the command names the error and leaves the store as it is\./, 'under "Switch to live mode", what the wizard does');
+  says(/stop and get help: when the store cannot be used, the import refuses and imports nothing\./, 'under the 1.x import, what the import does');
+  says(/When the store cannot be used, the wizard does not start: the installer names the error and leaves the store as it is\./, 'under "Re-run the installer", what the installer does');
+});
+
+test('ARC-09-C307 — the check can fail: each sentence of the previous release that the page lost is one of the claims it looks for', () => {
+  for (const old of OVERWRITE_OF_2_2_7) assert.ok(OVERWRITE_CLAIMS.some((claim) => claim.test(old)), `no claim matches: ${old}`);
+});
+
+// ── ARC-09-C308: where a new session starts, and what an open one does ──────────────────────────────────────────────────────────────────────────
+// `instance set-default` said that the running server picks the new default up after a reload (a reload keeps an open session where it is), and the page
+// said so on its screen and then, in the next paragraph, that the sentence "is not right for a session that is open". `instance remove` of the default said
+// that the server would start unconfigured, where it starts on the first saved instance that loads. The product says what it does now (the architect's
+// words of 2026-11-22), and the page shows the product's sentence, not a copy of it that can age on its own.
+test('ARC-09-C308 — the screen for set-default is the sentence the product prints, and the paragraphs around it say what the product does', () => {
+  assert.equal(data.terminals['inst-default'], defaultChanged('{label}', { label: '{label}', environment: 'pdi' }),
+    'the page\'s screen is not what `instance set-default` prints');
+  const says = (re, where) => assert.match(pageText, re, `the page does not say, ${where}`);
+  says(/A session that is already open stays on its own instance\. To work on the new default now, ask the session to switch to it ?, or restart Claude\./,
+    'under "Choose the default instance", that an open session stays and how to move it');
+  says(/If it was the default, it says where a new session starts now: on the first saved instance that loads, which it names, or on nothing \(unconfigured\) when none loads or none is left\. Choose the default ?yourself\./,
+    'under "Remove an instance", where a new session starts when the default is gone');
+  for (const gone of [/picks it up after/i, /Its sentence about the running server is not right/i, /will start unconfigured until you choose a new default/i, /it adds that the connection will start unconfigured/i]) {
+    assert.doesNotMatch(pageText, gone, `a sentence that says what the product no longer says is back: ${gone}`);
+  }
 });

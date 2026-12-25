@@ -18,6 +18,7 @@ import { CORPUS_DIR, EXIT, SyncError } from '../tools/snowarch/lib/docs/sync.mjs
 import { syncUpstream, formatUpstream } from '../tools/snowarch/lib/docs/upstream.mjs';
 import { POSIX } from '../tools/snowarch/lib/launcher-spelling.mjs';
 import { follow } from './lib/pin-followers.mjs';
+import { contentChanges, contentLines } from './lib/content-changes.mjs';
 import { figuresChecklist, installWindowsMb, macosChecklist, macosPageFigures, pageFigures, userGuideChecklist, userGuidePageFigures, windowsChecklist, windowsPageFigures } from './lib/page-figures.mjs';
 import { diskPages } from '../tools/snowarch/lib/docs/resolve.mjs';
 import { docsStatus } from '../tools/snowarch/lib/docs/status.mjs';
@@ -125,6 +126,9 @@ export function prBody(report) {
     ...macosChecklist({ corpus: report.figures?.macos?.corpus ?? null, macos: report.figures?.macos ?? null }),
     // ARC-09-C306 — and the user guide's page: the corpus's files and areas, which it states once.
     ...userGuideChecklist({ corpus: report.figures?.userGuide?.corpus ?? null, guides: report.figures?.userGuide?.guides ?? [] }),
+    // ARC-09-C317 — what moved in the corpus: the pages that differ between the two pins, the paths outside `markdown/`, and a flag on any
+    // path the product requires of every checkout. A report with no `content` (a caller that did not measure) prints nothing here.
+    ...(report.content ? ['', ...contentLines(report.content)] : []),
     '',
     '```',
     shown.join('\n'),
@@ -205,6 +209,8 @@ function main() {
   }
 
   report.figures = figuresOf(root);
+  // ARC-09-C317 — from the corpus's own git, which holds both pins: the old one was HEAD a moment ago and the new one has just been checked out.
+  report.content = contentChanges({ corpus: join(root, CORPUS_DIR), from: report.from, to: report.to });
 
   const body = prBody(report);
   const out = { ...report, prBody: body, dryRun };

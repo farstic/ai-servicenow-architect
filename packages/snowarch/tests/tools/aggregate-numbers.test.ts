@@ -203,13 +203,13 @@ describe('ARC-09-C186 — snow_rpt_query_trend counts each month once', () => {
   });
 
   it.each([
-    ['a web page', () => webPage()],
-    ['no result', () => answer(undefined)],
-  ])('%s in the second month is an error, not a month without records', async (_what, second) => {
+    ['a web page', () => webPage(), { code: 'INSTANCE_SENT_WEB_PAGE' }],
+    ['no result', () => answer(undefined), { code: 'QUERY_FAILED', message: expect.stringContaining('incident') }],
+  ])('%s in the second month is an error, not a month without records', async (_what, second, error) => {
     known();
     answer([]);
     second();
-    await expect(tool('snow_rpt_query_trend', ask)).rejects.toMatchObject({ code: 'QUERY_FAILED', message: expect.stringContaining('incident') });
+    await expect(tool('snow_rpt_query_trend', ask)).rejects.toMatchObject(error);
     expect(http.calls).toHaveLength(3);
   });
 

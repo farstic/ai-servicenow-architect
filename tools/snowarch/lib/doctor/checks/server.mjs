@@ -66,53 +66,118 @@ export function availability(root, config, { exists = existsSync, deps = serverD
 }
 
 /**
- * The server's report, run once per doctor run and memoised on the context.
+ * ARC-09-C322 — how long the one run below may take: what each of its parts may wait for, by the limit that the part has in the server package. The
+ * runner's 15 s for a check were not enough for the start of a server and an instance that is slow to answer, so an install ended in "timed out after 15 s"
+ * about a server that was fine. `tests/doctor/server-run.test.mjs` compares each number with the place that sets it and counts the programs and the requests.
  *
- * Nine checks, one run: the module spawns a real server for SV-05/SV-06, and nine imports of the
- * same module each doing that would cost nine cold starts to answer one question nine ways.
+ *   permissions  three programs on Windows: whoami, icacls for the store and icacls for its folder. The name of an account that the system has none for
+ *                is one more program for each such account; there can be any number of them, and they are not counted.
+ *   npm          `npm root -g`, once for SV-03 and once for SV-04
+ *   requests     one after the other: the sign-in of an OAuth instance, the account, its roles, and then the capabilities, all at the same time
+ *   start        the server itself, to the answer of its first tool call
  */
-export async function serverReport(ctx) {
-  if (ctx._server !== undefined) return ctx._server;
-  const state = ctx.serverAvailability ?? availability(ctx.root, ctx.config);
-  if (state.state !== 'ready') {
-    ctx._server = { ...state, report: null, error: null };
-    return ctx._server;
-  }
-  // The server module resolves ITS store from `CLAUDE_PROJECT_DIR` (or the cwd) — and this call
-  // is in-process, so it would otherwise read the environment of whatever spawned the doctor. In
-  // production that is the same directory (the command refuses to run anywhere but the root), so
-  // this changes nothing there; it makes a doctor run describe the root it was GIVEN, which is
-  // what B08, the CI smoke probe and every fixture-based test rely on.
+export const SERVER_PARTS_MS = Object.freeze({
+  permissions: 3 * 20_000,
+  npm: 2 * 5_000,
+  requests: 4 * 15_000,
+  start: 20_000,
+});
+
+/** The last stop of that run: the parts together, and some to spare. */
+export const SERVER_STOP_MS = 165_000;
+
+/** What the runner allows a server check: the stop of the run they all share, and a moment for this file to say what happened. */
+export const SERVER_BUDGET_MS = SERVER_STOP_MS + 5_000;
+
+/** The check that says that the run did not finish. The others are skipped: ten checks that report one cause ten times hide it. */
+export const STOP_ID = 'SV-05';
+export const SERVER_NOT_FINISHED = `the server checks did not finish (see ${STOP_ID})`;
+export const serverNotStarted = (ms = SERVER_STOP_MS) => `the server did not finish starting within ${Math.round(ms / 1000)} s on this computer`;
+
+/** The one line for who waits, once the instance has been asked for ten seconds (the server's SV-04 calls it). */
+export const stillWaiting = (label) => `Still waiting for "${label}" to answer (a developer instance that was asleep needs a minute or two).`;
+
+/**
+ * `work`, with the environment that the server package reads its folder from: the checkout this run was GIVEN, never the one of whatever started it.
+ *
+ * The server module resolves ITS store from `CLAUDE_PROJECT_DIR` (or the cwd) — and this call is in-process, so it would otherwise read the environment
+ * of whatever spawned the doctor. In production that is the same directory (the command refuses to run anywhere but the root), so this changes nothing
+ * there; it makes a doctor run describe the root it was GIVEN, which is what B08, the CI smoke probe and every fixture-based test rely on.
+ */
+export async function withServerEnv(ctx, work) {
   const saved = { project: process.env.CLAUDE_PROJECT_DIR, store: process.env.SNOW_STORE };
   // ARC-11-C6 step 4b — the directory whose `.local/` the engine reads, so the server's licence is the engine's.
   process.env.CLAUDE_PROJECT_DIR = productDir(ctx.root);
   if (ctx.storePath) process.env.SNOW_STORE = ctx.storePath;
   else delete process.env.SNOW_STORE;
   try {
-    const module = await (ctx.importServer ?? ((href) => import(href)))(
-      pathToFileURL(state.entry).href);
-    const report = await module.runServerDoctor({
-      noNetwork: ctx.flags?.noNetwork === true,
-      cwd: ctx.root,
-    });
-    ctx._server = { ...state, report, error: null };
-  } catch (e) {
-    // A dependency that is missing DEEPER than the SDK — the module imported, one of its imports
-    // did not. Same user-visible state as `no-deps`, and named as that rather than as a crash.
-    const message = String(e?.message ?? e);
-    ctx._server = {
-      ...state,
-      report: null,
-      state: /ERR_MODULE_NOT_FOUND|Cannot find (package|module)/.test(message) ? 'no-deps' : state.state,
-      error: message.split('\n')[0],
-    };
+    return await work();
   } finally {
     if (saved.project === undefined) delete process.env.CLAUDE_PROJECT_DIR;
     else process.env.CLAUDE_PROJECT_DIR = saved.project;
     if (saved.store === undefined) delete process.env.SNOW_STORE;
     else process.env.SNOW_STORE = saved.store;
   }
-  return ctx._server;
+}
+
+/** The run itself: what the server package's doctor says, or why there is nothing to ask. Never throws. */
+async function askServer(ctx, state) {
+  try {
+    const report = await withServerEnv(ctx, async () => {
+      const module = await (ctx.importServer ?? ((href) => import(href)))(
+        pathToFileURL(state.entry).href);
+      return module.runServerDoctor({
+        noNetwork: ctx.flags?.noNetwork === true,
+        cwd: ctx.root,
+        ...(ctx.onWaiting ? { onWaiting: ctx.onWaiting } : {}),
+      });
+    });
+    return { ...state, report, error: null };
+  } catch (e) {
+    // A dependency that is missing DEEPER than the SDK — the module imported, one of its imports
+    // did not. Same user-visible state as `no-deps`, and named as that rather than as a crash.
+    const message = String(e?.message ?? e);
+    return {
+      ...state,
+      report: null,
+      state: /ERR_MODULE_NOT_FOUND|Cannot find (package|module)/.test(message) ? 'no-deps' : state.state,
+      error: message.split('\n')[0],
+    };
+  }
+}
+
+/**
+ * The server's report, run once per doctor run and memoised on the context.
+ *
+ * Nine checks, one run: the module spawns a real server for SV-05/SV-06, and nine imports of the
+ * same module each doing that would cost nine cold starts to answer one question nine ways.
+ *
+ * ARC-09-C322 — THE PROMISE is remembered, not the answer. The answer was, and it is there only when the run has ended: the first check gave up after its
+ * 15 s, the second found nothing remembered and started a second run beside the first, with a second sign-in on the user's account.
+ *
+ * A run that reaches its last stop leaves `ctx._server` unset, as when no server check ran: the Mode line then names the instance from the store, and
+ * does not say that there is none.
+ */
+export function serverReport(ctx) {
+  ctx._serverRun ??= (async () => {
+    const state = ctx.serverAvailability ?? availability(ctx.root, ctx.config);
+    if (state.state !== 'ready') {
+      ctx._server = { ...state, report: null, error: null };
+      return ctx._server;
+    }
+    let timer;
+    const stop = new Promise((done) => {
+      timer = setTimeout(() => done({ ...state, report: null, error: null, unfinished: true }), SERVER_STOP_MS);
+    });
+    try {
+      const answer = await Promise.race([askServer(ctx, state), stop]);
+      if (!answer.unfinished) ctx._server = answer;
+      return answer;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  return ctx._serverRun;
 }
 
 /** `live` when the recorded mode says so — design-only is the default, and its skips are expected. */
@@ -154,6 +219,11 @@ const licenceRefused = (ctx) => REFUSED.includes((ctx.licence ?? licenceStatus(c
 export async function adopt(ctx, id) {
   const answer = await serverReport(ctx);
   const title = TITLES[id];
+  if (answer.unfinished) {
+    return id === STOP_ID
+      ? fail(serverNotStarted(), { remedy: `run ${cliOf(ctx)} doctor again`, data: { unfinished: true } })
+      : skip(SERVER_NOT_FINISHED, { unfinished: true });
+  }
   if (answer.report) {
     const result = answer.report.checks.find((c) => c.id === id);
     if (!result) {
@@ -225,6 +295,8 @@ export function serverChecks() {
     // reads first.
     quick: false,
     network: id === 'SV-04',
+    // ARC-09-C322 — for each of them the time of the run they share, or the first one asked would give up on it for all.
+    budgetMs: SERVER_BUDGET_MS,
     spawns: ['SV-05', 'SV-06'].includes(id),
     // `fixable` comes from the ADOPTED result — the server marks SV-01/SV-02/SV-03 fixable when
     // they are. A registry flag cannot: whether an entry can be repaired depends on the entry.

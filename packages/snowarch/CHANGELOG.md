@@ -16,6 +16,25 @@ distribution carries them and its signed manifest covers them. Nothing else in t
 **The shipped list names the user guide's interactive page (ARC-09-C306).** `docs/AI-Architect-User-Guide.html` joins the user's documentation in the release
 coverage (`licence/integrity.ts`), beside `docs/USER-GUIDE.md`, so a distribution carries it and its signed manifest covers it. Nothing else in the package changed.
 
+**A store that cannot be read is never replaced (ARC-09-C307).** `openStoreForWrite(path)` in `store/index.ts` is what a writer starts from: `new` for a path with nothing at it (`lstat` says ENOENT, and nothing else counts as nothing),
+`loaded` for a store that loads, `refused` with the loader's own error for anything else. `instance add` (and `--replace`, the wizard, `addInstance`) and `instance import --from-legacy` start from it and refuse with exit 1
+before they ask, probe or write; `storeRefusalLines` (`cli/instance.ts`) words the refusal. `loadStore`'s `STORE_UNREADABLE` message is content-free: `<path> is not valid JSON` or `<path> cannot be read (<errno code>)`, not the
+parser's own text (which quotes the file) or the system's (which has the absolute path). So is `STORE_SCHEMA_INVALID` (`parseStore`, `store/schema.ts`): zod's two sentences that quote the file (`Invalid enum value … received '<value>'`
+and `Unrecognized key(s) in object: '<name>'`) are given a contextual error map that leaves the value and the name out, and `issuePath` prints a record's key only when it is an instance label (and `<key>` for any other name the file chose;
+a field name the schema knows stays). `store/refusal.ts` (it imports nothing, for the installer) exports `NEWER_STORE_CODE` besides `storeRefusalWords`, and the error registry's `STORE_UNREADABLE` entry covers both forms of the error and the
+remedy that goes with them, so `dist/contract.json`, its pin and the generated pages moved. Nothing else in the package changed.
+
+**Every refusal of a store says what to do for its class (ARC-09-C316).** `store/refusal.ts` (it imports nothing) holds the words: `storeRefusalLine2` for the commands, and `storeRefusalWords`, which takes a fourth argument, `{ reason, errno, platform }`, for the installer. `StoreError` carries `reason` (`not-json` or `cannot-read`) and, for a failed read, `errno`: `loadStore` and `openStoreForWrite` set them, and the second line is chosen by them and never by the loader's sentence. A read that failed with `EACCES` or `EPERM` is told the permission fix (on Windows, no POSIX command), one that failed otherwise (`EISDIR`, `ENOENT`) is not told to `chmod`. `storeRefusalLines` (`cli/instance.ts`) takes the platform and the launcher the run is for, and `openStore`, which `list`, `test`, `set-credentials`, `set-preset`, `set-flags`, `set-default` and `remove` open the store with, prints it, with `Nothing saved`, or `Nothing listed` for `list` and `Nothing changed` for `test` (exit 2 and the first line unchanged). `StoreIo` (`cli/store-command.ts`) takes `platform` and `env`; `StoreMigrationError` carries `ofStore`, `reason` and `errno`, and `migrateStore` reads the file inside its `try`, so a read that fails is `STORE_UNREADABLE` with the loader's sentence and not the system's; `store migrate` prints the second line when it is the store that is wrong. `shellClause` (`store/paths.ts`) renders `shellRemedy` as a clause. The registry's remedies for `STORE_UNREADABLE` and `STORE_SCHEMA_INVALID` changed, so `dist/contract.json`, its pin and the generated pages moved.
+
+**Two instance messages say what the loader does (ARC-09-C308).** `store/start.ts` (new, no zod) holds the rule for which instance a new session starts on: `startInstance` (the store's default when it loads,
+else the first instance, in the store's order, that loads, else nothing), `entryLoads` (the loader's refusal of a production instance raised without the acknowledgement, without building a client) and
+`startOfStore`. `servicenow/instances.ts`'s `load()` asks it, and so do `instance set-default` and `instance remove`, whose messages (`defaultChanged` and `WAS_DEFAULT` in `cli/instance.ts`) take what a new
+session starts on as a second argument and say it. The loader's behaviour did not change. Nothing else in the package changed.
+
+**The doctor's instances say which one the server is on (ARC-09-C309).** `readStoreSummaries` (`store/label.ts`) reports `loads` for each entry (the loader's refusal rule, from `store/start.ts`, over fields that
+hold no credential; `null` when this build cannot tell, as for a preset it does not know), and the server doctor's `instances` entries carry `active` (`doctorInstances()` in `doctor/index.ts`, from the manager's own `listAll()`), so that the engine's Mode line can name the instance a
+new session starts on. Nothing else in the package changed.
+
 **Known gap, raised not closed: a second failed login (ARC-09-C119).** A call that wrote a cut value and
 then failed with `AUTHENTICATION_FAILED` still reads the dictionary to confirm the cut: a second request
 with credentials the instance has just refused.
@@ -494,6 +513,7 @@ asking the question does not have. The line is
 
 What it omits is the design. **No payload** — `fields`, `data`, `script` and the response body never
 appear, because a trail recording what was written is a second copy of client data in a checkout.
+
 **No credential. No instance URL** — the label identifies the instance, and this file gets pasted into
 tickets. `query` IS recorded and can carry personal data (`caller_id=…`): it is the filter that selected
 the records, without it a line answers nothing, and the engine already had the string. The README says

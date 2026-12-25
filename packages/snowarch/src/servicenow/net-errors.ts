@@ -11,7 +11,7 @@
  * sends people to the wrong place — usually to their credentials, which are fine.
  */
 
-/** The six codes this classifier can produce. Registered in `src/errors/codes.ts`. */
+/** The six codes this classifier can produce, and the one that the client finds in an answer. Registered in `src/errors/codes.ts`. */
 import { ERROR_CODES, remedyFor } from '../errors/codes.js';
 import { bootstrapSpelling, cliSpelling } from '../cli/tty.js';
 
@@ -21,6 +21,7 @@ export type NetworkErrorCode =
   | 'PROXY_UNREACHABLE'
   | 'CONNECTION_REFUSED'
   | 'CONNECTION_TIMEOUT'
+  | 'INSTANCE_SENT_WEB_PAGE'
   | 'NETWORK_ERROR';
 
 export interface NetworkDiagnosis {
@@ -44,6 +45,11 @@ const TLS_UNTRUSTED = new Set([
 const TIMEOUT = new Set([
   'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
 ]);
+
+/** The codes above, for an error that has been classified already. */
+export const CLASSIFIED: readonly string[] = [
+  'DNS_FAILURE', 'TLS_CA_UNTRUSTED', 'PROXY_UNREACHABLE', 'CONNECTION_REFUSED', 'CONNECTION_TIMEOUT', 'INSTANCE_SENT_WEB_PAGE', 'NETWORK_ERROR',
+] satisfies NetworkErrorCode[];
 
 /**
  * A proxy URL with its userinfo removed.
@@ -73,7 +79,7 @@ export function maskProxyUrl(raw: string | undefined): string {
 
 /** Walk `cause` to the deepest system code. undici nests the real reason two levels down. */
 /** A request that was aborted — by our own deadline, or by a caller's signal. */
-function isAbort(err: unknown): boolean {
+export function isAbort(err: unknown): boolean {
   const seen = new Set<unknown>();
   let node: unknown = err;
   while (node && typeof node === 'object' && !seen.has(node)) {
@@ -81,6 +87,25 @@ function isAbort(err: unknown): boolean {
     const name = (node as { name?: unknown }).name;
     if (name === 'TimeoutError' || name === 'AbortError') return true;
     node = (node as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** No name, no connection, no trust. A certificate is refused before the first byte of a request. */
+const NEVER_LEFT = new Set([...DNS, ...TLS_UNTRUSTED, 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_PRX_TLS']);
+
+/**
+ * ARC-09-C332 — whether a failed request surely never left for the instance, so that a change may be sent again. What can also happen on an open connection
+ * (a reset, a timeout) counts only when it happened while connecting, and an error that nobody here knows does not count.
+ */
+export function neverLeft(err: unknown): boolean {
+  let node = err as { code?: unknown; syscall?: unknown; message?: unknown; errors?: unknown; cause?: unknown } | undefined;
+  for (let depth = 0; node && depth < 8; depth += 1) {
+    if (Array.isArray(node.errors) && node.errors.length > 0) return node.errors.every(neverLeft); // one for each address of the host
+    if (node.syscall === 'connect' || node.syscall === 'getaddrinfo') return true;
+    if (NEVER_LEFT.has(String(node.code))) return true;
+    if (/ when HTTP Tunneling$/.test(String(node.message))) return true; // the proxy did not open the way
+    node = node.cause as typeof node;
   }
   return false;
 }
@@ -205,6 +230,12 @@ export function classifyNetworkError(
 
   const remedyFor = (code: string, issuer?: string) =>
     fillRemedy(code, { host, proxy, proxyVar, issuer });
+
+  // ARC-09-C322 — the client throws its error with one of these codes, and the probes classify what the client threw. Read as a system code it was unknown,
+  // so a refused connection and a name that does not resolve both reached the user as `NETWORK_ERROR`, "the system code was CONNECTION_REFUSED".
+  if (cause && CLASSIFIED.includes(cause)) {
+    return { code: cause as NetworkErrorCode, cause: null, remedy: remedyFor(cause) };
+  }
 
   if (cause && DNS.has(cause)) {
     return { code: 'DNS_FAILURE', cause, remedy: remedyFor('DNS_FAILURE') };
