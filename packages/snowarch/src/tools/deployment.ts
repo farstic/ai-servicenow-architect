@@ -47,7 +47,7 @@ export function deploymentToolManifest(): ToolDefinition[] {
       description: 'Copy one platform artifact under a new name. The copy is inactive unless active is true; related records, such as the roles of an access rule, are not copied. **[Scripting]**',
       inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Source artifact table' }, sys_id: { type: 'string', description: 'Source artifact sys_id' }, new_name: { type: 'string', description: 'Name for the cloned artifact' }, target_scope: { type: 'string', description: 'Target application (optional): its sys_id, or global' }, active: { type: 'boolean', description: 'Make the copy active at once (default false)' } }, required: ['table', 'sys_id', 'new_name'] },
       gate: 'scripting',
-      mutates: true,
+      mutates: true, sourceArgument: 'sys_id',
     },
     {
       name: 'snow_deploy_deployment_validate',

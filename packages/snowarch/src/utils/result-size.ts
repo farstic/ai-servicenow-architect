@@ -75,7 +75,7 @@ export function resolveCap(meta?: unknown, env: NodeJS.ProcessEnv = process.env)
  */
 function longestList(result: unknown): { key: string; rows: unknown[] } | null {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
-  const lists = Object.entries(result).filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]) && entry[1].length > 0)
+  const lists = Object.entries(result).filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]) && entry[1].length > 0 && entry[0] !== 'warnings')
     .map(([key, rows]) => ({ key, rows, size: serialise(rows).length }));
   return lists.reduce<typeof lists[number] | null>((longest, list) => (longest && longest.size >= list.size ? longest : list), null);
 }
@@ -104,7 +104,9 @@ export function capResult(result: unknown, cap: number): CappedResult {
   if (list) {
     const { key, rows } = list;
     const rest = Object.fromEntries(Object.entries(result as object).filter(([name]) => name !== key));
-    const page = isPageOf(rest, rows) ? rest as unknown as ListPage : null;
+    // The page describes the first list of an answer; a second one has a description of its own beside it.
+    const firstKey = Object.entries(result as object).find(([, v]) => Array.isArray(v))?.[0];
+    const page = key === firstKey && isPageOf(rest, rows) ? rest as unknown as ListPage : null;
     // Drop from the END and re-serialise, because the envelope below is itself part of the
     // budget: computing a record count from the oversized text and slicing to it produces
     // something over the cap once `truncated`, `returned`, `total_fetched` and `hint` are
@@ -112,11 +114,16 @@ export function capResult(result: unknown, cap: number): CappedResult {
     // serialise 50k times.
     // ARC-09-C329: an answer that describes its page describes the rows that are left, and the next page begins after them. The
     // rows stand last: what a reader has to know about them comes first.
+    // ARC-09-C329: the advice for a list that is read is wrong for one of things that were done. A number to go on from counted the rows that are cut now.
+    const { next_offset: wentOn, ...others } = rest as { next_offset?: unknown };
+    const hint = (kept: number): string => (page || key === 'records' ? 'Narrow the query or lower `limit`; the dropped records were taken from the end.'
+      : `The last ${rows.length - kept} of ${rows.length} entries of \`${key}\` are not shown. What was done is done: do not send the call again to see them, read the records.`
+        + (wentOn === undefined ? '' : ' To read on, repeat the call with a smaller limit and the same offset.'));
     const envelope = (kept: number): string => serialise({
-      ...(page ? cutPage(page, kept) : { ...rest, truncated: true }),
+      ...(page ? cutPage(page, kept) : { ...others, truncated: true, cut_list: key }),
       returned: kept,
       total_fetched: rows.length,
-      hint: 'Narrow the query or lower `limit`; the dropped records were taken from the end.',
+      hint: hint(kept),
       [key]: rows.slice(0, kept),
     });
 

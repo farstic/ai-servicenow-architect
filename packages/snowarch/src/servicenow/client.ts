@@ -1023,7 +1023,7 @@ export class ServiceNowClient {
       await this.request<void>(url, { method: 'DELETE' });
     } catch (error) {
       // ARC-09-C322 — no answer, or a web page in place of one, refuses nothing. The classification reads the words of a refusal, and "aborted" is one of them.
-      if (error instanceof ServiceNowError && CLASSIFIED.includes(error.code)) throw error;
+      if (error instanceof ServiceNowError && (CLASSIFIED.includes(error.code) || error.code === 'AUTHENTICATION_FAILED')) throw error;
       const { code, message } = this.classifyDeleteFailure(error, table, sysId);
       const sn = error instanceof ServiceNowError ? error : undefined;
       const detail =
@@ -1094,9 +1094,9 @@ export class ServiceNowClient {
   }
 
   /**
-   * Call Now Assist / Generative AI endpoints (latest release)
+   * Call Now Assist / Generative AI endpoints (latest release). `changes`: false for a question, which is sent with POST and may be asked again.
    */
-  async callNowAssist(endpoint: string, payload: Record<string, any>): Promise<any> {
+  async callNowAssist(endpoint: string, payload: Record<string, any>, changes = true): Promise<any> {
     await this.authenticate();
     logger.info(`Calling Now Assist endpoint: ${endpoint}`);
     const url = `${this.baseUrl}${endpoint}`;
@@ -1104,7 +1104,7 @@ export class ServiceNowClient {
       const response = await this.request<any>(url, {
         method: 'POST',
         body: JSON.stringify(payload),
-      });
+      }, undefined, undefined, undefined, changes);
       return response;
     } catch (error) {
       if (error instanceof ServiceNowError) throw error;
@@ -1435,7 +1435,7 @@ export class ServiceNowClient {
       const response = await this.request<any>(url, {
         method: 'POST',
         body: JSON.stringify(batchPayload),
-      });
+      }, undefined, undefined, undefined, operations.some(({ method }) => String(method).toUpperCase() !== 'GET'));
 
       // Each item's body is Base64 (see decodeBatchBody); `id` and `status_code` are kept as they were.
       const results = (response.serviced_requests || []).map((r: any) => ({

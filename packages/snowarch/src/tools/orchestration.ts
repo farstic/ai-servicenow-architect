@@ -10,6 +10,7 @@
  * became an empty text, a condition nobody could read counted as true, and a tool that does not exist showed only
  * when its turn came.
  */
+import { switchesFor, type Family } from '../utils/table-family.js';
 import { auditCall } from '../audit/line.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { currentInstance } from '../servicenow/context.js';
@@ -32,6 +33,8 @@ interface PlaybookStep {
   when?: Condition;
   /** The gates of its tool that are closed on this instance, in the order in which they are asked. */
   closed: GateResult[];
+  /** The table that it writes comes from an earlier step, so the switch of that table cannot be told before. */
+  later?: boolean;
 }
 
 /** `context.a.b[0].c`, or `steps[2].result.a[0].b` with `step` = 2. `[0]` and `.0` are the same part of a path. */
@@ -52,6 +55,7 @@ interface StepResult {
   /** In the dry run: whether this step writes to the instance, and the flags without which the run is refused. */
   writes?: boolean;
   not_allowed?: string;
+  not_checked?: string;
   condition?: Decision;
   result?: any;
   error?: string;
@@ -224,11 +228,16 @@ function checkCondition(text: unknown, i: number, where: string): Condition {
   return condition;
 }
 
-/** Every gate of `tool` that is closed here. A gate names one flag at a time, so each is taken as open and the gate is asked again. */
-function closedGates(tool: ToolDefinition): GateResult[] {
+/**
+ * Every gate of `tool` that is closed here, and every switch of the table that its arguments name (ARC-09-C341): the tool asks for that itself, when earlier steps have
+ * written. A gate names one flag at a time, so each is taken as open and the gate is asked again.
+ */
+function closedGates(tool: ToolDefinition, families: Family[]): GateResult[] {
   const flags = { ...currentInstance().effectiveFlags };
   const closed: GateResult[] = [];
-  for (const gate of [tool.gate, tool.alsoRequires ?? 'none'] as const) {
+  // The import asks for the switch of its table alone: rows of another table than the CMDB's need no switch of the CMDB.
+  const own = tool.name === 'snow_deploy_cmdb_data_import' ? ['write' as const] : [tool.gate, tool.alsoRequires ?? 'none' as const];
+  for (const gate of [...own, ...families]) {
     for (let held = evaluateGate(gate, tool.mutates, flags); !held.ok; held = evaluateGate(gate, tool.mutates, flags)) {
       closed.push(held);
       if (!held.missing?.length) break;
@@ -269,8 +278,9 @@ async function checkPlaybook(steps: unknown): Promise<PlaybookStep[]> {
       throw err;
     }
     checkReferences(args, i, `${at}.args_template`);
+    const { families, later } = switchesFor(tool.name, args);
     return {
-      tool, tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'], closed: closedGates(tool),
+      tool, tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'], closed: closedGates(tool, families), ...(later ? { later } : {}),
       ...(condition === undefined || condition === '' ? {} : { when: checkCondition(condition, i, `${at}.condition`) }),
     };
   });
@@ -446,6 +456,7 @@ export async function dispatchOrchestrationAction(
           stepResults.push({
             step_index: i, tool_name: step.tool_name, status: 'dry_run', writes: step.tool.mutates, ...(condition ? { condition } : {}),
             ...(off.length > 0 ? { not_allowed: `needs ${off.join(' and ')}, which ${off.length > 1 ? 'are' : 'is'} off on this instance` } : {}),
+            ...(step.later ? { not_checked: 'The table of this step comes from an earlier one: whether its switch is on is known only when that has run.' } : {}),
             result: { resolved_args: resolvedArgs },
           });
           continue;
@@ -490,6 +501,7 @@ export async function dispatchOrchestrationAction(
             break;
           }
           if (onError === 'stop') {
+            halted = { step: i, reason: `Step ${i} (${step.tool_name}) failed: ${failure instanceof ServiceNowError ? failure.message : String(failure)}` };
             break;
           }
           // 'skip' and 'continue' both move to the next step
@@ -509,6 +521,11 @@ export async function dispatchOrchestrationAction(
         // less than it was sent did not, the playbook cannot take it back, and the next step usually
         // builds on the record that was just written. A warning the tool put on its own result counts
         // the same way. `continue` and `skip` go on, with the warning on the step.
+        if (Array.isArray(result?.warnings) && result.warnings.some((w: { code?: unknown } | null) => w?.code === 'AUTHENTICATION_FAILED')) {
+          // A step that tells its items one by one does not throw, and the next one would sign in with the same credentials all the same.
+          halted = { step: i, reason: `Step ${i} (${step.tool_name}) was refused at the sign-in, so no step after it was tried.` };
+          break;
+        }
         const ownWarnings = Array.isArray(result?.warnings) ? result.warnings.length : 0;
         if (onError === 'stop' && (cuts.length > 0 || ownWarnings > 0)) {
           halted = {

@@ -14,7 +14,7 @@ import { requireAtf, requireCmdbWrite, requireNowAssist, requireScripting, requi
 const SWITCHES = {
   scripting: requireScripting, cmdb_write: requireCmdbWrite, atf: requireAtf, now_assist: requireNowAssist,
 };
-type Family = keyof typeof SWITCHES;
+export type Family = keyof typeof SWITCHES;
 
 /** For the description of a tool that takes the table from its caller. */
 export const TABLE_SWITCHES = 'A write to a table is refused when its switch is off: SCRIPTING for scripts and access '
@@ -127,4 +127,25 @@ export function requireForBatch(operations: ReadonlyArray<{ id?: unknown; method
     const what = `Operation "${String(op?.id)}" (${String(op?.method)} ${String(op?.url).split('?')[0]})`;
     for (const family of familiesOf(op?.url)) requireFamily(family, what);
   }
+}
+
+/** The tools that ask for the switch of the table that their caller names, and the argument that names it. A test holds this list against the source. */
+export const BY_TABLE: Readonly<Record<string, string>> = {
+  snow_core_record_add: 'table', snow_core_record_modify: 'table', snow_core_record_remove: 'table', snow_deploy_artifact_clone: 'table', snow_deploy_cmdb_data_import: 'table',
+  snow_intg_import_set_row_add: 'staging_table', snow_inc_work_note_annotate: 'table', snow_inc_comment_annotate: 'table',
+};
+
+/** The switches that these arguments need beside the gate of the tool; `later` when the table or the address is known only once an earlier step has run. */
+export function switchesFor(tool: string, args: Record<string, unknown>): { families: Family[]; later: boolean } {
+  const isLater = (v: unknown): boolean => typeof v === 'string' && v.includes('{{');
+  const known = (list: ReadonlyArray<Family | undefined>): Family[] => [...new Set(list.filter((f): f is Family => f !== undefined))];
+  if (tool === 'snow_fluent_request_batch') {
+    const writes = (Array.isArray(args.operations) ? args.operations as Array<Record<string, unknown> | null> : []).filter((op) => String(op?.method).toUpperCase() !== 'GET');
+    return { families: known(writes.filter((op) => !isLater(op?.url)).flatMap((op) => familiesOf(op?.url))), later: isLater(args.operations) || writes.some((op) => isLater(op?.url) || isLater(op?.method)) };
+  }
+  if (tool === 'snow_rpt_scheduled_job_modify') {
+    return { families: Object.keys((args.fields ?? {}) as object).some((field) => /^(script|condition)$/i.test(field)) ? ['scripting'] : [], later: isLater(args.fields) };
+  }
+  const table = BY_TABLE[tool] === undefined ? undefined : args[BY_TABLE[tool]];
+  return isLater(table) ? { families: [], later: true } : { families: table === undefined ? [] : known([familyOf(table)]), later: false };
 }

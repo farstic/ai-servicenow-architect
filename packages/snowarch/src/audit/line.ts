@@ -102,7 +102,7 @@ export function auditCall({ runtime, tool, args, ms, answer, error, warnings = [
     // the rule. Never a guess: a table name invented for an audit record is worse than a null.
     table: session ? null : (tool.table ?? str(args.table)),
     // For a create, the sys_id that the instance gave: the one field of an answer that is read here.
-    sysId: session ? null : (str(args.sys_id) ?? (SYS_ID.test(String(other)) ? String(other) : str(ended.sys_id))),
+    sysId: session ? null : ((tool.sourceArgument === 'sys_id' ? undefined : str(args.sys_id)) ?? (SYS_ID.test(String(other)) ? String(other) : str(ended.sys_id))),
     // A query is a filter, not a payload. It can carry personal data and is recorded knowingly, see the writer's header
     // and the README.
     query: session ? null : (str(args.query) ?? str(args.sysparm_query)),

@@ -66,6 +66,9 @@ export interface ToolDefinition {
   /** The argument that holds the sys_id of the record which this tool changes or removes, where that is not `sys_id`. For the change record. */
   recordArgument?: string;
 
+  /** The argument that holds the sys_id of a record which is only read: the one that was written stands in the answer. For the change record. */
+  sourceArgument?: string;
+
   /**
    * The tool is registered but no REST endpoint backs it: it always refuses with
    * `UNSUPPORTED_ON_THIS_INSTANCE`, naming the UI route that does work.
