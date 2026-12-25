@@ -11,7 +11,8 @@ import { ServiceNowError } from '../utils/errors.js';
 import { plain } from './atf-author.js';
 
 type Row = Record<string, unknown>;
-interface Person { sys_id: string; name: string; email: string; active: boolean }
+/** `why` is the reason why nobody can write to this person. */
+interface Person { sys_id?: string; name: string; email: string; why?: string }
 interface NotReached { sys_id?: string; name: string; reason: string }
 
 const SYS_ID = /^[0-9a-f]{32}$/i;
@@ -47,10 +48,13 @@ async function rowsOf(client: ServiceNowClient, table: string, field: string, id
   return { rows, unread };
 }
 
-const personOf = (row: Row, id: string, at = ''): Person => ({
-  sys_id: id, name: plain(row[`${at}name`]) || plain(row[`${at}user_name`]) || id,
-  email: plain(row[`${at}email`])?.trim() ?? '', active: plain(row[`${at}active`]) === 'true',
-});
+/** A field that this account may not read comes back empty or not at all, so only `active` that reads false makes somebody inactive. */
+const personOf = (row: Row, id: string, at = ''): Person => {
+  const [name, login, email, active] = ['name', 'user_name', 'email', 'active'].map((field) => plain(row[`${at}${field}`])?.trim() ?? '');
+  return { sys_id: id, name: name || login || id, email: email!,
+    why: active === 'false' ? 'not active' : ADDRESS.test(email!) ? undefined
+      : name || login || email || active ? 'no e-mail address is shown' : 'this account may not read the user\'s record' };
+};
 
 /** The people behind these sys_ids, each once: a user, and the members of a group. A sys_id of neither is refused. */
 async function peopleBehind(client: ServiceNowClient, named: readonly string[]) {
@@ -87,8 +91,7 @@ export async function queueMail(client: ServiceNowClient, named: readonly string
   const leftOut = (who: readonly Person[], reason: string) => notReached.push(...who.map((p) => ({ sys_id: p.sys_id, name: p.name, reason })));
   for (const p of people) {
     const address = p.email.toLowerCase();
-    if (!p.active) leftOut([p], 'not active');
-    else if (!ADDRESS.test(address)) leftOut([p], 'no e-mail address');
+    if (p.why) leftOut([p], p.why);
     else if (!addresses.has(address)) addresses.set(address, p);
   }
   for (const g of groups) if (!g.members) notReached.push({ sys_id: g.sys_id, name: `group ${g.name}`, reason: 'no members' });
