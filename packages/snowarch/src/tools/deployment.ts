@@ -143,18 +143,25 @@ export async function dispatchDeploymentAction(
       }
       const source = await client.getRecord(args.table, args.sys_id);
       if (!plain(source.sys_id)) throw new ServiceNowError(`${args.sys_id} is not a ${args.table} record on this instance`, 'NOT_FOUND');
+      // A UI policy has a short description and no name, and an instance ignores a field that it does not know: two records with one title.
+      const title = ['name', 'short_description', 'title'].find((field) => field in source);
+      if (!title) {
+        throw new ServiceNowError(`${args.table} ${args.sys_id} shows no name, no short_description and no title, so nothing could tell the copy from it. Nothing was sent.`,
+          'INVALID_REQUEST');
+      }
       // ARC-09-C334: a reference is read as { link, value } and sent as its value.
       const copy: Record<string, unknown> = {};
       for (const [field, value] of Object.entries(source)) if (!NOT_COPIED.has(field) && plain(value) !== undefined) copy[field] = plain(value);
-      copy.name = args.new_name;
+      copy[title] = args.new_name;
       if ('active' in source) copy.active = args.active === true;
       if (args.target_scope) copy.sys_scope = args.target_scope;
       const result = await client.createRecord(args.table, copy);
       const state = !('active' in source) ? 'The original shows no `active` field, so the copy is live at once.'
         : plain(result.active) === 'false' ? 'The copy is inactive.' : plain(result.active) === 'true' ? 'The copy is active.'
           : 'The answer does not show whether the copy is active: read it.';
-      return { action: 'cloned', source_sys_id: args.sys_id, new_name: args.new_name, ...result,
-        summary: `Copied to "${args.new_name}". ${state} Related records were not copied, such as the roles of an access rule or the actions of a UI policy.` };
+      const kept = plain(result[title]);
+      return { source_sys_id: args.sys_id, ...result, action: 'cloned', new_name: kept,
+        summary: `${kept === undefined ? `Copied; the answer does not show the ${title} of the copy.` : `Copied to "${kept}"${title === 'name' ? '' : ` (${title})`}.`} ${state} Related records were not copied, such as the roles of an access rule or the actions of a UI policy.` };
     }
 
     case 'snow_deploy_deployment_validate': {
