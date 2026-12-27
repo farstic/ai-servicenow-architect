@@ -330,10 +330,10 @@ test('ARC-07-W15 — the fallback tally is not called a health check', () => {
 // ARC-09-C235 — a live run with no licence in force skipped B06 and B08, yet closed by promising that /mcp would show the
 // server connected (the server refuses without a licence, ARC-11-C6), listed five commands to "change later" when four
 // of them are refused too, and never said that the bootstrap has to run again to do what it skipped. The words are the
-// architect's; the launcher is the reader's shell's, and the server key the config's.
-const FINISH = (cli, key) => [
+// architect's; the installer is named as the note of the two skipped steps names it (ARC-09-C304), and the server key is the config's.
+const FINISH = (installer, key) => [
   '      The instance steps were skipped: no licence in force (E-31 above). Install the licence, then',
-  `      run ${cli} bootstrap again to finish — /mcp shows ${key} ✔ connected after that.`,
+  `      run ${installer} again to finish — /mcp shows ${key} ✔ connected after that.`,
 ];
 
 test('ARC-09-C235 — a live run with no licence in force says how to finish, and promises nothing it cannot keep', () => {
@@ -341,7 +341,7 @@ test('ARC-09-C235 — a live run with no licence in force says how to finish, an
     const block = summaryBlock({ mode: 'live', licenceInForce: false, counts: { ok: 3, warn: 0, fail: 1 },
       serverKey: 'servicenow', root: '/r', platform, env: {} });
     const lines = block.split('\n');
-    const finish = FINISH(spellings({ platform, env: {} }).cli, 'servicenow');
+    const finish = FINISH(spellings({ platform, env: {} }).bootstrap, 'servicenow');
     const at = lines.indexOf(finish[0]);
     assert.ok(at > 0, `no finish line on ${platform}: ${block}`);
     assert.deepEqual(lines.slice(at, at + 2), finish);
@@ -367,7 +367,7 @@ test('ARC-09-C235 — B09 reads the licence from the run, end to end', async () 
   });
   const key = config(root).mcp.serverKey;
   const missing = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'missing' } }));
-  assert.ok(missing.next.includes(FINISH('./snowarch', key).join('\n')), missing.next);
+  assert.ok(missing.next.includes(FINISH(spellings({ platform: 'linux', env: {} }).bootstrap, key).join('\n')), missing.next);
   assert.doesNotMatch(missing.next, /^Change later/m);
   const ok = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
   assert.match(ok.next, new RegExp(`/mcp should show: ${key} ✔ connected`));
