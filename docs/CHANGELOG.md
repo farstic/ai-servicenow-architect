@@ -49,6 +49,11 @@ compared answers, none of the old ones changed. A `HOME` that is unset or empty 
 messages, which name Homebrew, are unchanged. `scripts/render-pdf.sh` gets a lookup function that only looks, as `scripts/render-drawio.sh` has had since ARC-09-C273, so that a
 test can ask where it would look without starting a LibreOffice that is installed on the machine running it.
 
+**The remedies table has a column for Linux.** The table under "What to do if", on the install page and in the README, was headed "macOS / Linux" and showed the macOS
+sentence, so a Linux reader who lacked git or Node.js was told to run `xcode-select` and `brew`. It now has a column each for macOS, Linux and Windows, filled from the sentence that
+`bootstrap.sh` prints on that platform. Nothing the launcher prints changes. The Windows remedy for the checkout root has two lines and cut its row on GitHub; it is one cell now,
+with a break between the lines.
+
 ### Changed
 
 - The loader's `STORE_UNREADABLE` message is content-free. It was `<path>: <the parser's own message>`, which V8 words with the first characters of the file (`Unexpected token 's', "sk-live-…" is not valid JSON`), or `<path>: EACCES: permission denied, open '<absolute path>'`; it is `<path> is not valid JSON` or `<path> cannot be read (<errno code>)`, in the words `store migrate` already uses. `instance list`, the doctor's SV-02 and the server's start-up line print it, so they change with it (ARC-09-C307).
@@ -68,6 +73,8 @@ test can ask where it would look without starting a LibreOffice that is installe
 - `scripts/render-drawio.sh`, `scripts/render-pdf.sh` and the doctor's E-04 find draw.io and LibreOffice in `~/Applications` on a Mac, after PATH and `/Applications`.
   Before, a copy made there without administrator rights was reported as not found (`draw.io no`, `PDF QA no`) and the renderers stopped with `ERROR`. `scripts/README.md`
   says where they look (ARC-09-C301).
+- The table of remedies on the install page and in the README has a column of its own for Linux. It showed a Linux reader the macOS sentences, `xcode-select --install (or: brew install git)`
+  and `brew install node@22`. The Windows remedy for the checkout root has two lines and cut its row on GitHub; it is one cell now, with a break between the lines (ARC-09-C302).
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 
