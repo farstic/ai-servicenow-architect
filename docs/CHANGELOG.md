@@ -162,6 +162,11 @@ with a break between the lines.
   print no proxy password (ARC-09-C311, ARC-09-C330).
 - The documentation search reads the title of a page with a long header, and finds a name that a page prints run together with its
   label. For 81 such names it had said that the documentation does not have them (ARC-09-C319, ARC-09-C320).
+- `./snowarch doctor`, the installer, the launcher and both renderers name the step of the macOS guide where they named Homebrew
+  alone, and the launcher names the way to Node.js on Windows that needs no administrator rights.
+- The macOS guide no longer makes the small commands `drawio` and `soffice`: the product finds both apps in the Applications folder
+  of your home folder (ARC-09-C301). A Mac that has the two commands keeps working.
+- The check of a file written for a client names the page that a dead citation stands for, where that is no guess.
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 

@@ -111,7 +111,7 @@ test('ARC-09-C301 — with no LibreOffice the script says so and exits 3, withou
   const r = run(w, [join(w.docs, 'Design.docx'), w.out]);
   assert.equal(r.status, 3, r.stdout + r.stderr);
   const lines = r.stderr.split('\n').filter((l) => l.startsWith('ERROR: '));
-  assert.deepEqual(lines, ['ERROR: LibreOffice (soffice) not found. Install it (brew install --cask libreoffice) to render PDFs on Mac.']);
+  assert.deepEqual(lines, ['ERROR: LibreOffice (soffice) not found. Install it to render PDFs on Mac: brew install --cask libreoffice, or without Homebrew: docs/INSTALL-MACOS.md, step 2g']);
   assert.equal(r.stdout, '');
   assert.equal(existsSync(w.out), false, 'the output folder was made before the converter was found');
   assert.deepEqual(calls(w), []);
@@ -119,7 +119,7 @@ test('ARC-09-C301 — with no LibreOffice the script says so and exits 3, withou
 
 // ARC-09-C301 — the lookup, and the user's own Applications folder.
 const HOME_SOFFICE = 'Applications/LibreOffice.app/Contents/MacOS/soffice';
-const SENTENCE = 'ERROR: LibreOffice (soffice) not found. Install it (brew install --cask libreoffice) to render PDFs on Mac.';
+const SENTENCE = 'ERROR: LibreOffice (soffice) not found. Install it to render PDFs on Mac: brew install --cask libreoffice, or without Homebrew: docs/INSTALL-MACOS.md, step 2g';
 /** The line that makes a sourced script stop after its functions: render-drawio.sh has the same one. */
 const STOPS_WHEN_SOURCED = '[[ "${BASH_SOURCE[0]:-}" != "$0" ]] && return 0';
 const errorLines = (stderr) => stderr.split('\n').filter((l) => l.startsWith('ERROR: '));

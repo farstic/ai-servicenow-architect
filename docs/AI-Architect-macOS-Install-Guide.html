@@ -549,7 +549,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p>It shows no progress while it downloads. When it has finished, it prints the screen below and the line that ends in <code class="ic">%</code> comes back.</p>
         <div data-term="claude-install" data-label="On screen (an example; your version number may differ)"></div>
         <p><b>Skip both of the installer's suggestions.</b> Do not run the line under <i>Setup notes</i>: it adds only Claude Code's folder to PATH, and Node.js would stay off it, while the line of 2d adds both folders, Claude Code's and Node.js's. And do not run <code class="ic">claude --help</code> yet: Terminal does not know <code class="ic">claude</code> until 2d has been done. 2d comes next, then 2e.</p>
-        <div class="call acc"><strong>Two folders called .local</strong><p>Claude Code has just put itself into <code class="ic">~/.local</code>, a folder in your home folder; Node.js is there too (2b), and so are the two small commands of 2f and 2g. The <code class="ic">.local</code> inside your AI-Arch folder (Step 5) is a different folder: it holds your licence and your saved password. Never delete <code class="ic">~/.local</code>: Claude Code and Node.js would go with it.</p></div>
+        <div class="call acc"><strong>Two folders called .local</strong><p>Claude Code has just put itself into <code class="ic">~/.local</code>, a folder in your home folder; Node.js is there too (2b). The <code class="ic">.local</code> inside your AI-Arch folder (Step 5) is a different folder: it holds your licence and your saved password. Never delete <code class="ic">~/.local</code>: Claude Code and Node.js would go with it.</p></div>
 
         <h3><b>2d</b>Tell your Mac where Claude Code and Node.js are</h3>
         <p>Your Mac looks for commands in a list of folders called <span class="glw"><button type="button" class="gl" aria-describedby="tip-path">PATH</button><span class="tip" id="tip-path" role="tooltip" data-gl="path"></span></span>. The Claude Code installer puts <code class="ic">claude</code> in the folder <code class="ic">.local/bin</code> of your home folder, and it may not add that folder to the list: then Terminal answers <code class="ic">zsh: command not found: claude</code>, even in a new window. Node.js, which 2b unpacked into <code class="ic">.local/node</code>, is not on the list either. This command adds both folders for your account only, and applies the change to this window. It is one long line; copy all of it. It normally prints nothing. If the AI Architect's installer ever finds Claude Code installed but its folder not on PATH, it prints a shorter command for that one folder; use the one below instead, which has both.</p>
@@ -613,11 +613,9 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="stack"><div data-cmd="s2f-cp"></div></div>
         <p>Close the disk image. It prints nothing when it works.</p>
         <div class="stack"><div data-cmd="s2f-detach"></div></div>
-        <p>The AI Architect looks for draw.io on your PATH, so give it a small command named <code class="ic">drawio</code> that starts the program from your own Applications folder. This command makes that file in Claude Code's folder from 2d, which is already on PATH. It is one long line; copy all of it. It prints nothing when it works.</p>
-        <div class="stack"><div data-cmd="s2f-wrapper"></div></div>
-        <p>Check that the program and the command are in place:</p>
+        <p>Check that draw.io is in place. The AI Architect finds it in this folder by itself.</p>
         <div class="stack"><div data-cmd="s2f-ls"></div></div>
-        <p>It must answer with both paths, with your home folder written out. If it answers <code class="ic">No such file or directory</code> for one of them, see <a href="#trouble">If something goes wrong</a>.</p>
+        <p>It must answer with this path, with your home folder written out. If it answers <code class="ic">No such file or directory</code>, see <a href="#trouble">If something goes wrong</a>.</p>
         <div data-term="ls-drawio" data-label="On screen"></div>
         <p><b>Optional.</b> See draw.io once while you are watching, so that any question from macOS comes up now and not in the middle of your work.</p>
         <div class="stack"><div data-cmd="s2f-open"></div></div>
@@ -640,9 +638,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="stack"><div data-cmd="s2g-cp"></div></div>
         <p>Close the disk image. It prints nothing when it works.</p>
         <div class="stack"><div data-cmd="s2g-detach"></div></div>
-        <p>Give the AI Architect a small command named <code class="ic">soffice</code> that starts LibreOffice from your own Applications folder, as 2f did for draw.io. It is one long line; copy all of it. It prints nothing when it works.</p>
-        <div class="stack"><div data-cmd="s2g-wrapper"></div></div>
-        <p>Check that it works. It prints the version of LibreOffice and takes a few seconds.</p>
+        <p>Check that LibreOffice works. The AI Architect finds it in this folder by itself. The command prints the version of LibreOffice and takes a few seconds.</p>
         <div class="stack"><div data-cmd="s2g-ver"></div></div>
         <div data-term="soffice" data-label="On screen (an example; the last numbers on your Mac may differ)"></div>
         <p>The disk images are no longer needed: you can move the folder <code class="ic">snowarch-dl</code> to the Trash once the install is done (at the end of Step 6).</p>
@@ -1144,7 +1140,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <li>In your folder, switch the AI Architect off. This is always safe (command below).</li>
           <li>Quit Claude (<code class="ic">/exit</code>) and Terminal. Then, in Finder, choose <span class="ui">Go › Home</span> in the menu bar and move the folder <code class="ic">AI-Arch</code> to the Trash. Your saved password goes with it, and is gone for good once the Trash is emptied.</li>
           <li>If you ever made the folder <code class="ic">~/.config/snowarch</code> (this guide does not), delete it too.</li>
-          <li>If you also want the programs of Step 2 gone: in Finder, choose <span class="ui">Go › Go to Folder…</span> (<span class="key">Shift</span>+<span class="key">Command</span>+<span class="key">G</span>), type <code class="ic">~/Applications</code>, press <span class="key">Return</span> and move <span class="ui">draw.io</span> and <span class="ui">LibreOffice</span> to the Trash. Do the same for <code class="ic">~/.local/bin</code>: move the two small files <code class="ic">drawio</code> and <code class="ic">soffice</code> to the Trash. Then for <code class="ic">~/.local</code>: move the folder <code class="ic">node</code> to the Trash. Move the folder <code class="ic">snowarch-dl</code> of your home folder to the Trash too, if it is still there. The PATH line that 2d added to <code class="ic">.zshrc</code> (or <code class="ic">.bash_profile</code>) can stay: it does no harm. Claude Code and Git have their own uninstall instructions, which this guide does not repeat.</li>
+          <li>If you also want the programs of Step 2 gone: in Finder, choose <span class="ui">Go › Go to Folder…</span> (<span class="key">Shift</span>+<span class="key">Command</span>+<span class="key">G</span>), type <code class="ic">~/Applications</code>, press <span class="key">Return</span> and move <span class="ui">draw.io</span> and <span class="ui">LibreOffice</span> to the Trash. If you installed with an older version of this guide, do the same for <code class="ic">~/.local/bin</code>: move the two small files <code class="ic">drawio</code> and <code class="ic">soffice</code> to the Trash. Then for <code class="ic">~/.local</code>: move the folder <code class="ic">node</code> to the Trash. Move the folder <code class="ic">snowarch-dl</code> of your home folder to the Trash too, if it is still there. The PATH line that 2d added to <code class="ic">.zshrc</code> (or <code class="ic">.bash_profile</code>) can stay: it does no harm. Claude Code and Git have their own uninstall instructions, which this guide does not repeat.</li>
         </ol>
         <div class="stack"><div data-cmd="x-design"></div></div>
         <p>The programs from Step 2 stay on your Mac unless you remove them as in step 4. They do not need the AI Architect.</p>
@@ -1193,7 +1189,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <button type="button" class="btn pri" data-pg="next">End ▶</button>
       </nav>
 
-      <div class="foot">Not yet tested end to end on a Mac. Step 1 and Step 2 were run on 19 November 2026 by a person on a company MacBook with Apple silicon, as a Standard user without administrator rights: 2b, 2c, 2d, 2f and 2g asked for no password, and the draw.io and LibreOffice checksums matched the ones in this guide. That run installed Node.js 26.13.1, Claude Code 2.1.328, draw.io 32.7.4, LibreOffice 26.8.3.1, Git 2.50.1 (Apple Git-155) and python3 3.9.6. Steps 3 to 8 have not yet run on a Mac: they were written on 18 November 2026 from the AI Architect's code and from its automatic macOS tests of that day (macOS 26.7.2 on Apple silicon). This guide installs Git from Apple's Command Line Tools, Node.js 26.13.1, Claude Code from its official installer, draw.io 32.7.4, LibreOffice 26.8.3, and the AI Architect release that Step 4 names.</div>
+      <div class="foot">Not yet tested end to end on a Mac. Step 1 and Step 2 were run on 19 November 2026 by a person on a company MacBook with Apple silicon, as a Standard user without administrator rights: 2b, 2c, 2d, 2f and 2g asked for no password, and the draw.io and LibreOffice checksums matched the ones in this guide. That run installed Node.js 26.13.1, Claude Code 2.1.328, draw.io 32.7.4, LibreOffice 26.8.3.1, Git 2.50.1 (Apple Git-155) and python3 3.9.6. The last commands of 2f and 2g have become shorter since that run. Steps 3 to 8 have not yet run on a Mac: they were written on 18 November 2026 from the AI Architect's code and from its automatic macOS tests of that day (macOS 26.7.2 on Apple silicon). This guide installs Git from Apple's Command Line Tools, Node.js 26.13.1, Claude Code from its official installer, draw.io 32.7.4, LibreOffice 26.8.3, and the AI Architect release that Step 4 names.</div>
 
     </main>
   </div>
@@ -1319,12 +1315,8 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "code": "hdiutil detach ~/snowarch-dl/mnt-drawio > /dev/null"
   },
   {
-   "id": "s2f-wrapper",
-   "code": "printf '#!/bin/sh\\nexec \"$HOME/Applications/draw.io.app/Contents/MacOS/draw.io\" \"$@\"\\n' > ~/.local/bin/drawio && chmod +x ~/.local/bin/drawio"
-  },
-  {
    "id": "s2f-ls",
-   "code": "ls ~/Applications/draw.io.app/Contents/MacOS/draw.io ~/.local/bin/drawio"
+   "code": "ls ~/Applications/draw.io.app/Contents/MacOS/draw.io"
   },
   {
    "id": "s2f-open",
@@ -1353,12 +1345,8 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "code": "hdiutil detach ~/snowarch-dl/mnt-libreoffice > /dev/null"
   },
   {
-   "id": "s2g-wrapper",
-   "code": "printf '#!/bin/sh\\nexec \"$HOME/Applications/LibreOffice.app/Contents/MacOS/soffice\" \"$@\"\\n' > ~/.local/bin/soffice && chmod +x ~/.local/bin/soffice"
-  },
-  {
    "id": "s2g-ver",
-   "code": "soffice --version"
+   "code": "~/Applications/LibreOffice.app/Contents/MacOS/soffice --version"
   },
   {
    "id": "s3-cd",
@@ -1519,7 +1507,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "sha-node": "aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735  /Users/you/snowarch-dl/node.tar.gz",
   "versions": "you@MacBook-Air ~ % [[claude --version]]\n2.1.328 (Claude Code)\nyou@MacBook-Air ~ % [[git --version]]\ngit version 2.50.1 (Apple Git-155)\nyou@MacBook-Air ~ % [[node --version]]\nv26.13.1\nyou@MacBook-Air ~ % [[python3 --version]]\nPython 3.9.6",
   "sha-drawio": "b0ba01224cdc4817ebf218d73b2a45ff3569f8c9135ad422c5157655062900b3  /Users/you/snowarch-dl/drawio.dmg",
-  "ls-drawio": "/Users/you/.local/bin/drawio\n/Users/you/Applications/draw.io.app/Contents/MacOS/draw.io",
+  "ls-drawio": "/Users/you/Applications/draw.io.app/Contents/MacOS/draw.io",
   "sha-libreoffice": "de943203795e5057785f65515063e2db5eb60b0bb6d8e2534fec59e5cc5fb988  /Users/you/snowarch-dl/libreoffice.dmg",
   "soffice": "LibreOffice 26.8.3.1 861effc5289d539f15c4c18d1ba8579ffd78728b",
   "clone": "Cloning into 'AI-Arch'...\nremote: Enumerating objects: 814, done.\n~ …\nResolving deltas: 100% (255/255), done.\nyou@MacBook-Air ~ % [[cd AI-Arch]]\nyou@MacBook-Air AI-Arch %",
@@ -1678,7 +1666,6 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
      0.1
     ],
     [
-     "s2f-wrapper",
      "2f · Make the drawio command",
      0.2
     ],
@@ -1718,7 +1705,6 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
      0.1
     ],
     [
-     "s2g-wrapper",
      "2g · Make the soffice command",
      0.2
     ],
@@ -2046,7 +2032,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "drawio",
    "see": "ERROR: draw.io Desktop not found",
-   "do": "Repeat 2f from the copy, including the command that makes drawio, and check that the ls command answers with both paths.",
+   "do": "Repeat 2f from the copy, and check that the ls command answers with the path.",
    "href": "#step-2",
    "link": "Step 2f",
    "k": "drawio draw.io diagram word desktop not found"
@@ -2054,7 +2040,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "soffice",
    "see": "ERROR: LibreOffice (soffice) not found, with a suggestion to use brew",
-   "do": "This guide does not use Homebrew. Repeat 2g from the copy, including the command that makes soffice, and check that soffice --version answers.",
+   "do": "This guide does not use Homebrew. Repeat 2g from the copy, and check that its last command answers with a version.",
    "href": "#step-2",
    "link": "Step 2g",
    "k": "soffice libreoffice not found brew error"
@@ -2114,14 +2100,6 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "href": "#step-2",
    "link": "Step 2f",
    "k": "hdiutil detach failed no such file or directory"
-  },
-  {
-   "id": "wrapper-nr",
-   "see": "zsh: command not found: drawio or soffice (in bash: drawio: command not found)",
-   "do": "Run the PATH command of 2d for your shell, quit Terminal and open it again. If it persists, run the ls command of 2f (for soffice, the check in 2g): a missing file means that the printf command that makes it did not run, so run it again.",
-   "href": "#step-2",
-   "link": "Step 2f",
-   "k": "drawio soffice command not found wrapper printf path"
   },
   {
    "id": "dyld",
@@ -2283,7 +2261,6 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "hdiutil-attach",
    "cp-missing",
    "hdiutil-detach",
-   "wrapper-nr",
    "dyld",
    "region",
    "proxy",

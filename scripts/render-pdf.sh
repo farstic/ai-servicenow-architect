@@ -25,7 +25,7 @@ find_soffice() {
     pick "$HOME/Applications/LibreOffice.app/Contents/MacOS/soffice"
   fi
   [[ -n "$SOFFICE" ]] && return 0
-  echo "ERROR: LibreOffice (soffice) not found. Install it (brew install --cask libreoffice) to render PDFs on Mac." >&2
+  echo "ERROR: LibreOffice (soffice) not found. Install it to render PDFs on Mac: brew install --cask libreoffice, or without Homebrew: docs/INSTALL-MACOS.md, step 2g" >&2
   return 3
 }
 

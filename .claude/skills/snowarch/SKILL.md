@@ -94,7 +94,9 @@ because the wizard needs a real terminal to mask what you type.
 
    - `node.ok: false` → print, and stop:
 
-     > Node.js 20+ is required for live mode — install it (macOS: brew install node@22 · Windows:
+     > Node.js 20+ is required for live mode — install it (macOS: brew install node@22,
+     > or without Homebrew and without administrator rights: the Node.js archive from nodejs.org, in your
+     > home folder (docs/INSTALL-MACOS.md, step 2b) · Windows:
      > winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org,
      > in your user folder (docs/INSTALL-WINDOWS.md, step 2b) · Linux: your distribution's package or nvm),
      > then run /snowarch setup-instance again.
