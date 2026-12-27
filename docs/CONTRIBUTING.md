@@ -2503,7 +2503,9 @@ different actions, and a stack trace on a CI cell calls for neither.
 ## Adding an error code: the registry first
 
 A code exists when it has an entry in `packages/snowarch/src/errors/codes.ts` — `meaning`, `remedy`,
-optionally a `command`, and `showInRule`. `ServiceNowError` takes the registry's union as its code
+optionally a `command`, and `showInRule`. The two codes that a refused sign-in can end in also have a
+`basicNote`, which is printed after the remedy when the sign-in was Basic and never in the rule file
+(ARC-09-C313). `ServiceNowError` takes the registry's union as its code
 type, so `throw new ServiceNowError(msg, 'NEW_CODE')` without an entry is a compile error at the
 throw site, where the author is, rather than a string that reaches a user with nothing attached to
 it. `tests/errors/codes.test.ts` scans `src/` for thrown literals as the second, independent check.

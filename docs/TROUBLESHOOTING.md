@@ -98,6 +98,8 @@ with Group Policy, that command has no effect, and `npm.cmd` is the way. The pro
 
 **Remedy.** If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run ./snowarch instance test <label> and, if it fails, ./snowarch instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login
 
+**When a Basic sign-in is refused.** If the same user name and password work in the browser, do not type them again. The instance may block Basic authentication for this account. Ask its administrator to open All › Basic Auth Restriction › Properties and set "Maintain current login" for the account (this needs the security_admin role), or connect with OAuth instead.
+
 **Also reported by:** a Claude session
 
 ### BATCH_FAILED
@@ -325,6 +327,8 @@ npm i -g @servicenow/sdk
 **Meaning.** The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag. The instance returned HTTP 403.
 
 **Remedy.** The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it
+
+**When a Basic sign-in is refused.** Or the instance blocks Basic authentication for this account: ask its administrator to open All › Basic Auth Restriction › Properties and set "Maintain current login" for the account (this needs the security_admin role), or connect with OAuth instead.
 
 **Also reported by:** a Claude session
 

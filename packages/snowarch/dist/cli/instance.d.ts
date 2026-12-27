@@ -133,7 +133,13 @@ export declare const authFailedReason: () => string;
  * same event: an interactive answer the wizard asked for, refused, re-asked, and did not get.
  */
 export declare const LABEL_EXHAUSTED: string;
-export declare const AUTH_EXHAUSTED: string;
+export declare const AUTH_EXHAUSTED = "AUTHENTICATION_FAILED after 3 attempts \u2014 nothing saved.";
+/**
+ * ARC-09-C313 — the whole line, by how the account signed in. It used to name "System Security › Users", a path that the documentation does not have, and the
+ * user's record is not where a RIGHT password that is refused gets repaired: after a Basic sign-in it names the page of the restriction too. The note with the
+ * way out stands under the first refusal of the run and is not repeated here.
+ */
+export declare const authExhausted: (method: StoreInstance["auth"]["method"]) => string;
 /**
  * The URL prompt's exhausted line (ARC-07-W2) — the third of the family, shaped like the other two.
  *

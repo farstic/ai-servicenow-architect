@@ -22,6 +22,7 @@
  *                DNS, TLS or a refused connection must stop and hand over as it does for a wrong
  *                password
  *   httpStatus   the status the instance returned, where the code maps to one
+ *   basicNote    what to add when it was a Basic sign-in that was refused with this code (ARC-09-C313)
  *   warning      a warning on a write that succeeded, not an error; with `showInRule` it gets its own
  *                section in the rule file, apart from the runtime errors (ARC-09-C101)
  */
@@ -68,6 +69,14 @@ export interface ErrorCode {
     ruleLineWith?: string;
     /** The HTTP status the instance returned, where this code maps to one. */
     httpStatus?: number;
+    /**
+     * ARC-09-C313 — what to add when the FIRST request of a BASIC sign-in was refused with this code: the instance may block Basic authentication for the
+     * account, and then a right password is refused (vendor/ServiceNowDocs/markdown/platform-security/authentication/basic-auth-restriction.md). That page names
+     * no HTTP status, so the two codes that such a refusal can end in both have it. A field of its own and no part of `remedy`: the remedy is in the rule file
+     * that every session loads, where it speaks to the model, and it is printed for an OAuth sign-in too, where this would be wrong. `basicNoteFor` in
+     * `servicenow/probes.ts` decides when it applies.
+     */
+    basicNote?: string;
 }
 export declare const ERROR_CODES: readonly [{
     readonly code: "WRITE_NOT_ENABLED";
@@ -179,12 +188,14 @@ export declare const ERROR_CODES: readonly [{
     readonly code: "AUTHENTICATION_FAILED";
     readonly meaning: "The instance rejected the credentials — wrong, expired, or the account is locked.";
     readonly remedy: "If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login";
+    readonly basicNote: string;
     readonly showInRule: true;
     readonly httpStatus: 401;
 }, {
     readonly code: "INSUFFICIENT_PRIVILEGES";
     readonly meaning: "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.";
     readonly remedy: "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it";
+    readonly basicNote: "Or the instance blocks Basic authentication for this account: ask its administrator to open All › Basic Auth Restriction › Properties and set \"Maintain current login\" for the account (this needs the security_admin role), or connect with OAuth instead.";
     readonly showInRule: true;
     readonly httpStatus: 403;
 }, {

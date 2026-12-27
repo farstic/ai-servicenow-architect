@@ -119,6 +119,8 @@ export function render(ctx) {
     out.push(`**Meaning.** ${e.meaning}${e.httpStatus ? ` The instance returned HTTP ${e.httpStatus}.` : ''}`, '');
     out.push(`**Remedy.** ${fill(e.remedy)}`);
     if (e.command) out.push('', '```', fill(e.command), '```');
+    // ARC-09-C313 — a paragraph of its own: it holds for one way of signing in, and the remedy above holds for both.
+    if (e.basicNote) out.push('', `**When a Basic sign-in is refused.** ${e.basicNote}`);
     out.push('', `**Also reported by:** ${reportedBy(e)}`);
     return out.join('\n');
   };

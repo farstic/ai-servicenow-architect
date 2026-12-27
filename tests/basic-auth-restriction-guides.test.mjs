@@ -17,6 +17,7 @@
  *   4. the page's problem list has the row, in the same words, under Step 6;
  *   5. the two guides' rows are one text in two spellings;
  *   6. the user guide's page sends a reader who gets AUTHENTICATION_FAILED to the same row, in the three places that told them to change the password.
+ *   7. the terminal says it itself since 2.2.8, and in the guides' terms: the same page, decision and role.
  * The words are held literally, as the guides' other sentences are: a change of them is a change of this file.
  */
 import { test } from 'node:test';
@@ -131,6 +132,32 @@ test('ARC-09-C313 — the messages the guides quote are what the product prints 
     const { rows, at } = tableAfterLogin(read(s.md));
     assert.ok(rows[at + 1]?.[0].includes(c(WIZARD)) && rows[at + 1][0].includes(c(TEST)), `${s.name}: the row after the login-check row does not quote the product's two messages`);
   }
+});
+
+test('ARC-09-C313 — the terminal says it too: under the first refusal and under the probes of instance test, with the page, the decision and the role that the guides name', async (t) => {
+  const note = remedyFor('AUTHENTICATION_FAILED').basicNote ?? '';
+  for (const words of ['All › Basic Auth Restriction › Properties', 'Maintain current login', 'security_admin', 'OAuth']) {
+    assert.ok(note.includes(words), `the note does not say "${words}"`);
+    for (const s of SYSTEMS) assert.ok(second(s).includes(words), `${s.name}: the guide's row does not say "${words}"`);
+  }
+  // The guides warn of the decision that takes the browser sign-in away; the terminal, which has less room, does not bring it up.
+  assert.equal(/web service access only/i.test(note), false);
+
+  const storePath = join(tempDir('snowarch-c313-note-', t), 'instances.json');
+  const password = ['pw', 'of', 'the', 'test'].join('-');
+  const wizard = screen(['3'], password);
+  await runAdd({ label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic', username: 'svc.snowarch', preset: 'read-only' }, wizard,
+    { storePath, makeClient: refused401, reachability: reachable, env: {} });
+  assert.ok(wizard.text().includes(`${WIZARD}. Attempt 2 of 3.\n${note}\n`), wizard.text());
+
+  const flags = Object.fromEntries(['WRITE', 'CMDB_WRITE', 'SCRIPTING', 'ATF', 'NOW_ASSIST', 'FLUENT'].map((f) => [`${f}_ENABLED`, 'false']));
+  saveStore(storePath, { version: 1, defaultInstance: 'pdi', instances: { pdi: {
+    url: URL_PDI, environment: 'pdi', preset: 'read-only', flags, prodWriteAck: false, toolPackage: 'full', maxRecords: 100,
+    auth: { method: 'basic', username: 'svc.snowarch', password },
+  } } });
+  const probe = screen([], password);
+  await runTest({ label: 'pdi' }, probe, { storePath, makeClient: refused401, reachability: reachable, env: {} });
+  assert.ok(probe.text().endsWith(`\n${note}\n`), probe.text());
 });
 
 test('ARC-09-C313 — question 6 of each install guide, and of its page, sends a reader whose password is right to the Basic authentication row', () => {

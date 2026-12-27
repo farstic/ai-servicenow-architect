@@ -155,6 +155,26 @@ test('criterion 2 — the wizard states the code and never a second remedy', () 
     'the wizard grew a remedy of its own — it belongs in the registry');
 });
 
+test('ARC-09-C313 — SV-04 on a refused Basic sign-in: the contract\'s remedy and then its note; on any other sign-in the remedy alone', () => {
+  // An instance that blocks Basic authentication for an account refuses a right password, and the remedy sends the reader to change it. The note stands in the
+  // contract beside the remedy, and the runner adds it by the method that SV-04 reports: the words are never the check's own.
+  const c = contract();
+  const spell = spellings();
+  const of = (code, data) => applyContractRemedy({ id: 'SV-04', status: 'fail', detail: 'd', code, ...(data ? { data } : {}) }, c, spell).remedy;
+  for (const code of ['AUTHENTICATION_FAILED', 'INSUFFICIENT_PRIVILEGES']) {
+    const entry = c.errorCodes.find((e) => e.code === code);
+    assert.ok(entry?.basicNote, `${code} has no note in the contract`);
+    const remedy = fillLauncher(entry.remedy, spell);
+    // One full stop between the two, whether or not the remedy ends in one.
+    assert.equal(of(code, { label: 'pdi', signIn: 'basic' }), `${remedy.replace(/\.$/, '')}. ${entry.basicNote}`, code);
+    assert.equal(of(code, { label: 'pdi', signIn: 'oauth_ropc' }), remedy, `${code}: an OAuth sign-in got the note`);
+    assert.equal(of(code), remedy, `${code}: a result that names no sign-in got the note`);
+  }
+  // A code without a note stays as it was, whatever the method.
+  const timeout = c.errorCodes.find((e) => e.code === 'CONNECTION_TIMEOUT');
+  assert.equal(of('CONNECTION_TIMEOUT', { label: 'pdi', signIn: 'basic' }), fillLauncher(timeout.remedy, spell).replaceAll('<host>', 'pdi'));
+});
+
 // ARC-09-C101 (a) — the caller reads the warnings. A write that succeeded with `warnings[]` is not a
 // runtime error (stop, never retry, wait): the record exists. It has its own section in the rule file,
 // one sentence the owner worded, and a line per warning code, rendered from the registry.

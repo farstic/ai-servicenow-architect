@@ -21,6 +21,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 
+import { remedyFor } from '../errors/codes.js';
 import { FLAG_NAMES, type FlagName } from '../utils/permissions.js';
 import { classifyNetworkError } from './net-errors.js';
 
@@ -151,6 +152,17 @@ export const ROLE_MISSING_HINT =
   + 'admin account; elsewhere ask for a role that grants sys_user read (itil or admin).';
 
 export const ROLES_UNREADABLE_HINT = 'could not read roles';
+
+/**
+ * ARC-09-C313 — the registry's note for a refused BASIC sign-in, or nothing.
+ *
+ * `auth failed` and `role missing` of an auth probe are both the answer to its FIRST request, so the sign-in itself was refused. A role that a later request
+ * misses is a capability's status, never this one. OAuth gets no note: the restriction is on Basic authentication.
+ */
+export function basicNoteFor(auth: AuthProbe, method: 'basic' | 'oauth_ropc'): string | undefined {
+  if (method !== 'basic' || auth.code === undefined) return undefined;
+  return auth.status === 'auth failed' || auth.status === 'role missing' ? remedyFor(auth.code)?.basicNote : undefined;
+}
 
 /**
  * ServiceNow's OAuth error bodies, as DATA.

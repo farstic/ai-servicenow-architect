@@ -147,9 +147,12 @@ export function applyContractRemedy(result, contract, spell) {
   const entry = contract ? remedyFor(contract, result.code, spell) : undefined;
   if (!entry) return result;
   const label = takesLabel(entry.remedy) ? result.data?.label : undefined;
+  const remedy = typeof label === 'string' ? entry.remedy.replaceAll('<host>', () => label) : entry.remedy;
+  // ARC-09-C313 — the contract's second sentence for a refused BASIC sign-in. Only the check that signed in names its method (SV-04), and it names no words.
+  const note = result.data?.signIn === 'basic' ? entry.basicNote : undefined;
   return {
     ...result,
-    remedy: typeof label === 'string' ? entry.remedy.replaceAll('<host>', () => label) : entry.remedy,
+    remedy: note ? `${remedy.replace(/\.$/, '')}. ${note}` : remedy,
     ...(entry.command ? { command: entry.command } : {}),
   };
 }

@@ -1,3 +1,6 @@
+/** The way out of the restriction, once for the two notes that give it. */
+const BASIC_WAY_OUT = 'open All › Basic Auth Restriction › Properties and set "Maintain current login" for the account (this needs the security_admin role), '
+    + 'or connect with OAuth instead.';
 // `as const satisfies` and not `: ErrorCode[]`. The annotation would widen every `code` to
 // `string`, and `ErrorCodeName` — the whole point of the narrowing — would come out as `string`
 // too: a union that accepts everything, compiling happily over a typo. `satisfies` keeps the
@@ -165,6 +168,8 @@ export const ERROR_CODES = [
         // ARC-05's own test asserts both the count and the absence of a literal. A second, hard-coded
         // copy here would fail that test and would be wrong the day the key changes.
         remedy: "If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login",
+        basicNote: 'If the same user name and password work in the browser, do not type them again. The instance may block Basic authentication for this account. '
+            + `Ask its administrator to ${BASIC_WAY_OUT}`,
         showInRule: true,
         httpStatus: 401,
     },
@@ -172,6 +177,7 @@ export const ERROR_CODES = [
         code: 'INSUFFICIENT_PRIVILEGES',
         meaning: "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.",
         remedy: "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it",
+        basicNote: `Or the instance blocks Basic authentication for this account: ask its administrator to ${BASIC_WAY_OUT}`,
         showInRule: true,
         httpStatus: 403,
     },

@@ -91,6 +91,7 @@
       "code": "AUTHENTICATION_FAILED",
       "meaning": "The instance rejected the credentials — wrong, expired, or the account is locked.",
       "remedy": "If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login",
+      "basicNote": "If the same user name and password work in the browser, do not type them again. The instance may block Basic authentication for this account. Ask its administrator to open All › Basic Auth Restriction › Properties and set \"Maintain current login\" for the account (this needs the security_admin role), or connect with OAuth instead.",
       "showInRule": true,
       "httpStatus": 401
     },
@@ -251,6 +252,7 @@
       "code": "INSUFFICIENT_PRIVILEGES",
       "meaning": "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.",
       "remedy": "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it",
+      "basicNote": "Or the instance blocks Basic authentication for this account: ask its administrator to open All › Basic Auth Restriction › Properties and set \"Maintain current login\" for the account (this needs the security_admin role), or connect with OAuth instead.",
       "showInRule": true,
       "httpStatus": 403
     },
