@@ -11,7 +11,7 @@ Three examples exercising each §1.1 verdict path. Each example shows the full 5
 **Source:** Chief Architect, routing from a user request.
 **User request:** *"We need work-notes audit trail on customer cases — every change made to a case should be logged with the agent's name, timestamp, and what changed. Show me how to design this."*
 **Module:** CSM
-**Workspace:** CRM Workspace (formerly CSM Configurable Workspace)
+**Workspace:** CSM Configurable Workspace (CRM Workspace)
 **Volume:** ~50K cases/year, ~3K active concurrent
 **Sensitivity:** PII (customer contact details on cases)
 
@@ -28,16 +28,16 @@ Three examples exercising each §1.1 verdict path. Each example shows the full 5
 
 ## Part 1 — OOB Process Map
 
-ServiceNow CSM cases extend `task`, which inherits the platform's audit history machinery. The OOB audit flow for a `sn_customerservice_case` record is:
+The case table extends `task` but takes no audit flag from it: Audit is set on `sn_customerservice_case` itself. The OOB audit flow for a case is:
 
-1. **User opens case in CRM Workspace** — case form renders with `work_notes`, `comments`, and activity stream populated from `sys_journal_field` and `sys_history_set`.
-2. **Agent makes a change** — any field write fires the dictionary's audit flag (`sys_dictionary.audit = true`) and writes a row to `sys_history_set` + `sys_history_line` capturing old value, new value, who, and when.
+1. **User opens case in CSM Configurable Workspace** — the page shows `work_notes`, `comments` and the activity stream; the entries come from `sys_journal_field`, the field changes from `sys_audit`.
+2. **Agent makes a change** — once Audit is on for the case table, each field change writes a `sys_audit` row (old value, new value, who, when); `sys_history_set` is generated from it when the history is viewed.
 3. **Agent adds a work note** — appends to `case.work_notes` journal; the activity stream renders it with agent name, timestamp, and the work-note body.
-4. **Activity stream rebuild** — the case form's activity-stream formatter (baseline UI formatter) reads from `sys_journal_field` + `sys_history_set` and renders the chronological audit log.
+4. **Activity stream** — the Activity Stream component in the workspace, or the activity formatter on the Core UI form, shows both in one chronological log.
 
 Baseline notifications fire on key state transitions but are not required for this audit-trail requirement.
 
-(citation: markdown/customer-service-management/csm-case-management.md, markdown/platform-security/c_DiffBtwnAuditHistSets.md for audit history)
+(citation: markdown/customer-service-management/csm-case-management.md, markdown/customer-service-management/migration-activity-stream.md, markdown/platform-security/c_DiffBtwnAuditHistSets.md and markdown/platform-security/exploring-auditing.md for audit history)
 
 ## Part 2 — Data Model Alignment
 
@@ -54,12 +54,10 @@ Baseline notifications fire on key state transitions but are not required for th
 
 **Related baseline tables in scope:**
 
-- `sys_history_set` — one row per record-update event
-- `sys_history_line` — one row per field change within a `sys_history_set` event
+- `sys_history_set` — the records with history, generated from `sys_audit`
+- `sys_history_line` — the field changes of a history set
 - `sys_journal_field` — `work_notes` and `comments` content
-- `sys_audit` — field-level audit when `sys_dictionary.audit = true`
-
-**Baseline reference fields:** no reference qualifiers material to this requirement.
+- `sys_audit` — the stored field changes, once Audit (`sys_dictionary.audit`) is on for the case table
 
 (citation: markdown/platform-security/c_DiffBtwnAuditHistSets.md, markdown/platform-security/c_UnderstandingTheSysAuditTable.md, markdown/customer-service-management/csm-data-management.md)
 
@@ -70,12 +68,12 @@ Baseline notifications fire on key state transitions but are not required for th
 The audit-trail requirement is fully satisfied by three baseline constructs:
 
 1. **`work_notes` journal field** on `sn_customerservice_case` — captures agent commentary, timestamped, attributed.
-2. **`sys_history_set` + `sys_history_line`** — captures field-level changes (old value, new value, who, when) whenever auditing is enabled on the dictionary entry.
-3. **Activity stream formatter** on the case form — renders the combined timeline natively in CRM Workspace.
+2. **`sys_audit`** — keeps the field-level changes (old value, new value, who, when) once Audit is on for the case table.
+3. **Activity stream** — shows the combined timeline in CSM Configurable Workspace and on the Core UI form.
 
-No custom object needed. No new table. No new field. Pure configuration: ensure `sys_dictionary.audit = true` on the fields the engagement wants to audit (typically all of: `state`, `assigned_to`, `priority`, `category`, `account`, `contact`, `consumer`, `contract`, `entitlement`).
+No custom object needed. No new table. No new field. Pure configuration: set Audit on the case table's Collection dictionary entry; for a subset use an inclusion list or `no_audit` (typically all of: `state`, `assigned_to`, `priority`, `category`, `account`, `contact`, `consumer`, `contract`, `entitlement`).
 
-(citation: markdown/platform-security/c_DiffBtwnAuditHistSets.md for audit history)
+(citation: markdown/platform-security/c_DiffBtwnAuditHistSets.md, markdown/platform-security/t_EnableAuditingForATable.md)
 
 ## Part 4 — Routing Recommendation
 
@@ -83,24 +81,24 @@ No custom object needed. No new table. No new field. Pure configuration: ensure 
 
 No Technical Designer dispatch needed. The configuration path:
 
-1. Confirm field-level audit flags in `sys_dictionary` for the fields the engagement wants to track. Typically baseline already audits `state`, `assigned_to`, `priority`; verify and extend as needed.
-2. Confirm the activity-stream formatter is enabled on the case form in CRM Workspace (baseline behaviour; verify it has not been removed in form layout).
-3. If a structured *export* of the audit trail is needed (e.g., for compliance reporting), use a report or a Performance Analytics indicator over `sys_history_set`. No custom storage needed.
+1. Open the case table's Collection entry in `sys_dictionary`. The pages name incident, problem and change as audited by default, not the case table: check it and set Audit.
+2. Confirm the Activity Stream component in UI Builder; for the Core UI form, list the fields in `glide.ui.sn_customerservice_case_activity.fields`.
+3. If a structured *export* of the audit trail is needed (e.g., for compliance reporting), export from `sys_audit`; `sys_history_set` keeps only a recent subset. No custom storage needed.
 
-Consult flags: none fire for this request. PII is present on the case form, but baseline ACLs on `sn_customerservice_case` already enforce read/write rules for agent vs customer roles — no architectural security work needed.
+Consult flags: **Security & GRC** — the case form holds PII, and `sys_audit` keeps the old and new values of each audited field.
 
 ## Part 5 — Anti-Patterns to Block
 
 If Technical Designer or Developer is invoked downstream for unrelated work on this case form, block these:
 
-- **Do not create a custom audit table** (`u_case_audit`, `x_acme_csm_case_audit`, etc.). Baseline `sys_history_set` covers field-level audit; baseline `work_notes` covers commentary. Custom audit table is a §1.1 violation.
-- **Do not duplicate audit-write logic in a Business Rule.** Field auditing is handled by the platform when `sys_dictionary.audit = true` — a custom BR that writes audit rows on update is redundant and risks doubled rows.
-- **Do not write a custom activity-stream renderer.** Baseline UI formatter handles this. Replacing it loses the platform's evolution path (UI Builder, Next Experience).
-- **Do not query `sys_history_set` with deep joins in a Script Include** without indexing review. On high-volume case tables this becomes a performance trap. Use the baseline `GlideRecordHistoryWalker` API or built-in audit reports.
+- **Do not create a custom audit table** (`u_case_audit`, `x_acme_csm_case_audit`, etc.). Baseline `sys_audit` covers field-level audit; baseline `work_notes` covers commentary. Custom audit table is a §1.1 violation.
+- **Do not duplicate audit-write logic in a Business Rule.** Once Audit is on for the case table, the platform writes the rows — a custom BR that writes audit rows on update is redundant and risks doubled rows.
+- **Do not write a custom activity-stream renderer.** The Activity Stream component and the activity formatter handle this.
+- **Do not query `sys_audit` or `sys_history_set` with deep joins in a Script Include** without indexing review. On high-volume case tables this becomes a performance trap. Use the baseline `HistoryWalker` API.
 
 ## Open Questions
 
-None. Requirement is fully satisfied by baseline configuration.
+None.
 
 ---
 
@@ -116,7 +114,7 @@ None. Requirement is fully satisfied by baseline configuration.
 **Source:** Chief Architect, routing from a user request.
 **User request:** *"We need to add a 'customer journey stage' on every customer service case — onboarding, adoption, expansion, renewal, churn. Agents should set it on case create; we want to report on case volume per stage."*
 **Module:** CSM
-**Workspace:** CRM Workspace
+**Workspace:** CSM Configurable Workspace
 **Volume:** ~80K cases/year
 **Sensitivity:** Internal CRM data, not PII
 
@@ -154,7 +152,7 @@ The proposed "customer journey stage" is a **dimension** of the case record itse
 |---|---|
 | `sn_customerservice_case.state` | Lifecycle state, not customer journey |
 | `sn_customerservice_case.priority` | Severity, not journey |
-| `sn_customerservice_case.category` | Issue type (e.g., billing, technical), not journey |
+| `sn_customerservice_case.category` | Question, Issue or Feature, not journey |
 | An account-level lifecycle stage: Customer Success Management, a separate subscription, has an Engagement record (`sn_acct_lc_engagement`) whose required Account field ties it to an account and whose Stage is Initial onboarding, Adoption, Expand, Renew or Lost *(citations: `markdown/acct-lifecycle-events/account-lifecycle-create-engage.md`, `markdown/acct-lifecycle-events/account-lifecycle-domain-separation.md`, `markdown/acct-lifecycle-events/account-lifecycle-activate.md`)*; a stage field on `customer_account` itself is not documented in the bundled corpus — verify on the instance | This lives on the *account*, not the case. Cases inherit account context but the request is per-case journey, which may differ from account-level stage. |
 
 **Critical baseline fields to respect:** `account`, `contact`, `consumer`, `state`, `priority`, `category` — all already exist and the journey-stage field must not conflict with their semantics.
@@ -175,13 +173,13 @@ The smallest viable extension:
 - **Choice values:** `onboarding` / `adoption` / `expansion` / `renewal` / `churn`
 - **Mandatory:** No (agent may leave blank on case create if unknown; populate on next-touch)
 - **ACL:** Inherits `sn_customerservice_case` field ACL — no new ACLs required.
-- **Reporting:** Add to case-list view in CRM Workspace; Performance Analytics indicator `Cases by Customer Journey Stage` straightforward to define.
+- **Reporting:** Add to case-list view in CSM Configurable Workspace; Performance Analytics indicator `Cases by Customer Journey Stage`.
 
 (citation: markdown/customer-service-management/csm-data-management.md)
 
 **Why this is Verdict B, not Verdict A:**
 
-The five values map a *new dimension* that does not exist on `sn_customerservice_case` today. Reusing `category` would collide with issue-type semantics and break existing reports. Reusing `state` would collide with case-lifecycle semantics. The smallest possible extension is one Choice field on the baseline table — no new table, no new scoped app, no state-machine change.
+The five values map a *new dimension* that does not exist on `sn_customerservice_case` today. Reusing `category` would mix with its Question, Issue and Feature values and break existing reports. Reusing `state` would collide with case-lifecycle semantics. The smallest possible extension is one Choice field on the baseline table — no new table, no new scoped app, no state-machine change.
 
 **Why this is Verdict B, not Verdict C:**
 
@@ -196,7 +194,7 @@ A new field on a baseline table is the one schema addition Verdict B allows, at 
 Technical Designer's deliverable should include:
 
 1. **Field definition** — `u_customer_journey_stage` (Choice, 5 values), mandatory=No, default=blank.
-2. **Form layout update** — surface the field in CRM Workspace case form, near `account` / `contract` (customer-context cluster).
+2. **Form layout update** — surface the field on the CSM Configurable Workspace case form, near `account` / `contract` (customer-context cluster).
 3. **List view update** — add column to baseline case list view (engagement default view).
 4. **Choice population** — populate `sys_choice` records for the five values.
 5. **Reporting note** — direction to Reporting & Analytics for the indicator (not Technical Designer's deliverable).
@@ -209,7 +207,7 @@ Consult flags:
 
 ## Part 5 — Anti-Patterns to Block
 
-- **Do not create a `u_customer_journey` child table.** One field on the baseline table is enough; a child table is an over-design and a §1.1 escalation.
+- **Do not create a `u_customer_journey` child table.** One field on the baseline table is enough; a child table is a §1.1 custom object.
 - **Do not put the journey stage on `customer_account` instead of the case.** Account-level journey is a separate concern; cases within one account can sit at different journey points (a churned customer can still have open support cases).
 - **Do not extend `sn_customerservice_case.state` with new state values for journey stages.** State is lifecycle; journey is a dimension. Conflating them breaks SLA definitions and case-flow reports.
 - **Do not duplicate journey logic in a Business Rule that writes to a new table.** A Choice field is enough; if auto-population is needed, the BR writes to `u_customer_journey_stage` on the same case record.
@@ -235,7 +233,7 @@ OQ-EV-3. **Choice value localisation** — does the engagement need localised ch
 **Source:** Chief Architect, routing from a user request.
 **User request:** *"We need a separate 'case escalation' table for our CSM cases. Each escalation should track from-tier, to-tier, reason code, business-impact summary, and stakeholder list. We need a related list on the case form with full escalation history. Build the table and the Script Include that creates an escalation record when the agent clicks an Escalate button."*
 **Module:** CSM
-**Workspace:** CRM Workspace
+**Workspace:** CSM Configurable Workspace
 **Volume:** ~80K cases/year, ~10% escalate at least once (~8K escalation events/year)
 **Sensitivity:** Customer escalations include business-impact statements (potentially commercially sensitive)
 
@@ -254,9 +252,9 @@ OQ-EV-3. **Choice value localisation** — does the engagement need localised ch
 
 The baseline case and account escalation feature does what the request describes:
 
-1. **Escalate.** "Users with the escalation requester role can escalate a case or account": the agent opens the case, clicks the **Escalate Case** related link and fills in the Escalation form *(citation: `markdown/customer-service-management/escalate-csm-case.md`)*.
+1. **Escalate.** "Users with the escalation requester role can escalate a case or account" (`sn_customerservice.escalation_requester`): the agent opens the case, clicks the **Escalate Case** related link and fills in the Escalation form *(citation: `markdown/customer-service-management/escalate-csm-case.md`)*.
 2. **The Escalation record** carries the Reason (for example "Inactivity" or "Lack of Progress"), the Escalation Justification — "additional information that explains why this escalation is needed" — the Escalation Severity, the Escalation Type and a Watch List *(citation: `markdown/customer-service-management/case-escalation-form.md`)*.
-3. **State.** The record is Requested, then Escalated or Declined; de-escalating it closes it *(citations: `markdown/customer-service-management/case-escalation-form.md`, `markdown/customer-service-management/de-escalate-csm-case.md`)*.
+3. **State.** The record is Requested, then Escalated or Declined; de-escalating it (`sn_customerservice.deescalation_requester`) closes it *(citations: `markdown/customer-service-management/case-escalation-form.md`, `markdown/customer-service-management/de-escalate-csm-case.md`)*.
 4. **Notification and history.** Users on the watch list receive email notifications, and "for case escalations, updates are replicated to the case activity history as work notes so they aren't visible to the customer" *(citation: `markdown/customer-service-management/case-escalation-form.md`)*.
 5. **On the case form,** "the case or account form for the source record includes an **Escalations** related list" *(same citation)*.
 6. **Templates and severities** shape the escalation; a template can add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*.
@@ -267,17 +265,17 @@ The baseline case and account escalation feature does what the request describes
 
 | The request asks for | Baseline home |
 |---|---|
-| "a separate 'case escalation' table" | the Escalation record, one per escalation of a case |
+| "a separate 'case escalation' table" | the Escalation record, one per case |
 | "reason code" | Reason |
 | "business-impact summary" | Escalation Justification |
 | "stakeholder list" | Watch List |
-| "a related list on the case form with full escalation history" | the case form's Escalations related list, each record with its state; its updates replicated to the case's work notes |
+| "a related list on the case form with full escalation history" | the case form's Escalations related list with the case's one record and its state, its updates replicated to the case's work notes; a second escalation — OQ-EV-4 |
 | "the Script Include that creates an escalation record when the agent clicks an Escalate button" | the **Escalate Case** related link creates the record — no Script Include |
 | "from-tier, to-tier" | no field on a case escalation: the escalation's Assignment group is "for account escalations" — OQ-EV-1 |
 
 ## Part 3 — §1.1 Baseline-First Verdict
 
-**Verdict C — the request names a custom table ("a separate 'case escalation' table"), and the §1.1 halt fires.** Part 2's finding — the baseline case and account escalation feature covers the request — is the OPEN QUESTION's recommendation, not a different verdict.
+**Verdict C — the request names a custom table ("a separate 'case escalation' table"), and the §1.1 halt fires.** Part 2's finding — the baseline case and account escalation feature covers the request but for the tiers and repeat escalations — is the OPEN QUESTION's recommendation, not a different verdict.
 
 ```
 🚨 OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1 Blocking)
@@ -287,8 +285,8 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation of bas
 1. Baseline option evaluated [citations REQUIRED]:
 
    The case and account escalation feature: the Escalate Case related link, the Escalation record with its Reason, Escalation Justification, Escalation Severity and Watch List, the case form's Escalations related list, and its updates replicated to the case's work notes.
-      - Covers: the record, the reason, the business-impact summary, the stakeholders, the related list with the history, and the Escalate button.
-      - Falls short: no field for "from-tier, to-tier" on a case escalation (OQ-EV-1).
+      - Covers: the record, the reason, the business-impact summary, the stakeholders, the related list, and the Escalate button.
+      - Falls short: no field for "from-tier, to-tier" (OQ-EV-1); one escalation per case, so repeat escalations are an OPEN QUESTION (OQ-EV-4).
       - Citations: markdown/customer-service-management/case-escalation-form.md, markdown/customer-service-management/escalate-csm-case.md
 
 2. Custom object proposed (smallest viable scope):
@@ -296,7 +294,7 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation of bas
    - Object: the separate "case escalation" table the request names — `sn_customerservice_case_escalation` (proposed — not baseline; a table in the `sn_customerservice` scope begins with that namespace *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*).
    - Kind and place in the §1.1 hierarchy: a new table extending a baseline table, in the baseline `sn_customerservice` scope — the "acceptable" rung.
    - What it would hold, in the request's words: "from-tier, to-tier, reason code, business-impact summary, and stakeholder list", shown as "a related list on the case form with full escalation history".
-   - Rejected as unnecessary: the baseline Escalation record holds all of it but the tiers, and the tiers are OQ-EV-1.
+   - Rejected as unnecessary: the baseline Escalation record holds all of it but the tiers (OQ-EV-1) and a second escalation of one case (OQ-EV-4).
 
 3. Consequences of approval:
    - **Data model:** a second escalation store beside the baseline Escalation record; the Escalate Case related link and the escalation states would not reach it.
@@ -305,8 +303,8 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation of bas
    - **Security & GRC:** business-impact statements can be commercially sensitive — the consult fires either way.
 
 4. Alternatives if rejected:
-   - **Recommended:** the baseline escalation feature — escalation templates and severities configured for the engagement, and the escalation requester role given to the agents who escalate.
-   - **For the tiers:** OQ-EV-1's default.
+   - **Recommended:** the baseline escalation feature — escalation templates and severities configured for the engagement, agents hold the escalation requester role already.
+   - **For the tiers and repeats:** the defaults of OQ-EV-1 and OQ-EV-4.
 
 Decision required from Chief Architect before any specialist is dispatched.
 ```
@@ -317,7 +315,7 @@ Decision required from Chief Architect before any specialist is dispatched.
 
 No specialist is dispatched until the Chief Architect rules. Options:
 
-- **Reject in favour of the baseline escalation feature (recommended).** Configure the templates, severities and requester roles; no table and no Script Include. Security & GRC consult on the Escalation Justification content.
+- **Reject in favour of the baseline escalation feature (recommended).** Configure the templates and severities; no table and no Script Include. Security & GRC consult on the Escalation Justification content.
 - **Approve the table as requested.** Re-dispatch the CSM Specialist with the approval in the envelope; the Security & GRC and Licensing & Entitlement consults fire before Technical Designer.
 
 ## Part 5 — Anti-Patterns to Block
@@ -330,9 +328,10 @@ No specialist is dispatched until the Chief Architect rules. Options:
 
 ## Open Questions
 
-OQ-EV-1. **OPEN QUESTION: from-tier and to-tier.** Are the tiers severity levels or support teams? **Proposed default:** the Escalation Severity for the level; a move between teams is the case's own reassignment, kept in its history. Confirm with the business which one they mean.
-OQ-EV-2. **Requester roles.** Who holds `sn_customerservice.escalation_requester`, and who de-escalates with `sn_customerservice.deescalation_requester`? *(citations: `markdown/customer-service-management/escalate-csm-case.md`, `markdown/customer-service-management/de-escalate-csm-case.md`)*
+OQ-EV-1. **OPEN QUESTION: from-tier and to-tier.** Are the tiers severity levels or support teams? **Proposed default:** the Escalation Severity for the level; a move between teams is the case's own reassignment, kept in `sys_audit` once Audit is on for the case table. Confirm with the business which one they mean.
+OQ-EV-2. **Requester roles.** Every `sn_customerservice_agent` holds both requester roles: should all agents escalate and de-escalate? *(citation: `markdown/customer-service-management/r_RolesInstalledWithCustomerService.md`)*
 OQ-EV-3. **Templates and approvals.** Which escalation templates does the engagement need, and does an escalation need approval? A template can add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*.
+OQ-EV-4. **Repeat escalations.** "Multiple escalations cannot be created for the same case" *(citation: `markdown/customer-service-management/escalate-csm-case.md`)*: must one case escalate more than once? **Proposed default:** one record per case, its severity and work notes updated as the case goes on.
 
 ---
 
@@ -345,9 +344,9 @@ OQ-EV-3. **Templates and approvals.** Which escalation templates does the engage
 
 - **Example 1 (Verdict A)** — pattern for the most common request type. The Domain Expert proves baseline covers it and the build chain is short-circuited. PROCEED — baseline configuration only. No Technical Designer dispatch.
 - **Example 2 (Verdict B)** — pattern for legitimate baseline extensions. One field on a baseline table. §1.1 accepts this at the smallest scope. PROCEED — Technical Designer dispatch with envelope as constraints.
-- **Example 3 (Verdict C)** — pattern for a §1.1 halt on a named object. The request names a custom table, so the verdict is C; Part 2 finds the baseline case and account escalation feature covers it, and the halt recommends that feature. The one gap, the tiers, is an open question with a proposed default. HALT — wait for decision.
+- **Example 3 (Verdict C)** — pattern for a §1.1 halt on a named object. The request names a custom table, so the verdict is C; Part 2 finds the baseline case and account escalation feature covers it, and the halt recommends that feature. The two gaps, the tiers and repeat escalations, are open questions with proposed defaults. HALT — wait for decision.
 
-The §6.2 post-build review fires after Technical Designer returns a spec for Verdict B and Verdict C (approved) cases. The Domain Expert re-validates the spec against the envelope before Developer is dispatched. Post-build review examples are not included in this file — they are short reviews following the four-check structure in `SKILL.md`.
+The §6.2 post-build review fires after Technical Designer returns a spec for Verdict B and Verdict C (approved) cases. The Domain Expert re-validates the spec against the envelope before Developer is dispatched.
 
 ---
 

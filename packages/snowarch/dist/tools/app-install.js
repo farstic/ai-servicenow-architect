@@ -6,7 +6,7 @@ const PLAN_TABLE = 'sys_batch_install_plan';
 const SYS_ID = /^[0-9a-f]{32}$/i;
 /** A plugin identifier, such as `com.glide.some.plugin`: no space, no slash, nothing a URL or a query could read differently. */
 const PLUGIN_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
-const fail = (message) => new ServiceNowError(message, 'VALIDATION_ERROR');
+const fail = (message) => new ServiceNowError(message, 'INVALID_REQUEST');
 const asText = (v) => (typeof v === 'string' && v !== '' ? v : undefined);
 /** `budget_seconds` for the tool's schema: the ATF tools' wording, for an install. */
 export const BATCH_BUDGET_PROPERTY = {

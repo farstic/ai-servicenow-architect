@@ -76,7 +76,8 @@ export function makeProbes(deps = {}) {
             const result = await withLogLevel('error', () => probe(client, probeOptionsFor(entry.auth, env)));
             const status = statusOf(result);
             const detail = `${label}: ${describeProbes(result)}`;
-            const data = { label, auth: result.auth.status,
+            // ARC-09-C313 — `signIn`: how the account signed in. A refused Basic sign-in has a note in the contract, and the engine's runner adds it to the remedy.
+            const data = { label, auth: result.auth.status, signIn: entry.auth.method,
                 capabilities: Object.fromEntries(result.capabilities.map((c) => [c.flag, c.status])),
                 // ARC-09-C322 — the same answer in the store's shape, statuses only. The doctor writes nothing; B08 stores it for an instance that did not answer,
                 // in place of asking that instance once more.

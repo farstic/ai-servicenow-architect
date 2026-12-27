@@ -28,10 +28,10 @@ import { remedyFor } from '../errors/codes.js';
 import { wrapFields, wrapRow, applyingLine, COLUMNS, dependencyViolation, ENTRY_DEFAULTS, labelOf, prodRefusal, resolveFlags, wrapText, toggleFlag, } from './preset-ui.js';
 import { combinedListJson, listAllTable, listJson, listTable, otherStoreFooter, precedenceNote, probesJson, storeLabelFor, } from './format.js';
 import { appendAudit } from '../audit/writer.js';
-import { detectCloudSync, globalStorePath, maskPath, maskUsername, shellClause, } from '../store/paths.js';
+import { accessClause, detectCloudSync, globalStorePath, maskPath, maskUsername, standsAt, } from '../store/paths.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
-import { probeAll, PROBE_FIELDS, probeFieldText, toLastProbe } from '../servicenow/probes.js';
+import { basicNoteFor, probeAll, PROBE_FIELDS, probeFieldText, toLastProbe } from '../servicenow/probes.js';
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
 import { nameList } from '../store/acl.js';
 import { storeRefusalLine2 } from '../store/refusal.js';
@@ -97,7 +97,7 @@ export const labelExists = (label) => {
 export function storeRefusalLines(error, path, nothing, cli, platform = process.platform) {
     return [
         `${error.code} — ${error.message}`,
-        storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: shellClause('chmod 600', path) }),
+        storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path) }),
     ];
 }
 /**
@@ -179,8 +179,36 @@ export const authFailedReason = () => remedyFor('AUTHENTICATION_FAILED').meaning
  */
 export const LABEL_EXHAUSTED = `No valid label after ${MAX_ATTEMPTS} attempts — nothing saved. The rule is ${LABEL_RULE_WORDS}; `
     + 'run the command again when you have one.';
-export const AUTH_EXHAUSTED = `AUTHENTICATION_FAILED after ${MAX_ATTEMPTS} attempts — nothing saved. Check the account in the `
-    + 'instance (System Security › Users) and run the command again.';
+export const AUTH_EXHAUSTED = `AUTHENTICATION_FAILED after ${MAX_ATTEMPTS} attempts — nothing saved.`;
+/**
+ * ARC-09-C313 — the whole line, by how the account signed in. It used to name "System Security › Users", a path that the documentation does not have, and the
+ * user's record is not where a RIGHT password that is refused gets repaired: after a Basic sign-in it names the page of the restriction too. The note with the
+ * way out stands under the first refusal of the run and is not repeated here.
+ */
+export const authExhausted = (method) => `${AUTH_EXHAUSTED} Check the account in the instance (All › User Administration › Users`
+    + `${method === 'basic' ? '; if its password is right, All › Basic Auth Restriction › Properties' : ''}) and run the command again.`;
+/**
+ * ARC-09-C313 — the registry's note for a refused Basic sign-in, each of its two forms ONCE A RUN: a reader who has read it and tries again is not told the
+ * same under the next question. It reads the answer that is already there and asks the instance nothing.
+ */
+const noteOnceARun = () => {
+    const said = new Set();
+    return (auth, method) => {
+        const note = basicNoteFor(auth, method);
+        if (note === undefined || said.has(note))
+            return undefined;
+        said.add(note);
+        return note;
+    };
+};
+/** The role hint of a 403, and after it the sentence on Basic authentication where it applies. */
+const roleMissingText = (auth, note) => [auth.hint ?? 'the account cannot read sys_user over REST', note].filter((s) => s !== undefined).join(' ');
+/** What a run that cannot ask says of a refused sign-in. */
+const refusalText = (auth, note) => (auth.status === 'role missing'
+    ? roleMissingText(auth, note)
+    : `AUTHENTICATION_FAILED — ${authFailedReason()}${note === undefined ? '' : `\n${note}`}`);
+/** What stands at the end of the last attempt (ARC-09-C313). A role that is missing is said as one: that password was right. */
+const lastAnswer = (auth, method, noteOnce) => (auth.status === 'role missing' ? `${refusalText(auth, noteOnce(auth, method))}\n${NOTHING_SAVED}` : authExhausted(method));
 /** `"production" is not one of [1] pdi  [2] dev  [3] test  [4] prod` */
 export const notOneOf = (answer, options) => `"${answer}" is not one of ${options.map((o, i) => `[${i + 1}] ${o.key}`).join('  ')}`;
 /**
@@ -947,6 +975,7 @@ export async function runAdd(options, terminal, deps = {}) {
     let prior;
     let auth = null;
     let probeResult = null;
+    const noteOnce = noteOnceARun();
     for (;;) {
         io.write(`${stepHeader('credentials')}\n`);
         const credentials = await readCredentials(method, options, io, attempt, prior);
@@ -991,16 +1020,16 @@ export async function runAdd(options, terminal, deps = {}) {
         if (options.passwordStdin || options.yes) {
             // No re-entry without a terminal: the same wrong credential sent again is noise in the
             // instance's audit log and, on some configurations, a lockout.
-            io.write(`${all.auth.status === 'role missing' ? all.auth.hint : `AUTHENTICATION_FAILED — ${authFailedReason()}`}\n${NOTHING_SAVED}\n`);
+            io.write(`${refusalText(all.auth, noteOnce(all.auth, method))}\n${NOTHING_SAVED}\n`);
             return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
         }
         if (attempt >= MAX_ATTEMPTS) {
             // ARC-07-W11 — every non-secret answer this run collected, so nothing is retyped.
-            io.write(`${AUTH_EXHAUSTED}\n${resumeLines({
+            io.write(`${lastAnswer(all.auth, method, noteOnce)}\n${resumeLines({
                 label: options.label, url: instanceUrl, environment: environment.environment,
                 auth: method, username: auth.username,
             })}\n`);
-            return { saved: false, exitCode: EXIT_FAILED, message: AUTH_EXHAUSTED };
+            return { saved: false, exitCode: EXIT_FAILED, message: all.auth.status === 'role missing' ? NOTHING_SAVED : authExhausted(method) };
         }
         // ARC-07-W10 — THREE ANSWERS, because there are three things a user might want. `[Y/n]` could
         // express two of them, and `Y` then asked for the username from blank — so the account name just
@@ -1008,12 +1037,14 @@ export async function runAdd(options, terminal, deps = {}) {
         // a refusal rather than a shortcut. The role-missing branch keeps its own question: a role is not
         // a wrong password, and `askRoleMissing` asks about the ACCOUNT, which is the right question there.
         let again;
+        // ARC-09-C313 — between the refusal and the choice: a reader whose password works in the browser must not type it a second time.
+        const note = noteOnce(all.auth, method);
         if (all.auth.status === 'role missing') {
-            again = await askRoleMissing(io, all.auth);
+            again = await askRoleMissing(io, all.auth, note);
             prior = again ? { username: auth.username, reuse: false } : undefined;
         }
         else {
-            const chosen = await askOption(io, authFailedRetry(attempt + 1), AUTH_RETRY_CHOICES, { defaultKey: 'password', ack: () => '' });
+            const chosen = await askOption(io, `${authFailedRetry(attempt + 1)}${note === undefined ? '' : `\n${note}`}`, AUTH_RETRY_CHOICES, { defaultKey: 'password', ack: () => '' });
             again = chosen !== null && chosen.key !== 'abort';
             // `[1]` keeps the account without asking; `[2]` asks with it as the default.
             prior = again ? { username: auth.username, reuse: chosen?.key === 'password' } : undefined;
@@ -1176,8 +1207,8 @@ async function askMenu(io) {
     const answer = ((await io.ask('> ')) ?? '').trim();
     return menu[Number(answer) - 1]?.key ?? 'abort';
 }
-async function askRoleMissing(io, auth) {
-    io.write(`${auth.hint ?? 'the account cannot read sys_user over REST'}\n`);
+async function askRoleMissing(io, auth, note) {
+    io.write(`${roleMissingText(auth, note)}\n`);
     // Default N: the account may be exactly the one the user meant, and the answer is a role change
     // in the instance rather than a different password.
     const answer = ((await io.ask('Try a different account? [y/N] ')) ?? '').trim().toLowerCase();
@@ -1391,7 +1422,7 @@ export function targetStore(deps, options = {}) {
 }
 function openStore(deps, options = {}, nothing = 'Nothing saved') {
     const { path, source } = targetStore(deps, options);
-    if (!existsSync(path)) {
+    if (standsAt(path).state === 'missing') {
         return { ok: true, opened: { path, source, store: { version: STORE_VERSION, instances: {} } } };
     }
     const loaded = loadStore(path);
@@ -1464,8 +1495,6 @@ export function runList(options, io, deps = {}) {
 function bothStores(opened) {
     const globalPath = globalStorePath();
     const load = (path) => {
-        if (!existsSync(path))
-            return null;
         const loaded = loadStore(path);
         return 'store' in loaded ? loaded.store : null;
     };
@@ -1473,7 +1502,7 @@ function bothStores(opened) {
         // THE FIRST STORE IS THE ONE THE RESOLVER RETURNED — the per-checkout file, the one
         // `SNOW_STORE` names, or the global one when there is nothing else. Never re-derived here.
         first: { path: opened.path, source: opened.source,
-            store: existsSync(opened.path) ? opened.store : null },
+            store: standsAt(opened.path).state === 'missing' ? null : opened.store },
         global: { path: globalPath, store: globalPath === opened.path ? opened.store : load(globalPath) },
     };
 }
@@ -1543,6 +1572,10 @@ export async function runTest(options, io, deps = {}) {
         writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
         if (!quiet) {
             io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
+            // ARC-09-C313 — the line above says `auth failed` or `role missing`, and neither word suggests that a Basic sign-in may be blocked for the account.
+            const note = basicNoteFor(all.auth, entry.auth.method);
+            if (note !== undefined)
+                io.write(`${all.auth.status === 'role missing' ? roleMissingText(all.auth, note) : note}\n`);
             // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
             if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail)
                 io.write(`${all.auth.detail}\n`);
@@ -1578,11 +1611,14 @@ export async function runSetCredentials(options, io, deps = {}) {
         io.write(`${verboseStoreLine(opened.opened.path)}\n`);
     const entry = found.entry;
     const method = options.auth ?? entry.auth.method;
+    const noteOnce = noteOnceARun();
+    // `--username` names the account until the reader answers that they want a different one.
+    let named = options.username;
     let attempt = 1;
     for (;;) {
         // `Username [a***]:` — Enter keeps the current account. The mask is the store's, so what is
         // shown here and what `list` shows cannot disagree.
-        const username = options.username
+        const username = named
             ?? (((await io.ask(`Username [${maskUsername(entry.auth.username)}]: `)) ?? '').trim()
                 || entry.auth.username);
         const fromStdin = options.passwordStdin && attempt === 1
@@ -1632,14 +1668,28 @@ export async function runSetCredentials(options, io, deps = {}) {
             return EXIT_FAILED;
         }
         if (options.passwordStdin || options.yes) {
-            io.write(`${all.auth.status === 'role missing' ? all.auth.hint : `AUTHENTICATION_FAILED — ${authFailedReason()}`}\n${NOTHING_SAVED}\n`);
+            io.write(`${refusalText(all.auth, noteOnce(all.auth, method))}\n${NOTHING_SAVED}\n`);
             return EXIT_FAILED;
         }
         if (attempt >= MAX_ATTEMPTS) {
-            io.write(`${AUTH_EXHAUSTED}\n`);
+            io.write(`${lastAnswer(all.auth, method, noteOnce)}\n`);
             return EXIT_FAILED;
         }
-        if (isNo(await io.ask(authFailedRetry(attempt + 1)))) {
+        const note = noteOnce(all.auth, method);
+        let again;
+        if (all.auth.status === 'role missing') {
+            // ARC-09-C313 — a missing role was told as "the instance rejected the credentials" here, which is false and hides the hint. The wizard's question, about
+            // the ACCOUNT: the same password again cannot help.
+            again = await askRoleMissing(io, all.auth, note);
+            if (again)
+                named = undefined;
+        }
+        else {
+            if (note !== undefined)
+                io.write(`${note}\n`);
+            again = !isNo(await io.ask(authFailedRetry(attempt + 1)));
+        }
+        if (!again) {
             io.write(`${NOTHING_SAVED}\n`);
             return EXIT_FAILED;
         }
