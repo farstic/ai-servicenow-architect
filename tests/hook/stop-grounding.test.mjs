@@ -13,7 +13,7 @@ import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 import { DEFAULT_UBIQUITY, KEEP_OUT, KINDS, LEAD, candidatePages, groundingFindings, opening, parseClasses, residualFindings } from '../../tools/snowarch/lib/docs/grounding-check.mjs';
 import { report as shippedReport } from '../../tools/snowarch/hooks/stop-citations.mjs';
 import { buildNamesIndex, writeNamesIndex } from '../../tools/snowarch/lib/docs/names-index-build.mjs';
-import { loadNamesIndex } from '../../tools/snowarch/lib/docs/names-index.mjs';
+import { NAMES_INDEX_VERSION, loadNamesIndex } from '../../tools/snowarch/lib/docs/names-index.mjs';
 import { corpusNamesDir } from '../../tools/snowarch/lib/local-paths.mjs';
 import { parseTranscript } from '../../tools/snowarch/lib/docs/turn-sources.mjs';
 
@@ -716,7 +716,7 @@ test('ARC-09-C263 M5 — a 5 MB transcript with a 9 MB index runs under 5 s (the
   for (let i = 0; i < 120_000; i += 1) names.set(`tbl_${i}_x`, Array.from({ length: 8 }, (_, k) => (i * (k + 3)) % 50_000).sort((a, b) => a - b).filter((v, k, arr) => arr.indexOf(v) === k));
   names.set('sn_customerservice_escalation', [3, 4]);
   const dir = join(tempDir('stop-time-', t), 'idx');
-  const bytes = writeNamesIndex(dir, { meta: { v: 1, pin: PIN, coverage: 'full', areas: null, pages: pages.length, names: names.size, built: new Date().toISOString() }, pages, names });
+  const bytes = writeNamesIndex(dir, { meta: { v: NAMES_INDEX_VERSION, labels: 0, pin: PIN, coverage: 'full', areas: null, pages: pages.length, names: names.size, built: new Date().toISOString() }, pages, names });
   // A 5 MB transcript: a prompt, forty Reads of 120 KB pages, and the answer.
   const rows = [U('how does a case escalate?')];
   const chunk = Array.from({ length: 2400 }, (_, i) => `line ${i} about tbl_${i}_x and field_${i} of the table`).join('\n');
@@ -727,7 +727,7 @@ test('ARC-09-C263 M5 — a 5 MB transcript with a 9 MB index runs under 5 s (the
   const root = tempDir('stop-time-root-', t);
   writeFileSync(join(root, 'engine.config.json'), `${JSON.stringify({ docs: { pin: PIN } })}\n`);
   mkdirSync(corpusNamesDir(root, PIN), { recursive: true });
-  writeNamesIndex(corpusNamesDir(root, PIN), { meta: { v: 1, pin: PIN, coverage: 'full', areas: null, pages: pages.length, names: names.size, built: new Date().toISOString() }, pages, names });
+  writeNamesIndex(corpusNamesDir(root, PIN), { meta: { v: NAMES_INDEX_VERSION, labels: 0, pin: PIN, coverage: 'full', areas: null, pages: pages.length, names: names.size, built: new Date().toISOString() }, pages, names });
   const transcript = join(root, 'big.jsonl');
   writeFileSync(transcript, body);
   const t0 = Date.now();
@@ -738,5 +738,7 @@ test('ARC-09-C263 M5 — a 5 MB transcript with a 9 MB index runs under 5 s (the
   assert.ok(bytes > 8_500_000, `the index is ${bytes} bytes`);
   assert.ok(ms < 5000, `the hook took ${ms} ms`);
   assert.equal(decision(out).decision, 'block', 'and it still finds the false absence');
+  // The words of that finding, and not of another one: an index that does not load leaves the hook without it, and the time above is then a time without it.
+  assert.match(decision(out).reason, /the corpus prints them: `sn_customerservice_escalation`/, 'the index was loaded');
   assert.equal(parseTranscript(body).rows.length, rows.length);
 });

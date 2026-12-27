@@ -7,7 +7,7 @@
 //
 //   node scripts/validation/lookup-retrieval.mjs [--root <checkout>] [--index-root <checkout>] [--sample <n>] [--seed <n>] [--json]
 //
-// It needs the whole corpus and its names index (format 2); it reads every page once (about 600 MB of strings) and prints numbers.
+// It needs the whole corpus and its names index; it reads every page once (about 600 MB of strings) and prints numbers.
 // Four classes of case, each BUILT FROM THE CORPUS ITSELF, none typed by hand:
 //   N  a name as it is typed          every name in the index; the grep that does not know the corpus escapes `_` finds a page only
 //                                      if some page prints the name unescaped — a name printed only as `sc\_req\_item` is "absent" to it
@@ -243,7 +243,7 @@ async function main() {
   const pin = execFileSync('git', ['-C', corpus, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const indexRoot = resolve(val('--index-root', root));      // the checkout whose .local/ holds the index, when it is not this one
   const idx = loadNamesIndex(corpusNamesDir(indexRoot, pin), { pin });
-  if (!idx || idx.coverage !== COVERAGE.full) { console.error('needs the names index (format 2) of the whole corpus: the doctor\'s --fix builds it'); process.exit(3); }
+  if (!idx || idx.coverage !== COVERAGE.full) { console.error('needs the names index of the whole corpus: the doctor\'s --fix builds it'); process.exit(3); }
   const texts = loadTexts(corpus, idx);
   const cache = new Map();
   const page = (p) => { if (!cache.has(p)) cache.set(p, readFileSync(join(corpus, ...p.split('/')), 'utf8')); return cache.get(p); };

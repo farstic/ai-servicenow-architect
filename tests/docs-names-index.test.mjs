@@ -263,6 +263,25 @@ test('ARC-09-C263 M3 — ensure: built when missing, left alone when current, re
   assert.equal(namesIndexState(join(root, 'none'), { pin: PIN, siblings: ['aaaaaaaaaaaa'] }).state, 'stale');
 });
 
+test('ARC-09-C319 — an index of format 2 is built again although the pin and the pages are the same: its titles were read the old way', () => {
+  const root = tempDir('names-format-');
+  const page = 'markdown/api-reference/c_GlideSystemAPI.md';
+  const corpus = corpusOf({ ...FILES, [page]: `---\ntitle: GlideSystem - Global\ndescription: ${'Adds an info message. '.repeat(400)}\n---\n\nBody\n` });
+  const build = (o) => buildNamesIndex({ ...o, tree: null });
+  ensureNamesIndex({ root, corpus, pin: PIN, build });
+  const dir = corpusNamesDir(root, PIN);
+  const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'));
+  // The same index as 2.2.7 wrote it: format 2, and an empty line where the title of the page stands now.
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ ...meta, v: 2 }));
+  writeFileSync(join(dir, 'titles.txt'), '\n'.repeat(meta.pages));
+  assert.equal(namesIndexState(dir, { pin: PIN }).state, 'missing', 'the doctor (E-33) asks for a new one');
+  const again = ensureNamesIndex({ root, corpus, pin: PIN, build });
+  assert.equal(again.built, true, 'built again at the same pin');
+  const idx = loadNamesIndex(dir, { pin: PIN });
+  const at = Array.from({ length: idx.pageCount }, (_, id) => idx.pagePath(id)).indexOf(page);
+  assert.equal(idx.titles()[at], 'GlideSystem - Global');
+});
+
 // Time, printed on every cell (the architect asked for it): a synthetic corpus everywhere, the real one where it is whole.
 test('ARC-09-C263 M3 — the build time on this cell is printed (synthetic corpus), and bounded', () => {
   const pages = {};
