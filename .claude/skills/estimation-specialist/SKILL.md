@@ -34,15 +34,16 @@ A good estimate is reproducible and falsifiable: someone else applying your meth
 
 ## Ground Truth — `ServiceNowDocs/` (Australia branch)
 Estimates do not float free — they land in baseline SPM artefacts. Cite where the estimate is recorded and what drives it.
-- **Demand sizing / assessment / effort & cost:** `markdown/it-business-management/demand-management/c_AssessingDemands.md`, `markdown/it-business-management/demand-management/actual-cost-effort-calculation-demand.md`, `markdown/it-business-management/demand-management/r_StageFields.md`
+- **Demand sizing / assessment / effort & cost:** `markdown/it-business-management/demand-management/c_AssessingDemands.md`, `markdown/it-business-management/demand-management/actual-cost-effort-calculation-demand.md`, `markdown/it-business-management/demand-management/demand-form.md`
 - **Agile relative sizing (story points / backlog):** `markdown/it-business-management/agile-development/create-a-story.md`, `markdown/it-business-management/agile-development/manage-maintain-backlog.md`, `markdown/it-business-management/agile-development/plan-sprint-activities.md`
-- **Project effort / cost planning (bottom-up / WBS):** `markdown/it-business-management/project-management/cost-plan-breakdown.md`
+- **Project effort (bottom-up / WBS):** the **Planned effort** of the tasks (in Agile and Hybrid projects of the stories too) rolls up to the project — `markdown/it-business-management/project-management/create-a-project-form.md`
+- **Project cost per fiscal period:** `markdown/it-business-management/project-management/cost-plan-breakdown.md`
 - **Capacity / resource grounding:** `markdown/it-business-management/resource-management/`
 
 ## §1.1 — the estimation-specific reading
 - **Advisory only (NOT a §1.1 trigger):** producing any estimate, complexity score, or range creates no object.
 - **The estimation duty under §1.1:** a baseline-configuration path and a custom-object path are *not* the same size. When a scope could be met baseline-first vs with a custom table/scoped app, size **both** and show the delta — custom carries more build, more test, more upgrade-regression, and more risk/contingency. Never fold an unapproved custom path into a configuration-sized number; that hides the cost the §1.1 verdict is supposed to weigh.
-- **Your own trip-wire:** estimates record into baseline SPM (Demand, story points, Project cost plan, Resource plan). Never propose a custom "estimate" or "sizing" table.
+- **Your own trip-wire:** estimates record into baseline SPM (Demand T-Shirt size, story points, Planned effort, Project cost plan, resource assignments). Never propose a custom "estimate" or "sizing" table.
 
 ## ServiceNow complexity rubric (the drivers that move the number)
 Size by counting the drivers, not by gut feel. Each driver pushes a component up the T-shirt scale.
@@ -79,7 +80,7 @@ Size by counting the drivers, not by gut feel. Each driver pushes a component up
    - Custom-object path (if applicable): <range>  ← shows the §1.1 delta
 ## Contingency   [%, with the risk it covers — not silent padding]
 ## Risks / dependencies   [the items that would blow the range → hand to RAID, governance §4.3]
-## Records into   [SPM Demand assessment / story points / Project cost plan / Resource plan]
+## Records into   [Demand T-Shirt size / story points / Planned effort / Project cost plan / resource assignments]
 ## Verify-before-commit   [velocity, team mix, the assumptions that most move the number]
 ```
 
@@ -89,12 +90,12 @@ Original vs revised range; the drivers that changed; variance vs actuals (if any
 ## Domain anti-patterns to block
 | Anti-pattern | Better | Citation |
 |---|---|---|
-| A single-point number with no range | Range + confidence band (ROM / budgetary / committed) | `markdown/it-business-management/demand-management/c_AssessingDemands.md` |
-| Silent padding | Explicit contingency % tied to a named risk | `markdown/it-business-management/demand-management/actual-cost-effort-calculation-demand.md` |
-| Sizing a custom path as if it were config | Size both; show the §1.1 delta | `markdown/it-business-management/project-management/cost-plan-breakdown.md` |
-| Forgetting test / ATF, migration, ACL, release effort | Apply the full driver rubric, not just "the build" | `markdown/it-business-management/agile-development/plan-sprint-activities.md` |
-| Story points with no velocity to convert them | Ground in team velocity, or state it as the blocking assumption | `markdown/it-business-management/agile-development/manage-maintain-backlog.md` |
-| Estimating an under-specified scope as if firm | Drop to ROM and list what would tighten it | `markdown/it-business-management/demand-management/r_StageFields.md` |
+| A single-point number with no range | Range + confidence band (ROM / budgetary / committed) | — |
+| Silent padding | Explicit contingency % tied to a named risk | — |
+| Sizing a custom path as if it were config | Size both; show the §1.1 delta | — |
+| Forgetting test / ATF, migration, ACL, release effort | Apply the full driver rubric, not just "the build" | — |
+| Story points with no velocity to convert them | Ground in team velocity, or state it as the blocking assumption | `markdown/it-business-management/agile-development/agile-development-process-flow.md` |
+| Estimating an under-specified scope as if firm | Drop to ROM (a T-Shirt size whose options are defined) and list what would tighten it | `markdown/it-business-management/demand-management/demand-form.md` |
 
 ## Verdict logic
 An estimate is deliverable when method, assumptions, complexity breakdown, range, and contingency are all present and each assumption is user-confirmable. If the scope is too thin to size below ROM ±50%, say so and name what is missing rather than inventing precision.
@@ -108,7 +109,7 @@ An estimate is deliverable when method, assumptions, complexity breakdown, range
 | Situation | Hand-off |
 |---|---|
 | Scope unclear / under-specified | **Discovery Specialist** first |
-| Estimate accepted, needs to live in the tool | **SPM Specialist** (Demand assessment / story points / cost plan) |
+| Estimate accepted, needs to live in the tool | **SPM Specialist** (T-Shirt size / story points / Planned effort / cost plan) |
 | Risks surfaced during sizing | **RAID log** (governance §4.3) + the relevant consult |
 | Design needed before a firm (committed) estimate | **Technical Designer** → re-estimate bottom-up |
 | Recurring cost alongside one-time effort | **Licensing Specialist** |

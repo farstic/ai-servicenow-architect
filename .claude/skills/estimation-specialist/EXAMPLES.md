@@ -15,7 +15,7 @@ Worked examples of the two modes. Illustrative scopes only; story-point and pers
 
 **Assumptions** (each confirmable)
 - Baseline-first path: baseline catalog item + Flow Designer approval + baseline notification + a standard report. *No custom table.*
-- Managers approve via the baseline approval record (no fulfiller write-role) — see Licensing consult.
+- Managers approve via the baseline approval record (approver licence, no fulfiller write-role) — see Licensing consult.
 - "2 business days" uses an existing schedule; no new schedule build.
 - One portal (Employee Center); no new portal.
 - **Out of scope:** delegation/escalation chains, mobile-specific layout, data migration.
@@ -37,7 +37,7 @@ Worked examples of the two modes. Illustrative scopes only; story-point and pers
 
 **Risks / dependencies** → RAID (governance §4.3): business-schedule definition must exist; delegation may be in scope later (would re-baseline).
 
-**Records into:** SPM Demand assessment → story points on the backlog (`markdown/it-business-management/agile-development/create-a-story.md`).
+**Records into:** Demand T-Shirt size → story points on the backlog (`markdown/it-business-management/agile-development/create-a-story.md`).
 
 **Verify-before-commit:** team velocity (to convert points → dates); confirm baseline approval path is acceptable (kills the custom delta); confirm the schedule exists.
 
@@ -71,7 +71,7 @@ Worked examples of the two modes. Illustrative scopes only; story-point and pers
 
 **§1.1 note:** two §1.1 objects are in scope — the Connection & Credential Alias (OAuth2) and the dead-letter store behind the DLQ pattern, which the Integration Specialist writes as "a §1.1-approved object named in the envelope". This estimate assumes the approved LLD records both approvals as ADRs; without them, each is a blocking OPEN QUESTION before commit. The Script Include is code, not a custom *table*. No custom-path delta to show.
 
-**Records into:** Project cost/effort plan (`markdown/it-business-management/project-management/cost-plan-breakdown.md`); resource plan for the spike (`markdown/it-business-management/resource-management/`).
+**Records into:** Planned effort on the project tasks (`markdown/it-business-management/project-management/create-a-project-form.md`) and the Project cost plan (`markdown/it-business-management/project-management/cost-plan-breakdown.md`); resource assignment for the spike (`markdown/it-business-management/resource-management/`).
 
 **Verify-before-commit:** velocity; whether a 1–2 day API-auth spike is approved (converts ±25% → ±10%).
 
@@ -93,7 +93,7 @@ Worked examples of the two modes. Illustrative scopes only; story-point and pers
 
 **Verdict: RE-BASELINE.** Revised estimate **34–40 points** (remaining ~10–14), method switched to bottom-up against the now-known source profile. Velocity holds; the gap was scope/complexity, not the team.
 
-**Records into:** updated Demand assessment + corrected backlog points. **Hand-off:** Migration Specialist owns the dedup/reconciliation design that drives the revised number.
+**Records into:** updated Demand T-Shirt size + corrected backlog points. **Hand-off:** Migration Specialist owns the dedup/reconciliation design that drives the revised number.
 
 ---
 

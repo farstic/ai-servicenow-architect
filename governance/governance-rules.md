@@ -15,7 +15,7 @@ For every component, the specialist must first identify whether a baseline Servi
 - An existing baseline table (`incident`, `sn_customerservice_case`, `sn_hr_core_case`, `task`, `sys_user_group`, `change_request`, etc.).
 - The baseline scope of the relevant module (`sn_customerservice`, `sn_hr_core`, `global` where appropriate).
 - The `work_notes` or `comments` journal field for audit trail or commentary needs.
-- Baseline audit history (`sys_history_set`) for record-level audit.
+- Baseline audit (`sys_audit`, once Audit is on for the table) for record-level audit.
 - Baseline state values and field choices.
 - System properties for instance-wide configuration.
 - Existing baseline business rules, flows, or Script Includes (extend or call, do not duplicate).

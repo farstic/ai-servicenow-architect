@@ -52,7 +52,7 @@ The Acme CSM Case Escalation programme delivers a structured escalation capabili
 
 1. **R1 — Case escalation** (this HLD's primary scope; the Escalation Button feature, delivered on the baseline): the agent escalates from the case's Escalate Case related link, the Escalation form captures reason, justification, severity and template, the duty manager on the escalation's watch list is emailed, and the escalation's updates are replicated to the case's work notes *(citations: `markdown/customer-service-management/escalate-csm-case.md`, `markdown/customer-service-management/case-escalation-process.md`, `markdown/customer-service-management/case-escalation-form.md`)*.
 2. **R2 — Escalation Reporting** (Q3): Performance Analytics dashboards on escalation rate, reason mix, and duty manager response time.
-3. **R3 — On-Call Rota Integration** (Q4): replace the static `sys_user_group.manager` resolution with an On-Call Management rota for duty managers.
+3. **R3 — On-Call Rota Integration** (Q4): replace the static `sys_user_group.manager` resolution with an On-Call Scheduling rota for duty managers.
 4. **R4 — Manager-Side De-Escalation** (Q4): structured workflow for duty managers to de-escalate a case with documented disposition; the baseline de-escalation requester role covers it (OQ-DS-1).
 
 **Architectural commitment:** the programme is delivered entirely on baseline `sn_customerservice` constructs. No custom tables, no new scoped apps, no custom state values. The audit trail uses the case's `work_notes` journal — eliminating ~6 months of platform-upgrade compatibility risk and reducing ongoing support cost. This is captured in §10 Baseline-first audit.
@@ -78,7 +78,7 @@ The Acme CSM Case Escalation programme delivers a structured escalation capabili
 
 ### 2.2 Assumptions and constraints
 
-- "Regional duty manager" is the `manager` of the case's `assignment_group` (`sys_user_group.manager`). In R1 the agent adds them to the escalation's watch list; an escalation template can also add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*. R3 replaces the manual step with On-Call Management.
+- "Regional duty manager" is the `manager` of the case's `assignment_group` (`sys_user_group.manager`). In R1 the agent adds them to the escalation's watch list; an escalation template can also add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*. R3 replaces the manual step with On-Call Scheduling.
 - Escalation updates are replicated to the case's own work notes. No custom audit table is in scope for any release of this programme.
 - Escalation uses the baseline case and account escalation feature: an Escalation record [`sn_customerservice_escalation`] against the case, not a new state value (see OQ-DS-1).
 - All work lives in the baseline `sn_customerservice` scope. No new scoped app.
@@ -87,8 +87,8 @@ The Acme CSM Case Escalation programme delivers a structured escalation capabili
 ### 2.3 Dependencies
 
 - Acme CSM Practice has confirmed the duty-manager resolution rule for R1.
-- Acme Security Lead must approve who holds the escalation and de-escalation requester roles (Security & GRC consult — see §6).
-- R3 depends on On-Call Management being licensed; confirm with Acme licensing before R3 scoping.
+- Every `sn_customerservice_agent` holds both requester roles: Acme Security Lead confirms that all agents may de-escalate (see §6).
+- R3 needs the On-Call Scheduling plugin (`com.snc.on_call_rotation`) active; confirm before R3.
 
 ---
 
@@ -115,9 +115,9 @@ The Acme CSM Case Escalation programme delivers a structured escalation capabili
 | Case management | CSM (sn_customerservice) baseline | No customisation. |
 | Escalation workflow | The case and account escalation feature: Escalate Case related link, Escalation form, escalation templates and severities | Baseline feature; no new scoped app. |
 | Audit trail | The Escalation record and the case's work notes | Baseline. No custom table per §1.1. |
-| Duty manager | The case assignment group's manager, added to the watch list by the agent (R1) → On-Call Management (R3) | Baseline field R1; Now Platform On-Call Management R3. |
+| Duty manager | The case assignment group's manager, added to the watch list by the agent (R1) → On-Call Scheduling (R3) | Baseline field R1; On-Call Scheduling plugin R3. |
 | Notification | Email to the current user and the watch list on each escalation update | Baseline *(citation: `markdown/customer-service-management/case-escalation-process.md`)*. |
-| Reporting | Performance Analytics (R2 only — out of R1 scope) | Baseline. |
+| Reporting | Performance Analytics (R2 only) | Acme's own indicators need a Performance Analytics subscription; some Professional and Enterprise offerings include it *(citation: `markdown/now-intelligence/performance-analytics/c_PremiumPerformanceAnalytics.md`)*. |
 
 ---
 
@@ -137,7 +137,7 @@ The underlying Technical Designer spec, *Acme CSM Case Escalation Button — Tec
 
 **None in R1.** Email notifications use the platform's baseline email channel. No external systems integrated.
 
-R3 introduces an internal dependency on On-Call Management (not an external integration).
+R3 introduces an internal dependency on On-Call Scheduling (not an external integration).
 
 ### 4.3 Environment topology
 
@@ -155,7 +155,7 @@ R2 reporting may need indicator pre-aggregation at higher case volumes — flagg
 
 ## 5. Integrations
 
-**None in R1.** R3 introduces On-Call Management — a Now Platform internal integration, not an external system. Detailed design deferred to R3 scoping.
+**None in R1.** R3 introduces On-Call Scheduling — a Now Platform internal integration, not an external system. Detailed design deferred to R3 scoping.
 
 ---
 
@@ -165,8 +165,8 @@ R2 reporting may need indicator pre-aggregation at higher case volumes — flagg
 
 | Role | Capabilities | Source |
 |---|---|---|
-| sn_customerservice_agent | Uses the Escalate Case related link; requests escalations; reads the case's work notes. | Baseline CSM role, with `sn_customerservice.escalation_requester` to request an escalation *(citation: `markdown/customer-service-management/escalate-csm-case.md`)*. |
-| sn_customerservice_manager | Requests escalations for any case they read; reads the team's escalation records — to be verified on the instance: the corpus describes the requester role only as able to request, and gives viewing all escalation records to the Escalation Configuration Viewer role (`sn_crm_escalation_config_viewer`) *(citation: `markdown/customer-service-management/case-escalation-components.md`)*. | Baseline CSM role, with `sn_customerservice.escalation_requester`. |
+| sn_customerservice_agent | Uses the Escalate Case related link; requests escalations; may also de-escalate; reads the case's work notes. | Baseline CSM role; it contains `sn_customerservice.deescalation_requester`, which contains `sn_customerservice.escalation_requester` *(citation: `markdown/customer-service-management/r_RolesInstalledWithCustomerService.md`)*. |
+| sn_customerservice_manager | Requests escalations for any case they read; opens and updates escalation records (**Customer Service > Escalations > All**) through the agent role *(citation: `markdown/customer-service-management/manage-escalated-case-account.md`)*. | Baseline CSM role; it contains the agent role. |
 | Regional duty manager | Receives the escalation's notifications as a watch-list member (R1); de-escalates the case when its cause is resolved (R4). | The case assignment group's manager (`sys_user_group.manager`), added to the watch list by the agent. R1 needs no role for the notifications — whether a watch-list member can open the escalation record without an escalation role is verified on the instance; R4 needs `sn_customerservice.deescalation_requester`, which de-escalating requires and which contains the requester role *(citations: `markdown/customer-service-management/de-escalate-csm-case.md`, `markdown/customer-service-management/case-escalation-components.md`)*. |
 
 ### 6.2 Data classification and handling
@@ -177,13 +177,13 @@ Customer-supplied case content (subject, description, the escalation's justifica
 
 Audit trail lives on baseline records: the Escalation record keeps the reason, the justification and its state (Requested, Escalated, Declined, and Closed once de-escalated), and its updates are replicated to the case's activity history as work notes *(citations: `markdown/customer-service-management/case-escalation-form.md`, `markdown/customer-service-management/de-escalate-csm-case.md`)*.
 
-Work notes are immutable by default in baseline ServiceNow — agents cannot retroactively edit posted notes. This satisfies Acme's internal audit requirement without a separate log table.
+Posted work notes cannot be edited while the Activity Stream option to edit or delete posts stays off. This satisfies Acme's internal audit requirement without a separate log table.
 
 ### 6.4 Privacy considerations
 
 The escalation's justification may contain customer-identifiable information. Acme's existing CSM PII handling policy applies — no programme-level deviation.
 
-**Routing-time consult flag:** Security & GRC Specialist — **fires** on who holds the escalation and de-escalation requester roles. Consult requested before sign-off.
+**Routing-time consult flag:** Security & GRC Specialist — **fires** on whether every agent may de-escalate (their role allows it). Consult requested before sign-off.
 
 ---
 
@@ -260,9 +260,9 @@ These are downstream handoff items — see §9.
 - **Technical Designer** — re-issues the R1 component spec as configuration of the baseline escalation feature (OQ-DS-1); will produce R2/R3/R4 component specs separately.
 - **Developer** — not required for R1: the baseline feature is configured, not built.
 - **Flow Designer Specialist** — not required: escalation approval uses the template's approval subflow, and R4 uses the baseline De-escalate action *(citations: `markdown/customer-service-management/case-escalation-process.md`, `markdown/customer-service-management/de-escalate-csm-case.md`)*.
-- **Integration Specialist** — not required for R1; required for R3 if On-Call Management requires bespoke integration.
+- **Integration Specialist** — not required for R1; required for R3 if On-Call Scheduling requires bespoke integration.
 - **Operational Documentation** — authors RB-CSM-ESC-01..03 and KBA-CSM-ESC-01.
-- **Security & GRC Specialist** — consult on the escalation role assignments before sign-off.
+- **Security & GRC Specialist** — consult on whether every agent may de-escalate, before sign-off.
 - **Reporting & Analytics Specialist** — R2 only; out of R1 scope.
 
 ---
@@ -291,7 +291,7 @@ These are downstream handoff items — see §9.
 > **Downstream handoffs once OQ-DS-1 (case-escalation-programme-hld.md) is resolved:**
 >
 > 1. **Operational Documentation** — author RB-CSM-ESC-01..03 and KBA-CSM-ESC-01 before R1 go-live.
-> 2. **Security & GRC Specialist** — consult on the escalation role assignments before sign-off.
+> 2. **Security & GRC Specialist** — consult on whether every agent may de-escalate, before sign-off.
 >
 > **No Code Reviewer trigger** — this artefact is a design document, not code.
 
@@ -299,13 +299,11 @@ These are downstream handoff items — see §9.
 
 This HLD demonstrates three disciplines specific to this skill:
 
-1. **Baseline-first audit block at the end of the document.** Section 10 lists all custom objects referenced in the design, with each one's approval status. The block makes governance compliance auditable rather than implicit. In this case it lists no custom object: the "Escalated" state the story asked for is answered by the baseline Escalation record (OQ-DS-1), and the audit block says so.
+1. **Baseline-first audit block at the end of the document.** Section 10 lists all custom objects referenced in the design, with each one's approval status. In this case it lists no custom object: the "Escalated" state the story asked for is answered by the baseline Escalation record (OQ-DS-1), and the audit block says so.
 
-2. **OQ-DS-1 weighs the baseline first.** The Open Decision section doesn't pretend the "Escalated" state is a settled question. It evaluates the baseline case and account escalation feature before any custom option, finds that it covers R1 and R4, and records why a new field or state value would be custom work the baseline makes unnecessary. A custom option that survived that test would go to the Chief Architect as an `OPEN QUESTION — CUSTOM OBJECT PROPOSAL`.
+2. **OQ-DS-1 weighs the baseline first.** It evaluates the baseline case and account escalation feature before any custom option, finds that it covers R1 and R4, and records why a new field or state value would be custom work the baseline makes unnecessary. A custom option that survived that test would go to the Chief Architect as an `OPEN QUESTION — CUSTOM OBJECT PROPOSAL`.
 
-3. **§6.2 manifest is multi-track.** The manifest has an open dependency (the CSM Specialist's confirmation of OQ-DS-1), downstream handoffs (Operational Documentation, Security & GRC), and explicitly notes no Code Reviewer trigger. The post-build hook respects that HLD outputs are documents, not code.
-
-The HLD itself is also valuable as a counter-pattern — earlier in the engagement, the Technical Designer defaulted to a custom audit table. This HLD's §4.1 (Data model summary) makes the no-custom-table commitment first-class and visible to the review board, locking in the architectural decision rather than allowing it to drift across releases.
+3. **§6.2 manifest is multi-track.** The manifest has an open dependency (the CSM Specialist's confirmation of OQ-DS-1), downstream handoffs (Operational Documentation, Security & GRC), and explicitly notes no Code Reviewer trigger.
 
 ---
 
@@ -352,7 +350,7 @@ The HLD itself is also valuable as a counter-pattern — earlier in the engageme
 
 ### 1.1 Purpose
 
-Client-callable wrapper around the existing `x_acme_itsm.SLABreachRiskCalculator` Script Include. Exposes the `calculateRisk(incidentSysId)` method to GlideAjax-based callers from client-side scripts in the Incident form within Service Operations Workspace.
+Client-callable wrapper around the existing `x_acme_itsm.SLABreachRiskCalculator` Script Include. Exposes `calculateRisk` to GlideAjax callers from client-side scripts in the Incident form within Service Operations Workspace.
 
 ### 1.2 Scope decision
 
@@ -364,21 +362,21 @@ No fields. No tables. Script Include only.
 
 ### 1.4 Access control
 
-The Script Include itself is `client_callable: true`. The body enforces `gs.hasRole('itil')` before delegation; non-itil callers receive `null` and the calling Client Script renders a "—" badge.
+The Script Include is client-callable (**Glide AJAX enabled**), so it needs an execute ACL: role `itil`. The body repeats the check with `gs.hasRole('itil')` and returns `null` when it fails. `isPublic()` returns `false`, because a client-callable Script Include that sets no visibility is public *(citations: `markdown/api-reference/scripts/c_ScriptIncludes.md`, `markdown/platform-security/instance-security-hardening-settings/sc-privacy-on-client-callable-script-includes.md`)*.
 
 | Access path | Role check | Outcome |
 |---|---|---|
-| GlideAjax from authenticated itil session | `gs.hasRole('itil')` passes | Delegation to SLABreachRiskCalculator |
-| GlideAjax from authenticated non-itil session | `gs.hasRole('itil')` fails | Returns null |
-| Unauthenticated request | Platform-level authentication required before reaching Script Include | Returns 401 at platform layer |
+| GlideAjax from authenticated itil session | Execute ACL and `gs.hasRole('itil')` pass | Delegation to SLABreachRiskCalculator |
+| GlideAjax from authenticated non-itil session | Execute ACL fails | The method does not run; the badge shows "—" |
+| Unauthenticated request | `isPublic()` returns `false` | A guest cannot run it |
 
 ### 1.5 Server-side logic
 
 | Item | Type | Function signature | Rationale |
 |---|---|---|---|
-| `SLABreachRiskClient.calculateRisk` | client_callable method | `calculateRisk(): string (JSON)` — reads `sysparm_incident_sysid` from `this.getParameter()`, validates format, delegates to `x_acme_itsm.SLABreachRiskCalculator.calculateRisk(sysid)`, JSON-stringifies the result. | Client cannot invoke a non-client-callable Script Include. The wrapper is the minimum needed to expose the calculator safely. |
+| `SLABreachRiskClient.calculateRisk` | client_callable method | `calculateRisk(incidentSysId?: string): string (JSON)` — takes the argument (server-side callers, ATF) or `this.getParameter('sysparm_incident_sysid')` (GlideAjax), validates format, delegates to `x_acme_itsm.SLABreachRiskCalculator.calculateRisk(sysid)`, JSON-stringifies the result. | Client cannot invoke a non-client-callable Script Include. The wrapper is the minimum needed to expose the calculator safely. |
 
-Function body is the Developer's deliverable. Function signature, role check, and parameter validation are documented here for Developer guidance.
+Function body is the Developer's deliverable.
 
 ### 1.6 Client-side logic
 
@@ -400,18 +398,18 @@ Not applicable.
 
 | Test ID | Coverage | Approach |
 |---|---|---|
-| ATF-SLABRC-01 | Happy path: itil caller, valid sys_id | ATF + impersonation, assert JSON contains risk/score/basis. |
-| ATF-SLABRC-02 | Role guard: non-itil caller | ATF + impersonation, assert response is null. |
-| ATF-SLABRC-03 | Input validation: invalid sys_id format | ATF, assert response is null (or error JSON per spec). |
-| ATF-SLABRC-04 | Delegation: assert calculateRisk delegates to x_acme_itsm.SLABreachRiskCalculator | ATF + spy pattern if available, else manual verification. |
+| ATF-SLABRC-01 | Happy path: itil caller, valid sys_id | ATF **Impersonate** and **Run Server Side Script** steps, assert JSON contains risk/score/basis. |
+| ATF-SLABRC-02 | Role guard: non-itil caller | The same two steps, assert null. This tests the body's check; ATF-SLABRB-04 tests the ACL. |
+| ATF-SLABRC-03 | Input validation: invalid sys_id format | ATF **Run Server Side Script**, assert null (or error JSON per spec). |
+| ATF-SLABRC-04 | Delegation: assert calculateRisk delegates to x_acme_itsm.SLABreachRiskCalculator | ATF **Run Server Side Script**, assert the result equals a direct call of the calculator. |
 
 ### 1.11 Configuration items checklist
 
-- None — the Script Include is self-contained within `x_acme_itsm`.
+- The execute ACL of `SLABreachRiskClient`, role `itil`: selecting **Glide AJAX enabled** opens a role selector that creates it. Promote it with the Script Include.
 
 ### 1.12 Open decisions
 
-- **OD-LLD-01:** Should the wrapper cache results within a single GlideAjax request? Currently no — each call hits SLABreachRiskCalculator. Decision: defer to Performance & Scale consult.
+- **OQ-DS-1:** Should the wrapper cache results within a single GlideAjax request? Currently no — each call hits SLABreachRiskCalculator. Decision: defer to Performance & Scale consult.
 
 ---
 
@@ -441,7 +439,7 @@ Not applicable.
 
 | Item | Type | Table | When | Condition | Rationale |
 |---|---|---|---|---|---|
-| `SLA Risk Badge` | Client Script (onLoad) | incident | onLoad | `g_form.getValue('sys_id')` is set | Renders a placeholder badge immediately, dispatches GlideAjax asynchronously, updates the badge on AJAX completion. Failure renders "—" with tooltip. |
+| `SLA Risk Badge` | Client Script (UI Type All) | incident | onLoad | `g_form.getUniqueValue()` is set | Renders a placeholder badge immediately, dispatches GlideAjax asynchronously, updates the badge on AJAX completion. Failure renders "—" with tooltip. |
 
 ### 2.7 Flow outline
 
@@ -459,10 +457,10 @@ Not applicable.
 
 | Test ID | Coverage | Approach |
 |---|---|---|
-| ATF-SLABRB-01 | Badge renders on form load | ATF, assert DOM contains badge with non-empty content. |
-| ATF-SLABRB-02 | High-risk render | ATF + mocked GlideAjax response score=75, assert badge color and label. |
-| ATF-SLABRB-03 | Low-risk render | ATF + mocked GlideAjax response score=25, assert badge color and label. |
-| ATF-SLABRB-04 | Service unavailable | ATF + mocked GlideAjax failure, assert badge shows "—" and tooltip "Risk unavailable". |
+| ATF-SLABRB-01 | Badge renders on form load | ATF Configurable Workspace step, badge not empty. |
+| ATF-SLABRB-02 | High-risk render | ATF on an incident seeded to score 75, assert badge color and label. |
+| ATF-SLABRB-03 | Low-risk render | ATF on an incident seeded to score 25, assert badge color and label. |
+| ATF-SLABRB-04 | Service unavailable | ATF as a user who can read the incident but lacks `itil` (the ACL refuses the call), assert badge shows "—" and tooltip "Risk unavailable". |
 | ATF-SLABRB-05 | Performance — p95 render time < 200ms | Load test in lower env, ~50 concurrent form opens. |
 
 ### 2.11 Configuration items checklist
@@ -471,7 +469,7 @@ Not applicable.
 
 ### 2.12 Open decisions
 
-- **OD-LLD-02:** Confirm with Acme UI/UX Lead whether SOW exposes a reusable badge component or whether the Client Script uses inline HTML rendering. Affects implementation only; design unchanged.
+- **OQ-DS-2:** Confirm with Acme UI/UX Lead whether a UI Builder component or a `g_form.addDecoration()` icon shows the risk. DOM scripting is no option: it is off by default for new client scripts, and CSM Configurable Workspace does not support it (for Service Operations Workspace, verify on the instance) *(citations: `markdown/api-reference/scripts/client-scripts.md`, `markdown/customer-service-management/migration-client-scripts.md`)*. Changes the design.
 
 ---
 
@@ -493,8 +491,8 @@ Not applicable.
 
 - **Developer** — implements `SLABreachRiskClient` Script Include and `SLA Risk Badge` Client Script per this LLD.
 - **ATF Author** — implements the 9 test cases listed in §1.10 and §2.10.
-- **UI/UX Specialist** — consult on OD-LLD-02 (SOW badge component pattern) before Developer implementation.
-- **Performance & Scale Specialist** — consult on OD-LLD-01 (caching strategy).
+- **UI/UX Specialist** — consult on OQ-DS-2 (SOW badge component pattern) before Developer implementation.
+- **Performance & Scale Specialist** — consult on OQ-DS-1 (caching strategy).
 ```
 
 ### §6.2 post-build manifest
@@ -505,8 +503,8 @@ Not applicable.
 >
 > 1. **Developer** — implementation of `SLABreachRiskClient` and `SLA Risk Badge` per the LLD.
 > 2. **ATF Author** — 9 test cases for ATF coverage.
-> 3. **UI/UX Specialist** — consult on OD-LLD-02.
-> 4. **Performance & Scale Specialist** — consult on OD-LLD-01.
+> 3. **UI/UX Specialist** — consult on OQ-DS-2.
+> 4. **Performance & Scale Specialist** — consult on OQ-DS-1.
 >
 > **Baseline-first audit: COMPLIANT.** No new custom objects.
 >
@@ -516,11 +514,9 @@ Not applicable.
 
 This LLD demonstrates the per-component structure (one component per major header section), with each component getting all 12 sub-sections in order — even when most are "Not applicable" (the Client Script has no data model, no server-side logic, no integrations, no notifications).
 
-The strictness is intentional. Empty sections force the writer to confirm absence is intentional, not an oversight. The Developer reads this document and trusts that "Not applicable" means the design has been considered and rejected, not skipped.
+The strictness is intentional. Empty sections force the writer to confirm absence is intentional, not an oversight.
 
-The Baseline-first audit shows COMPLIANT — all work fits within the pre-approved `x_acme_itsm` scope. This contrasts with Example 1's PENDING status; the audit format is the same but the substance differs, and both are visible to reviewers.
-
-The §6.2 manifest is shorter than Example 1's because there are no blocking §1.1 dependencies, just clean downstream handoffs.
+The Baseline-first audit shows COMPLIANT — all work fits within the pre-approved `x_acme_itsm` scope.
 
 ---
 
@@ -554,16 +550,16 @@ The §6.2 manifest is shorter than Example 1's because there are no blocking §1
 
 ## 1. Process purpose and outcome
 
-The Customer Service Major Incident Process ensures that a single customer-impacting service issue affecting 5 or more cases is recognised, escalated, communicated, and resolved as a coordinated effort rather than as independent case work.
+The Customer Service Major Incident Process ensures that a single customer-impacting service issue affecting 3 or more cases is recognised, escalated, communicated, and resolved as a coordinated effort rather than as independent case work.
 
-**Outcome:** the customer-facing impact window is minimised and a single Major Incident record is the source of truth for customer communications and post-incident review.
+**Outcome:** the customer-facing impact window is minimised and a single major case is the source of truth for customer communications and post-incident review.
 
 ## 2. Roles and responsibilities
 
 | Role | Responsibility |
 |---|---|
-| CSM Agent | Flag potential MI when a third independent customer reports the same symptom. |
-| Duty Manager | Validate the MI flag; declare a Major Incident on confirmation. |
+| CSM Agent | Flag the case as a major case candidate when a third independent customer reports the same symptom. |
+| Duty Manager (`sn_majorissue_mgt.major_issue_manager`) | Approve or reject the candidate; approval is the MI declaration *(citation: `markdown/customer-service-management/installed-with-major-issue-mgmt.md`)*. |
 | MIM Coordinator | Run the MI bridge, coordinate technical teams, drive customer comms. |
 | Customer Service Manager | Approve customer comms; sign off on MI closure. |
 
@@ -598,7 +594,7 @@ The process initiates when a CSM Agent observes a third independent case with ma
 | Customer-facing comms latency from MI declaration | < 15 minutes |
 | MI closure latency from resolution | < 60 minutes |
 
-These are tracked via Performance Analytics on the case records: the major case and its child cases in CSM Major issue management *(citation: `markdown/customer-service-management/major-issue-management.md`)*.
+These are tracked via Performance Analytics (own indicators need its subscription) on the case records: the major case and its child cases in CSM Major issue management *(citation: `markdown/customer-service-management/major-issue-management.md`)*.
 
 ## 9. References
 
@@ -616,7 +612,7 @@ These are tracked via Performance Analytics on the case records: the major case 
 | Custom state values proposed | 0 | n/a |
 | Custom Connection Aliases proposed | 0 | n/a |
 
-**Compliance status: COMPLIANT.** The process uses baseline Major Incident Management constructs entirely.
+**Compliance status: COMPLIANT.** The process uses CSM Major Issue Management, a ServiceNow Store app: confirm its entitlement *(citation: `markdown/customer-service-management/major-issue-management-application.md`)*.
 
 ---
 
@@ -629,11 +625,11 @@ These are tracked via Performance Analytics on the case records: the major case 
 
 ### Explanation
 
-The PDD format is markedly different from HLD/LLD — process-oriented, swimlane diagrams, RACI rather than ACL matrices. The audience is operations, not architecture.
+The PDD format is markedly different from HLD/LLD — process-oriented, swimlane diagrams, RACI rather than ACL matrices.
 
-Even so, the **Baseline-first audit block is present** — every artefact this skill produces includes it, regardless of audience. This is a deliberate discipline: governance compliance is auditable in every document type.
+Even so, the **Baseline-first audit block is present** — every artefact this skill produces includes it, regardless of audience.
 
-The PDD also doesn't propose new technical components; it ratifies the existing baseline Major Incident Management constructs as the process spine. No Technical Designer or Developer handoff is required from this document — only Operational Documentation and Reporting & Analytics Specialist follow-ups.
+The PDD also doesn't propose new technical components; it takes CSM Major Issue Management (a Store app) as the process spine. No Technical Designer or Developer handoff is required from this document — only Operational Documentation and Reporting & Analytics Specialist follow-ups.
 
 ---
 

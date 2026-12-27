@@ -12,7 +12,7 @@ Each example: input prompt → expected output (the integration architecture spe
 
 ### Input prompt
 
-> Integration Specialist task: design the outbound integration that posts new high-priority incidents (P1, P2) to Azure DevOps as work items.
+> Integration Specialist task: design the outbound integration that posts high-priority incidents (P1, P2) to Azure DevOps as work items when they are resolved.
 >
 > Volume: ~100 incidents/day at peak.
 > Authentication: OAuth2 with Azure AD.
@@ -49,7 +49,7 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
   | `incident.priority` | `Microsoft.VSTS.Common.Priority` | 1→1, 2→2 |
   | `incident.assigned_to.email` | `System.AssignedTo` | If unmapped in ADO, leave blank (no failure) |
   | `incident.sys_id` | `Custom.SnSysId` | Custom field for round-trip correlation |
-  | `incident.sys_created_on` | `System.CreatedDate` | UTC ISO8601 |
+  | `incident.sys_created_on` | `System.CreatedDate` | UTC ISO8601; whether it can be set on create is not documented in the bundled corpus — verify with the spoke's *Look up Creatable Fields* |
 
 #### Authentication
 - **Mechanism:** OAuth2 (Authorization Code + refresh token) — Azure AD app registration. ADO does not support pure Client Credentials for personal/team scope; the app registration uses delegated permissions on a service account.
@@ -74,7 +74,7 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
   - Auth failure (401/403)
   - Schema validation failure (422)
 - **DLQ:**
-  - Table: `x_acme_itsm_ado_dlq` (pre-approved in the dispatch envelope; fields: incident_sys_id, payload_redacted, error_class, error_detail, attempt_count, first_attempted_at, last_attempted_at, replay_status).
+  - Table: `x_acme_itsm_ado_dlq` (pre-approved in the dispatch envelope; fields: incident_sys_id, payload_redacted, error_class, error_detail, attempt_count (replays), first_attempted_at, last_attempted_at, replay_status).
   - Replay UI Action gated by role `x_acme_itsm.dlq_replay`.
   - Manual replay; auto-replay deferred to v2.
 - **Alerting:** DLQ insertion triggers email to `integration-ops@acme` if DLQ depth exceeds 10 entries within an hour (Performance Analytics indicator + alert rule).
@@ -86,11 +86,11 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
 
 #### Rate limiting
 - **Outbound (own):** 30 TPS sustained, 60 TPS burst. Volume estimate of 100/day is well below; sized for spike days (major incident creating multiple linked tickets).
-- **Counterparty:** Azure DevOps rate limit is 30 TSTUs (tracked client units) per 5 minutes per user. The flow's serial execution model stays well under this; documented for ops awareness.
+- **Counterparty:** Azure DevOps applies its own limits per user; take the figure from Microsoft's documentation (not documented in the bundled corpus).
 
 #### Performance
 - **TPS target:** 30 sustained (well above 100/day requirement).
-- **Latency target:** p50 <500ms, p95 <2s, p99 <5s per Create Work Item action run, retries included — measured from the action's duration, which the flow execution details record for every action run *(citation: `markdown/build-workflows/workflow-studio/flow-execution-details.md`)*.
+- **Latency target:** p50 <500ms, p95 <2s, p99 <5s per Create Work Item action run, retries included — measured from the action's duration, recorded only at Reporting Level Basic or higher (default Off) *(citation: `markdown/build-workflows/workflow-studio/flow-execution-details.md`)*.
 - **Concurrency model:** Async fire-and-forget from the calling flow's perspective; the calling flow runs in the background (its trigger's *Run flow in background*, the default), which handles the wait *(citation: `markdown/build-workflows/workflow-studio/flow-triggers.md`)*.
 
 #### Security
@@ -106,10 +106,10 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
 - **Logs:** never log the un-redacted payload. Log only: incident sys_id, ADO work item id (post-success), error class, run ID. The retry attempts themselves are in System Logs > Outbound HTTP Requests *(citation: `markdown/build-workflows/workflow-studio/retry-policy.md`)*.
 
 #### Observability
-- **Logged fields per call** — a Log action in the calling flow writes them to `sys_flow_log`: run_id, incident_sys_id, error_class (if any), result (success/dlq) — retries happen inside the action, so the flow sees only the final result. Outbound web services logging also tracks every outbound REST request, at the basic level by default — elevated or all where it is configured *(citations: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
+- **Logged fields per call** — a Log action (level Warn; lower levels are not kept by default) in the calling flow writes them to `sys_flow_log`: run_id, incident_sys_id, error_class (if any), result (success/dlq) — retries happen inside the action, so the flow sees only the final result. Outbound web services logging also tracks every outbound REST request, at the basic level by default — elevated or all where it is configured *(citations: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
 - **Metrics (Performance Analytics indicators):**
   - `ado_outbound_success_rate` (%)
-  - `ado_outbound_p95_latency_ms` (from the action durations in the flow execution details)
+  - `ado_outbound_p95_latency_ms` (needs flow Reporting Level Basic; default Off)
   - `ado_outbound_dlq_depth`
   - `ado_outbound_daily_volume`
 - **Run ID:** a UUID generated at flow trigger time (`run_id`) and written with every Log action entry for the run. The corpus documents no header input for the spoke's actions, so the ID stays on the ServiceNow side and is not sent to Azure DevOps *(citation: `markdown/integrate-applications/integration-hub/azure-devops-spoke.md`)*.
@@ -163,7 +163,7 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
 
 Every section of the SKILL output checklist is filled with substance, not boilerplate. The auth choice (Authorization Code + refresh token, not Client Credentials) is justified against ADO's specific limitation; the idempotency mechanism explicitly accounts for ADO's lack of native `Idempotency-Key` support and compensates with a server-side dedup check; the retry policy distinguishes retryable from non-retryable error classes by HTTP status code with a clear DLQ destination.
 
-The spoke decision is the most important architectural call. A junior designer would have built a one-off REST Message because the immediate spec only mentions one use case, or a custom spoke because three teams are asking. The senior designer checks the baseline first, finds the Microsoft Azure DevOps Boards Spoke, and reuses it for all four use cases. The PII redaction handoff to Developer is correctly scoped: Integration Specialist names the contract (`PIIRedactor.redact(text)` with documented patterns) and lets Developer implement. The eight handoffs proposed are all genuinely needed and none are optional given the production stakes.
+The spoke decision is the most important architectural call. A junior designer would have built a one-off REST Message because the immediate spec only mentions one use case, or a custom spoke because three teams are asking. The senior designer checks the baseline first, finds the Microsoft Azure DevOps Boards Spoke, and reuses it for all four use cases. The PII redaction handoff to Developer is correctly scoped: Integration Specialist names the contract (`PIIRedactor.redact(text)` with documented patterns) and lets Developer implement.
 
 ---
 
@@ -203,7 +203,7 @@ This integration takes inbound monitoring events from an external tool and produ
   | `correlation_id` | string (UUID) | Idempotency key |
   | `severity` | string enum (`critical`, `major`, `minor`, `info`) | Maps to incident priority |
   | `source_system` | string | Free text, ≤256 chars |
-  | `summary` | string | ≤512 chars; maps to `short_description` |
+  | `summary` | string | ≤160 chars; maps to `short_description` (documented at 160 on Case and on remediation tasks — verify the length on `incident`) |
   | `detail` | string | ≤8KB; maps to `description` |
   | `affected_ci` | string (CI sys_id) | Optional; resolved against `cmdb_ci` |
   | `event_time` | string (ISO 8601 UTC) | When the event occurred |
@@ -214,32 +214,31 @@ This integration takes inbound monitoring events from an external tool and produ
   - `info` → priority 4 (Low)
 
 #### Authentication
-- **Mechanism:** OAuth2 Client Credentials (RFC 6749 §4.4).
-- **Token endpoint:** ServiceNow's `/oauth_token.do` — caller registered as an OAuth2 application user with scope-restricted role.
+- **Mechanism:** OAuth2 Client Credentials (RFC 6749 §4.4). Inbound this grant is off by default: create the system property `glide.oauth.inbound.client.credential.grant_type.enabled` = true and set the integration user as the client's **OAuth Application User** *(citation: `markdown/platform-security/authentication/client-credentials.md`)*.
+- **Token endpoint:** ServiceNow's `/oauth_token.do` — caller registered as an OAuth client; its OAuth Application User holds the scope-restricted role.
 - **Role required:** `x_acme_monitoring.api_inbound`. This role grants:
   - Execute on the Scripted REST API endpoint
-  - Insert on `incident` via the API processor's elevated context (NOT directly — the role does NOT grant table-level insert; the API operation does the insert via `GlideRecord` with role context)
+  - Insert on `incident` through the script's `GlideRecordSecure` insert, so the role also needs the create ACL on the table
   - Read on `cmdb_ci` (for CI resolution)
 - **Token lifetime:** 30 minutes; caller refreshes.
 - **Connection & Credential Alias:** N/A on the inbound side; counterparty manages their client credential. ServiceNow stores the OAuth2 app registration only.
 
 #### Network topology
 - **Direct inbound** — no MID Server (inbound is direct to ServiceNow).
-- **IP allowlist:** required. Counterparty publishes egress IP ranges; allowlist enforced at the Scripted REST API entry via a pre-process script that checks `request.getHeader('x-forwarded-for')` against a system property `x_acme_monitoring.allowed_source_ips` (CIDR list). Reject 403 on mismatch.
+- **IP allowlist:** required. Counterparty publishes egress IP ranges; allowlist enforced before the script runs by an authentication policy with an IP Filter Criteria (CIDR), applied through a REST API Access Policy *(citations: `markdown/platform-security/authentication/create-ip-filter-criteria.md`, `markdown/platform-security/authentication/inbound-authentication-profile.md`)*.
 
 #### Error handling
 - **Validation flow at the entry point:**
-  1. Auth (OAuth2 token validation — handled by platform).
+  1. Before the script, by the platform: IP allowlist (access policy), OAuth2 token, hourly limit (Rate Limit Rule, 429).
   2. Role check: `gs.hasRole('x_acme_monitoring.api_inbound')`. Fail → 403.
-  3. IP allowlist check. Fail → 403.
-  4. Content-Type check. Fail → 415.
-  5. Body size check. Fail → 413.
-  6. JSON parse. Fail → 400 with `{error: 'invalid_json', detail: <parse error>}`.
-  7. Schema validation against `event_v1.schema.json`. Fail → 422 with structured field-level error list.
-  8. Idempotency check (see below). Hit → return 200 with the existing incident's sys_id.
-  9. CI resolution (if `affected_ci` supplied). Unresolvable → 200 with warning (`partial`), incident still created without CI link.
-  10. Incident insert. Fail → 500 with correlation_id in error response (no internal detail leaked).
-- **Error envelope** (consistent across all 4xx/5xx):
+  3. Content-Type check. Fail → 415.
+  4. Body size check. Fail → 413.
+  5. JSON parse. Fail → 400 with `{error: 'invalid_json', detail: <parse error>}`.
+  6. Schema validation against `event_v1.schema.json`. Fail → 422 with structured field-level error list.
+  7. Idempotency check (see below). Hit → return 200 with the existing incident's sys_id.
+  8. CI resolution (if `affected_ci` supplied). Unresolvable → 200 with warning (`partial`), incident still created without CI link.
+  9. Incident insert. Fail → 500 with correlation_id in error response (no internal detail leaked).
+- **Error envelope** (consistent across every 4xx/5xx the script returns; a request the platform denies carries the platform's own body):
   ```json
   {
     "error": "<error_code>",
@@ -254,16 +253,16 @@ This integration takes inbound monitoring events from an external tool and produ
 - **Idempotency key:** `correlation_id` field in the payload (required).
 - **Dedup mechanism:** the incident's baseline `correlation_id` field holds the payload's key — the field an integration maps an external id to — so the key and the incident are written in one insert; no ledger table *(citation: `markdown/integrate-applications/system-import-sets/r_StandardImportSetTables.md`)*.
 - **Lookup before insert:** query `incident` on `correlation_id`; if hit, return the existing `incident_sys_id` with HTTP 200 and `idempotent_replay: true` in the response body. No new incident created.
-- **One write:** the key is set in the same insert as the incident, so no second write can fail and leave a retry to duplicate it. Two identical requests arriving at the same moment can both miss the lookup — the same window a separate ledger had, since it was written after the incident — accepted tradeoff, documented.
+- **One write:** the key is set in the same insert as the incident, so no second write can fail and leave a retry to duplicate it. Two identical requests arriving at the same moment can both miss the lookup — accepted tradeoff, documented.
 
 #### Rate limiting
-- **Inbound rate limit:** 1500 req/min per OAuth2 client. Headroom over the 1000 events/hour expected (which is 16.7/min). Rate limit configured via `x_acme_monitoring.rate_limit_rpm` system property.
-- **On exceed:** 429 with `Retry-After: 60` header.
-- **Implementation:** ServiceNow's built-in inbound rate limiting plus a custom token-bucket if more granular control is needed (deferred to v2).
-- **Per-endpoint rate vs per-client:** per-client (by OAuth2 token's `aud` claim).
+- **Inbound rate limit:** 1500 requests/hour for the integration user, over the 1000 events/hour expected, in a Rate Limit Rule (`sys_rate_limit_rules`).
+- **On exceed:** the platform answers 429 with a `Retry-After` header: the seconds until the request can be retried.
+- **Implementation:** ServiceNow's built-in inbound rate limiting; no script *(citation: `markdown/api-reference/rest-api-explorer/inbound-REST-API-rate-limiting.md`)*.
+- **Per-endpoint rate vs per-client:** by user, so give each client its own user.
 
 #### Performance
-- **TPS target:** sustained 25 TPS (matches 1500/min). Burst 50 TPS for 30s.
+- **TPS target:** 1500 requests/hour, 0.4 TPS on average; bursts to be confirmed with the monitoring team.
 - **Latency target:** p50 <500ms, p95 <2s, p99 <5s.
 - **Concurrency model:** synchronous response. The caller is a monitoring system that needs the sys_id back to log against the alert.
 
@@ -287,14 +286,14 @@ This integration takes inbound monitoring events from an external tool and produ
 - **Alerts:** 5xx rate >1% → email ops; auth failure rate >5% → security alert; idempotent hit rate >50% → counterparty likely misconfigured.
 
 #### Spoke vs raw REST decision
-- **Decision:** **raw Scripted REST API** in scope `x_acme_monitoring`. Inbound APIs are not spokes (spokes are outbound). The Scripted REST API is the canonical inbound primitive.
+- **Decision:** **raw Scripted REST API** in scope `x_acme_monitoring`. The REST API flow trigger is asynchronous and returns an execution ID, not a sys_id, so it does not fit here.
 - **Path versioning:** `/v1/` in the URL. New incompatible schemas → `/v2/` deployed alongside.
 
 #### Test approach (handoff to ATF Author)
 - Happy path: valid payload → 200 with sys_id and incident created.
 - Auth failure: missing/invalid token → 401.
 - Role missing: valid token but wrong role → 403.
-- IP not allowlisted: → 403.
+- IP not allowlisted: → denied by the access policy, no incident (status code: verify on the instance).
 - Wrong content type: → 415.
 - Oversize body: 33KB body → 413.
 - Malformed JSON: → 400.
@@ -302,21 +301,21 @@ This integration takes inbound monitoring events from an external tool and produ
 - Severity enum violation: → 422.
 - Idempotent replay: same correlation_id twice → second returns 200 with same sys_id and `idempotent_replay: true`, no second incident.
 - CI unresolvable: invalid `affected_ci` → 200 with `partial` warning, incident created without CI link.
-- Rate limit: 1501st request in a minute → 429 with `Retry-After: 60`.
+- Rate limit: requests over 1500 in the hour → 429 with `Retry-After` (the rule can take up to 30 seconds to take effect, so do not test for exactly request 1501).
 - Concurrent duplicate correlation_id: two requests with the same correlation_id at the same moment → both may miss the lookup and create two incidents — the tradeoff the idempotency posture accepts; a repeat sent after the first insert returns the existing incident with `idempotent_replay: true`.
 
 #### Operational runbook items (handoff to Operational Documentation)
 - OAuth2 client provisioning procedure (creating the app registration, role assignment, scope).
-- IP allowlist update procedure (when counterparty changes egress).
+- IP Filter Criteria update procedure (when counterparty changes egress).
 - Schema versioning and migration procedure.
 - Rate limit tuning procedure.
 - Counterparty contact for triage.
 
 #### Open questions
-- **OQ-DS-1:** Multiple monitoring tools or one? Spec says "an external monitoring tool" — singular. If multiple, need per-tool client_id and per-tool rate limit tier.
+- **OQ-DS-1:** Multiple monitoring tools or one? Spec says "an external monitoring tool" — singular. If multiple, need a client and a user per tool; the rate limit counts per user.
 - **OQ-DS-2:** Auto-close — should resolved alerts in the monitoring tool auto-close the corresponding incident? Out of scope for this spec; would be a separate `PUT /events/{correlation_id}/close` endpoint.
 - **OQ-DS-3:** Severity-3 (`minor`) and severity-4 (`info`) — do these create incidents or Event Management events (Event [`em_event`] *(citation: `markdown/it-operations-management/event-management/exploring-event-management.md`)*)? At the volume cap (1000/hr), `info`-level mass creation could flood the incident queue. Confirm with ITSM Specialist.
-- **OQ-DS-4:** Conflict between platform's built-in inbound rate limiting and per-endpoint requirement — confirm during build that 1500 rpm is achievable per-endpoint without instance-wide knock-on.
+- **OQ-DS-4:** Does an alert storm, retries included, stay under 1500 requests in one hour? Above it every request is refused until the window resets, and the tool must queue and resend. Proposed default: confirm the peak hour with the monitoring team.
 
 #### Handoffs proposed
 - **Developer** — implement the Scripted REST API operation script (validation chain, idempotency check, incident insert) per spec.
@@ -324,15 +323,15 @@ This integration takes inbound monitoring events from an external tool and produ
 - **Security & GRC** — review the role design (`x_acme_monitoring.api_inbound`), confirm payload field sensitivity classification, review IP allowlist mechanism.
 - **CMDB & CSDM** — confirm `affected_ci` resolution behaviour against the CI Class Manager rules; specifically whether `cmdb_ci` lookup should respect any class restrictions.
 - **ITSM Specialist** — confirm severity-to-priority mapping and address OQ-DS-3.
-- **Performance & Scale** — validate the `correlation_id` lookup and its index on `incident` at sustained 25 TPS.
+- **Performance & Scale** — validate the `correlation_id` lookup and its index on `incident` at 1500 requests/hour.
 - **Operational Documentation** — runbook items above.
 - **ATF Author** — test suite per test approach above.
 
 ### Why this is the gold standard
 
-Inbound APIs are where most production integration defects happen, and this spec demonstrates why discipline matters. The validation chain (auth → role → IP → content-type → size → parse → schema → idempotency → CI resolution → insert) is ordered deliberately: cheap checks first, expensive checks last; security checks before parsing (parse errors should never expose internal detail to unauthenticated callers). The error envelope is structured and consistent, with correlation_id echoed back so the counterparty can debug end-to-end without ServiceNow log access.
+Inbound APIs are where most production integration defects happen, and this spec demonstrates why discipline matters. The validation chain (platform checks → role → content-type → size → parse → schema → idempotency → CI resolution → insert) is ordered deliberately: cheap checks first, expensive checks last; security checks before parsing (parse errors should never expose internal detail to unauthenticated callers). The error envelope is structured and consistent, with correlation_id echoed back so the counterparty can debug end-to-end without ServiceNow log access.
 
-The idempotency posture is honest about its tradeoff: the key lives on the incident itself, so no second write can fall out of step, and the spec states the one failure mode left (two identical requests at the same moment) explicitly rather than pretending the design is transactional. That's senior-engineer behaviour — making the tradeoff visible rather than hiding it. The five proposed handoffs cover Developer (the script), Security & GRC (role design and PII), CMDB & CSDM (CI resolution rules), ITSM Specialist (severity mapping and OQ-DS-3 about info-level flooding), and Performance & Scale (the `correlation_id` lookup at 25 TPS) — none requested by the user, all genuinely required for a production-grade build.
+The idempotency posture is honest about its tradeoff: the key lives on the incident itself, so no second write can fall out of step, and the spec states the one failure mode left (two identical requests at the same moment) explicitly rather than pretending the design is transactional.
 
 ---
 
@@ -373,23 +372,23 @@ N/A at the spoke level — spokes are libraries. Consumers (flows) trigger.
 - Schema validation enforced at the Action input/output boundary so consumer flows never see raw API errors when payloads are malformed at the consumer side.
 
 #### Authentication
-- **Mechanism:** API key + HMAC-SHA256 request signing.
+- **Mechanism:** API key + HMAC-SHA256 request signing, by an Authentication Algorithm on the credential; calls through a MID Server need its MID Authentication Script *(citation: `markdown/platform-security/connections-and-credentials/authentication-algorithms.md`)*.
 - **Key material:** `api_key` (sent as `X-Atlas-Key` header) + `signing_secret` (used to sign each request, sent as `X-Atlas-Signature: sha256=<hex>` header). Per Atlas docs, signature is over `<HTTP_METHOD>\n<PATH>\n<TIMESTAMP>\n<BODY_SHA256>`.
-- **Connection & Credential Alias:** `x_acme_atlas_spoke.atlas_connection` — one alias per environment. Stores `base_url`, `api_key`, `signing_secret`. Aliases are per-instance, configured at install time.
+- **Connection & Credential Alias:** `x_acme_atlas_spoke.atlas_connection` — one alias. On each instance its connection record holds `base_url`, its credential record `api_key` and `signing_secret`.
 - **Timestamp header:** `X-Atlas-Timestamp` — Unix epoch seconds. Atlas rejects stale (>5 min skew). Spoke must use server time, not cached.
 - **Secret rotation policy:** quarterly. Rotation procedure in operator runbook.
 
 #### Network topology
 - **Decision required:** Atlas is internal. If the ServiceNow instance can reach Atlas directly (production network peering or public-with-allowlist), no MID Server. Otherwise MID Server.
-- **Recommendation:** MID Server with `REST_OUT` capability, IP affinity matching the network zone where Atlas is reachable.
-- **MID Server cluster:** 2 MID Servers in the cluster for HA; affinity rules ensure both can reach Atlas.
+- **Recommendation:** MID Server with the `REST` capability, IP range covering the network zone where Atlas is reachable.
+- **MID Server cluster:** 2 MID Servers in the cluster for HA; the IP range of both covers Atlas.
 - **OQ-DS-1** captures the network topology decision.
 
 #### Error handling
-- **Retry policy (default for all four Actions, overrideable per-Action):** exponential backoff with jitter; 4 attempts; base 500ms, multiplier 2x, jitter ±20%; total cap 15s.
+- **Retry policy (default for all four Actions, overrideable per-Action):** Exponential Backoff (multiplier 2), Interval 1 second, Count 3; no jitter.
 - **Retryable errors:**
   - 5xx
-  - 429 (honour `Retry-After`)
+  - 429 (on the same backoff)
   - 408
   - Network timeout
   - Connection refused (likely MID Server transient)
@@ -397,7 +396,7 @@ N/A at the spoke level — spokes are libraries. Consumers (flows) trigger.
   - 401/403 (auth issue — alert ops, do not silently retry)
   - 400/404/422 (semantic issues — surface to caller as Action error)
 - **DLQ:** at the spoke level, Actions return structured error objects rather than writing to a DLQ. DLQ behaviour is the consuming flow's responsibility (different consumers have different DLQ needs — incident DLQ ≠ change DLQ).
-- **Action contract:** every Action returns `{success: bool, data: <payload>, http_status, response_time_ms, error: {code, message, retryable, attempt_count}}` — the Action measures the status and the round-trip time itself, so every consuming flow logs the same fields.
+- **Action contract:** every Action returns `{success: bool, data: <payload>, http_status, response_time_ms, error: {code, message, retryable}}` — the Action measures the status and the round-trip time itself, retries included, so every consuming flow logs the same fields.
 
 #### Idempotency posture
 - **Operation-by-operation:**
@@ -420,14 +419,14 @@ N/A at the spoke level — spokes are libraries. Consumers (flows) trigger.
 #### Security
 - **TLS:** 1.2+ enforced (Atlas endpoints).
 - **HMAC verification:** outbound — spoke signs every request. Inbound webhooks from Atlas (if added in v2) would also verify HMAC.
-- **Logs:** the spoke writes no log of its own; each consuming flow's Log action records the action name, http_status, response_time_ms, error code and attempt_count the Action returns. Request and response bodies are never logged — they may contain sensitive ticket detail. If body inspection is needed, the `x_acme_atlas_spoke.debug_logging` system property (default false) makes the Actions also return the body, truncated to 256 chars and redacted for known sensitive patterns, for the consuming flow to log.
+- **Logs:** the spoke writes no log of its own; each consuming flow's Log action records the action name, http_status, response_time_ms and error code the Action returns. Request and response bodies are never logged — they may contain sensitive ticket detail. If body inspection is needed, the `x_acme_atlas_spoke.debug_logging` system property (default false) makes the Actions also return the body, truncated to 256 chars and redacted for known sensitive patterns, for the consuming flow to log.
 
 #### Observability
-- **Per-call logging:** the consuming flow's Log action writes the action name, correlation_id and the http_status, response_time_ms, attempt_count and error code the Action returns to `sys_flow_log`; outbound web services logging also tracks every outbound REST request, at the basic level by default — no custom log table *(citations: `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
+- **Per-call logging:** the consuming flow's Log action (level Warn; lower levels are not kept by default) writes the action name, correlation_id and the http_status, response_time_ms and error code the Action returns to `sys_flow_log`; outbound web services logging tracks REST requests not sent via a MID Server, at the basic level by default; those sent via MID are seen in the flow execution details, whose step values need Reporting Level Full (default Off) — no custom log table *(citations: `markdown/build-workflows/workflow-studio/rest-request-action-designer.md`, `markdown/build-workflows/workflow-studio/flow-execution-details.md`, `markdown/build-workflows/workflow-studio/log-message-flow-designer.md`, `markdown/build-workflows/workflow-studio/flow-designer-system-properties.md`, `markdown/api-reference/web-services/outbound-request-logging.md`, `markdown/api-reference/web-services/outbound-logging-properties.md`)*.
 - **Metrics:**
   - `atlas_spoke_success_rate` (per Action)
   - `atlas_spoke_p95_latency` (per Action)
-  - `atlas_spoke_retry_rate`
+  - `atlas_spoke_retry_rate` (direct calls: the attempts are in System Logs > Outbound HTTP Requests)
   - `atlas_spoke_4xx_rate` and `_5xx_rate`
 - **Correlation ID propagation:** consumer flows pass `correlation_id` to the Action; Action propagates as `X-Correlation-ID`.
 
@@ -439,10 +438,9 @@ N/A at the spoke level — spokes are libraries. Consumers (flows) trigger.
 ```
 x_acme_atlas_spoke/
   Connection & Credential Aliases:
-    - atlas_connection (per-environment provisioning)
-  REST Messages:
-    - atlas_api (single message, parameterised by operation)
-    - methods: GET_TICKET, POST_TICKET, PUT_TICKET, POST_CLOSE_TICKET
+    - atlas_connection (its connection and credential records are per instance)
+  REST steps (one per Action, all on the alias):
+    - calls: GET_TICKET, POST_TICKET, PUT_TICKET, POST_CLOSE_TICKET
   Actions (Action Designer):
     - Lookup Ticket
     - Create Ticket
@@ -455,7 +453,7 @@ x_acme_atlas_spoke/
     - x_acme_atlas_spoke.debug_logging
     - x_acme_atlas_spoke.timestamp_skew_seconds (default 0)
   Logging (no custom table):
-    - consuming flows' Log action (sys_flow_log); every outbound request in the outbound web services log
+    - consuming flows' Log action (sys_flow_log); direct requests in the outbound web services log (not via MID)
 ```
 
 #### Versioning
@@ -464,16 +462,16 @@ x_acme_atlas_spoke/
   - PATCH for bug fixes that don't change Action signatures.
   - MINOR for new Actions or new optional inputs.
   - MAJOR for breaking changes to Action input/output contracts.
-- **Consumers pin** the spoke version in their flows. Upgrades are deliberate.
+- **Consumers** retest their flows before each spoke upgrade.
 
 #### Test approach (handoff to ATF Author)
 - Per Action: happy path, auth failure, retryable failure → success on retry, non-retryable failure → error returned, malformed counterparty response → schema-validation failure surfaced.
 - HMAC signing: verify signature header is correctly computed across a known fixture.
 - Idempotency: Create with same `external_correlation_id` twice → same Atlas ticket id returned.
-- Per-environment alias: smoke test in dev/test/uat/prod that the alias resolves and credentials work.
+- Alias: smoke test in dev/test/uat/prod that it resolves to that instance's connection and the credentials work.
 
 #### Operational runbook items (handoff to Operational Documentation)
-- Connection Alias provisioning per environment.
+- Connection and credential records per instance.
 - Credential rotation procedure (quarterly).
 - Spoke version upgrade procedure (test in dev → uat → prod with consumer flow regression).
 - Atlas API deprecation tracking.
@@ -489,7 +487,7 @@ x_acme_atlas_spoke/
 - **Developer** — implement `AtlasSigner` Script Include (HMAC computation), `AtlasResponseParser` Script Include, and the server scripts inside each Action's steps.
 - **Code Reviewer** (post-build §6.2) — fires after Developer returns scripts.
 - **Flow Designer Specialist** — design the consumer flows for incident, change, problem (separate engagement; this spec is the spoke).
-- **DevOps / Release Manager** — App Repository workflow for the scoped app, including per-env Connection Alias provisioning and version pinning policy.
+- **DevOps / Release Manager** — App Repository workflow for the scoped app, including the connection record on each instance and the upgrade policy.
 - **Security & GRC** — review HMAC signing implementation and credential storage.
 - **Operational Documentation** — runbook items above.
 - **ATF Author** — spoke-level test suite (separate from consumer flow tests).
@@ -497,9 +495,9 @@ x_acme_atlas_spoke/
 
 ### Why this is the gold standard
 
-The decision to build a spoke (versus three separate REST Messages, one per consumer) is justified explicitly against the reusability requirement, and the spoke's structure mirrors a proper scoped application — Connection Aliases, REST Messages, Actions, Script Includes, system properties, and logging (no custom table) all enumerated. The semver discipline matters: consumers pin a version and upgrade deliberately, which prevents the classic "we upgraded the spoke and broke incident-to-Atlas without anyone noticing" production incident.
+The decision to build a spoke (versus three separate REST Messages, one per consumer) is justified explicitly against the reusability requirement, and the spoke's structure mirrors a proper scoped application — Connection Alias, REST steps, Actions, Script Includes, system properties, and logging (no custom table) all enumerated. The semver discipline matters: the number tells consumers what to retest before an upgrade, which prevents the classic "we upgraded the spoke and broke incident-to-Atlas without anyone noticing" production incident.
 
-The Action contract returned by every Action (`{success, data, http_status, response_time_ms, error: {code, message, retryable, attempt_count}}`) is the reusability superpower: every consuming flow handles spoke errors the same way, regardless of which Action was called, regardless of which underlying Atlas error occurred. Without that contract, every consumer rewrites its own error-handling logic and they drift. The handoffs cover all the right specialists: Developer for the script bodies (the spoke is a *spec* without scripts at this level), DevOps for the App Repository workflow, Security & GRC for the HMAC implementation, and importantly Performance & Scale for the cross-consumer aggregate load — a question only an Integration Specialist with system-wide visibility would think to raise.
+The Action contract returned by every Action (`{success, data, http_status, response_time_ms, error: {code, message, retryable}}`) is the reusability superpower: every consuming flow handles spoke errors the same way, regardless of which Action was called, regardless of which underlying Atlas error occurred. Without that contract, every consumer rewrites its own error-handling logic and they drift.
 
 ---
 

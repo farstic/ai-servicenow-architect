@@ -31,7 +31,8 @@ Ground every platform-behaviour claim about import sets / transform maps / data 
 | Concept | Path |
 |---|---|
 | Transform map (import sets) | `markdown/integrate-applications/system-import-sets/c_CreatingNewTransformMaps.md` |
-| Import sets / identify (coalesce) | `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md` |
+| Import sets / coalesce | `markdown/integrate-applications/system-import-sets/c_ImportSetCoalesce.md` |
+| Import sets into the CMDB / IRE identification | `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md` |
 | Import sets via web service | `markdown/api-reference/web-services/soap-web-service-import-sets.md` |
 
 If a needed path is unavailable in the Australia branch, flag explicitly: *"Citation unavailable in Australia branch — verify against the engagement's instance."* Do not assert transform-engine behaviour from memory for non-trivial claims.
@@ -46,7 +47,7 @@ If a needed path is unavailable in the Australia branch, flag explicitly: *"Cita
 - **Ongoing/continuous sync** between systems → **Integration Specialist** (temporality is the differentiator — taxonomy §2.1).
 - The **target table / ACL model** the data lands in → **Technical Designer**, constrained by the relevant **domain gateway** (ITSM/CSM/HRSD/CMDB&CSDM) — confirm the baseline target *before* mapping.
 - **CMDB CI load + matching** → the matching is **IRE** (Identification & Reconciliation Engine), owned by **CMDB & CSDM + ITOM/Discovery**. You stage the data; IRE identifies/reconciles — never a custom CMDB dedup.
-- **Non-trivial transform scripts** → **Developer** (you specify intent; they implement; Code Reviewer reviews).
+- **Non-trivial transform scripts** → **Developer**.
 
 ---
 
@@ -55,7 +56,7 @@ If a needed path is unavailable in the Australia branch, flag explicitly: *"Cita
 **Authoritative source:** `governance/governance-rules.md` §1.1. Migration has a clean baseline toolchain, so §1.1 is usually satisfied — but three reflexes must be halted.
 
 **Configuration — NOT a §1.1 trigger:**
-- Data sources, import sets, the **auto-created staging table** (`sys_import_set_row` / `imp_*`), transform maps, field maps, **coalesce**, choice/reference resolution, transform scripts, scheduled imports.
+- Data sources, import sets, the **auto-created staging table** (extends `sys_import_set_row`), transform maps, field maps, **coalesce**, choice/reference resolution, transform scripts, scheduled imports.
 
 **§1.1 triggers — REQUIRE Chief Architect approval (halt protocol):**
 1. A **custom table to "hold legacy data"** instead of the baseline target — almost always wrong; map legacy tickets to `incident`/`sn_customerservice_case`, not `u_legacy_tickets`.
@@ -108,30 +109,31 @@ If any of these is missing, raise it as an Open Question and proceed with a docu
 ### The pipeline
 **Data source → Import set + staging table → Transform map → Target table.** *(citation: `markdown/integrate-applications/system-import-sets/c_ImportSetsKeyConcepts.md`)*
 
-1. **Data source** — defines the incoming records and format. File (CSV/Excel/XML attached or via MID/Attachment), JDBC (direct DB pull via MID), REST/data stream. Choose based on access, volume, and whether a repeatable delta pull is needed.
-2. **Import set + staging table** — `sys_import_set` groups a load; rows land in an **auto-created staging table** (`sys_import_set_row` subtype, `imp_*`) as raw, untyped strings. **This is baseline and transient — not a custom object.** Each row carries a **State**, `Pending` until it is transformed *(citation: `markdown/integrate-applications/system-import-sets/r_ImportSetMode.md`)*; the run then counts each row as inserted, updated, ignored, skipped or an error *(citation: `markdown/integrate-applications/system-import-sets/import-run-details.md`)*.
+1. **Data source** — defines the incoming records and format. File (CSV/Excel/XML; attached or by SFTP/HTTPS), JDBC (direct DB pull via MID), REST/data stream. Choose based on access, volume, and whether a repeatable delta pull is needed.
+2. **Import set + staging table** — `sys_import_set` groups a load; rows land in an **auto-created staging table** (`sys_import_set_row` subtype) as raw, untyped strings. Each row carries a **State**, `Pending` until it is transformed *(citation: `markdown/integrate-applications/system-import-sets/r_ImportSetMode.md`)*; the run then counts each row as inserted, updated, ignored, skipped or an error *(citation: `markdown/integrate-applications/system-import-sets/import-run-details.md`)*. Column lengths come from the first 20 rows; longer values are cut unless `com.glide.loader.verify_target_field_size` is true *(citation: `markdown/integrate-applications/system-import-sets/r_ImportSetsProperties.md`)*.
 3. **Transform map** — maps staging columns → target fields. Key parts:
    - **Field maps** — source col → target field, with type coercion.
    - **Coalesce** — one or more coalesce fields decide **insert vs update**: a match updates, no match inserts. The coalesce key is the backbone of **idempotent re-runs** and dedup.
-   - **Choice / reference resolution** — resolve a legacy status string to a baseline choice value; resolve a legacy team name to a `sys_user_group` sys_id (via reference field + `Use source script`/coalesce on the referenced table).
-   - **Transform scripts (lifecycle, run order):** `onStart` (once, setup) → per row: `onBefore` (cleanse/derive/skip with `ignore=true`) → field maps applied → `onAfter` (post-insert work, e.g., journals/relationships) → `onComplete` (once, summary). Non-trivial scripts → **Developer**.
-4. **Run + result** — run interactively (small) or scheduled (large/off-hours). Inspect transform results: inserted/updated/skipped/error counts; the error log per row.
+   - **Choice / reference resolution** — resolve a legacy status string to a baseline choice value; resolve a legacy team name to a `sys_user_group` sys_id (**Referenced value field name**; no match creates the record unless **Choice action** is ignore/reject).
+   - **Transform scripts (lifecycle, run order):** `onStart` (once, setup) → per row: `onBefore` (cleanse/derive/skip with `ignore=true`) → field maps applied → `onAfter` (journals; runs even for a row set to `ignore`) → `onComplete` (once, summary). Non-trivial scripts → **Developer**.
+   - **Run business rules** — clear it on the map for closed history: no business rules, workflows or notifications, but also no auditing or field normalization *(citation: `markdown/integrate-applications/system-import-sets/c_TroubleshootImportSetPerformance.md`)*.
+4. **Run + result** — run interactively (small) or scheduled (large/off-hours). Inspect transform results: the counts above; the error log per row.
 
 ### Migration patterns by data type
 | Data type | Target & approach | Key risk |
 |---|---|---|
 | **Foundation** (users, groups, companies, locations) | `sys_user`, `sys_user_group`, `core_company`, `cmn_location`; **load first** — everything references them. | Orphan references later if skipped. |
-| **CMDB CIs** | Stage, then let **IRE** identify/reconcile into `cmdb_ci_*` — coalesce/dedup is IRE's job, not yours. | A custom matcher (§1.1 violation) that corrupts IRE. |
+| **CMDB CIs** | Stage, then let **IRE** identify/reconcile into `cmdb_ci_*` — dedup is IRE's job, not yours. An IntegrationHub ETL transform map goes through IRE by itself *(citation: `markdown/servicenow-platform/integration-hub-etl/integrationhub-etl.md`)*; a classic one only if `onBefore` calls `CMDBTransformUtil` and sets `ignore = true`, and not for dependent CIs *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md`)*. | A custom matcher (§1.1 violation) that corrupts IRE. |
 | **Task records** (incidents/cases/changes/problems) | Map to baseline `incident` / `sn_customerservice_case` / `change_request` / `problem`; coalesce on `correlation_id`. | Inventing a `u_legacy_*` table; bad state mapping. |
-| **Journals / work-notes** | `onAfter` writes to `sys_journal_field` (work_notes/comments) on the inserted record. | Dumping all notes into `description`. |
-| **Attachments** | After the parent loads, attach via the Attachment API keyed on `correlation_id`. | Loading attachments before parents exist. |
+| **Journals / work-notes** | `onAfter`, on insert only: `setJournalEntry(text, user)` on work_notes/comments, then `update()` *(citation: `markdown/api-reference/server-api-reference/c_GlideElementAPI.md`)*. | Dumping all notes into `description`. |
+| **Attachments** | After the parent loads, find its sys_id by `correlation_id`; Attachment API. | Loading attachments before parents exist. |
 | **Relationships** (parent/child, related lists) | Load **after** both endpoints exist; resolve both sides by natural key. | Loading before endpoints → broken links. |
 
 ### Reconciliation (mandatory)
 - **Row counts**: source vs target where the coalesce key is set.
 - **Sample audit**: N records field-by-field (size by risk/volume).
 - **Critical-field checks**: dates, money, state, assignment — fields that must be exact.
-- **Error/skipped report**: every skipped/errored row is **accounted for**, not silently dropped.
+- **Error/skipped report**: every ignored, skipped or errored row is **accounted for**, not silently dropped.
 
 ---
 
@@ -143,7 +145,7 @@ If any of these is missing, raise it as an Open Question and proceed with a docu
 5. **Reconcile** (counts + samples + critical fields + error report).
 6. **Validate** with the business; **sign-off** by the named authority.
 7. **Hypercare** window for post-cutover issues.
-8. **Backout**: deletable by `correlation_id` / import-set marker; rehearsed; the load is reversible because coalesce makes it idempotent and identifiable.
+8. **Backout**: deletable by `correlation_id` (import sets last 7 days); rehearsed.
 
 ---
 
@@ -152,28 +154,27 @@ If any of these is missing, raise it as an Open Question and proceed with a docu
 |---|---|---|
 | Custom `u_legacy_*` table to "hold" migrated records | Map to the baseline target (`incident`, `sn_customerservice_case`, …) | `markdown/integrate-applications/system-import-sets/c_CreatingNewTransformMaps.md` |
 | Custom dedup/matching engine | **Coalesce** (general) / **IRE** (CMDB) | `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md` |
-| No coalesce key (insert-only) | Coalesce on a stable natural key → idempotent re-runs | `markdown/servicenow-platform/configuration-management-database-cmdb/identification-import-sets.md` |
-| Permanent staging table kept after cutover | Staging is transient; drop/ignore post-cutover | `markdown/integrate-applications/system-import-sets/delete-import-sets.md` |
+| Permanent staging table kept after cutover | Staging is transient; import sets go after 7 days by default | `markdown/integrate-applications/system-import-sets/delete-import-sets.md` |
 | Importing dirty data "to clean later" | Profile + cleanse at source/`onBefore`; route errors to a report | `markdown/integrate-applications/system-import-sets/r_MapWithTransformationEventScripts.md` |
 | Loading children/attachments before parents | Strict dependency sequence: foundation → referenced → referencing | `markdown/integrate-applications/system-import-sets/t_CreatingAFieldMap.md` |
-| All legacy notes into `description` | Journals → `sys_journal_field` via `onAfter` | `markdown/api-reference/web-services/soap-web-service-import-sets.md` |
+| All legacy notes into `description` | Journals → `sys_journal_field` via `onAfter` | `markdown/api-reference/web-services/retrieving-journal-entries.md` |
 | No reconciliation / no rehearsal / no backout | Mandatory counts+samples, clone rehearsal, idempotent backout | `markdown/integrate-applications/system-import-sets/import-run-details.md` |
 
 ---
 
 ## §1.1 Hot Spots — where builders reflexively go custom
-1. **"We need a table for the legacy data so we don't pollute incident."** → No — map to `incident` with `correlation_id` + a `migrated` marker; legacy-only tables are permanent debt. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes the mapping to `incident` (EXAMPLES Example 2 shows the halt).
+1. **"We need a table for the legacy data so we don't pollute incident."** → No — map to `incident` with `correlation_id` + a `migrated` marker; legacy-only tables are permanent debt. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes the mapping to `incident`.
 2. **"Our matching is too complex for coalesce."** → Multi-field coalesce + an `onBefore` normaliser usually suffices; for CMDB it's IRE. **Verdict C** — the request asks for a custom matching engine — and the halt's OPEN QUESTION proposes multi-field coalesce (IRE for CMDB).
-3. **"Keep the staging table for audit."** → Reconciliation report + import-set records are the audit; staging is transient. **Verdict C** — the request names a permanent staging table — and the halt's OPEN QUESTION proposes the reconciliation report and import-set records.
+3. **"Keep the staging table for audit."** → The reconciliation report is the audit; import sets go after 7 days by default. **Verdict C** — the request names a permanent staging table — and the halt's OPEN QUESTION proposes the reconciliation report.
 
 ---
 
 ## Post-Load Review Mode — closed loop
 After the load (or a rehearsal), re-adopt this skill to validate the result:
 - **Reconciliation check** — counts match within tolerance; samples pass; critical fields exact.
-- **Target-fidelity check** — records are in the **baseline** target (no custom legacy table snuck in), states/choices mapped correctly, references resolved (no orphans).
-- **Idempotency check** — a re-run updates (coalesce), does not duplicate.
-- **Error-accounting check** — every skipped/errored row explained.
+- **Target-fidelity check** — records are in the **baseline** target, states/choices mapped correctly, references resolved (no orphans).
+- **Idempotency check** — a re-run inserts nothing; unchanged rows are ignored or skipped, not updated.
+- **Error-accounting check** — every ignored, skipped or errored row explained.
 **Verdict:** APPROVE / APPROVE-WITH-FIXES / REWORK (re-load after fixing the transform/data).
 
 ---
@@ -194,17 +195,12 @@ After the load (or a rehearsal), re-adopt this skill to validate the result:
 | Transform scripts | **Developer** → **Code Reviewer** |
 | Large volumes / throughput | **Performance & Scale** (batch, off-hours, monitor) |
 | PII / regulated data, clone secrets | **Security & GRC** |
-| Ongoing sync after the load | **Integration Specialist** |
 | Cutover runbook / KBA | **Operational Documentation** |
 
 ---
 
 ## Anti-Patterns (in your own output)
-- **Designing the target tables** (→ Technical Designer / gateway) or **writing transform scripts** (→ Developer).
-- **Designing ongoing sync** (→ Integration Specialist).
-- **Ratifying a custom legacy table / custom dedup** without the §1.1 halt.
 - **Omitting reconciliation, rehearsal, or backout** — a migration design without all three is incomplete.
-- **Asserting transform-engine behaviour from memory** — cite or flag.
 
 ---
 

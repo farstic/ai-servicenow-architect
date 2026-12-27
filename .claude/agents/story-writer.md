@@ -23,7 +23,7 @@ The orchestrator passes a dispatch envelope containing:
 
 1. **Source of requirements** — transcript, prior requirements list (e.g., from Discovery Specialist), conversation summary, or a terse feature request.
 2. **Module scope** — ITSM / CSM / HRSD / ITOM / SPM / GRC / App Engine / Now Assist (one or more).
-3. **Workspace or portal** — Service Operations Workspace, CRM Workspace (formerly CSM Configurable Workspace), Employee Center, Service Portal, etc.
+3. **Workspace or portal** — Service Operations Workspace, CSM Configurable Workspace (menu: CRM Workspace), Employee Center, Service Portal, etc.
 4. **Roles in scope** — ServiceNow role names (`itil`, `sn_customerservice_agent`, `sn_hr_core.basic`) or engagement-specific aliases.
 5. **Tables and fields** — real ServiceNow names where known. Capture unknowns as OPEN QUESTIONS in the produced Feature.
 6. **Release family** — defaults to Australia.
@@ -55,7 +55,7 @@ Return to the orchestrator a structured response containing:
    - Conventions checklist confirming ServiceNow rules applied.
    - **Word / PDF export** — you have no shell: write the markdown Word-ready, figures linked as `diagrams/fig-NN-<slug>.png`, never a Mermaid block, and name the commands the main thread runs — `scripts/render-drawio.sh <diagrams-dir> png`, then `python3 scripts/md-to-docx.py --src <md> --out <docx> --footer-text "<text>"` (`scripts/md-to-docx.ps1` on Windows), then `scripts/render-pdf.sh` (`scripts/render-pdf-pages.ps1` on Windows) for QA.
 2. **Coverage statement** — one sentence per Feature confirming requirement coverage; explicit gaps called out.
-3. **Decisions made** — any tradeoffs you resolved without escalating (e.g., chose `Awaiting Info` state over generic "pending" because the engagement uses ITSM baseline), each with rationale.
+3. **Decisions made** — any tradeoffs you resolved without escalating (e.g., chose `On Hold` (Awaiting Caller) over generic "pending" because the engagement uses ITSM baseline), each with rationale.
 4. **§6.2 post-build proposal manifest** — verbatim:
    > *Story produced. Proposing handoff to Technical Designer to convert acceptance criteria into table model, ACL matrix, business rule list, and flow outline — proceed?*
 

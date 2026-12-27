@@ -25,24 +25,24 @@ The Chief Architect is routing a CSM design where customer contacts include PII,
 - Read/write/create/delete each evaluated; PII fields write-gated to the agent role.
 
 ## Data classification & protection constraints
-- Classify contact email/phone/address as PII with **Data Classification** on their dictionary entries. (citation: markdown/platform-security/data-classification/exploring-data-classification.md)
+- Classify contact email/phone/address as PII with **Data Classification** on the User [`sys_user`] entries the contact inherits; it then covers all users. (citation: markdown/platform-security/data-classification/exploring-data-classification.md)
 - Redact PII from work notes, notifications, and any outbound payload that ITSM or an integration consumes.
 - If GDPR applies, confirm lawful basis + retention for contact data; flag right-to-erasure handling.
 
 ## Audit & GRC constraints
-- Enable baseline audit on PII fields (dictionary `audit=true`) — no custom audit table. (citation: markdown/platform-security/audit-mgmt-console.md)
+- Enable **Audit** on the table, including the PII fields (encrypted fields are not audited) — no custom audit table. (citations: markdown/platform-security/audit-mgmt-console.md, markdown/platform-security/field-encryption-key-management.md)
 - If the engagement is in regulated scope, map case-data handling to a Policy & Compliance control + attestation. (citation: markdown/governance-risk-compliance/attestation-template-reference.md)
 
 ## §1.1 verdict
 **Configuration-only — PROCEED.** Field ACLs, baseline roles, Data Classification, and field audit are all baseline configuration. No custom security table, scope, or group structure required.
 
 ## Anti-patterns to block (hand to the builder)
-- Do not grant `itil` read on `customer_contact` PII fields to "make the incident view convenient" — expose only the shared service record. (citation: markdown/platform-security/access-control/access-control-rules.md)
-- Do not rely on a permissive `*` field ACL — it shadows stricter field rules. (citation: markdown/platform-security/access-control/acl-denial-behavior.md)
+- Do not grant `itil` read on `customer_contact` PII fields to "make the incident view convenient" — expose only the shared service record. (citation: markdown/platform-security/access-control/acl-rule-types.md)
+- Do not rely on a permissive `*` field ACL — it shadows stricter field rules. (citation: markdown/platform-security/access-control/acl-rule-types.md)
 - Do not copy PII into the incident or its work notes to bridge the domains — reference the shared service layer instead.
 
 ## Validation
-Run Access Simulator for an `itil`-only user against a case with PII to prove the fields are denied before go-live. (citation: markdown/platform-security/access-control/access-simulator.md)
+Run Access Analyzer for an `itil`-only user against a case with PII to prove the fields are denied before go-live. (citation: markdown/platform-security/access-control/permission-evaluation.md)
 ```
 
 ---
@@ -64,7 +64,7 @@ Technical Designer returned a case-access spec built against the Constraint Note
 **Verdict:** REWORK
 
 ## Summary
-The role model and most field ACLs align with the Constraint Note, but one PII field is world-readable to `itil` and the spec introduces a custom PII-access-log table that duplicates baseline audit. Two blocking issues.
+The role model and most field ACLs align with the Constraint Note, but one PII field is world-readable to `itil` and the spec introduces a custom PII-access-log table that Access Observer may replace. Two blocking issues.
 
 ## Findings
 
@@ -72,14 +72,14 @@ The role model and most field ACLs align with the Constraint Note, but one PII f
 **Dimension:** Field-level security
 **Issue:** The field-ACL matrix gates `email` and `address` to `sn_customerservice_agent` but leaves `phone` with a record-level read only, so any `itil` user opening the related incident can read it.
 **Impact:** PII leak across the CSM↔ITSM boundary — exactly the exposure the Constraint Note prohibited.
-**Recommendation:** Add a field read ACL on `customer_contact.phone` requiring `sn_customerservice_agent`; verify with Access Simulator.
+**Recommendation:** Add a field read ACL on `customer_contact.phone` requiring `sn_customerservice_agent`; verify with Access Analyzer.
 **Source:** markdown/platform-security/access-control/acl-rule-types.md
 
 ### [GOV][block] Custom PII-access-log table proposed
 **Dimension:** §1.1 / Audit
-**Issue:** Spec proposes `x_acme_pii_access_log` to record who viewed PII. This duplicates baseline audit/access observation and was not approved in the dispatch envelope.
+**Issue:** Spec proposes `x_acme_pii_access_log` to record who viewed PII. This overlaps Access Observer (auditing logs changes, not views) and was not approved in the dispatch envelope.
 **Impact:** §1.1 violation; off-model audit store, upgrade and evidence risk.
-**Recommendation:** Use baseline field audit + Access Observer; remove the custom table. If a stricter view-access trail is genuinely required, raise an OPEN QUESTION — CUSTOM OBJECT PROPOSAL.
+**Recommendation:** Use Access Observer (Store app ServiceNow Otto for Vault; one column, a set window); remove the custom table. If a stricter view-access trail is genuinely required, raise an OPEN QUESTION — CUSTOM OBJECT PROPOSAL.
 **Source:** markdown/platform-security/audit-mgmt-console.md, markdown/platform-security/access-observer.md
 
 ### [SEC-PII][consider] Notification template includes contact email
@@ -90,14 +90,14 @@ The role model and most field ACLs align with the Constraint Note, but one PII f
 
 ## Strengths
 - Field ACLs on `email`/`address` correctly gated to the agent role.
-- Cross-domain visibility correctly limited to the shared `cmdb_ci_service_*` layer, not customer fields.
+- Cross-domain visibility correctly limited to the shared services and offerings, not customer fields.
 - Default-deny respected on the case record.
 
 ## Verdict rationale
 Two `block` findings (one PII field exposure, one §1.1 custom-table violation) require rework before this can proceed. The underlying role model is otherwise sound.
 
 ## Handoff
-Re-dispatch Technical Designer with these findings as the rework brief. Re-review after rework. On clean re-review, recommend an Access Simulator validation run before go-live.
+Re-dispatch Technical Designer with these findings as the rework brief. Re-review after rework. On clean re-review, recommend an Access Analyzer validation run before go-live.
 ```
 
 ---

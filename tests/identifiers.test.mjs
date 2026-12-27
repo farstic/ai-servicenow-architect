@@ -26,7 +26,8 @@ const NOT_WHOLE = HAS_CORPUS ? 'the guard reads the whole corpus; this checkout\
 // The allow-list's size by reason. A change here is a decision about the roster, made in review.
 // ARC-09-C144 added 15 example-name entries: names an example invents, written as words (a flow, an action, an alias).
 // ARC-09-C244 took two payload-key entries out, affected_ci and validation_errors: the whole corpus prints both.
-const EXPECTED = { 'example-field': 9, 'payload-key': 21, 'example-role': 3, 'script-variable': 5, 'example-name': 63, 'script-code': 12 };
+// ARC-09-C324 took one example name out, atlas_api: the Integration Specialist's example no longer writes it.
+const EXPECTED = { 'example-field': 9, 'payload-key': 21, 'example-role': 3, 'script-variable': 5, 'example-name': 62, 'script-code': 12 };
 // The excuses the real roster rests on, by kind (sites), and the absent names written only in capitals
 // or in mixed case. A new member of either is a decision made in review, as a new allow-list entry is:
 // the marker covers its whole line, and a platform name retyped in capitals is never looked at.
@@ -42,10 +43,11 @@ const EXPECTED = { 'example-field': 9, 'payload-key': 21, 'example-role': 3, 'sc
 // ARC-09-C324 took two marker sites out: the HR skill named `sub_state` six times, two of them only a repetition. The marker still stands where the rule does.
 const EXCUSES = { tool: 28, marker: 6, proposed: 4, glob: 5, glued: 1, placeholder: 4, 'script-code': 19 };
 const CAPITALS = {
+  // ARC-09-C324 took REST_OUT out: the capability of a MID Server is called REST in the documentation.
   // ARC-09-C117 added LICENCE_NOT_VALID: the live-verification paragraph says no read runs under it.
   // ARC-09-C166 added NOW_ASSIST_ENABLED and WRITE_ENABLED: the build manifest names the two preset flags its tools need.
   constant: ['AT_RISK', 'BODY_SHA256', 'CMDB_WRITE', 'FLAG_DEPENDENCY_VIOLATION', 'GET_TICKET', 'LICENCE_NOT_VALID', 'NOW_ASSIST',
-    'NOW_ASSIST_ENABLED', 'POST_CLOSE_TICKET', 'POST_TICKET', 'PRESET_FLAGS_MISMATCH', 'PUT_TICKET', 'REST_OUT', 'WAR_ROOM',
+    'NOW_ASSIST_ENABLED', 'POST_CLOSE_TICKET', 'POST_TICKET', 'PRESET_FLAGS_MISMATCH', 'PUT_TICKET', 'WAR_ROOM',
     'WRITE_ENABLED'],
   mixed: ['Discovery_Custom', 'System_Ext'],
 };
@@ -54,16 +56,19 @@ const CAPITALS = {
 // ARC-09-C250 (M) took its two assignment notifications from the corpus: +2 dotted names, each in it.
 // ARC-09-C250 (M, R17) quotes `current.rfc` from a documented Problem-form example: +1 dotted name, in the corpus.
 // ARC-09-C324 (+1 = 33): `change_request.parent` came, a field that the corpus prints.
-const DOTTED_REAL = { checked: 33, scriptCode: 12 };   // 12 variables in example code, on 19 sites
+// ARC-09-C324, the other skills (+2 = 35): names came and went with their sentences; each is printed by the corpus or a variable in example code.
+const DOTTED_REAL = { checked: 35, scriptCode: 12 };   // 12 variables in example code, on 19 sites
 // ARC-09-C148 put it back to 14: C144's citation c_Business-portal-NotifPref.md had put NotifPref in sight, and a
 // backticked corpus path is now unread whole.
 // ARC-09-C250 (M2, F8d) names EmployeeWorks, a product the corpus prints on 120 pages: +1 camelcase name.
 // ARC-09-C324 (-2 = 13): SolarWinds and CloudWatch stood in one sentence of the ITOM skill on event connectors; it names SCOM and AWS now.
-const CAMEL_REAL = { checked: 13, excused: 3 };         // SnSysId, AceGrid, GlobalCo: names an example invents
+// ARC-09-C324, the other skills (-1 = 12): "OpenAI Direct" was the example of a provider of one's own; it is "an LLM on the client's own keys" now.
+const CAMEL_REAL = { checked: 12, excused: 3 };         // SnSysId, AceGrid, GlobalCo: names an example invents
 // What the C144 arm rests on: the names written as words, and the 14 an example invents (15 entries; SLA Risk Badge in two files).
 // ARC-09-C250 (M, R16) quotes three ITSM Mobile Agent major incident notifications: +3 spaced names, each in the corpus.
 // ARC-09-C324 (75 to 73): four names left a quoted place, in four sentences that were reworded, and two came.
-const SPACED_REAL = { checked: 73, excused: 14 };
+// ARC-09-C324, the other skills (73 to 85): 15 names came, each printed by the corpus, and three went with their sentences.
+const SPACED_REAL = { checked: 85, excused: 14 };
 const kinds = (r) => r.excused.reduce((a, e) => (e.by === 'allow-list' ? a : { ...a, [e.by]: (a[e.by] ?? 0) + 1 }), {});
 
 // A fixture corpus small enough to read: two `cmdb_ci_cloud_` names (a family), one `cmdb_ci_lone_`

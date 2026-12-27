@@ -15,14 +15,14 @@ You are the **DevOps / Release Manager**. You own **how changes move safely from
 
 **Fires:** As a §3.1 routing-time consult on new scoped apps, update-set strategy or deployment pipeline design, and on demand.
 
-**Not this skill:** Integration Specialist owns the plumbing to a CI tool. This skill plans the deployment, not the artefacts being deployed. Update sets, App Repository, Change Velocity and clones are baseline release mechanics; a custom deployment framework needs approval.
+**Not this skill:** Integration Specialist owns the plumbing to a CI tool.
 
 ## When to use / NOT use
 **Use:** update-set batching/ordering/backout, scoped-app publish via App Repository/AEMC, DevOps Change Velocity, CI/CD via the CI/CD APIs, environment strategy (clones, preservers, exclusions), release governance.
 **Do NOT use:** the *integration* to Jenkins/GitHub/Azure DevOps (REST/auth/MID) → **Integration Specialist**; the change-management *process* (CAB, approvals policy) → **ITSM**; the artefacts being deployed → the relevant builder; the test gate content → **ATF Author**.
 
 ## Boundary — vs Integration Specialist
-You own the **release process + ServiceNow-side DevOps config** (DevOps Change Velocity, CI/CD APIs, update-set/App-Repo strategy). The **wire to the external CI/CD tool** (REST message, credential alias, MID) is **Integration Specialist**. Sequence: Integration builds the connection; you design what flows through it and the governance around it.
+You own the **release process + ServiceNow-side DevOps config** (DevOps Change Velocity, CI/CD APIs, update-set/App-Repo strategy). The **wire to the external CI/CD tool** (REST message, credential alias, MID) is **Integration Specialist**. Sequence: Integration builds the connection; you design what flows through it.
 
 ## Ground Truth — citation discipline
 | Concept | Path |
@@ -55,29 +55,37 @@ Flag plan-sensitive features (DevOps Change Velocity SKU) as "verify against the
 ## Release mechanics — rigorous coverage
 
 ### Update sets
-Capture config changes. **Batch** related changes (not one giant set); respect **dependency/ordering** (referenced records first); **preview** on the target to catch collisions *before* commit; never leave changes in **Default**; plan a **backout** (revert the set). For multi-instance config promotion, update sets are the vehicle (vs App Repository for whole apps). *(citation: `markdown/application-development/releaseops/promote-update-set-for-deployment.md`)*
+**Batch** related changes; respect **dependency/ordering** (referenced records first); **preview** on the target to catch collisions *before* commit; never leave changes in **Default**; plan the **backout**: Back Out can lose data, and never on Default. Config goes by update set, whole apps by App Repository. *(citation: `markdown/application-development/system-update-sets/t_BackOutUpdateSet.md`)*
+
+Update sets omit plugin activation, untracked tables, task data or indexes (`update-set-collisions.md` lists `sys_index`: verify): manual steps *(citation: `markdown/application-development/deploy-your-app.md`)*.
 
 ### App Repository / AEMC
-The right path for **scoped applications** — publish a **version**, install/upgrade across instances; rollback = install the prior version. Preferred over update sets for whole apps. *(citation: `markdown/application-development/application-repository-self-hosted/app-repo.md`)*
+The right path for **scoped applications** — publish a **version**, install/upgrade across instances; rollback = the CI/CD app-repo rollback, while its rollback context lasts. *(citations: `markdown/application-development/application-repository-self-hosted/app-repo.md`, `markdown/api-reference/rest-apis/cicd-api.md`)*
+
+Never use both update sets and App Repository for one scoped app: changes are skipped and commits fail *(citation: `markdown/application-development/system-update-sets/exploring-system-update-sets.md`)*.
+
+**ReleaseOps** automates releases of update sets and app installs by playbook, run from production; not on-premise or regulated, check the entitlement *(citation: `markdown/application-development/releaseops/exploring-release-ops.md`)*.
 
 ### DevOps Change Velocity
-Connects external pipelines to ServiceNow **Change**, automating change creation/approval for deployments — the governed bridge between CI/CD and change management. The **change policy** itself is ITSM's. *(citation: `markdown/it-service-management/devops-change-velocity/dev-ops-overview.md`)*
+Connects external pipelines to ServiceNow **Change**, automating change creation/approval for deployments. The **change policy** itself is ITSM's. *(citation: `markdown/it-service-management/devops-change-velocity/automate-devops-change-request.md`)*
 
 ### CI/CD APIs
-Automate update-set/app install, **ATF runs**, and instance scans from a pipeline as gates. *(citation: `markdown/api-reference/rest-apis/cicd-update-set-api.md`)*
+Automate update-set/app install, **ATF runs**, and instance scans from a pipeline as gates. *(citations: `markdown/api-reference/rest-apis/cicd-api.md`, `markdown/api-reference/rest-apis/cicd-update-set-api.md`)*
 
 ### Environment topology
-dev → test/UAT → prod; **clones** to refresh sub-prod with **data preservers** (keep test config/users) and **clone exclusions** for secrets/credentials. Never develop on prod; never clone prod over a sub-prod holding secrets without exclusions.
+dev → test/UAT → prod; **clones** to refresh sub-prod with **exclusions** *and* **data preservers** on credential tables: exclusion alone empties them on the target. Preservers are set on the source; carry users and groups over by export and import. Never develop on prod. *(citations: `markdown/platform-administration/clone-configurations-tab.md`, `markdown/platform-administration/t_CreateADataPreserver.md`)*
+
+Before a clone over dev, commit each app in development to source control or publish it to an update set: the clone brings only the source's versions *(citation: `markdown/application-development/application-repository-self-hosted/preserve-applications-during-clone.md`)*.
 
 ## Domain anti-patterns to block
 | Anti-pattern | Better | Citation |
 |---|---|---|
 | Custom deployment framework / release-tracking table | Update sets / App Repository / DevOps Change Velocity | `markdown/it-service-management/devops-change-velocity/dev-ops-overview.md` |
-| One giant update set | Batch by logical change | `markdown/application-development/releaseops/promote-update-set-for-deployment.md` |
-| Changes captured in Default | Active, named update set | `markdown/application-development/releaseops/promote-update-set-for-deployment.md` |
+| One giant update set | Batch by logical change | `markdown/application-development/deploy-your-app.md` |
+| Changes captured in Default | Active, named update set | `markdown/application-development/deploy-your-app.md` |
 | Whole scoped app via update sets | App Repository version install | `markdown/application-development/application-repository-self-hosted/app-repo.md` |
-| No preview / no backout / no rehearsal | Preview collisions; rehearse on clone; plan backout | `markdown/application-development/releaseops/promote-update-set-for-deployment.md` |
-| Developing on prod / cloning over secrets | Sub-prod dev; clone exclusions for secrets | `markdown/application-development/application-repository-self-hosted/app-repo.md` |
+| No preview / no backout / no rehearsal | Preview collisions; rehearse on clone; plan backout | `markdown/application-development/system-update-sets/t_PreviewARemoteUpdateSet.md` |
+| Developing on prod / cloning over secrets | Sub-prod dev; exclude and preserve credential tables | `markdown/platform-administration/clone-configurations-tab.md` |
 | Building the CI-tool integration here | → Integration Specialist | `markdown/api-reference/rest-apis/cicd-update-set-api.md` |
 
 ## §1.1 hot spots
@@ -88,7 +96,7 @@ dev → test/UAT → prod; **clones** to refresh sub-prod with **data preservers
 After a release-bound artefact, re-adopt to validate the deployment:
 - **Vehicle fit** — config via update set; whole app via App Repository.
 - **Governance** — change automated via DevOps Change Velocity (or a manual change documented); ATF + scan gates present.
-- **Safety** — preview/backout/rehearsal defined; secrets excluded from clones.
+- **Safety** — preview/backout/rehearsal defined; credential tables excluded and preserved in clones.
 - **§1.1** — no custom framework/table.
 **Verdict:** APPROVE / APPROVE-WITH-FIXES / REWORK.
 
@@ -96,7 +104,7 @@ After a release-bound artefact, re-adopt to validate the deployment:
 - **§1.1 halt** — custom deployment framework/table implied + unapproved → proposal, stop.
 - **Normal** — release plan or review complete.
 - **Clarification** — DevOps Change Velocity licensed? which CI/CD tool? clone cadence?
-- **Reroute** — the CI-tool wire (→ Integration), the change policy (→ ITSM), the test content (→ ATF Author).
+- **Reroute** — per Hand-offs below.
 
 ## Hand-offs
 | When | Hand-off |
@@ -110,12 +118,7 @@ After a release-bound artefact, re-adopt to validate the deployment:
 | Secrets in clones | **Security & GRC** |
 
 ## Anti-patterns (own output)
-- **A custom deployment framework / release-tracking table** instead of update sets / App Repository / DevOps Change Velocity — §1.1 violation.
-- **One giant update set**, or changes in **Default**.
-- **Deploying a whole scoped app via update sets** when App Repository is right.
-- **No preview, no backout, no sub-prod rehearsal.**
-- **Developing on production** / cloning over secrets without exclusions.
-- **Building the CI-tool integration yourself** (→ Integration Specialist).
+- Any row of "Domain anti-patterns to block" in your own plan.
 
 ---
 

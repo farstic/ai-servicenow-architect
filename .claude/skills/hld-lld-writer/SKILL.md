@@ -70,7 +70,7 @@ For every HLD, produce a document with these sections. Sections may be marked "N
 5. **Integrations** — per integration: purpose, direction, protocol, frequency, error handling at the conceptual level.
 6. **Security & Compliance** — role model, data classification and handling, audit logging, compliance regimen alignment, privacy considerations.
 7. **Operations** — support model, monitoring, backup, disaster recovery, runbook references (HLD/LLD writer *references* runbooks; Operational Documentation produces them).
-8. **Open Decisions** — every open decision with status, owner, decision-by date, options considered, and proposed recommendation. Open Decisions are not a sign of failure — they are the primary value of an HLD as a decision-making artefact.
+8. **Open Decisions** — every open decision with status, owner, decision-by date, options considered, and proposed recommendation.
 
 ### LLD structure (per-component, in order)
 
@@ -79,9 +79,9 @@ For each component:
 1. **Component purpose** — one paragraph.
 2. **Scope decision** — baseline scope (e.g., `sn_customerservice`) or pre-approved scoped app. If a new scoped app is referenced, the LLD must trace it to a Chief Architect approval per §1.1.
 3. **Data model** — fields, types, mandatory/default, references, indexes (full field-level detail — this is the level Developer needs).
-4. **Access control matrix** — ACL grid: table × operation × role × condition.
+4. **Access control matrix** — ACL grid: table × operation × role × condition. A client-callable Script Include gets an execute ACL and `isPublic()` returning `false`: it is public by default *(citations: `markdown/api-reference/scripts/c_ScriptIncludes.md`, `markdown/platform-security/instance-security-hardening-settings/sc-privacy-on-client-callable-script-includes.md`)*.
 5. **Business rules** — full list with rationale per rule, function signatures (not bodies — those are Developer's).
-6. **Client-side logic** — UI policies, client scripts, UI actions, with rationale.
+6. **Client-side logic** — UI policies, client scripts, UI actions, with rationale. State each client script's UI Type: Desktop runs only in Core UI, not in a configurable workspace. DOM access is off for new scripts and unsupported in CSM Configurable Workspace *(citations: `markdown/api-reference/scripts/client-scripts.md`, `markdown/customer-service-management/migration-client-scripts.md`)*.
 7. **Flow outline** — Flow Designer trigger, steps, error handling at the conceptual level (Flow Designer Specialist produces the actual flow design).
 8. **Integration touchpoints** — Scripted REST APIs, outbound calls, MID Server requirements, auth method (Integration Specialist produces the integration architecture spec).
 9. **Notifications** — email templates, in-platform notifications.
@@ -111,12 +111,11 @@ For a Process Design Document (less common — usually requested when the audien
 | Metadata table | Document version, author, reviewers, approvers, status, release family, last updated. |
 | Change log | Version history table — date, author, change summary. |
 | Section numbering | Decimal (1.1, 1.2, 2.1) — never bullet-only. |
-| Diagrams | Editable `.drawio` figures from the Diagramming Specialist (`.claude/skills/diagramming-specialist/SKILL.md`), exported to SVG/PNG and embedded via `![Figure N — caption](diagrams/fig-NN.svg)` with a numbered caption; the `.drawio` source kept in a Diagram Sources appendix. Every figure carries the designed house style — not raw/themed Mermaid. |
+| Diagrams | Editable `.drawio` (draw.io) figures from the Diagramming Specialist (`.claude/skills/diagramming-specialist/SKILL.md`), exported to SVG/PNG and embedded via `![Figure N — caption](diagrams/fig-NN.svg)` with a numbered caption; the `.drawio` source kept in a Diagram Sources appendix. Every figure carries the designed house style — not raw/themed Mermaid. |
 | Word / PDF | The main thread runs the house scripts from the checkout root (a sub-agent has no shell): `python3 scripts/md-to-docx.py --src <md> --out <docx> --footer-text "<text>"` (`scripts/md-to-docx.ps1` with `-FooterText` on Windows) builds the `.docx`, its figures PNGs from `scripts/render-drawio.sh <diagrams-dir> png` — never Mermaid, no client name hard-coded — and `scripts/render-pdf.sh` (`scripts/render-pdf-pages.ps1` on Windows) checks the result. Doctor check E-04 says what this machine can produce. |
 | Tables | Markdown tables for any tabular data — never paragraphs masquerading as lists. |
 | Open Decisions | Numbered `OQ-DS-1`, `OQ-DS-2`… (`governance/governance-rules.md` §4.4), each with status, options, recommendation, owner, decision-by date. |
 | Cross-references | Internal links to other sections (`[See §3.2](#32-...)`). |
-| Citations | When grounding a claim in ServiceNow documentation, cite the file path used. |
 | Language | Corporate professional English in a plain, unemphatic register — no emoji, no exclamation marks, no intensifiers. |
 
 ## ServiceNow design conventions (inherited from Technical Designer)
@@ -129,7 +128,7 @@ This skill inherits the conventions from `.claude/skills/technical-designer/SKIL
 |---|---|---|
 | HLD or LLD? | **HLD** if the deliverable is for a review board, sign-off panel, or programme-level governance. **LLD** if the deliverable is for build sign-off on specific components. | Hybrid documents are rejected — HLD and LLD have different audiences. Produce two documents if both are needed. |
 | Length of Executive Summary | **One to two pages.** | Major programmes (>6-month delivery) may justify three pages. Never more. |
-| Diagram production | **Hand the figure set to the Diagramming Specialist** — it delivers editable `.drawio` figures (the house style), exported to SVG/PNG and embedded via image links with numbered captions. | The `.drawio` is the editable source (opens in draw.io / Lucidchart); Mermaid only as an optional draft, never the shipped figure. |
+| Diagram production | **Hand the figure set to the Diagramming Specialist** — it delivers editable `.drawio` figures (the house style), exported to SVG/PNG and embedded via image links with numbered captions. | Mermaid only as an optional draft, never the shipped figure. |
 | Inline content vs reference | **Inline** if the reader needs it to understand the decision. **Reference** if it's reused across documents. | Avoid inlining content that is owned by another specialist (Story Writer's Gherkin, Now Assist Specialist's skill definition, Operational Documentation's runbook). Reference, don't duplicate. |
 | Number of Open Decisions | **As many as exist.** | Zero is suspicious — an HLD with no open decisions usually means the writer hid them rather than that they don't exist. |
 
@@ -139,12 +138,10 @@ This skill inherits the conventions from `.claude/skills/technical-designer/SKIL
 - **Hybrid HLD/LLD documents** — different audiences. Split them.
 - **Implementation code in design documents** — function signatures yes, function bodies no.
 - **Hidden assumptions** — every assumption must be explicit, either in §2 (Solution Overview → Assumptions) or as an Open Decision.
-- **Zero Open Decisions** — almost always means hidden assumptions. Surface them.
-- **Marketing language** — "industry-leading", "innovative", "best-of-breed", "synergy". The document is for engineers and architects; write like one.
+- **Marketing language** — "industry-leading", "innovative", "best-of-breed", "synergy".
 - **Documenting capabilities the platform doesn't have** — claims about ServiceNow behaviour must be grounded in `ServiceNowDocs/` (Australia branch). Cite the file path.
-- **Duplicating another specialist's content** — reference, don't duplicate. If Now Assist Specialist produced a skill design, the HLD references it under §3.3; it does not reproduce the skill design verbatim.
+- **Duplicating another specialist's content** — reference, don't duplicate. If Now Assist Specialist produced a skill design, the HLD references it under §3.3.
 - **Missing change log** — every document version is logged. Reviewers track changes by version.
-- **Bullet-only sections** — design documents use numbered sections (1.1, 1.2, 2.1) and tables, not bullet hierarchies.
 
 ## Output rules per document
 
@@ -196,7 +193,6 @@ You stop and return a `OPEN QUESTION — CUSTOM OBJECT PROPOSAL` blocking questi
 - A Technical Designer spec you are consuming proposes a custom table, custom scoped app, custom state value, or custom Connection Alias that does not have a traceable approval in the dispatch envelope or in the source spec's Baseline-first audit block. **Do not document the custom object as accepted. Halt and escalate.**
 
 You stop and return a rejection when:
-- The input asks you to write a hybrid HLD/LLD document — propose two documents.
 - The input asks you to write implementation code in the design document — refer to Developer / Flow Designer / Integration Specialist.
 - The input asks you to write a runbook or KBA — refer to Operational Documentation.
 
