@@ -162,6 +162,10 @@ with a break between the lines.
   print no proxy password (ARC-09-C311, ARC-09-C330).
 - The documentation search reads the title of a page with a long header, and finds a name that a page prints run together with its
   label. For 81 such names it had said that the documentation does not have them (ARC-09-C319, ARC-09-C320).
+- A live `./snowarch bootstrap` with no licence in force skipped the instance steps, yet it closed by saying that `/mcp`
+  would show the server connected, listed commands that are refused without a licence, and never said that the
+  bootstrap has to run again once the licence is installed. It now says the instance steps were skipped, and to install
+  the licence and run the bootstrap again to finish (ARC-09-C235).
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 
