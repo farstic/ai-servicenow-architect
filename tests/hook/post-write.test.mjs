@@ -52,7 +52,7 @@ test('ARC-09-C231 — a dead citation under clients/ goes back to the model: exi
   const root = project(t);
   assert.deepEqual(await report(written(root, 'clients/acme/envelopes/seeded.md'), { root }), {
     code: 2,
-    stderr: `1 dead citation in clients/acme/envelopes/seeded.md: ${DEAD} (line 3). ${CORRECT}\n`,
+    stderr: `1 dead citation in clients/acme/envelopes/seeded.md: ${DEAD} (line 3), the page is ${ALIVE}. ${CORRECT}\n`,
     stdout: '',
   });
 });
@@ -62,11 +62,11 @@ test('ARC-09-C231 — the same file with every path alive says nothing', async (
   assert.deepEqual(await report(written(root, 'clients/acme/envelopes/clean.md'), { root }), SILENT);
 });
 
-test('ARC-09-C231 — two dead paths are both named, each with its line', async (t) => {
+test('ARC-09-C231 — two dead paths are both named, each with its line, and with the page it stands for only where that is no guess', async (t) => {
   const root = project(t);
   assert.deepEqual(await report(written(root, 'clients/acme/envelopes/two.md'), { root }), {
     code: 2,
-    stderr: `2 dead citations in clients/acme/envelopes/two.md: ${DEAD} (line 1); ${DEAD2} (line 2). ${CORRECT}\n`,
+    stderr: `2 dead citations in clients/acme/envelopes/two.md: ${DEAD} (line 1), the page is ${ALIVE}; ${DEAD2} (line 2). ${CORRECT}\n`,
     stdout: '',
   });
 });
