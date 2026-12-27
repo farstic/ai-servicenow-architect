@@ -60,6 +60,7 @@ request can end in.
 **The release of an instance is read and kept (ARC-09-C297).** `servicenow/release.ts` holds the one list of property names and the
 shape of a build. `probeAll` reads it beside the capabilities, `lastProbe.release` keeps the build or null, and `instance:info` uses
 the same reading. A record of an older server has no such field.
+
 **A checkout in `~/Documents` or `~/Desktop` is a cloud-sync folder while iCloud's "Desktop & Documents Folders" is on (ARC-09-C305).** `store/icloud.ts` adds `detectIcloudFolders`,
 `finderKeyReader` and `findCloudSync`, exported from `store/index.ts`. `findCloudSync` is `detectCloudSync`, which is not changed, and then this rule, which asks the path first (the
 checkout's real path inside `<home>/Desktop` or `<home>/Documents` by whole segments, case ignored; that folder a real directory and not a link; darwin only; never as root) and the
