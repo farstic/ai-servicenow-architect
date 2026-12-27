@@ -231,7 +231,7 @@ what the AI ServiceNow Architect needs** — a bundle hides tools the engine cit
 |---|---:|
 | `full` | 399 |
 | `agile_manager` | 13 |
-| `ai_developer` | 35 |
+| `ai_developer` | 34 |
 | `catalog_builder` | 14 |
 | `change_coordinator` | 19 |
 | `devops_engineer` | 24 |
@@ -241,7 +241,7 @@ what the AI ServiceNow Architect needs** — a bundle hides tools the engine cit
 | `knowledge_author` | 13 |
 | `platform_developer` | 56 |
 | `portal_developer` | 37 |
-| `service_desk` | 23 |
+| `service_desk` | 22 |
 | `system_administrator` | 78 |
 
 The value is read once, at start-up: the catalogue is fixed for the life of the process, so
@@ -256,10 +256,11 @@ and `_query` never change anything; everything else may.
 `dist/contract.json` carries every tool with its gate and a `mutates` flag, which is what the
 Architect's approval rules are generated from. Read it rather than inferring from names.
 
-Two tools are registered and **always refuse**: `snow_deploy_background_script_exec` and
-`snow_fluent_script_exec`. Server-side script execution has no supported REST endpoint on any
-instance. They stay registered so the refusal is clear — `UNSUPPORTED_ON_THIS_INSTANCE`, naming the
-UI route that does work — rather than reading as a typo.
+Some tools are registered and **always refuse**, and their description starts with `[Unsupported]`:
+what they would do has no supported REST endpoint on any instance. Two would run a server-side script
+(`snow_deploy_background_script_exec` and `snow_fluent_script_exec`); the others would, for example, back
+out an update set, start a discovery or run a transform map. They stay registered so the refusal is
+clear — `UNSUPPORTED_ON_THIS_INSTANCE`, naming the UI route that does work — rather than reading as a typo.
 
 ---
 
@@ -314,6 +315,23 @@ once at start-up.
 instance URL — the label identifies the instance, and this file ends up in tickets. **Refusals are
 recorded** with their code; non-mutating tools append nothing.
 
+**A playbook and a batch have a line for each write that they tried**, and after those the line of the call itself.
+`calledBy` names the tool that made it:
+
+```json
+{"ts":"2026-09-08T10:24:02.018Z","instance":"pdi","environment":"pdi","tool":"snow_core_record_add",
+ "calledBy":"snow_orch_playbook_exec","gate":"write","table":"incident","sysId":null,"query":null,
+ "result":"INSUFFICIENT_PRIVILEGES","ms":201,"source":"mcp"}
+```
+
+The line of a step is written when the step ends, so a run that dies half way has left the lines of what it did. A step
+that only reads, that was skipped or that was not tried has none. The line of an item of a batch
+(`snow_fluent_request_batch`) has the item's own result and, as `note`, its method; the table and the sys_id are read from
+an address of the Table API, and an item that the instance did not process is `BATCH_FAILED`. The line of the call can say
+`ok` while a step or an item was refused, so read the lines before it as well.
+
+**A dry run** has `"dryRun":true` in its line, and a playbook that ran dry has no lines of steps.
+
 **A write that came back with warnings carries them.** `"warnings":[{"code":"VALUE_TRUNCATED","table":"sys_script","fields":["name"],"count":1}]`
 — the code, the table, the field names and a count, never a value. `result` stays `ok` for a write that
 succeeded, or is the error code for a tool that failed after it wrote; `warnings` says what else happened. A
@@ -355,7 +373,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | Code | Remedy |
 |---|---|
 | `ATF_NOT_ENABLED` | raise the preset; a `prod` instance additionally needs `--ack-prod` |
-| `ATTACHMENT_UPLOAD_FAILED` | check the file size and that the target record exists |
+| `ATTACHMENT_UPLOAD_FAILED` | look in sys_attachment before you send the file again: a second upload makes a second attachment |
 | `AUTHENTICATION_FAILED` | If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login |
 | `BATCH_FAILED` | the message lists which |
 | `CMDB_WRITE_NOT_ENABLED` | raise the preset; a `prod` instance additionally needs `--ack-prod` |
@@ -418,7 +436,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `UNKNOWN_GATE` | report it; no user action can help |
 | `UNKNOWN_INSTANCE` | the listing prints the labels that exist |
 | `UNKNOWN_TOOL` | use the `snow_*` name from `governance/mcp-protocols.md`; maintainers: `npm run lint:contract` |
-| `UNSUPPORTED_ON_THIS_INSTANCE` | take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning |
+| `UNSUPPORTED_ON_THIS_INSTANCE` | take the route that the message names. For a server-side script: run it in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning |
 | `UPDATE_FAILED` | the message carries the instance response |
 | `URL_HAS_CREDENTIALS` | remove them; the wizard asks for credentials separately |
 | `URL_HAS_PATH` | drop everything after the host |
@@ -439,9 +457,27 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 
 A tool result is capped so one call cannot flood a conversation: the client's
 `_meta["anthropic/maxResultSizeChars"]` if it sends one, else `SNOW_MAX_RESULT_CHARS`, else 100,000
-characters. A records-shaped result drops whole records from the end and gains
-`{ "truncated": true, "returned": …, "total_fetched": …, "hint": … }`; anything else is cut with a
-marker. A result under the cap is untouched and gains **no** `truncated` key.
+characters. A result with a list drops whole records from the end of its longest one and gains
+`{ "truncated": true, "returned": …, "total_fetched": …, "hint": … }`; its `count`, `next_offset` and
+`summary` are then those of the records that are left. Anything else is cut with a marker. A result
+under the cap is untouched.
+
+## Lists
+
+Every list says how many there are, not only how many came:
+
+| Key | What it says |
+|---|---|
+| `count` | the rows in this answer |
+| `total` | how many the query matches; `null` when the instance does not say |
+| `truncated` | more match beyond this page; `null` when the instance does not say how many there are |
+| `next_offset` | where the next page begins; absent at the end of the list |
+| `rows_left_out` | fewer rows came than the instance counts, so this account may not read some of them |
+| `read_from` | the table and the encoded query that were sent |
+| `summary` | all of this in one sentence |
+
+To read on, call `snow_core_records_query` with that table and query and with `offset` set to `next_offset`. A figure that a tool
+makes from rows carries the same keys under `rows_read`.
 
 ---
 

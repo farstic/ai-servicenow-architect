@@ -2180,8 +2180,8 @@ the only failure mode and it changes nothing. A second writer would be a second 
 
 ## Editing the registration files
 
-**Never hand-edit `permissions` in `.claude/settings.json`.** It is generated: 236 allow entries and
-163 ask entries from the server contract, regenerated whenever a tool's gate changes, and four more allow
+**Never hand-edit `permissions` in `.claude/settings.json`.** It is generated: 237 allow entries and
+162 ask entries from the server contract, regenerated whenever a tool's gate changes, and four more allow
 entries, a Bash one and a PowerShell one for each of the two read-only commands a session is told to run,
 `docs lookup` and `status`, from the launcher spelling (ARC-09-C268, ARC-09-C288). A hand-edit is overwritten by the
 next `npm run gen`. **`env` and `hooks` are yours**: the generator rewrites only the key it owns and
@@ -2459,6 +2459,16 @@ the order — you cannot get halfway and have a green tree.
    any re-gate before it applies. Test 13 and L11 both fail until you do.
 5. **Regenerate.** `npm run gen`. A new mutating tool changes the `ask` list in
    `.claude/settings.json` and every generated file's header sha; L06 fails until they are committed.
+
+**What every tool keeps.** Four rules, each of them broken somewhere until 2.2.8 (ARC-09-C333 to C343):
+
+1. A tool sends only what it was asked for, and never switches something on that nobody named.
+2. A tool says what the instance stored, not what was sent: "closed", "sent" and "triggered" appear only when the
+   answer shows it.
+3. A tool that cannot do its work over REST refuses before the approval question, because its description begins with
+   that, and it names the way that works.
+4. What was half done is reported item by item (written, refused, not tried), and a refused sign-in stops every loop at
+   once.
 
 **Adding an error code** is its own list, above: registry first, then `npm run gen`.
 

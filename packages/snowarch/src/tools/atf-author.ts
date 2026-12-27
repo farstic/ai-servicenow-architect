@@ -31,6 +31,7 @@
  * name) — which the live run reads (R3, R4) before its first write. A wrong guess shows up here as a
  * read-back warning or a refusal, never as a write the tool claims it made.
  */
+import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { assertMandatory, dictionaryLimits, lengthOf, looksCut, reconcile } from '../servicenow/stored-values.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
@@ -210,7 +211,7 @@ async function resolveConfig(client: ServiceNowClient, ref: string): Promise<{ s
     row = (await client.getRecord(CONFIG, ref, 'sys_id,name,active,sys_scope')) ?? {};
   } else {
     if (ref.includes('^')) throw new ServiceNowError(`step_config "${ref}" cannot be queried exactly: pass its sys_id`, 'VALIDATION_ERROR');
-    const resp = await client.queryRecords({ table: CONFIG, query: `name=${ref}`, fields: 'sys_id,name,active,sys_scope', limit: 10 });
+    const resp = await client.queryRecords({ table: CONFIG, query: `name=${inQuery(ref)}`, fields: 'sys_id,name,active,sys_scope', limit: 10 });
     // Exact names only: a condition the instance cannot apply is ignored and returns every config (c_TableAPI.md).
     const rows = resp.records.filter((r) => r.name === ref);
     if (rows.length === 0) throw new ServiceNowError(`No step config is named "${ref}"`, 'NOT_FOUND');

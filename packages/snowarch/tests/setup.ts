@@ -1,15 +1,31 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { afterAll, beforeAll, beforeEach } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { enterInstance } from '../src/servicenow/context.js';
 import { resetColumnLimits, setDataPolicyCheckForTests } from '../src/servicenow/stored-values.js';
 import { expandPreset } from '../src/utils/permissions.js';
 import { currentSuitePreset } from './helpers/preset.js';
+import { removeTempDir, trackTempDir } from './helpers/server-child.js';
 import { releaseLicenceFixture } from '../../../tools/snowarch/tests/helpers/licence-hook/index.mjs';
 
 beforeAll(() => {
   process.env.SERVICENOW_INSTANCE_URL = 'https://test.service-now.com';
 });
+
+/**
+ * ARC-09-C342: the steps of a playbook and the items of a batch write their own lines of the audit trail, so a test that
+ * runs one in this process writes lines too. They go into a folder of this file, never into the trail of whoever runs the
+ * tests: without the variable that is the one beside their store.
+ */
+let trail: string;
+beforeAll(() => {
+  trail = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-trail-')));
+  process.env.SNOW_AUDIT_FILE = join(trail, 'audit.jsonl');
+});
+afterAll(() => { removeTempDir(trail); });
 
 // ARC-11-C6 — the licence fixture a file's licensedEnv calls made (the hook, any state root), removed after the
 // file. A vitest worker does not reliably reach the exit sweep that removes them under node:test.

@@ -1,39 +1,82 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
- * Orchestration tools — create, list, and execute multi-step playbooks.
- * Playbooks chain tool calls with conditional logic and error handling.
- * Requires NOW_ASSIST_ENABLED (Tier AI). Write tools also require WRITE_ENABLED.
+ * Orchestration tools — define and run multi-step playbooks.
+ * A playbook chains tool calls: each step can take values from the steps before it, and can depend on them.
+ * Requires NOW_ASSIST_ENABLED (Tier AI). A step's own tool asks for its own flags.
+ *
+ * ARC-09-C333: a playbook follows only what it understands. Every step is checked before the first one runs, in the
+ * dry run too, because a playbook that stops half way has already written. Until then a reference that found nothing
+ * became an empty text, a condition nobody could read counted as true, and a tool that does not exist showed only
+ * when its turn came.
  */
+import { switchesFor, type Family } from '../utils/table-family.js';
+import { auditCall } from '../audit/line.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { requireNowAssist, requireWrite } from '../utils/permissions.js';
-import { beginStep, type CutValueWarning } from '../servicenow/stored-values.js';
+import { evaluateGate, gateError, requireNowAssist, type FlagName, type GateResult } from '../utils/permissions.js';
+import { beginStep, type WriteWarning } from '../servicenow/stored-values.js';
+import { refuseUndeclared, typedArguments } from './arguments.js';
+import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
 
+const STEP_KEYS = ['tool_name', 'args_template', 'condition', 'on_error'];
+const ON_ERROR = ['stop', 'skip', 'continue'] as const;
+
+/** A step that was checked: its tool exists, and every reference in it and its condition are understood. */
 interface PlaybookStep {
+  tool: ToolDefinition;
   tool_name: string;
-  args_template: Record<string, any>;
-  condition?: string;
-  on_error?: 'stop' | 'skip' | 'continue';
+  args_template: Record<string, unknown>;
+  on_error: (typeof ON_ERROR)[number];
+  when?: Condition;
+  /** The gates of its tool that are closed on this instance, in the order in which they are asked. */
+  closed: GateResult[];
+  /** The table that it writes comes from an earlier step, so the switch of that table cannot be told before. */
+  later?: boolean;
 }
+
+/** `context.a.b[0].c`, or `steps[2].result.a[0].b` with `step` = 2. `[0]` and `.0` are the same part of a path. */
+interface Reference { text: string; step?: number; path: string[] }
+
+type Literal = string | number | boolean;
+/** One side of a condition: a reference, or the value that stands there. */
+type Side = { ref: Reference } | { value: Literal };
+interface Condition { text: string; left: Side; op?: '==' | '!=' | '>' | '<' | '>=' | '<='; right?: Side }
+
+/** What a condition compared, so that a reader sees why a step ran or did not. */
+interface Decision { text: string; left?: unknown; op?: string; right?: unknown; value?: unknown; met?: boolean; decided?: string }
 
 interface StepResult {
   step_index: number;
   tool_name: string;
   status: 'executed' | 'skipped' | 'error' | 'dry_run';
+  /** In the dry run: whether this step writes to the instance, and the flags without which the run is refused. */
+  writes?: boolean;
+  not_allowed?: string;
+  not_checked?: string;
+  condition?: Decision;
   result?: any;
   error?: string;
   duration_ms?: number;
-  /** Cut values stored by the writes of THIS step (ARC-09-C100). Absent when there were none. */
-  warnings?: CutValueWarning[];
+  /** What the writes of THIS step did not store as it was sent (ARC-09-C100, ARC-09-C336). Absent when there was nothing. */
+  warnings?: WriteWarning[];
 }
+
+const ARGS_HELP = 'The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, '
+  + 'where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. '
+  + 'A reference field of a record (its group, its caller) is handed on as its sys_id.';
+const CONDITION_FORM = 'one comparison (==, !=, >, <, >=, <=) or one reference, where each side is a reference such as context.count or '
+  + 'steps[0].result.count, a number, true, false, null (an empty value) or a text in quotes';
+const CONDITION_HELP = `The step runs only when this holds: ${CONDITION_FORM}.`;
 
 export function orchestrationToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_orch_playbook_add',
-      description: 'Create a playbook definition with ordered steps that chain tool calls (requires NOW_ASSIST_ENABLED + WRITE_ENABLED)',
+      description: 'Check a playbook (ordered steps that chain tool calls) and return its definition (requires NOW_ASSIST_ENABLED). '
+        + 'Nothing is stored on the instance: keep the definition and pass it to snow_orch_playbook_exec as `playbook`.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -46,8 +89,8 @@ export function orchestrationToolManifest(): ToolDefinition[] {
               type: 'object',
               properties: {
                 tool_name: { type: 'string', description: 'Name of the tool to invoke' },
-                args_template: { type: 'object', description: 'Arguments template — can reference {{context.key}} or {{steps[N].result.key}}' },
-                condition: { type: 'string', description: 'Optional JS-like condition expression. Step runs only when truthy.' },
+                args_template: { type: 'object', description: ARGS_HELP },
+                condition: { type: 'string', description: CONDITION_HELP },
                 on_error: { type: 'string', enum: ['stop', 'skip', 'continue'], description: 'Error handling: stop (default), skip this step, or continue to next' },
               },
               required: ['tool_name', 'args_template'],
@@ -57,12 +100,13 @@ export function orchestrationToolManifest(): ToolDefinition[] {
         required: ['name', 'description', 'steps'],
       },
       gate: 'now_assist',
-      mutates: true,
-      alsoRequires: 'write',
+      mutates: false,
     },
     {
       name: 'snow_orch_playbook_exec',
-      description: 'Execute a playbook step by step, passing results forward through context (requires NOW_ASSIST_ENABLED). Supports dry_run. '
+      description: 'Execute a playbook step by step, passing results forward to later steps (requires NOW_ASSIST_ENABLED). '
+        + 'Show the dry run first; the approval covers the writes that it lists and no other. '
+        + 'The whole playbook is checked before its first step: a tool, reference or condition that is not understood is refused and nothing is sent. '
         + 'A step whose writes stored a cut value, or whose result carries a warning, shows it on the step (`warnings`, tagged with the step) '
         + 'and on the playbook result; under on_error "stop" (the default) the playbook halts there and says so in halted_at_step / halt_reason.',
       inputSchema: {
@@ -80,8 +124,8 @@ export function orchestrationToolManifest(): ToolDefinition[] {
                   type: 'object',
                   properties: {
                     tool_name: { type: 'string' },
-                    args_template: { type: 'object' },
-                    condition: { type: 'string' },
+                    args_template: { type: 'object', description: ARGS_HELP },
+                    condition: { type: 'string', description: CONDITION_HELP },
                     on_error: {
                       type: 'string', enum: ['stop', 'skip', 'continue'],
                       description: '"stop" (the default) ends the playbook after a step that fails or that returns a warning, '
@@ -104,7 +148,8 @@ export function orchestrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_orch_playbooks_index',
-      description: 'List stored playbook definitions from sys_hub_action_type_definition',
+      description: 'List the active Workflow Studio actions of the instance itself (sys_hub_action_type_definition). '
+        + 'They are not playbooks of this server, which stores none.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -122,107 +167,229 @@ const ORCHESTRATION_TOOL_NAMES = new Set([
   'snow_orch_playbook_add', 'snow_orch_playbook_exec', 'snow_orch_playbooks_index',
 ]);
 
-/**
- * Resolve template references like {{context.foo}} and {{steps[0].result.bar}}
- * in argument values against the current execution state.
- */
-function resolveTemplate(value: any, context: Record<string, any>, stepResults: StepResult[]): any {
+const refuse = (what: string, details?: unknown): never => { throw new ServiceNowError(`${what} Nothing was sent.`, 'INVALID_REQUEST', details); };
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Everything between two pairs of braces. A brace inside them is no part of a reference, so such a text is left over and refused. */
+const BRACES = /\{\{([^{}]*)\}\}/g;
+
+function parseReference(text: string): Reference | null {
+  const m = /^(?:context|steps\[(\d+)\]\.result)((?:\.[\w-]+|\[\d+\])+)$/.exec(text.trim());
+  return m && { text: text.trim(), ...(m[1] === undefined ? {} : { step: Number(m[1]) }), path: m[2].match(/[\w-]+/g)! };
+}
+
+const notUnderstood = (text: string, where: string): never =>
+  refuse(`${where}: ${text} is not understood. A reference is {{context.name}} or {{steps[0].result.records[0].sys_id}}; `
+    + 'a text that holds {{ }} of its own goes into context and is passed as {{context.name}}.');
+
+/** The reference in `text`, or a refusal. Step `i` can take a value only from a step before it. */
+function referenceOf(text: string, i: number, where: string): Reference {
+  const ref = parseReference(text);
+  if (!ref) return notUnderstood(`{{${text}}}`, where);
+  if (ref.step !== undefined && ref.step >= i) refuse(`${where}: {{${ref.text}}} is a value of step ${ref.step}, which does not come before step ${i}.`);
+  return ref;
+}
+
+/** Every reference below `value`, held against what the tool understands. */
+function checkReferences(value: unknown, i: number, where: string): void {
   if (typeof value === 'string') {
-    return value.replace(/\{\{(.*?)\}\}/g, (_match: string, expr: string) => {
-      const trimmed = expr.trim();
+    for (const m of value.matchAll(BRACES)) referenceOf(m[1], i, where);
+    const odd = value.includes('{{{') ? value.slice(value.indexOf('{{{')) : value.replace(BRACES, '');
+    if (odd.includes('{{')) notUnderstood(`"${odd.slice(odd.indexOf('{{'), odd.indexOf('{{') + 60)}"`, where);
+  } else if (Array.isArray(value)) value.forEach((v, n) => checkReferences(v, i, `${where}[${n}]`));
+  else if (isObject(value)) {
+    for (const [key, v] of Object.entries(value)) {
+      if (key.includes('{{')) refuse(`${where}: a reference stands in the name "${key}"; only a value can hold one.`);
+      checkReferences(v, i, `${where}.${key}`);
+    }
+  }
+}
 
-      // Handle context.key references
-      if (trimmed.startsWith('context.')) {
-        const path = trimmed.slice('context.'.length);
-        return resolvePathValue(context, path) ?? '';
+const SIDE = String.raw`\{\{[^{}]*\}\}|"[^"]*"|'[^']*'|[^\s"'{}=!<>&|]+`;
+const CONDITION = new RegExp(`^\\s*(${SIDE})\\s*(?:(==|!=|>=|<=|>|<)\\s*(${SIDE})\\s*)?$`);
+
+function checkCondition(text: unknown, i: number, where: string): Condition {
+  const no = (): never => refuse(`${where}: ${JSON.stringify(text)} is not understood. A condition is ${CONDITION_FORM}.`);
+  const m = typeof text === 'string' ? CONDITION.exec(text) : null;
+  if (!m) return no();
+  const side = (word: string): Side => {
+    if (word.startsWith('{{')) return { ref: referenceOf(word.slice(2, -2), i, where) };
+    if (/^["']/.test(word)) return word.includes('{{') ? no() : { value: word.slice(1, -1) };
+    if (word === 'true' || word === 'false') return { value: word === 'true' };
+    if (word === 'null') return { value: '' };
+    if (/^-?\d+(?:\.\d+)?$/.test(word)) return { value: Number(word) };
+    return parseReference(word) ? { ref: referenceOf(word, i, where) } : no();
+  };
+  const condition: Condition = { text: text as string, left: side(m[1]) };
+  if (m[2] === undefined) return 'ref' in condition.left ? condition : no();
+  condition.op = m[2] as Condition['op'];
+  condition.right = side(m[3]);
+  if (!['==', '!='].includes(m[2]) && [condition.left, condition.right].some((x) => 'value' in x && asNumber(x.value) === null)) return no();
+  return condition;
+}
+
+/**
+ * Every gate of `tool` that is closed here, and every switch of the table that its arguments name (ARC-09-C341): the tool asks for that itself, when earlier steps have
+ * written. A gate names one flag at a time, so each is taken as open and the gate is asked again.
+ */
+function closedGates(tool: ToolDefinition, families: Family[]): GateResult[] {
+  const flags = { ...currentInstance().effectiveFlags };
+  const closed: GateResult[] = [];
+  // The import asks for the switch of its table alone: rows of another table than the CMDB's need no switch of the CMDB.
+  const own = tool.name === 'snow_deploy_cmdb_data_import' ? ['write' as const] : [tool.gate, tool.alsoRequires ?? 'none' as const];
+  for (const gate of [...own, ...families]) {
+    for (let held = evaluateGate(gate, tool.mutates, flags); !held.ok; held = evaluateGate(gate, tool.mutates, flags)) {
+      closed.push(held);
+      if (!held.missing?.length) break;
+      for (const flag of held.missing) flags[flag] = 'true';
+    }
+  }
+  return closed;
+}
+const flagsOf = (closed: GateResult[]): FlagName[] => [...new Set(closed.flatMap((held) => held.missing ?? []))];
+
+/** The arguments with what the context of the call holds: only what an earlier step gives is not known yet. A reference that finds nothing stays as it is. */
+function withContext(value: unknown, context: unknown): unknown {
+  if (typeof value === 'string') {
+    const held = (text: string): unknown => { const ref = parseReference(text); return ref && ref.step === undefined ? valueAt(context, ref.path) : undefined; };
+    // A text that is one reference is what the context holds, also a list or an object.
+    const whole = /^\s*\{\{([^{}]*)\}\}\s*$/.exec(value);
+    if (whole) return held(whole[1]!) ?? value;
+    return value.replace(/\{\{([^{}]*)\}\}/g, (all, text: string) => { const found = held(text); return found === undefined || typeof found === 'object' ? all : String(found); });
+  }
+  if (Array.isArray(value)) return value.map((one) => withContext(one, context));
+  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, withContext(one, context)])) : value;
+}
+
+/**
+ * The steps, each of them checked. Called before anything is sent, so what it refuses has changed nothing: a tool that
+ * does not exist, cannot work over REST, would move the session to another instance or is a playbook itself; an argument
+ * that the tool does not declare, or of another type; a reference or a condition that is not understood. A flag that a step needs and that is
+ * off is for the caller to decide on: a run is refused, and a dry run shows the plan with a mark on the step.
+ */
+async function checkPlaybook(steps: unknown, context: unknown = {}): Promise<PlaybookStep[]> {
+  if (!Array.isArray(steps) || steps.length === 0) return refuse('steps must be a list with at least one step.');
+  const { toolByName } = await import('./index.js');                       // the two modules need each other, so not at the top
+  return steps.map((step: unknown, i): PlaybookStep => {
+    const at = `steps[${i}]`;
+    if (!isObject(step)) return refuse(`${at} is not an object.`);
+    const odd = Object.keys(step).filter((k) => !STEP_KEYS.includes(k));
+    if (odd.length > 0) refuse(`${at} takes ${STEP_KEYS.join(', ')}, and not ${odd.join(', ')}.`);
+    const { tool_name: name, args_template: args, condition, on_error: onError = 'stop' } = step;
+    const tool = typeof name === 'string' ? toolByName(name) : undefined;
+    if (!tool) return refuse(name === undefined ? `${at}.tool_name is missing.` : `${at}: there is no tool ${JSON.stringify(name)}.`);
+    if (tool.name === 'snow_orch_playbook_exec') refuse(`${at}: a playbook cannot run another playbook; put its steps here.`);
+    if (tool.sessionMutates) refuse(`${at}: ${tool.name} would send the steps after it to another instance; switch before the playbook starts.`);
+    if (tool.unsupported) refuse(`${at}: ${tool.name} always refuses. ${tool.description.replace(/^\[Unsupported\] /, '')}`);
+    if (!isObject(args)) return refuse(`${at}.args_template must be an object.`);
+    if (!ON_ERROR.includes(onError as never)) refuse(`${at}.on_error is ${ON_ERROR.join(', ')}, and not ${JSON.stringify(onError)}.`);
+    try {
+      refuseUndeclared(tool, args);
+      typedArguments(tool, args, true);
+    } catch (err) {
+      if (err instanceof ServiceNowError) err.message = `${at}: ${err.message}`;
+      throw err;
+    }
+    checkReferences(args, i, `${at}.args_template`);
+    const { families, later } = switchesFor(tool.name, withContext(args, context) as Record<string, unknown>);
+    return {
+      tool, tool_name: tool.name, args_template: args, on_error: onError as PlaybookStep['on_error'], closed: closedGates(tool, families), ...(later ? { later } : {}),
+      ...(condition === undefined || condition === '' ? {} : { when: checkCondition(condition, i, `${at}.condition`) }),
+    };
+  });
+}
+
+/**
+ * The value at `path`, own parts only: `context.constructor` is nothing that anybody put there. A column that was asked for through a reference is ONE key
+ * that holds the dot, and the reference can stand beside it (`user` and `user.name`, `markdown/api-reference/rest-api-explorer/c_RESTAPI.md:218-243`), so the
+ * longest name is tried first.
+ */
+function valueAt(at: unknown, path: string[]): unknown {
+  if (path.length === 0) return at;
+  if (typeof at !== 'object' || at === null) return undefined;
+  for (let parts = path.length; parts > 0; parts -= 1) {
+    const key = path.slice(0, parts).join('.');
+    const found = Object.hasOwn(at, key) ? valueAt((at as Record<string, unknown>)[key], path.slice(parts)) : undefined;
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+type Look = (ref: Reference) => unknown;
+
+/** A reference field as an instance answers it: the sys_id, and beside it the link or the name (`markdown/api-reference/rest-apis/c_TableAPI.md:822-829`). */
+const isReferenceField = (v: unknown): v is { value: unknown } =>
+  isObject(v) && Object.hasOwn(v, 'value') && Object.keys(v).every((key) => ['link', 'value', 'display_value'].includes(key));
+
+/**
+ * What a step answered, ready to be handed on: a reference field stands for its sys_id, in a whole record too. Until then the next step sent the object with
+ * the link, and the group, the caller or the CI of the new record was whatever the instance made of it.
+ */
+function plainValues(v: unknown): unknown {
+  if (isReferenceField(v)) return v.value;
+  if (Array.isArray(v)) return v.map(plainValues);
+  return isObject(v) ? Object.fromEntries(Object.entries(v).map(([key, x]) => [key, plainValues(x)])) : v;
+}
+const handedOn = (ref: Reference, look: Look): unknown => (ref.step === undefined ? look(ref) : plainValues(look(ref)));
+const kindOf = (v: unknown): string => (v === null ? 'empty (null)' : Array.isArray(v) ? `a list of ${v.length}` : 'an object');
+
+/** `value` with its references filled in. One that is the whole value keeps its type; one inside a text has to be text, a number or true or false. */
+function fillIn(value: unknown, look: Look): unknown {
+  if (typeof value === 'string') {
+    const whole = /^\{\{([^{}]*)\}\}$/.exec(value);
+    if (whole) return handedOn(parseReference(whole[1])!, look);
+    return value.replace(BRACES, (_all, text: string) => {
+      const ref = parseReference(text)!;
+      const found = look(ref);
+      if (ref.step !== undefined && isReferenceField(found)) {
+        const names = ['value', 'display_value'].filter((key) => Object.hasOwn(found, key)).map((key) => `{{${ref.text}.${key}}}`);
+        throw new ServiceNowError(`{{${ref.text}}} is a reference field, and a text is needed here: name ${names.join(' or ')}.`, 'INVALID_REQUEST');
       }
-
-      // Handle steps[N].result.key references
-      const stepMatch = trimmed.match(/^steps\[(\d+)\]\.result\.(.+)$/);
-      if (stepMatch) {
-        const stepIdx = parseInt(stepMatch[1], 10);
-        const path = stepMatch[2];
-        const stepResult = stepResults[stepIdx];
-        if (stepResult?.result) {
-          return resolvePathValue(stepResult.result, path) ?? '';
-        }
-        return '';
+      if (typeof found === 'object') {
+        throw new ServiceNowError(`{{${text.trim()}}} is ${kindOf(found)}, and a text is needed here: name the value in it that you want.`, 'INVALID_REQUEST');
       }
-
-      return '';
+      return String(found);
     });
   }
-
-  if (Array.isArray(value)) {
-    return value.map(item => resolveTemplate(item, context, stepResults));
-  }
-
-  if (value !== null && typeof value === 'object') {
-    const resolved: Record<string, any> = {};
-    for (const [k, v] of Object.entries(value)) {
-      resolved[k] = resolveTemplate(v, context, stepResults);
-    }
-    return resolved;
-  }
-
+  if (Array.isArray(value)) return value.map((v) => fillIn(v, look));
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillIn(v, look)]));
   return value;
 }
 
-/** Resolve a dot-separated path against an object */
-function resolvePathValue(obj: any, path: string): any {
-  const parts = path.split('.');
-  let current = obj;
-  for (const part of parts) {
-    if (current === null || current === undefined) return undefined;
-    current = current[part];
-  }
-  return current;
+/** A number, or a text that is written as one. Up to 15 digits: a longer one, such as a sys_id of digits, would lose some of them. */
+const asNumber = (v: unknown): number | null =>
+  (typeof v === 'number' ? v : typeof v === 'string' && /^-?\d{1,15}(?:\.\d+)?$/.test(v) ? Number(v) : null);
+
+/** An instance answers numbers, true and false as text, so a side that is one of them is compared with what the other side says. */
+function isSame(a: unknown, b: unknown): boolean {
+  if (typeof a === 'boolean' || typeof b === 'boolean') return String(a) === String(b);
+  if (typeof a === 'number' || typeof b === 'number') return asNumber(a) !== null && asNumber(a) === asNumber(b);
+  return a === b;
 }
 
-/**
- * Evaluate a simple condition string against context and step results.
- * Supports basic expressions like "context.count > 0" or "steps[0].result.success == true".
- */
-function evaluateCondition(condition: string, context: Record<string, any>, stepResults: StepResult[]): boolean {
-  if (!condition || condition.trim() === '') return true;
-
-  // Resolve all template references in the condition first
-  const resolved = resolveTemplate(condition, context, stepResults);
-
-  // Simple truthy evaluation after template resolution
-  // Support basic comparisons: ==, !=, >, <, >=, <=
-  const comparisonMatch = String(resolved).match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
-  if (comparisonMatch) {
-    const [, leftStr, op, rightStr] = comparisonMatch;
-    const left = parseConditionValue(leftStr.trim());
-    const right = parseConditionValue(rightStr.trim());
-
-    switch (op) {
-      case '==': return left == right;
-      case '!=': return left != right;
-      case '>': return Number(left) > Number(right);
-      case '<': return Number(left) < Number(right);
-      case '>=': return Number(left) >= Number(right);
-      case '<=': return Number(left) <= Number(right);
+/** Whether a condition holds, with both sides as they were compared. */
+function decide(when: Condition, look: Look): Decision {
+  const valueOf = (side: Side): unknown => {
+    if (!('ref' in side)) return side.value;
+    const found = handedOn(side.ref, look) ?? '';
+    if (when.op && typeof found === 'object') {
+      throw new ServiceNowError(`${side.ref.text} is ${kindOf(found)} and cannot be compared: name the value in it that you want.`, 'INVALID_REQUEST');
     }
+    return found;
+  };
+  const left = valueOf(when.left);
+  if (!when.op) {
+    if (typeof left === 'object') return { text: when.text, value: kindOf(left), met: !Array.isArray(left) || left.length > 0 };
+    return { text: when.text, value: left, met: !['', 'false', '0'].includes(String(left)) };
   }
-
-  // Default: truthy check on the resolved string
-  const val = String(resolved).trim().toLowerCase();
-  return val !== '' && val !== 'false' && val !== '0' && val !== 'null' && val !== 'undefined';
-}
-
-function parseConditionValue(val: string): string | number | boolean {
-  if (val === 'true') return true;
-  if (val === 'false') return false;
-  if (val === 'null' || val === 'undefined') return '';
-  // Remove surrounding quotes
-  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-    return val.slice(1, -1);
+  const right = valueOf(when.right!);
+  const said = { text: when.text, left, op: when.op, right };
+  if (when.op === '==' || when.op === '!=') return { ...said, met: isSame(left, right) === (when.op === '==') };
+  const [x, y] = [asNumber(left), asNumber(right)];
+  if (x === null || y === null) {
+    throw new ServiceNowError(`The condition ${when.text} needs two numbers and has ${JSON.stringify(left)} and ${JSON.stringify(right)}.`, 'INVALID_REQUEST');
   }
-  const num = Number(val);
-  if (!isNaN(num) && val !== '') return num;
-  return val;
+  return { ...said, met: when.op === '>' ? x > y : when.op === '<' ? x < y : when.op === '>=' ? x >= y : x <= y };
 }
 
 export async function dispatchOrchestrationAction(
@@ -235,95 +402,77 @@ export async function dispatchOrchestrationAction(
   switch (name) {
     case 'snow_orch_playbook_add': {
       requireNowAssist();
-      requireWrite();
       if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
       if (!args.description) throw new ServiceNowError('description is required', 'INVALID_REQUEST');
-      if (!args.steps || !Array.isArray(args.steps) || args.steps.length === 0) {
-        throw new ServiceNowError('steps must be a non-empty array', 'INVALID_REQUEST');
-      }
-
-      // Validate each step has required fields
-      for (let i = 0; i < args.steps.length; i++) {
-        const step = args.steps[i];
-        if (!step.tool_name) throw new ServiceNowError(`steps[${i}].tool_name is required`, 'INVALID_REQUEST');
-        if (!step.args_template || typeof step.args_template !== 'object') {
-          throw new ServiceNowError(`steps[${i}].args_template must be an object`, 'INVALID_REQUEST');
-        }
-      }
-
-      // Attempt to store as a record; fall back to returning the definition
-      try {
-        const record = await client.createRecord('sys_hub_action_type_definition', {
-          name: args.name,
-          description: args.description,
-          definition: JSON.stringify({
-            steps: args.steps,
-            version: '1.0',
-            created_by: 'snowarch',
-          }),
-          active: true,
-        });
-        return { message: 'Playbook created', playbook: record };
-      } catch {
-        // Table may not exist — return the definition for manual creation
-        return {
-          message: 'Playbook definition generated (table sys_hub_action_type_definition may not be available). Use this definition for manual creation.',
-          definition: {
-            name: args.name,
-            description: args.description,
-            steps: args.steps,
-            version: '1.0',
-          },
-        };
-      }
+      await checkPlaybook(args.steps);
+      return {
+        message: 'The playbook was checked, and nothing was stored on the instance: this server keeps no playbooks. '
+          + 'Keep the definition and pass it to snow_orch_playbook_exec as `playbook`.',
+        definition: { name: args.name, description: args.description, steps: args.steps },
+      };
     }
 
     case 'snow_orch_playbook_exec': {
       requireNowAssist();
-      if (!args.playbook || !args.playbook.steps || !Array.isArray(args.playbook.steps)) {
-        throw new ServiceNowError('playbook with steps array is required', 'INVALID_REQUEST');
-      }
-
-      const steps: PlaybookStep[] = args.playbook.steps;
-      const context: Record<string, any> = args.context || {};
+      const context: unknown = args.context ?? {};
+      const steps = await checkPlaybook(args.playbook?.steps, context);
       const dryRun = args.dry_run !== false;
+      const blocked = steps.findIndex((step) => step.closed.length > 0);
+      if (!dryRun && blocked >= 0) {
+        // The preset that it names has to open this tool too, or the next try is refused for the playbook itself.
+        const refusal = gateError({ ...steps[blocked].closed[0], missing: [...flagsOf(steps.flatMap((step) => step.closed)), 'NOW_ASSIST_ENABLED'] });
+        refusal.message = `Nothing was sent. steps[${blocked}] (${steps[blocked].tool_name}): ${refusal.message}`;
+        throw refusal;
+      }
       const stepResults: StepResult[] = [];
       let halted: { step: number; reason: string } | undefined;
+      const { routeToolInvocation } = await import('./index.js');
 
-      // Dynamically import routeToolInvocation for live execution
-      let routeToolInvocation: ((client: ServiceNowClient, name: string, args: Record<string, any>) => Promise<any>) | undefined;
-      if (!dryRun) {
-        const toolIndex = await import('./index.js');
-        routeToolInvocation = toolIndex.routeToolInvocation;
-      }
+      for (const [i, step] of steps.entries()) {
+        const onError = step.on_error;
+        // A step that the dry run would send has no result yet: its values are known after it, and a condition on them is decided then.
+        const laterThan = (ref: Reference): boolean => ref.step !== undefined && stepResults[ref.step]?.status === 'dry_run';
+        const look: Look = (ref) => {
+          if (laterThan(ref)) return `(known after step ${ref.step})`;
+          const from = ref.step === undefined ? undefined : stepResults[ref.step];
+          const found = valueAt(ref.step === undefined ? context : from?.result, ref.path);
+          if (found !== undefined) return found;
+          const why = from?.status === 'skipped' ? `: step ${ref.step} was skipped` : from?.status === 'error' ? `: step ${ref.step} failed` : '';
+          throw new ServiceNowError(`{{${ref.text}}} finds nothing${why}.`, 'INVALID_REQUEST');
+        };
 
-      for (let i = 0; i < steps.length; i++) {
-        const step = steps[i];
-        const onError = step.on_error || 'stop';
-
-        // Evaluate condition
-        if (step.condition) {
-          const conditionMet = evaluateCondition(step.condition, context, stepResults);
-          if (!conditionMet) {
-            stepResults.push({
-              step_index: i,
-              tool_name: step.tool_name,
-              status: 'skipped',
-              result: null,
-              error: `Condition not met: ${step.condition}`,
-            });
-            continue;
+        let condition: Decision | undefined;
+        let resolvedArgs: Record<string, unknown>;
+        try {
+          if (step.when) {
+            const open = [step.when.left, step.when.right].flatMap((x) => (x && 'ref' in x && laterThan(x.ref) ? [x.ref.step!] : []));
+            condition = open.length > 0 ? { text: step.when.text, decided: `(decided after step ${Math.max(...open)})` } : decide(step.when, look);
+            if (condition.met === false) {
+              stepResults.push({
+                step_index: i, tool_name: step.tool_name, status: 'skipped', condition, result: null, error: `Condition not met: ${step.when.text}`,
+              });
+              continue;
+            }
           }
+          resolvedArgs = fillIn(step.args_template, look) as Record<string, unknown>;
+        } catch (err: unknown) {
+          stepResults.push({
+            step_index: i, tool_name: step.tool_name, status: 'error', ...(condition ? { condition } : {}),
+            error: `${err instanceof Error ? err.message : String(err)} This step sent nothing.`,
+          });
+          if (onError === 'stop') {
+            halted = { step: i, reason: `Step ${i} (${step.tool_name}) sent nothing: ${err instanceof Error ? err.message : String(err)}` };
+            break;
+          }
+          continue;
         }
 
-        // Resolve args template
-        const resolvedArgs = resolveTemplate(step.args_template, context, stepResults);
-
         if (dryRun) {
+          const off = flagsOf(step.closed);
           stepResults.push({
-            step_index: i,
-            tool_name: step.tool_name,
-            status: 'dry_run',
+            step_index: i, tool_name: step.tool_name, status: 'dry_run', writes: step.tool.mutates, ...(condition ? { condition } : {}),
+            ...(off.length > 0 ? { not_allowed: `needs ${off.join(' and ')}, which ${off.length > 1 ? 'are' : 'is'} off on this instance` } : {}),
+            ...(step.later ? { not_checked: 'What this step writes is known only when it runs, and so is whether the switch for it is on.' } : {}),
             result: { resolved_args: resolvedArgs },
           });
           continue;
@@ -337,25 +486,38 @@ export async function dispatchOrchestrationAction(
         let failure: unknown;
         let failed = false;
         try {
-          result = await routeToolInvocation!(client, step.tool_name, resolvedArgs);
+          result = await routeToolInvocation(client, step.tool_name, resolvedArgs);
         } catch (err: unknown) {
           failed = true;
           failure = err;
         }
         // Whether the step returned or threw: a tool that wrote and then failed has still written.
-        const cuts = scope ? await scope.end({ step: i, tool: step.tool_name }) : [];
+        const cuts = scope ? await scope.end({ step: i, tool: step.tool_name, answer: result }) : [];
         const withCuts = cuts.length > 0 ? { warnings: cuts } : {};
+        const ms = Date.now() - startTime;
+        // ARC-09-C342: now, and not with the line of the playbook, so that a run that dies half way has left the lines of its writes.
+        auditCall({
+          runtime: currentInstance(), tool: step.tool, args: resolvedArgs, ms, calledBy: name, warnings: cuts,
+          ...(failed ? { error: failure } : { answer: result }),
+        });
 
         if (failed) {
           stepResults.push({
             step_index: i,
             tool_name: step.tool_name,
             status: 'error',
+            ...(condition ? { condition } : {}),
             error: failure instanceof ServiceNowError ? failure.message : String(failure),
             ...withCuts,
-            duration_ms: Date.now() - startTime,
+            duration_ms: ms,
           });
+          if (failure instanceof ServiceNowError && failure.code === 'AUTHENTICATION_FAILED') {
+            // Whatever on_error says: the next step would sign in with the same credentials, and enough of that locks the account.
+            halted = { step: i, reason: `Step ${i} (${step.tool_name}) was refused at the sign-in, so no step after it was tried.` };
+            break;
+          }
           if (onError === 'stop') {
+            halted = { step: i, reason: `Step ${i} (${step.tool_name}) failed: ${failure instanceof ServiceNowError ? failure.message : String(failure)}` };
             break;
           }
           // 'skip' and 'continue' both move to the next step
@@ -366,33 +528,43 @@ export async function dispatchOrchestrationAction(
           step_index: i,
           tool_name: step.tool_name,
           status: 'executed',
+          ...(condition ? { condition } : {}),
           result,
           ...withCuts,
-          duration_ms: Date.now() - startTime,
+          duration_ms: ms,
         });
         // `stop` means "do not go on past a step that did not do what was asked". A write that stored
         // less than it was sent did not, the playbook cannot take it back, and the next step usually
         // builds on the record that was just written. A warning the tool put on its own result counts
         // the same way. `continue` and `skip` go on, with the warning on the step.
+        if (Array.isArray(result?.warnings) && result.warnings.some((w: { code?: unknown } | null) => w?.code === 'AUTHENTICATION_FAILED')) {
+          // A step that tells its items one by one does not throw, and the next one would sign in with the same credentials all the same.
+          halted = { step: i, reason: `Step ${i} (${step.tool_name}) was refused at the sign-in, so no step after it was tried.` };
+          break;
+        }
         const ownWarnings = Array.isArray(result?.warnings) ? result.warnings.length : 0;
         if (onError === 'stop' && (cuts.length > 0 || ownWarnings > 0)) {
           halted = {
             step: i,
-            reason: `Step ${i} (${step.tool_name}) ${cuts.length > 0 ? 'stored a cut value' : 'returned a warning'}; `
+            reason: `Step ${i} (${step.tool_name}) ${cuts.some((w) => w.code === 'VALUE_TRUNCATED') ? 'stored a cut value'
+              : cuts.length > 0 ? 'did not store everything as it was sent' : 'returned a warning'}; `
               + 'on_error "stop" does not run the steps after it. Set on_error to "continue" for a step whose warning is acceptable.',
           };
           break;
         }
       }
 
+      const notTried = steps.slice(stepResults.length).map((s, n) => ({ step_index: stepResults.length + n, tool_name: s.tool_name }));
       return {
         playbook_name: args.playbook.name || 'unnamed',
+        instance: currentInstance().label,
         dry_run: dryRun,
         total_steps: steps.length,
         executed: stepResults.filter(s => s.status === 'executed').length,
         skipped: stepResults.filter(s => s.status === 'skipped').length,
         errors: stepResults.filter(s => s.status === 'error').length,
         ...(halted ? { halted_at_step: halted.step, halt_reason: halted.reason } : {}),
+        ...(notTried.length > 0 ? { not_tried: notTried } : {}),
         steps: stepResults,
       };
     }
@@ -406,7 +578,7 @@ export async function dispatchOrchestrationAction(
         limit,
         fields: 'sys_id,name,description,active,sys_updated_on',
       });
-      return { count: resp.count, playbooks: resp.records };
+      return listAnswer(resp, 'actions');
     }
 
     default:

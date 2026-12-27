@@ -272,7 +272,7 @@
     },
     {
       "name": "snow_rpt_scheduled_job_add",
-      "gate": "write",
+      "gate": "scripting",
       "mutates": true,
       "used_by": [
         "§2.1",

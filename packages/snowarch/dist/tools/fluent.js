@@ -13,8 +13,14 @@
  */
 import { execFile as execFileCb } from 'child_process';
 import { promisify } from 'util';
-import { ServiceNowError } from '../utils/errors.js';
+import { aggregateAsked, codeOfStatus } from '../servicenow/client.js';
+import { requireForBatch, TABLE_SWITCHES } from '../utils/table-family.js';
+import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
+import { auditItems } from '../audit/line.js';
+import { listAnswer } from '../utils/list-page.js';
+import { Writes, listed } from './item-by-item.js';
+import { inQuery } from '../utils/query-value.js';
 const execFileAsync = promisify(execFileCb);
 async function runNowSdk(args, timeoutMs = 30000) {
     try {
@@ -28,6 +34,8 @@ async function runNowSdk(args, timeoutMs = 30000) {
         throw new ServiceNowError(`now-sdk error: ${error.stderr || error.message}`, 'FLUENT_ERROR');
     }
 }
+/** The methods of an operation in a batch. */
+const METHODS = ['GET', 'POST', 'PATCH', 'DELETE'];
 export function fluentToolManifest() {
     return [
         {
@@ -41,7 +49,7 @@ export function fluentToolManifest() {
                     table: { type: 'string', description: 'Table name (e.g., "incident")' },
                     where: {
                         type: 'array',
-                        description: 'Array of conditions: [field, operator, value]. Operators: =, !=, >, >=, <, <=, LIKE, STARTSWITH, CONTAINS, IN, NOT IN, ISEMPTY, ISNOTEMPTY',
+                        description: 'Array of conditions: [field, operator, value]. Operators: =, !=, >, >=, <, <=, LIKE, CONTAINS, NOT LIKE, STARTSWITH, ENDSWITH, IN, NOT IN, BETWEEN (value: [from, to]), ISEMPTY and ISNOTEMPTY (no value). Two entries mean equality: [field, value]',
                         items: {
                             type: 'array',
                             items: {},
@@ -51,7 +59,7 @@ export function fluentToolManifest() {
                     },
                     orWhere: {
                         type: 'array',
-                        description: 'Array of OR conditions (same format as where)',
+                        description: 'Alternatives to the LAST condition of where (same format): where [a, b] with orWhere [c] means a and (b or c). Without where it is refused',
                         items: {
                             type: 'array',
                             items: {},
@@ -87,7 +95,7 @@ export function fluentToolManifest() {
                     },
                     displayValue: {
                         type: 'boolean',
-                        description: 'Return display values instead of internal values (default: false)',
+                        description: 'Give each field as { value, display_value }: what is stored and what a person reads (default false)',
                     },
                 },
                 required: ['table'],
@@ -100,8 +108,9 @@ export function fluentToolManifest() {
             description: 'Execute multiple ServiceNow REST API operations in a single HTTP call (the Batch API). ' +
                 'Each operation specifies id, method, URL path (relative, with its query) and an optional body; the body is ' +
                 'sent Base64 encoded, as the Batch API requires, and each result body comes back decoded (parsed when it is JSON). ' +
-                'This tool accepts at most 50 operations. If the platform reached a size or processing limit, the operations it did not ' +
-                'process are listed in `unserviced` with a `note`: they have NOT been run.',
+                'This tool accepts at most 50 operations. The answer begins with how many succeeded and which did not: `failed`, and `unserviced` ' +
+                'with a `note` for those that the platform did not process because of a size or processing limit: they have NOT been run. ' +
+                `${TABLE_SWITCHES} One such operation refuses the whole batch before anything is sent.`,
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -112,7 +121,7 @@ export function fluentToolManifest() {
                             type: 'object',
                             properties: {
                                 id: { type: 'string', description: 'Unique operation ID for correlating responses' },
-                                method: { type: 'string', description: 'HTTP method: GET, POST, PATCH, DELETE', enum: ['GET', 'POST', 'PATCH', 'DELETE'] },
+                                method: { type: 'string', description: 'HTTP method: GET, POST, PATCH, DELETE', enum: METHODS },
                                 url: { type: 'string', description: 'API URL path (e.g., "/api/now/table/incident?sysparm_limit=5")' },
                                 body: { type: 'object', description: 'Request body for POST/PATCH operations' },
                             },
@@ -152,6 +161,7 @@ export function fluentToolManifest() {
             // Registered, and always refuses: no REST endpoint backs it. It stays registered so a
             // caller reaching for a server-side script finds it and is told the route that works.
             unsupported: true,
+            runsServerScript: true,
         },
         {
             name: 'snow_fluent_explain',
@@ -218,52 +228,92 @@ export function fluentToolManifest() {
         },
     ];
 }
-function parseConditions(conditions) {
-    return conditions.map(c => {
-        if (c.length === 2) {
-            return { field: c[0], operator: '=', value: c[1] };
-        }
-        return { field: c[0], operator: c[1], value: c[2] };
+// ─── Fluent Query Builder ────────────────────────────────────────────────────
+/** What a condition is written with here, and the operator of an encoded query (`markdown/platform-user-interface/r_OpAvailableFiltersQueries.md`). */
+const OPERATORS = {
+    '=': '=', '!=': '!=', '>': '>', '>=': '>=', '<': '<', '<=': '<=', LIKE: 'LIKE', CONTAINS: 'LIKE', 'NOT LIKE': 'NOT LIKE', STARTSWITH: 'STARTSWITH', ENDSWITH: 'ENDSWITH',
+    IN: 'IN', 'NOT IN': 'NOT IN', BETWEEN: 'BETWEEN', ISEMPTY: 'ISEMPTY', ISNOTEMPTY: 'ISNOTEMPTY',
+};
+const WITHOUT_VALUE = ['ISEMPTY', 'ISNOTEMPTY'];
+/** One condition. An operator that is not known was sent as `=` until ARC-09-C350, so NOT LIKE gave the opposite of what was asked. */
+function conditionOf(given, at) {
+    const refused = (why) => new ServiceNowError(`${at} ${why}. Nothing was read.`, 'INVALID_REQUEST');
+    const [field, second, third] = given;
+    const size = given.length;
+    if (typeof field !== 'string' || !/^[a-z][\w.]*$/i.test(field))
+        throw refused(`begins with ${JSON.stringify(field)}, which is no name of a field`);
+    const word = String(second).toUpperCase().trim();
+    const several = (v, op) => { if (Array.isArray(v))
+        throw refused(`has several values for ${op}, which takes one: for several use IN or NOT IN`); };
+    if (size === 2 && !WITHOUT_VALUE.includes(word)) {
+        several(second, '=');
+        if (second === null)
+            throw refused('has null as its value: for an empty field use ISEMPTY');
+    }
+    if (size === 2)
+        return WITHOUT_VALUE.includes(word) ? `${field}${word}` : `${field}=${inQuery(second)}`;
+    const operator = OPERATORS[word];
+    if (!operator)
+        throw refused(`has the operator ${JSON.stringify(second)}, and there are ${Object.keys(OPERATORS).join(', ')}`);
+    if (WITHOUT_VALUE.includes(operator))
+        return `${field}${operator}`;
+    if (operator === 'BETWEEN') {
+        if (!Array.isArray(third) || third.length !== 2)
+            throw refused('needs two values for BETWEEN, as [from, to]');
+        return `${field}BETWEEN${third.map(inQuery).join('@')}`;
+    }
+    if (third === undefined || third === null)
+        throw refused(`has no value for ${operator}`);
+    if (!['IN', 'NOT IN'].includes(operator))
+        several(third, operator);
+    return `${field}${operator}${inQuery(Array.isArray(third) ? third.join(',') : third)}`;
+}
+/** `^OR` belongs to the condition before it: a^b^ORc is a and (b or c). So `orWhere` widens the last of `where`, and without one there is nothing to widen. */
+function buildEncodedQuery(where = [], orWhere = []) {
+    if (orWhere.length > 0 && where.length === 0) {
+        throw new ServiceNowError('orWhere gives alternatives to the last condition of where, and there is none. Nothing was read.', 'INVALID_REQUEST');
+    }
+    return where.map((c, i) => conditionOf(c, `where[${i}]`)).join('^') + orWhere.map((c, i) => `^OR${conditionOf(c, `orWhere[${i}]`)}`).join('');
+}
+/** What an item of a batch says when it is no success: the message of the instance, or the beginning of its text. */
+function saidBy(body) {
+    const { message, detail } = (body?.error ?? {});
+    const text = [message, detail].filter(Boolean).map(String).join(': ') || (typeof body === 'string' ? body : JSON.stringify(body ?? ''));
+    return text.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+/**
+ * ARC-09-C340 - what became of the operations, in front of their answers. The batch is answered with 200 whatever its items say
+ * (`markdown/api-reference/rest-apis/batch-api.md`), and a long answer is cut at its end, where the refused ones can stand. An operation that changes
+ * something and was not done is a warning: a playbook went on after it as if it were.
+ */
+function countsFirst(operations, answer) {
+    const results = Array.isArray(answer.results) ? answer.results : [];
+    const unserviced = (Array.isArray(answer.unserviced) ? answer.unserviced : []).map(String);
+    const changes = new Set(operations.filter(({ method }) => String(method).toUpperCase() !== 'GET').map(({ id }) => String(id)));
+    const writes = new Writes();
+    const notDone = (id, error) => { if (changes.has(id))
+        writes.fail(`operation ${id}`, error); };
+    const failed = results.filter(({ status_code: status }) => !(Number(status) >= 200 && Number(status) < 300)).map(({ id, status_code: status, body }) => {
+        const message = saidBy(body);
+        const error = new ServiceNowError(`HTTP ${status}${message ? `: ${message}` : ''}`, codeOfStatus(Number(status), message));
+        // The same line as for a single request (ARC-09-C332): a 5xx other than 503 does not say how far it came.
+        notDone(String(id), Number(status) >= 500 && Number(status) !== 503 ? markMayBeDone(error) : error);
+        return { id, status, message };
     });
-}
-function buildEncodedQuery(where, orWhere) {
-    const parts = [];
-    if (where && where.length > 0) {
-        const conditions = parseConditions(where);
-        for (const c of conditions) {
-            const op = mapOperator(c.operator);
-            parts.push(`${c.field}${op}${c.value}`);
-        }
-    }
-    let query = parts.join('^');
-    if (orWhere && orWhere.length > 0) {
-        const orConditions = parseConditions(orWhere);
-        for (const c of orConditions) {
-            const op = mapOperator(c.operator);
-            query += `^OR${c.field}${op}${c.value}`;
-        }
-    }
-    return query;
-}
-function mapOperator(op) {
-    const operatorMap = {
-        '=': '=',
-        '!=': '!=',
-        '>': '>',
-        '>=': '>=',
-        '<': '<',
-        '<=': '<=',
-        'LIKE': 'LIKE',
-        'STARTSWITH': 'STARTSWITH',
-        'CONTAINS': 'LIKE',
-        'IN': 'IN',
-        'NOT IN': 'NOT IN',
-        'ISEMPTY': 'ISEMPTY',
-        'ISNOTEMPTY': 'ISNOTEMPTY',
+    for (const id of unserviced)
+        notDone(id, new ServiceNowError('It was not processed, so it has not been run.', 'BATCH_FAILED'));
+    const heardOf = new Set([...results.map(({ id }) => String(id)), ...unserviced]);
+    const silent = operations.map(({ id }) => String(id)).filter((id) => !heardOf.has(id));
+    for (const id of silent)
+        notDone(id, markMayBeDone(new ServiceNowError('The answer does not speak of it: read the record before you send it again.', 'REQUEST_FAILED')));
+    const succeeded = results.length - failed.length;
+    const some = (what, ids) => (ids.length > 0 ? ` ${what} (${ids.length}): ${listed(ids)}.` : '');
+    return {
+        summary: `${succeeded} of ${operations.length} operation(s) succeeded.${some('Failed', failed.map(({ id }) => String(id)))}${some('NOT RUN', unserviced)}${some('Without an answer', silent)}`,
+        batch_id: answer.batch_id, total: operations.length, succeeded, failed, unserviced, ...(silent.length > 0 ? { without_answer: silent } : {}),
+        ...(answer.note ? { note: answer.note } : {}), ...(writes.warnings.length > 0 ? { warnings: writes.warnings } : {}), results,
     };
-    return operatorMap[op.toUpperCase()] || '=';
 }
-// ─── Execution ──────────────────────────────────────────────────────────────
 export async function dispatchFluentAction(client, name, args) {
     switch (name) {
         case 'snow_fluent_query': {
@@ -272,30 +322,17 @@ export async function dispatchFluentAction(client, name, args) {
                 throw new ServiceNowError('table is required', 'INVALID_REQUEST');
             const query = buildEncodedQuery(args.where, args.orWhere);
             const limit = Math.min(args.limit || 20, 200);
-            const displayValue = args.displayValue ? 'true' : 'false';
             // Aggregate query path
             if (args.aggregate) {
-                const aggType = args.aggregate.toUpperCase();
-                const params = new URLSearchParams();
-                if (query)
-                    params.set('sysparm_query', query);
-                params.set('sysparm_count', 'true');
-                if (args.groupBy) {
-                    params.set('sysparm_group_by', args.groupBy);
-                }
-                if (aggType !== 'COUNT' && args.aggregateField) {
-                    params.set(`sysparm_${aggType.toLowerCase()}`, 'true');
-                    params.set('sysparm_avg_fields', args.aggregateField);
-                    params.set('sysparm_sum_fields', args.aggregateField);
-                    params.set('sysparm_min_fields', args.aggregateField);
-                    params.set('sysparm_max_fields', args.aggregateField);
-                }
-                const result = await client.runAggregateQuery(table, args.groupBy || '', aggType, query || undefined);
+                const aggregate = aggregateAsked(args.aggregate, args.aggregateField, 'aggregateField');
+                const result = await client.runAggregateQuery(table, { groupBy: args.groupBy, aggregate, field: args.aggregateField, query });
+                const checked = await client.checkFigure(table, query, result, [args.groupBy, args.aggregateField]);
                 return {
                     type: 'aggregate',
-                    operation: aggType,
+                    operation: aggregate,
                     field: args.aggregateField || null,
                     groupBy: args.groupBy || null,
+                    ...checked,
                     result,
                 };
             }
@@ -308,45 +345,10 @@ export async function dispatchFluentAction(client, name, args) {
                 fields,
                 limit,
                 orderBy,
+                asked: true,
+                ...(args.displayValue ? { displayValue: 'all' } : {}),
             });
-            // Apply display value if requested
-            if (args.displayValue) {
-                // Re-query with display_value parameter
-                const params = new URLSearchParams();
-                if (query)
-                    params.set('sysparm_query', query);
-                if (fields)
-                    params.set('sysparm_fields', fields);
-                params.set('sysparm_limit', limit.toString());
-                params.set('sysparm_display_value', displayValue);
-                params.set('sysparm_exclude_reference_link', 'true');
-                if (orderBy) {
-                    if (orderBy.startsWith('-')) {
-                        params.set('sysparm_query', (query ? query + '^' : '') + 'ORDERBYDESC' + orderBy.substring(1));
-                    }
-                    else {
-                        params.set('sysparm_query', (query ? query + '^' : '') + 'ORDERBY' + orderBy);
-                    }
-                }
-                // Use queryRecords with display_value — need to pass through display_value parameter
-                // For now, return raw values with a note
-                return {
-                    type: 'select',
-                    table,
-                    count: result.count,
-                    records: result.records,
-                    query: query || null,
-                    fields: args.select || 'all',
-                };
-            }
-            return {
-                type: 'select',
-                table,
-                count: result.count,
-                records: result.records,
-                query: query || null,
-                fields: args.select || 'all',
-            };
+            return listAnswer(result, 'records', { type: 'select', table, query: query || null, fields: args.select || 'all' });
         }
         case 'snow_fluent_request_batch': {
             requireWrite();
@@ -354,15 +356,28 @@ export async function dispatchFluentAction(client, name, args) {
             if (!operations || !Array.isArray(operations) || operations.length === 0) {
                 throw new ServiceNowError('operations array is required', 'INVALID_REQUEST');
             }
+            requireForBatch(operations);
             if (operations.length > 50) {
                 throw new ServiceNowError('Maximum 50 operations per batch', 'INVALID_REQUEST');
             }
-            // Check for write operations
-            const hasWrites = operations.some((op) => op.method !== 'GET');
-            if (hasWrites) {
+            const other = operations.findIndex(({ method }) => !METHODS.includes(String(method).toUpperCase()));
+            if (other >= 0) {
+                throw new ServiceNowError(`operations[${other}].method is one of ${METHODS.join(', ')}, and not ${JSON.stringify(operations[other].method)}. Nothing was sent.`, 'INVALID_REQUEST');
             }
-            const result = await client.batchRequest(operations);
-            return result;
+            const started = performance.now();
+            let ended = {};
+            try {
+                const answer = await client.batchRequest(operations);
+                ended = { results: answer.results };
+                return countsFirst(operations, answer);
+            }
+            catch (error) {
+                ended = { error };
+                throw error;
+            }
+            finally {
+                auditItems(name, operations, Math.round(performance.now() - started), ended);
+            }
         }
         case 'snow_fluent_script_exec': {
             requireScripting();

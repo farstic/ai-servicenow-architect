@@ -12,7 +12,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchIncidentAction } from '../../src/tools/incident.js';
 import { dispatchProblemAction } from '../../src/tools/problem.js';
-import { dispatchReportingAction } from '../../src/tools/reporting.js';
 import type { ServiceNowClient } from '../../src/servicenow/client.js';
 
 const NOW = '2026-10-19T06:31:05.123Z';
@@ -21,7 +20,9 @@ const ID = 'a'.repeat(32);
 
 function fakeClient() {
   const updateRecord = vi.fn(async (_table: string, sysId: string, data: Record<string, unknown>) => ({ ...data, sys_id: sysId }));
-  return { client: { updateRecord } as unknown as ServiceNowClient, updateRecord };
+  // ARC-09-C337: the value of the resolution code of a problem is read from the choices of the instance.
+  const queryRecords = async () => ({ count: 1, records: [{ value: 'fixed', label: 'Fix Applied' }] });
+  return { client: { updateRecord, queryRecords } as unknown as ServiceNowClient, updateRecord };
 }
 const sent = (fn: ReturnType<typeof vi.fn>, field: string): unknown => (fn.mock.calls[0][2] as Record<string, unknown>)[field];
 
@@ -42,11 +43,5 @@ describe('ARC-09-C184 — a stamped date-time is `yyyy-MM-dd HH:mm:ss` in UTC, n
     await dispatchProblemAction(client, 'snow_prb_problem_resolve',
       { sys_id: ID, root_cause: 'a cause', resolution_notes: 'a fix' });
     expect(sent(updateRecord, 'resolved_at')).toBe(STAMP);
-  });
-
-  it('control: snow_rpt_scheduled_job_trigger already sends next_action in that format', async () => {
-    const { client, updateRecord } = fakeClient();
-    await dispatchReportingAction(client, 'snow_rpt_scheduled_job_trigger', { sys_id: ID });
-    expect(sent(updateRecord, 'next_action')).toBe(STAMP);
   });
 });

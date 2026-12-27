@@ -29,7 +29,7 @@ const FLAG_TEXT = {
   WRITE_ENABLED: 'create, update and delete records — incidents, catalog items, users, agile work, update sets. Without it everything is read-only.',
   CMDB_WRITE_ENABLED: 'additionally, CI and relationship reconciliation writes into the CMDB.',
   SCRIPTING_ENABLED: 'unlocks *writing* Script Includes, Business Rules, Client Scripts, ACLs, UI Actions and update-set changes. Reading them is always allowed.',
-  ATF_ENABLED: 'execute ATF tests and suites; listing and reading tests, suites and results is always allowed. There is no ATF authoring tool: creating or editing a test record goes through the generic record tools and needs WRITE.',
+  ATF_ENABLED: 'execute ATF tests and suites, and create tests and steps with the two ATF tools (these need WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and ATF.',
   NOW_ASSIST_ENABLED: 'the Now Assist and generative-AI tools; needs a Now Assist licence on the instance.',
   FLUENT_ENABLED: 'the ServiceNow SDK build and deploy tools; deploys also need WRITE.',
 };
@@ -46,7 +46,8 @@ export function render(ctx) {
   const { contract, pin, serverKey, header } = ctx;
 
   const asks = contract.tools.filter((t) => t.mutates === true || t.sessionMutates === true);
-  const unsupported = contract.tools.filter((t) => t.unsupported).map((t) => t.name);
+  // The two that would run a script on the server: the sentence is about writing past the capture (ARC-09-C335).
+  const unsupported = contract.tools.filter((t) => t.unsupported && t.runsServerScript).map((t) => t.name);
   const byName = new Map(contract.tools.map((t) => [t.name, t]));
   const steps = contract.protocols.updateSetCapture;
   const [ensure, capture] = steps;

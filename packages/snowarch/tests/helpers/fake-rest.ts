@@ -20,6 +20,8 @@ export interface RecordedCall {
   /** The encoded query for `query`, the sys_id for `get`/`update`/`delete`. */
   arg?: string;
   fields?: string;
+  /** The order that a list was asked for in, from a suite whose own `queryRecords` notes it. */
+  orderBy?: string;
   data?: Record<string, unknown>;
 }
 

@@ -1,5 +1,10 @@
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
+import { LOCATION, DEPARTMENT, GROUP, USER, withSysIds } from './references.js';
+/** ARC-09-C338: these stand for records, in the arguments of the add tool and in the fields of the modify tool. */
+const USER_REFERENCES = { department: DEPARTMENT, manager: USER, location: LOCATION };
+const GROUP_REFERENCES = { manager: USER };
 export function userToolManifest() {
     return [
         {
@@ -72,7 +77,7 @@ export function userToolManifest() {
                 properties: {
                     name: { type: 'string', description: 'Group name' },
                     description: { type: 'string', description: 'Group description' },
-                    manager: { type: 'string', description: 'Manager user_name or sys_id' },
+                    manager: { type: 'string', description: 'Manager: user name, e-mail address or sys_id' },
                 },
                 required: ['name'],
             },
@@ -101,13 +106,14 @@ export function userToolManifest() {
             inputSchema: {
                 type: 'object',
                 properties: {
-                    user_sys_id: { type: 'string', description: 'System ID of the user' },
-                    group_sys_id: { type: 'string', description: 'System ID of the group' },
+                    user_sys_id: { type: 'string', description: 'The user: sys_id, user name or e-mail address' },
+                    group_sys_id: { type: 'string', description: 'The group: sys_id or name' },
                 },
                 required: ['user_sys_id', 'group_sys_id'],
             },
             gate: 'write',
             mutates: true,
+            table: 'sys_user_grmember',
         },
         {
             name: 'snow_usr_user_group_unassign',
@@ -121,53 +127,60 @@ export function userToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            table: 'sys_user_grmember',
+            recordArgument: 'member_sys_id',
         },
     ];
 }
 export async function dispatchUserAction(client, name, args) {
     switch (name) {
         case 'snow_usr_users_index': {
-            const resp = await client.queryRecords({ table: 'sys_user', query: args.query || 'active=true', limit: args.limit || 20, fields: 'sys_id,user_name,email,first_name,last_name,title,department,active' });
-            return { count: resp.count, users: resp.records };
+            const resp = await client.queryRecords({ table: 'sys_user', query: args.query || 'active=true', asked: args.query, limit: args.limit || 20, fields: 'sys_id,user_name,email,first_name,last_name,title,department,active' });
+            return listAnswer(resp, 'users');
         }
         case 'snow_usr_user_add': {
             requireWrite();
             if (!args.user_name || !args.email || !args.first_name || !args.last_name)
                 throw new ServiceNowError('user_name, email, first_name, and last_name are required', 'INVALID_REQUEST');
-            const result = await client.createRecord('sys_user', args);
-            return { ...result, summary: `Created user ${args.user_name}` };
+            const { data, said } = await withSysIds(client, args, USER_REFERENCES);
+            const result = await client.createRecord('sys_user', data);
+            return { ...result, ...said, summary: `Created user ${args.user_name}` };
         }
         case 'snow_usr_user_modify': {
             requireWrite();
             if (!args.sys_id || !args.fields)
                 throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-            const result = await client.updateRecord('sys_user', args.sys_id, args.fields);
-            return { ...result, summary: `Updated user ${args.sys_id}` };
+            const { data, said } = await withSysIds(client, args.fields, USER_REFERENCES);
+            const result = await client.updateRecord('sys_user', args.sys_id, data);
+            return { ...result, ...said, summary: `Updated user ${args.sys_id}` };
         }
         case 'snow_usr_groups_index': {
-            const resp = await client.queryRecords({ table: 'sys_user_group', query: args.query || 'active=true', limit: args.limit || 20, fields: 'sys_id,name,description,manager,active' });
-            return { count: resp.count, groups: resp.records };
+            const resp = await client.queryRecords({ table: 'sys_user_group', query: args.query || 'active=true', asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,description,manager,active' });
+            return listAnswer(resp, 'groups');
         }
         case 'snow_usr_group_add': {
             requireWrite();
             if (!args.name)
                 throw new ServiceNowError('name is required', 'INVALID_REQUEST');
-            const result = await client.createRecord('sys_user_group', args);
-            return { ...result, summary: `Created group ${args.name}` };
+            const { data, said } = await withSysIds(client, args, GROUP_REFERENCES);
+            const result = await client.createRecord('sys_user_group', data);
+            return { ...result, ...said, summary: `Created group ${args.name}` };
         }
         case 'snow_usr_group_modify': {
             requireWrite();
             if (!args.sys_id || !args.fields)
                 throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-            const result = await client.updateRecord('sys_user_group', args.sys_id, args.fields);
-            return { ...result, summary: `Updated group ${args.sys_id}` };
+            const { data, said } = await withSysIds(client, args.fields, GROUP_REFERENCES);
+            const result = await client.updateRecord('sys_user_group', args.sys_id, data);
+            return { ...result, ...said, summary: `Updated group ${args.sys_id}` };
         }
         case 'snow_usr_user_group_assign': {
             requireWrite();
             if (!args.user_sys_id || !args.group_sys_id)
                 throw new ServiceNowError('user_sys_id and group_sys_id are required', 'INVALID_REQUEST');
-            const result = await client.createRecord('sys_user_grmember', { user: args.user_sys_id, group: args.group_sys_id });
-            return { ...result, summary: `Added user ${args.user_sys_id} to group ${args.group_sys_id}` };
+            const { data, said } = await withSysIds(client, { user: args.user_sys_id, group: args.group_sys_id }, { user: USER, group: GROUP });
+            const result = await client.createRecord('sys_user_grmember', data);
+            return { ...result, ...said, summary: `Added user ${args.user_sys_id} to group ${args.group_sys_id}` };
         }
         case 'snow_usr_user_group_unassign': {
             requireWrite();

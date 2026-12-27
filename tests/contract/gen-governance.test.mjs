@@ -183,7 +183,7 @@ test('criterion 5 — the ask count is the union of mutates and sessionMutates',
       { name: 'snow_d_read', gate: 'none', mutates: false },
       // Every real contract has at least one, and the rule file refuses to render without one —
       // its "not a substitute" sentence would otherwise name nothing.
-      { name: 'snow_e_exec', gate: 'scripting', mutates: true, unsupported: true },
+      { name: 'snow_e_exec', gate: 'scripting', mutates: true, unsupported: true, runsServerScript: true },
     ];
   });
   try {
@@ -405,12 +405,20 @@ test('the two unsupported stubs come from the contract, not from a literal', () 
   // ARC-05-S06 added `unsupported` to the tool entry precisely so this sentence stops being a
   // claim about the server made from outside the contract. A fixture that marks a THIRD tool
   // proves the renderer reads the flag rather than remembering the two names.
+  // ARC-09-C335: both sentences are about a script that would write past the capture. A tool that refuses and runs no
+  // script, such as one that starts a discovery, is no substitute anybody would think of, and is not named in them.
   const dir = tree((s) => {
-    s.contract.tools.find((t) => t.name === 'snow_core_records_query').unsupported = true;
+    const of = (name) => s.contract.tools.find((t) => t.name === name);
+    Object.assign(of('snow_core_records_query'), { unsupported: true, runsServerScript: true });
+    Object.assign(of('snow_core_record_add'), { unsupported: true });
   });
   try {
     run(dir);
-    assert.match(ruleOf(dir), /`snow_core_records_query`/);
+    const sentences = [ruleOf(dir).match(/^Not a substitute: .*$/m), readFileSync(join(dir, 'governance/mcp-protocols.md'), 'utf8').match(/^\*\*Not substitutes\.[\s\S]*?\n\n/m)];
+    for (const [sentence] of sentences) {
+      assert.match(sentence, /`snow_core_records_query`/);
+      assert.doesNotMatch(sentence, /`snow_core_record_add`/);
+    }
   } finally { cleanup(dir); }
 
   const none = tree((s) => { for (const t of s.contract.tools) delete t.unsupported; });

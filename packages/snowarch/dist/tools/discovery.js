@@ -2,6 +2,7 @@ import { currentInstanceOrNull } from '../servicenow/context.js';
 import { parseLimit } from '../servicenow/stored-values.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { schemaCache } from './schema-cache.js';
+import { inQuery } from '../utils/query-value.js';
 export function discoveryToolManifest() {
     return [
         {
@@ -9,7 +10,7 @@ export function discoveryToolManifest() {
             description: 'Read a ServiceNow table schema and return its columns (element, type, label, '
                 + 'max_length, mandatory, reference, read_only, default_value), including the columns '
                 + 'the table inherits from the tables it extends. max_length is null when the dictionary '
-                + 'states none: unknown, not a default. A result that is not the whole schema (the '
+                + 'states none: unknown, not a default. Where the dictionary cannot be read, the names of one record are given and the rest is null. A result that is not the whole schema (the '
                 + 'hierarchy was unreadable, or the table is very wide) carries a note saying so and is '
                 + 'not cached. Use the result to build calls to snow_core_records_query / '
                 + 'snow_core_record_read / snow_core_record_add. Schemas are cached for 30 minutes, per '
@@ -59,9 +60,9 @@ function refValue(v) {
  * failure propagates - in particular a failed login must not be absorbed and followed by another
  * request (`.claude/rules/00-mode-and-mcp-gate.md`).
  */
-async function tableChain(client, table) {
+export async function tableChain(client, table) {
     const tables = [table];
-    let query = `name=${table}`;
+    let query = `name=${inQuery(table)}`;
     for (let depth = 0; depth <= MAX_DEPTH; depth++) {
         let row;
         try {
@@ -74,6 +75,9 @@ async function tableChain(client, table) {
             }
             throw e;
         }
+        // ARC-09-C351: no row for the table itself is no table without a parent; the list of tables does not show this account everything.
+        if (depth === 0 && !row)
+            return { tables, problem: 'sys_db_object shows this account no row for the table', unlisted: true };
         if (depth > 0) {
             const name = typeof row?.name === 'string' ? row.name : '';
             if (!IDENT.test(name))
@@ -91,25 +95,50 @@ async function tableChain(client, table) {
     }
     return { tables, problem: `the hierarchy is deeper than ${MAX_DEPTH} levels` };
 }
-/** Every dictionary row of the chain, page by page, in a stable order so an offset cannot skip or repeat. */
+/**
+ * Every dictionary row of the chain, page by page, in a stable order so an offset cannot skip or repeat, and what is missing when it
+ * is not every one. ARC-09-C329: a short page was taken for the last one, but the instance applies the limit before its access rules
+ * (`markdown/api-reference/rest-apis/c_TableAPI.md:276`), so a page with one hidden column ended the walk. The end is where the
+ * instance's own total is; without a total no page proves it, so the walk ends at an empty one and says that columns may be missing.
+ * `hidden`: the instance counts rows, and none came.
+ */
 async function dictionaryRows(client, tables) {
     const where = tables.length === 1 ? `name=${tables[0]}` : `nameIN${tables.join(',')}`;
     const rows = [];
     for (let page = 0; page < MAX_PAGES; page++) {
-        const res = await client.queryRecords({
-            table: 'sys_dictionary',
-            query: `${where}^elementISNOTEMPTY^internal_type!=collection`,
-            fields: 'name,element,internal_type,column_label,max_length,mandatory,reference,read_only,default_value',
-            limit: PAGE,
-            offset: page * PAGE,
-            orderBy: 'element,name',
-        });
-        rows.push(...res.records);
-        if (res.records.length < PAGE)
-            return { rows, capped: false };
+        let read;
+        try {
+            read = await client.queryRecords({
+                table: 'sys_dictionary',
+                query: `${where}^elementISNOTEMPTY^internal_type!=collection`,
+                fields: 'name,element,internal_type,column_label,max_length,mandatory,reference,read_only,default_value',
+                limit: PAGE,
+                offset: page * PAGE,
+                orderBy: 'element,name',
+            });
+        }
+        catch (e) {
+            // An account may read a table and not the dictionary: then a record of the table shows the names at least (ARC-09-C351).
+            if (!(e instanceof ServiceNowError) || e.code !== 'INSUFFICIENT_PRIVILEGES')
+                throw e;
+            return { rows, unread: true, gap: `The dictionary could not be read (${e.code}: sys_dictionary).` };
+        }
+        const { records, total } = read;
+        rows.push(...records);
+        if (typeof total !== 'number') {
+            if (records.length === 0) {
+                return { rows, gap: 'The instance did not say how many columns the dictionary holds for this table, so some may be missing.' };
+            }
+        }
+        else if ((page + 1) * PAGE >= total) {
+            return rows.length >= total ? { rows } : { rows, hidden: rows.length === 0, gap: `The dictionary holds ${total} rows for this table and `
+                    + `${rows.length} came: this account may not read some of them, so columns may be missing.` };
+        }
     }
-    return { rows, capped: true };
+    return { rows, gap: `Stopped after ${MAX_PAGES * PAGE} dictionary rows; the table may have more columns.` };
 }
+/** The columns of a table, for the two tools that are asked for them (ARC-09-C351). */
+export const tableColumns = (client, table) => dispatchDiscoveryAction(client, 'snow_disco_table_discover', { table });
 export async function dispatchDiscoveryAction(client, name, args) {
     if (name !== 'snow_disco_table_discover')
         return null;
@@ -136,44 +165,47 @@ export async function dispatchDiscoveryAction(client, name, args) {
         };
     }
     const chain = await tableChain(client, table);
-    const { rows, capped } = await dictionaryRows(client, chain.tables);
+    const { rows, gap, hidden, unread } = await dictionaryRows(client, chain.tables);
     // What makes this result less than the whole schema. Such a result is returned with the reason and
     // NOT cached: half an hour of a partial answer standing in for the real one is worse than a
     // second request.
     const gaps = [];
     if (chain.problem)
         gaps.push(`Inherited columns are not included: ${chain.problem}.`);
-    if (capped)
-        gaps.push(`Stopped after ${MAX_PAGES * PAGE} dictionary rows; the table may have more columns.`);
+    if (gap)
+        gaps.push(gap);
     if (rows.length === 0) {
         // sys_dictionary can be empty for a table the account can read rows of but not the
         // dictionary of. Probing one row gives the column NAMES, which is less than the dictionary
-        // gives but more than nothing — and the `note` says which of the two happened, because a
-        // probe-derived `internal_type: 'string'` is a placeholder, not a finding.
+        // gives but more than nothing — and the `note` says which of the two happened. Its type, and whether it has
+        // to be filled, are not known from a record, so they are null (ARC-09-C351).
         try {
             const probe = await client.queryRecords({ table, limit: 1 });
             if (probe.count === 0 && probe.records.length === 0) {
-                throw new ServiceNowError(`Table "${table}" not found or has no schema`, 'NOT_FOUND');
+                // Rows that the instance counts are no table that is not there (ARC-09-C329).
+                if (hidden || unread) {
+                    throw new ServiceNowError(`The columns of "${table}" cannot be named. ${gaps.join(' ')} And no record of the table came that would show `
+                        + 'their names.', 'INSUFFICIENT_PRIVILEGES');
+                }
+                throw new ServiceNowError(`The columns of "${table}" are unknown: the dictionary shows no row for it, and no readable record came that would show their names. The table may be empty, closed to `
+                    + 'this account, or not there.', 'NOT_FOUND');
             }
             const record = probe.records[0] || {};
             const probed = Object.keys(record).map((key) => ({
                 element: key,
-                internal_type: 'string',
+                internal_type: null,
                 label: key,
                 max_length: null,
-                mandatory: false,
-                read_only: key.startsWith('sys_'),
+                mandatory: null,
+                read_only: null,
                 default_value: undefined,
             }));
-            schemaCache.set(instance, table, probed);
             return {
                 table,
                 source: 'instance',
                 columns: probed,
-                cache_expires_in_minutes: minutesLeft(Date.now(), schemaCache.get(instance, table).ttlMs),
-                note: 'Schema derived from record structure (sys_dictionary returned nothing for this '
-                    + 'table); internal_type values are placeholders, not dictionary values, and max_length is '
-                    + 'null (unknown).',
+                note: `${gaps.map((said) => `${said} `).join('')}Schema derived from record structure (sys_dictionary returned nothing for this `
+                    + 'table): these are the names that one record shows. What is null is unknown. Not cached: the next call reads again.',
             };
         }
         catch (e) {

@@ -44,6 +44,11 @@ async function failureText(run: () => Promise<unknown>): Promise<string> {
 beforeEach(() => { resetFetchMock(http); process.env.LOG_LEVEL = 'error'; });
 
 describe('ARC-09-C179 — a create answered with no record is never "created"', () => {
+  it('it is marked as a change that nobody knows the end of', async () => {
+    respond(http, answer(200, '{"result":[]}'));
+    expect(await add().then(() => null, (e: unknown) => e)).toMatchObject({ code: 'CREATE_FAILED', mayBeDone: true });
+  });
+
   it('200 with an empty result: CREATE_FAILED, naming the status and showing the body', async () => {
     respond(http, answer(200, '{"result":{}}'));
     const text = await failureText(add);

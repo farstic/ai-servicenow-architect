@@ -4,6 +4,8 @@
  * Core platform tools – the original 15 tools migrated from tools/index.ts.
  * These are always available (Tier 0).
  */
+import { NOTHING_READ, withOwnColumns } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { DEFAULT_MAX_RECORDS, MAX_PAGE } from '../servicenow/client.js';
 import type {
@@ -17,11 +19,21 @@ import type {
   ListActiveEventsParams,
   ServiceMappingSummaryParams,
 } from '../servicenow/types.js';
+import { requireForTable, TABLE_SWITCHES } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
-import { requireWrite } from '../utils/permissions.js';
+import { nothingCame, pageOf } from '../utils/list-page.js';
+import { plain } from './atf-author.js';
+import { shownOf, textOf } from '../utils/record-values.js';
+import { requireCmdbWrite, requireWrite } from '../utils/permissions.js';
 import { instanceManager } from '../servicenow/instances.js';
 import { currentCapabilities, reloadInstances, serverStatus } from './status.js';
+import type { ServiceNowRecord } from '../servicenow/types.js';
+import { tableColumns } from './discovery.js';
+import { pointsTo } from './other-tables.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
+import { oneByName, idByName } from './one-record.js';
+import { CI, GROUP, RELATIONSHIP_TYPE, USER, withSysIds } from './references.js';
 
 /**
  * ARC-09-C205 — `display_value` on the two read tools, and the one presentation instruction the model gets.
@@ -70,10 +82,14 @@ export function coreToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_core_records_query',
-      description: 'Query ServiceNow records with filtering, field selection, pagination, and sorting. The answer '
-        + 'says whether the read was cut: count is this page\'s length, total the records the query matches '
-        + '(X-Total-Count, null when the instance does not send it), and truncated is true when more remain past '
-        + 'this page. With no total, truncated means the page reached the limit, not that the list is proven cut.',
+      description: 'Query ServiceNow records with filtering, field selection, pagination, and sorting. The answer says whether there is '
+        + 'more, as the answer of every other list does: count is the rows in this answer, total how many the query matches, truncated is '
+        + 'true when more remain past this page, and next_offset is where to read on. total and truncated are null when the instance does '
+        + 'not say how many there are: then neither a short page nor an empty one is the end, so count the table with the same query '
+        + '(snow_perf_table_record_count_read) and read on to that number. rows_left_out is true '
+        + 'when fewer rows came than the instance counts: this account may not read some of them. read_from is the table and the query '
+        + 'that were sent. A filter or a sort by a column that the table does not have is refused: the instance would leave that part out '
+        + 'and answer with the rest. filter_not_checked names the parts that could not be checked.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -81,7 +97,7 @@ export function coreToolManifest(): ToolDefinition[] {
           query: { type: 'string', description: 'Encoded query string (e.g., "active=true^priority=1")' },
           fields: { type: 'string', description: 'Comma-separated fields to return' },
           limit: { type: 'number', description: `Max records (default: the instance's maxRecords, ${DEFAULT_MAX_RECORDS} unless the store sets one; max ${MAX_PAGE})` },
-          offset: { type: 'number', description: 'Records to skip before the first one returned (default 0). To read the next page of a truncated answer, repeat the call with offset set to this answer\'s offset + count, until truncated is false.' },
+          offset: { type: 'number', description: 'Records to skip before the first one returned (default 0). To read the next page, repeat the call with offset set to this answer\'s next_offset, until the answer has none.' },
           orderBy: { type: 'string', description: 'Field to sort by. Prefix with "-" for descending' },
           display_value: DISPLAY_VALUE,
         },
@@ -92,7 +108,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_table_schema_read',
-      description: 'Get the structure and field information for a ServiceNow table',
+      description: 'Read the columns of a table (element, type, label, max_length, mandatory, reference, read_only), the inherited ones too: the same answer as snow_disco_table_discover',
       inputSchema: {
         type: 'object',
         properties: {
@@ -121,7 +137,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_record_add',
-      description: 'Create a new record in any ServiceNow table (requires WRITE_ENABLED=true)',
+      description: `Create a new record in any ServiceNow table (requires WRITE_ENABLED=true). ${TABLE_SWITCHES}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -135,7 +151,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_record_modify',
-      description: 'Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true)',
+      description: `Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true). ${TABLE_SWITCHES}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -150,7 +166,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_record_remove',
-      description: 'Delete a record from any ServiceNow table (requires WRITE_ENABLED=true)',
+      description: `Delete a record from any ServiceNow table (requires WRITE_ENABLED=true). ${TABLE_SWITCHES}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -257,7 +273,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_active_events_index',
-      description: 'Monitor critical infrastructure events',
+      description: 'List raw events of Event Management (em_event), the newest first. What needs attention stands in alerts (em_alert): read those with snow_core_records_query',
       inputSchema: {
         type: 'object',
         properties: {
@@ -278,11 +294,11 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_service_mapping_summary_read',
-      description: 'View service dependencies and related CIs for impact analysis',
+      description: 'The CIs that make up a mapped application service (svc_ci_assoc), and beside them the direct relationships of the service record',
       inputSchema: {
         type: 'object',
         properties: {
-          service_sys_id: { type: 'string', description: 'System ID of the business service' },
+          service_sys_id: { type: 'string', description: 'System ID of the application service' },
         },
         required: ['service_sys_id'],
       },
@@ -291,7 +307,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_natural_language_query',
-      description: 'Search ServiceNow using plain English (experimental)',
+      description: notOverRestText('snow_core_natural_language_query'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -302,6 +318,7 @@ export function coreToolManifest(): ToolDefinition[] {
       },
       gate: 'none',
       mutates: false,
+      unsupported: true,
     },
     {
       name: 'snow_core_natural_language_modify',
@@ -385,27 +402,33 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_ci_relationship_add',
-      description: '[Write] Create a relationship between two CMDB Configuration Items',
+      description: '[Write] Create a relationship between two CMDB Configuration Items, unless the same one is there already (requires CMDB_WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
-          parent: { type: 'string', description: 'Parent CI sys_id' },
-          child: { type: 'string', description: 'Child CI sys_id' },
-          type: { type: 'string', description: 'Relationship type (e.g. "Runs on::Runs")' },
+          parent: { type: 'string', description: 'Parent CI: name or sys_id' },
+          child: { type: 'string', description: 'Child CI: name or sys_id' },
+          type: { type: 'string', description: 'Relationship type: name (e.g. "Runs on::Runs") or sys_id' },
         },
         required: ['parent', 'child', 'type'],
       },
-      gate: 'write',
+      gate: 'cmdb_write',
       mutates: true,
+      table: 'cmdb_rel_ci',
     },
     {
       name: 'snow_core_analysis_impact',
-      description: 'Analyze the downstream impact of a Configuration Item change or outage',
+      description:
+        'List the CIs that a change or an outage of a configuration item may affect (impacted), and those that it stands on (depends_on), '
+        + 'from the relationships in cmdb_rel_ci, each with its type and its distance. In "Depends on", "Runs on" and '
+        + '"Hosted on" the parent stands on the child, so the impact goes from a child to its parents. A CI that any other type '
+        + '("Contains", "Manages") ties to this one or to an impacted one stands in connected_direction_not_known. '
+        + 'total_impacted is null when there is such a CI, or when a level was not read to its end',
       inputSchema: {
         type: 'object',
         properties: {
           ci_sys_id: { type: 'string', description: 'CI sys_id to analyze' },
-          depth: { type: 'number', description: 'Relationship depth to traverse (default: 2)' },
+          depth: { type: 'number', description: 'How many relationships away from the CI to look (default: 2)' },
         },
         required: ['ci_sys_id'],
       },
@@ -414,7 +437,7 @@ export function coreToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_core_discovery_scan_exec',
-      description: '[Write] Trigger a ServiceNow Discovery scan for network/infrastructure',
+      description: notOverRestText('snow_core_discovery_scan_exec'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -425,6 +448,7 @@ export function coreToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
   ];
 }
@@ -440,6 +464,72 @@ function notReturned(fields: unknown, records: Array<Record<string, unknown>>): 
   return asked.filter((f) => !records.some((r) => Object.prototype.hasOwnProperty.call(r, f)));
 }
 
+/**
+ * The answer of a write to a table that the caller names: what was done and where, then the record. A client script has a
+ * column `table` of its own, and it stood in the place of the table that was written (ARC-09-C336).
+ */
+function saidOf(said: { action: string; table: unknown; sys_id?: unknown }, written: ServiceNowRecord): Record<string, unknown> {
+  const { action, table, ...record } = written ?? {};
+  const own = Object.fromEntries(Object.entries({ action, table }).filter(([, value]) => value !== undefined));
+  return { ...said, ...record, ...(Object.keys(own).length > 0 ? { record_columns: own } : {}) };
+}
+
+/** How many relationships are read of one level of a walk. */
+const LEVEL_ROWS = 100;
+
+/**
+ * The types in which the parent stands on the child. "Parent CI depends on child CI. Meaning that problem/change in the child
+ * CI may impact the parent CI" is said of "Depends on" alone
+ * (`markdown/servicenow-platform/configuration-management-database-cmdb/c_CIRelationships.md`). For "Runs on" it follows from
+ * "to the hosting hardware/VM", and for "Hosted on" from "between an element and its host". No other type is explained so: of
+ * "Contains" the page only says that the child is the contained CI.
+ */
+const STANDS_ON = /^(?:depends on|runs on|hosted on)::/i;
+
+interface RelatedCi { sys_id: string; name: string; level: number; relationship: string; through: string }
+
+/**
+ * The CIs that one CI is connected to in `cmdb_rel_ci`, level by level, each once and at its nearest level: from a child to
+ * its parents is the way of an outage, and from a parent to its children is what it stands on. `others` are tied to a CI of
+ * the walk by a type that does not say who stands on whom. `notRead` names the levels of which not every relationship was
+ * read, the first one beyond the depth included (ARC-09-C349).
+ */
+async function relatedCis(client: ServiceNowClient, start: string, from: 'child' | 'parent', depth: number) {
+  const found = new Map<string, RelatedCi>();
+  const others: Array<RelatedCi & { side: string }> = [];
+  const notRead: string[] = [];
+  const read = async (n: number, level: string[], at: 'child' | 'parent', limit: number): Promise<RelatedCi[]> => {
+    const side = at === 'child' ? 'parent' : 'child';
+    const resp = await client.queryRecords({ table: 'cmdb_rel_ci', query: `${at}IN${inQuery(level.join(','))}`,
+      fields: 'parent,child,type', displayValue: 'all', limit });
+    if (resp.truncated !== false || resp.rows_left_out) {
+      notRead.push(`level ${n}${at === from ? '' : ', the children of impacted CIs'}: ${resp.count} of ${
+        resp.total ?? 'an unknown number of'} relationships read`);
+    }
+    const cis = resp.records.map((rel) => ({ sys_id: textOf(rel[side]), name: shownOf(rel[side]), level: n,
+      relationship: shownOf(rel.type), through: textOf(rel[at]) })).filter(({ sys_id }) => sys_id !== '' && sys_id !== start);
+    others.push(...cis.filter((ci) => !STANDS_ON.test(ci.relationship)).map((ci) => ({ ...ci, side })));
+    return cis.filter((ci) => STANDS_ON.test(ci.relationship));
+  };
+  for (let n = 1, level = [start]; level.length > 0; n += 1) {
+    if (n > depth) {
+      const beyond = await client.countRecords('cmdb_rel_ci', `${from}IN${inQuery(level.join(','))}`);
+      if (beyond > 0) notRead.push(`level ${n}: ${beyond} relationship(s), beyond the depth of ${depth}`);
+      break;
+    }
+    const cis = await read(n, level, from, LEVEL_ROWS);
+    level = [];
+    for (const ci of cis) {
+      if (found.has(ci.sys_id)) continue;
+      found.set(ci.sys_id, ci);
+      level.push(ci.sys_id);
+    }
+    // What an impacted CI contains or manages may stop with it. Most of these rows are what it stands on, so more are read.
+    if (from === 'child' && level.length > 0) await read(n + 1, level, 'parent', 10 * LEVEL_ROWS);
+  }
+  return { cis: [...found.values()], others, notRead };
+}
+
 export async function dispatchCoreAction(
   client: ServiceNowClient,
   name: string,
@@ -450,26 +540,14 @@ export async function dispatchCoreAction(
       const params = args as QueryRecordsParams;
       if (!params.table) throw new ServiceNowError('Table name is required', 'INVALID_REQUEST');
       const displayValue = displayValueOf(args.display_value);
-      const response = await client.queryRecords({ ...params, displayValue });
-      // ARC-09-C125 — whether the read was cut, per page. With a total, more remain past this page; without one,
-      // the page filled its limit, which is all a caller can know: "reached the limit", not "proven cut".
-      const offset = response.offset ?? params.offset ?? 0;
-      const limit = response.limit ?? params.limit ?? null;
-      const total = response.total ?? null;
-      const truncated = total !== null ? offset + response.count < total : limit !== null && response.count >= limit;
-      const next = offset + response.count;
-      const more = !truncated ? ''
-        : total !== null ? `; ${total - next} more match: read on with offset ${next}`
-          : `; the page reached its limit of ${limit}: read on with offset ${next}`;
+      const { records, ...page } = await client.queryRecords({ ...params, displayValue, asked: true });
       // ARC-09-C178: a field no returned record carries is named; an empty page says nothing about the fields.
-      const absent = response.records.length === 0 ? [] : notReturned(params.fields, response.records);
-      return { count: response.count, records: response.records, limit, offset, total, truncated,
-        ...(absent.length > 0 ? { fields_not_returned: absent } : {}),
-        summary: `Found ${response.count} record(s) in "${params.table}"${more}` };
+      const absent = records.length === 0 ? [] : notReturned(params.fields, records);
+      return { ...page, ...(absent.length > 0 ? { fields_not_returned: absent } : {}), records };
     }
     case 'snow_core_table_schema_read':
       if (!args.table) throw new ServiceNowError('Table name is required', 'INVALID_REQUEST');
-      return await client.getTableSchema(args.table);
+      return await tableColumns(client, args.table);
 
     case 'snow_core_record_read': {
       const p = args as GetRecordParams;
@@ -480,21 +558,21 @@ export async function dispatchCoreAction(
       return absent.length > 0 ? { ...record, fields_not_returned: absent } : record;
     }
     case 'snow_core_record_add': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.fields) throw new ServiceNowError('table and fields are required', 'INVALID_REQUEST');
       const created = await client.createRecord(args.table, args.fields);
-      return { action: 'created', table: args.table, ...created };
+      return saidOf({ action: 'created', table: args.table }, created);
     }
 
     case 'snow_core_record_modify': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.sys_id || !args.fields) throw new ServiceNowError('table, sys_id, and fields are required', 'INVALID_REQUEST');
       const updated = await client.updateRecord(args.table, args.sys_id, args.fields);
-      return { action: 'updated', table: args.table, sys_id: args.sys_id, ...updated };
+      return saidOf({ action: 'updated', table: args.table, sys_id: args.sys_id }, updated);
     }
 
     case 'snow_core_record_remove': {
-      requireWrite();
+      requireForTable(args.table);
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       await client.deleteRecord(args.table, args.sys_id);
       return { action: 'deleted', table: args.table, sys_id: args.sys_id };
@@ -502,11 +580,11 @@ export async function dispatchCoreAction(
 
     case 'snow_core_user_read':
       if (!args.user_identifier) throw new ServiceNowError('user_identifier is required', 'INVALID_REQUEST');
-      return await client.getUser(args.user_identifier);
+      return await oneByName(client, args.user_identifier, USER);
 
     case 'snow_core_group_read':
       if (!args.group_identifier) throw new ServiceNowError('group_identifier is required', 'INVALID_REQUEST');
-      return await client.getGroup(args.group_identifier);
+      return await oneByName(client, args.group_identifier, GROUP);
 
     case 'snow_core_cmdb_ci_query':
       return await client.searchCmdbCi((args as SearchCmdbCiParams).query, (args as SearchCmdbCiParams).limit);
@@ -514,12 +592,13 @@ export async function dispatchCoreAction(
     case 'snow_core_cmdb_ci_read': {
       const p = args as GetCmdbCiParams;
       if (!p.ci_sys_id) throw new ServiceNowError('ci_sys_id is required', 'INVALID_REQUEST');
-      return await client.getCmdbCi(p.ci_sys_id, p.fields);
+      const ci = await client.getCmdbCi(p.ci_sys_id, p.fields);
+      return p.fields ? ci : await withOwnColumns(client, 'cmdb_ci', ci);
     }
     case 'snow_core_relationships_index': {
       const p = args as ListRelationshipsParams;
       if (!p.ci_sys_id) throw new ServiceNowError('ci_sys_id is required', 'INVALID_REQUEST');
-      return await client.listRelationships(p.ci_sys_id);
+      return await client.listRelationships(await idByName(client, p.ci_sys_id, CI, NOTHING_READ));
     }
     case 'snow_core_discovery_schedules_index':
       return await client.listDiscoverySchedules((args as ListDiscoverySchedulesParams).active_only);
@@ -536,10 +615,28 @@ export async function dispatchCoreAction(
     case 'snow_core_service_mapping_summary_read': {
       const p = args as ServiceMappingSummaryParams;
       if (!p.service_sys_id) throw new ServiceNowError('service_sys_id is required', 'INVALID_REQUEST');
-      return await client.serviceMappingSummary(p.service_sys_id);
+      const service = await client.getRecord('cmdb_ci_service', p.service_sys_id);
+      const direct = await client.queryRecords({ table: 'cmdb_rel_ci', query: `parent=${p.service_sys_id}^ORchild=${p.service_sys_id}`, fields: 'sys_id,parent,child,type', limit: 1_000 });
+      const beside = { direct_relationships_read: pageOf(direct), direct_relationships: direct.records };
+      // "binds an application service and a CI" (`markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-tables-details.md:5699`).
+      let columns: string[];
+      try {
+        columns = await pointsTo(client, 'svc_ci_assoc', ['cmdb_ci_service', 'cmdb_ci'], 'The direct relationships of the service are in direct_relationships.');
+      } catch (e) {
+        if (!(e instanceof ServiceNowError) || e.code !== 'INVALID_REQUEST') throw e;
+        return { service, related_cis: null, related_cis_count: null, note: `Which CIs make up the service is not known. ${e.message}`, ...beside };
+      }
+      const [from, ci] = columns as [string, string];
+      const cis = await client.queryRecords({ table: 'svc_ci_assoc', query: `${from}=${p.service_sys_id}`, fields: `${ci},${ci}.name,${ci}.sys_class_name`, orderBy: ci, limit: 1_000 });
+      if (cis.count === 0 && !cis.rows_left_out) {
+        return { service, related_cis: null, related_cis_count: null, note: 'svc_ci_assoc holds the CIs of mapped application services only and has none for this service, so what it consists of is not '
+          + 'known from there: see direct_relationships.', ...beside };
+      }
+      const related = cis.records.map((row) => ({ sys_id: plain(row[ci]), name: plain(row[`${ci}.name`]), sys_class_name: plain(row[`${ci}.sys_class_name`]) }));
+      return { service, related_cis_count: related.length, ...pageOf(cis), related_cis: related, ...beside };
     }
     case 'snow_core_natural_language_query':
-      return await client.naturalLanguageSearch(args.query, args.limit);
+      throw notOverRest('snow_core_natural_language_query');
 
     case 'snow_core_natural_language_modify':
       requireWrite();
@@ -583,56 +680,57 @@ export async function dispatchCoreAction(
         };
 
     case 'snow_core_ci_relationship_add': {
-      requireWrite();
+      requireCmdbWrite();
       if (!args.parent || !args.child || !args.type)
         throw new ServiceNowError('parent, child, and type are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('cmdb_rel_ci', {
-        parent: args.parent,
-        child: args.child,
-        type: args.type,
-      });
-      return { ...result, summary: `Created CI relationship: ${args.parent} -> ${args.child} (${args.type})` };
+      const { data, said } = await withSysIds(client, { parent: args.parent, child: args.child, type: args.type },
+        { parent: CI, child: CI, type: RELATIONSHIP_TYPE });
+      const which = `${args.parent} -> ${args.child} (${args.type})`;
+      // ARC-09-C338: a second row of the same three draws the relationship twice.
+      const three = ['parent', 'child', 'type'];
+      const page = await client.queryRecords({ table: 'cmdb_rel_ci', query: three.map((column) => `${column}=${data[column]}`).join('^'), limit: 1 });
+      const there = page.records.find((row) => three.every((column) => textOf(row[column]).toLowerCase() === data[column].toLowerCase()));
+      if (there) return { ...there, ...said, action: 'exists', summary: `This CI relationship is there already: ${which}. Nothing was written.` };
+      if (page.rows_left_out) throw nothingCame(page, '');
+      const result = await client.createRecord('cmdb_rel_ci', data);
+      return { ...result, ...said, summary: `Created CI relationship: ${which}` };
     }
 
     case 'snow_core_analysis_impact': {
       if (!args.ci_sys_id) throw new ServiceNowError('ci_sys_id is required', 'INVALID_REQUEST');
-      const maxDepth = args.depth || 2;
-      const visited = new Set<string>();
-      const impactTree: any[] = [];
-
-      async function traverse(ciSysId: string, currentDepth: number): Promise<any[]> {
-        if (currentDepth > maxDepth || visited.has(ciSysId)) return [];
-        visited.add(ciSysId);
-        const resp = await client.queryRecords({
-          table: 'cmdb_rel_ci',
-          query: `parent=${ciSysId}`,
-          fields: 'sys_id,child,type,parent',
-          limit: 100,
-        });
-        const children: any[] = [];
-        for (const rel of resp.records) {
-          const childId = typeof rel.child === 'object' ? (rel.child as any).value : rel.child;
-          const downstream = await traverse(childId, currentDepth + 1);
-          children.push({ relationship: rel, downstream });
-        }
-        return children;
-      }
-
-      const downstream = await traverse(args.ci_sys_id, 1);
-      impactTree.push({ ci_sys_id: args.ci_sys_id, depth: maxDepth, downstream });
-      return { impact_analysis: impactTree, total_impacted: visited.size - 1 };
+      const depth = Math.trunc(args.depth) > 0 ? Math.trunc(args.depth) : 2;
+      const id = textOf((await oneByName(client, args.ci_sys_id, CI, 'Nothing was read.', 'sys_id,name')).sys_id);
+      const up = await relatedCis(client, id, 'child', depth);
+      const down = await relatedCis(client, id, 'parent', depth);
+      const not_read = [...up.notRead.map((at) => `impacted, ${at}`), ...down.notRead.map((at) => `depends_on, ${at}`)];
+      // Below the first level the way down leads through what the CI stands on, and an outage of the CI does not go there.
+      const seen = new Set(up.cis.map((ci) => ci.sys_id));
+      const connected = [...up.others, ...down.others.filter(({ level }) => level === 1)].sort((a, b) => a.level - b.level)
+        .filter(({ sys_id }) => !seen.has(sys_id) && seen.add(sys_id));
+      // The first level down shows what else is tied to the CI, so a cut there leaves the impact open as well.
+      const open = up.notRead.length + connected.length > 0 || down.notRead.some((at) => at.startsWith('level 1:'));
+      // No relationship at all is no figure; and a CI tied to this one in a way that does not say who depends on whom may stand on either side.
+      const none = up.cis.length + down.cis.length + connected.length + not_read.length === 0;
+      const total_impacted = open || none ? null : up.cis.length;
+      const total_depends_on = down.notRead.length > 0 || none || connected.some(({ level }) => level === 1) ? null : down.cis.length;
+      const many = (n: number, total: number | null): string => (total !== null ? `${n} CI(s)`
+        : n > 0 ? `at least ${n} CI(s)` : 'an unknown number of CIs');
+      return {
+        ci_sys_id: id, depth,
+        impacted: up.cis, total_impacted, depends_on: down.cis, total_depends_on, connected_direction_not_known: connected,
+        ...(not_read.length > 0 ? { not_read } : {}),
+        summary: none
+          ? 'cmdb_rel_ci holds no relationship of this CI that this account can see: what an outage of it affects is not known from the CMDB.'
+          : `A change or an outage of this CI may affect ${many(up.cis.length, total_impacted)}, and it depends on ${
+            many(down.cis.length, total_depends_on)}${not_read.length > 0 ? '; see not_read' : ''}.${connected.length > 0
+            ? ` ${connected.length} CI(s) are connected by another type of relationship, which does not say who affects whom: `
+              + 'see connected_direction_not_known.' : ''}`,
+      };
     }
 
     case 'snow_core_discovery_scan_exec': {
       requireWrite();
-      if (!args.schedule_id) throw new ServiceNowError('schedule_id is required', 'INVALID_REQUEST');
-      const data: Record<string, any> = {
-        dsc_schedule: args.schedule_id,
-        state: 'active',
-      };
-      if (args.mid_server) data.mid_server = args.mid_server;
-      const result = await client.createRecord('discovery_status', data);
-      return { ...result, summary: `Triggered discovery scan for schedule ${args.schedule_id}` };
+      throw notOverRest('snow_core_discovery_scan_exec');
     }
 
     default:

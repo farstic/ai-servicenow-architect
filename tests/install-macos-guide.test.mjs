@@ -1349,15 +1349,15 @@ test('ARC-09-C300 — the wait for a helper: it returns when the helper is gone,
 });
 
 test('ARC-09-C300 — a late cleanup of the helper of a create takes the volume that was attached after it, and the wait protects the attach: the cause of the failures of the gate', DARWIN, async (t) => {
-  // The mechanism, made on purpose: a process named diskimages-helper (a link to node, which the system lists by the name of the link) that, within a window of eight seconds (an
-  // attach takes a few, under load), unmounts whatever is mounted at the stand-in's folder, as the late cleanup of a create does by the name of the disk. First the attach is made straight away, as the case did: the volume is taken.
-  // Then the case waits for the helper to be gone, as it does now: the attach that follows is not touched.
+  // The mechanism, made on purpose: a process named diskimages-helper (a link to node, which the system lists by the name of the link) that, within a window of its own (thirty
+  // seconds where it has to meet the volume, ARC-09-C356: eight were too few on a Mac at a load of 17), unmounts whatever is mounted at the stand-in's folder, as the late cleanup of a create does by the name of the disk. First the attach is made straight away, as the case did: the volume is taken.
+  // Then the case waits for the helper to be gone, as it does now: the attach that follows is not touched. That helper meets no volume and lives its whole window, so eight seconds are enough.
   const { image, mount, home } = await standInImage(t);
   const link = join(home, 'diskimages-helper');
   symlinkSync(process.execPath, link);
   const logs = [];
-  const lateCleanup = () => {
-    const script = `const { spawnSync } = require('node:child_process'); const { existsSync } = require('node:fs'); const end = Date.now() + 8000;
+  const lateCleanup = (seconds) => {
+    const script = `const { spawnSync } = require('node:child_process'); const { existsSync } = require('node:fs'); const end = Date.now() + ${seconds * 1000};
       (function poll() { if (existsSync(${JSON.stringify(join(mount, 'App.app'))})) { const r = spawnSync('diskutil', ['unmount', ${JSON.stringify(mount)}], { encoding: 'utf8' }); console.log('unmount status', r.status, r.stdout, r.stderr); return; } if (Date.now() < end) setTimeout(poll, 20); else console.log('the volume never appeared'); })();`;
     const log = openSync(join(home, `late-cleanup-${logs.length}.log`), 'w');
     logs.push(join(home, `late-cleanup-${logs.length}.log`));
@@ -1371,18 +1371,18 @@ test('ARC-09-C300 — a late cleanup of the helper of a create takes the volume 
 
   // WITHOUT the wait: the helper is alive when the case attaches, and it takes the volume
   const unwaited = helperPids();
-  const first = lateCleanup();
+  const first = lateCleanup(30);
   await sleep(300);
   assert.ok(lingering(unwaited).includes(first.pid), 'the stand-in helper is not listed as a diskimages-helper: the wait would have nothing to wait for');
   assert.equal(attach().status, 0);
-  await settle(() => stillRunning([first.pid]), { limit: 10000, step: 50 });   // the late cleanup has run
+  await settle(() => stillRunning([first.pid]), { limit: 35000, step: 50 });   // the late cleanup has run
   assert.equal(volumeMounted(), false, `the control failed: the late cleanup did not take the volume that was attached while it was alive, so this stand-in does not make the failure: ${readFileSync(logs[0], 'utf8').trim()}${detachEvidence(image, mount)}`);
   letGoOfImages([image], [mount]);
   assert.equal(deviceOf(image), null, 'the first attach was not let go of');
 
   // WITH the wait: the case waits for the helper to be gone, then attaches, and the volume stays
   const waited = helperPids();
-  const second = lateCleanup();
+  const second = lateCleanup(8);
   await sleep(300);
   const left = await settle(() => lingering(waited), { limit: 10000, step: 50 });
   assert.deepEqual(left, [], 'the wait did not end');

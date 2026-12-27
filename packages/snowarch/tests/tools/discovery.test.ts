@@ -60,7 +60,7 @@ describe('the catalogue does not change when a table is discovered', () => {
     expect(before.filter((n) => n.startsWith('dynamic_'))).toEqual([]);
 
     (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-      .mockResolvedValue({ count: 1, records: [dictRow()] });
+      .mockResolvedValue({ count: 1, total: 1, records: [dictRow()] });
     await dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'incident' });
 
     // Identical, name for name and in order — not merely "the same length".
@@ -69,7 +69,8 @@ describe('the catalogue does not change when a table is discovered', () => {
 
   it('the removed dispatcher is gone from the module', async () => {
     const mod = await import('../../src/tools/discovery.js') as Record<string, unknown>;
-    expect(Object.keys(mod).sort()).toEqual(['discoveryToolManifest', 'dispatchDiscoveryAction']);
+    // ARC-09-C337: `tableChain` is a helper that `states.ts` shares, not a dispatcher.
+    expect(Object.keys(mod).sort()).toEqual(['discoveryToolManifest', 'dispatchDiscoveryAction', 'tableChain', 'tableColumns']);
   });
 });
 
@@ -89,6 +90,7 @@ describe('dispatchDiscoveryAction', () => {
     // of that criterion is satisfied by the same shape the live half would produce.
     (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
       count: 4,
+      total: 4,
       records: [
         dictRow(),
         dictRow({ element: 'number', column_label: 'Number', max_length: '40', mandatory: 'false' }),
@@ -124,7 +126,7 @@ describe('dispatchDiscoveryAction', () => {
 
   it('nothing in the response mints or names a tool', async () => {
     (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-      .mockResolvedValue({ count: 1, records: [dictRow()] });
+      .mockResolvedValue({ count: 1, total: 1, records: [dictRow()] });
     const r = await dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'incident' });
     expect(JSON.stringify(r)).not.toContain('dynamic_');
     expect(r.available_tools).toBeUndefined();
@@ -134,7 +136,7 @@ describe('dispatchDiscoveryAction', () => {
 
   it('a second call is served from cache without touching the instance', async () => {
     (mockClient.queryRecords as ReturnType<typeof vi.fn>)
-      .mockResolvedValue({ count: 1, records: [dictRow()] });
+      .mockResolvedValue({ count: 1, total: 1, records: [dictRow()] });
     const first = await dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'incident' });
     (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockClear();
 
@@ -159,11 +161,9 @@ describe('dispatchDiscoveryAction', () => {
 
     expect(r.source).toBe('instance');
     expect(r.columns.map((c: { element: string }) => c.element)).toEqual(['sys_id', 'name', 'ip_address']);
-    // The placeholder types are declared as placeholders rather than passed off as dictionary
-    // values — a caller that trusted internal_type here would build the wrong query.
-    expect(r.note).toContain('placeholders');
-    expect(r.columns[0].read_only).toBe(true);   // sys_* is read-only
-    expect(r.columns[1].read_only).toBe(false);
+    // A type that nobody read is null, and not a word that a caller would build a query on.
+    expect(r.note).toContain('What is null is unknown');
+    expect(r.columns[0]).toMatchObject({ internal_type: null, read_only: null });
   });
 
   it('a table that is in neither is NOT_FOUND', async () => {
@@ -172,6 +172,6 @@ describe('dispatchDiscoveryAction', () => {
       .mockResolvedValueOnce({ count: 0, records: [] })
       .mockResolvedValueOnce({ count: 0, records: [] });
     await expect(dispatchDiscoveryAction(mockClient, 'snow_disco_table_discover', { table: 'nope' }))
-      .rejects.toThrow('not found');
+      .rejects.toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining('are unknown') });
   });
 });

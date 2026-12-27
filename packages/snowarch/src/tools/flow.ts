@@ -1,13 +1,21 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
- * Flow Designer tools — list, inspect, trigger, and monitor flows and subflows.
- * Read tools: Tier 0. Trigger/create tools: Tier 1 (WRITE_ENABLED=true).
+ * Flow Designer tools — list, inspect, create, and monitor flows and subflows.
+ * Read tools: Tier 0. Create tools: Tier 1 (WRITE_ENABLED=true).
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+
 import { requireWrite, requireScripting } from '../utils/permissions.js';
+import { plain } from './atf-author.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
+import { oneByName, onlySysId } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
+
+/** Activate has its own checks and conditions (`build-workflows/workflow-studio/flow-activate.md`); no page says that the field alone does the same. */
+const NOT_CHECKED = 'Whether that does what Activate in Workflow Studio does was not checked.';
 
 export function flowToolManifest(): ToolDefinition[] {
   return [
@@ -29,11 +37,11 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_read',
-      description: 'Get full details of a Flow Designer flow including its actions and trigger',
+      description: 'Get the record of a flow by its exact name or its sys_id. Its trigger and its actions are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Flow name or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name of the flow, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -42,7 +50,7 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_trigger',
-      description: 'Trigger a Flow Designer flow with optional input parameters (requires WRITE_ENABLED=true)',
+      description: notOverRestText('snow_flow_flow_trigger'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -53,6 +61,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_flow_flow_execution_read',
@@ -99,11 +108,11 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_subflow_read',
-      description: 'Get full details of a subflow including its inputs, outputs, and actions',
+      description: 'Get the record of a subflow by its exact name or its sys_id. Its inputs, outputs and actions are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Subflow name or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name of the subflow, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -131,7 +140,7 @@ export function flowToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          name_or_sysid: { type: 'string', description: 'Playbook or process name or sys_id' },
+          name_or_sysid: { type: 'string', description: 'Exact name of the playbook or process, or its sys_id' },
         },
         required: ['name_or_sysid'],
       },
@@ -170,6 +179,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_hub_flow',
     },
     {
       name: 'snow_flow_subflow_add',
@@ -186,6 +196,7 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_hub_subflow',
     },
     {
       name: 'snow_flow_flow_action_add',
@@ -203,14 +214,15 @@ export function flowToolManifest(): ToolDefinition[] {
       },
       gate: 'scripting',
       mutates: true,
+      table: 'sys_hub_action_type_definition',
     },
     {
       name: 'snow_flow_flow_publish',
-      description: 'Publish (activate) a draft flow or subflow. **[Write]**',
+      description: `Set active to true on the record of a flow or subflow. ${NOT_CHECKED} **[Write]**`,
       inputSchema: {
         type: 'object',
         properties: {
-          flow_sys_id: { type: 'string', description: 'Flow or subflow sys_id to publish' },
+          flow_sys_id: { type: 'string', description: 'Flow or subflow sys_id' },
           type: { type: 'string', description: 'Type: flow or subflow (default flow)' },
         },
         required: ['flow_sys_id'],
@@ -220,7 +232,7 @@ export function flowToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_flow_flow_test',
-      description: 'Execute a flow in test mode with sample inputs. **[Write]**',
+      description: notOverRestText('snow_flow_flow_test'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -230,13 +242,12 @@ export function flowToolManifest(): ToolDefinition[] {
         required: ['flow_sys_id'],
       },
       gate: 'write',
-      // It calls createRecord on sys_hub_flow_trigger. Declared `false` until ARC-04-S09, which kept it out of the
-      // generated §2.1 ask-list — a write that never prompted.
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_flow_flow_error_log_read',
-      description: 'Get detailed error logs for failed flow executions',
+      description: 'The runs of a flow that ended in error, the newest first. The messages of the flow engine stand in sys_flow_log and are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -252,6 +263,9 @@ export function flowToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** `markdown/build-workflows/workflow-studio/flow-reporting.md:47-54` */
+const RUNS_KEPT = 'By default the instance keeps a completed run for two weeks and one in error or cancelled for six: an older run is not here, and that is no proof that there was none.';
+
 export async function dispatchFlowAction(
   client: ServiceNowClient,
   name: string,
@@ -261,25 +275,17 @@ export async function dispatchFlowAction(
     case 'snow_flow_flows_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.category) parts.push(`category=${args.category}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'sys_hub_flow', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_flow_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('sys_hub_flow', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sys_hub_flow', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Flow not found: ${args.name_or_sysid}`, 'NOT_FOUND');
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'sys_hub_flow', what: 'flow', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_flow_flow_trigger': {
       requireWrite();
-      if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
-      const payload = { sys_id: args.flow_sys_id, inputs: args.inputs ?? {} };
-      const result = await client.createRecord('sys_hub_flow_trigger', payload);
-      return { ...result, summary: `Triggered flow ${args.flow_sys_id}` };
+      throw notOverRest('snow_flow_flow_trigger');
     }
     case 'snow_flow_flow_execution_read': {
       if (!args.execution_sysid) throw new ServiceNowError('execution_sysid is required', 'INVALID_REQUEST');
@@ -287,44 +293,37 @@ export async function dispatchFlowAction(
     }
     case 'snow_flow_flow_executions_index': {
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
-      const parts = [`flow=${args.flow_sys_id}`];
-      if (args.status) parts.push(`status=${args.status}`);
-      return await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), limit: args.limit ?? 25 });
+      const parts = [`flow=${onlySysId(args.flow_sys_id, 'flow_sys_id')}`];
+      if (args.status) parts.push(`status=${inQuery(args.status)}`);
+      if (args.status) await client.checkField('sys_flow_context', 'status', 'Leave status out.');
+      const runs = await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), orderBy: '-sys_created_on', limit: args.limit ?? 25 });
+      if (args.status && runs.count === 0 && !runs.rows_left_out) await client.confirmNothing('sys_flow_context', 'status', 'Leave status out.');
+      return { ...runs, kept: RUNS_KEPT };
     }
     case 'snow_flow_subflows_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'sys_hub_subflow', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_subflow_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('sys_hub_subflow', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'sys_hub_subflow', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Subflow not found: ${args.name_or_sysid}`, 'NOT_FOUND');
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'sys_hub_subflow', what: 'subflow', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_flow_action_instances_index': {
       const parts: string[] = [];
-      if (args.category) parts.push(`category=${args.category}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.category) parts.push(`category=${inQuery(args.category)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'sys_hub_action_instance', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_process_automation_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('pa_process', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({ table: 'pa_process', query: `nameCONTAINS${args.name_or_sysid}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Process automation not found: ${args.name_or_sysid}`, 'NOT_FOUND');
-      return resp.records[0];
+      return await oneByName(client, args.name_or_sysid, { table: 'pa_process', what: 'process', by: ['name'], apart: ['sys_scope', 'active'] });
     }
     case 'snow_flow_process_automations_index': {
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({ table: 'pa_process', query: parts.join('^') || '', limit: args.limit ?? 50 });
     }
     case 'snow_flow_flow_add': {
@@ -350,19 +349,23 @@ export async function dispatchFlowAction(
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
       const table = args.type === 'subflow' ? 'sys_hub_subflow' : 'sys_hub_flow';
       const result = await client.updateRecord(table, args.flow_sys_id, { active: 'true' });
-      return { action: 'published', ...result };
+      const active = plain(result.active);
+      return { ...result, action: active === 'true' ? 'set_active' : 'not_active', summary: active === 'true'
+        ? `The flow record now reads active: true. ${NOT_CHECKED}`
+        : `The flow record does not read active: true: ${active === undefined ? 'the answer does not show the field' : `it reads "${active}"`}. Open the flow in Workflow Studio and select Activate.` };
     }
     case 'snow_flow_flow_test': {
       requireWrite();
-      if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sys_hub_flow_trigger', { sys_id: args.flow_sys_id, inputs: args.test_inputs ?? {}, test_mode: 'true' });
-      return { action: 'test_triggered', ...result };
+      throw notOverRest('snow_flow_flow_test');
     }
     case 'snow_flow_flow_error_log_read': {
       if (!args.flow_sys_id) throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
       const days = args.days || 7;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-      return await client.queryRecords({ table: 'sys_flow_context', query: `flow=${args.flow_sys_id}^status=error^sys_created_on>=${since}`, limit: args.limit ?? 25 });
+      await client.checkField('sys_flow_context', 'status', 'So the runs that failed cannot be told from the others: read all of them with snow_flow_flow_executions_index.');
+      const runs = await client.queryRecords({ table: 'sys_flow_context', query: `flow=${onlySysId(args.flow_sys_id, 'flow_sys_id')}^status=error^sys_created_on>=${since}`, orderBy: '-sys_created_on', limit: args.limit ?? 25 });
+      if (runs.count === 0 && !runs.rows_left_out) await client.confirmNothing('sys_flow_context', 'status', 'So it is not known whether a run failed.');
+      return { ...runs, kept: RUNS_KEPT };
     }
     default:
       return null;

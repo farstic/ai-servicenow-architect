@@ -50,9 +50,10 @@ sub-command changes these two; edit the store entry if you need a different `max
 - **CMDB_WRITE** (`CMDB_WRITE_ENABLED`) — additionally, CI and relationship reconciliation writes into the CMDB.
 - **SCRIPTING** (`SCRIPTING_ENABLED`) — unlocks *writing* Script Includes, Business Rules, Client Scripts, ACLs, UI
   Actions and update-set changes. ***Reading* them is always allowed.**
-- **ATF** (`ATF_ENABLED`) — *execute* ATF tests and suites; listing and reading tests, suites and
-  results is always allowed. There is no ATF authoring tool: creating or editing a test record goes
-  through the generic record tools and needs WRITE.
+- **ATF** (`ATF_ENABLED`) — *execute* ATF tests and suites, and create tests and steps with the two ATF tools (these need
+  WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is
+  always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and
+  ATF.
 - **NOW_ASSIST** (`NOW_ASSIST_ENABLED`) — the Now Assist / generative-AI tools; needs a Now Assist licence on the
   instance.
 - **FLUENT** (`FLUENT_ENABLED`) — the ServiceNow SDK (Fluent) build and deploy tools; needs `@servicenow/sdk` on `PATH`
@@ -60,6 +61,10 @@ sub-command changes these two; edit the store entry if you need a different `max
   count; see `docs/TROUBLESHOOTING.md`), and deploys also need WRITE. On Windows npm puts a global tool in `%APPDATA%\npm`,
   which has to be on `PATH` for `now-sdk` to be found, and a window sees a changed `PATH` only once it is reopened
   ([INSTALL-WINDOWS.md](INSTALL-WINDOWS.md), Step 2b, adds the folder).
+
+A flag holds for the table, whichever tool writes it: the generic record tools, the imports, the note tools and a batch
+ask for the flag of the table as well. With SCRIPTING off none of them writes a business rule, and with NOW_ASSIST off,
+as in `pdi-developer`, none of them writes an AI agent.
 
 **The dependency rule**, enforced in the wizard and again in the server: `SCRIPTING_ENABLED` and `CMDB_WRITE_ENABLED`
 are writes, so declaring either without `WRITE_ENABLED` is a contradiction, resolved towards *less* access — the
@@ -156,11 +161,11 @@ Instance "prod" is tagged prod and capped at read-only.
 Raising it requires: ./snowarch instance set-preset prod <preset> --ack-prod
 ```
 
-Every mutating call is recorded in the audit log, `audit.jsonl`, written beside the store the server reads (the
-§6 order): `.local/audit.jsonl` for a per-checkout store, `~/.config/snowarch/audit.jsonl`
-(`%APPDATA%\snowarch\audit.jsonl` on Windows) for a `--global` one, next to the file `SNOW_STORE` names when that
-is set, and `.local/audit.jsonl` when the instances come from the environment and no store exists.
-`SNOW_AUDIT_FILE=<path>` moves it; `SNOW_AUDIT_FILE=off` disables it — the server then prints
+Every mutating call, and each write that a playbook or a batch makes, is recorded in the audit log, `audit.jsonl`,
+written beside the store the server reads (the §6 order): `.local/audit.jsonl` for a per-checkout store,
+`~/.config/snowarch/audit.jsonl` (`%APPDATA%\snowarch\audit.jsonl` on Windows) for a `--global` one, next to the
+file `SNOW_STORE` names when that is set, and `.local/audit.jsonl` when the instances come from the environment and
+no store exists. `SNOW_AUDIT_FILE=<path>` moves it; `SNOW_AUDIT_FILE=off` disables it — the server then prints
 `[WARN] audit trail disabled` at start-up, and otherwise its start-up line `audit trail: …` names the file.
 
 A call the licence refuses is recorded too, a read or a write alike (ARC-11-C1). Each refused call writes one

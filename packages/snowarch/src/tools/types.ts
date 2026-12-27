@@ -47,7 +47,7 @@ export interface ToolDefinition {
   /**
    * A SECOND gate the tool enforces after `gate` has passed.
    *
-   * Six tools have a module-wide gate plus a case-level one — `now_assist` then `write`, or
+   * Seven tools have a module-wide gate plus a case-level one — `now_assist` then `write`, or
    * `fluent` then `write`. `gate` is the outer one, because that is what refuses first and
    * therefore what a consumer needs in order to predict the refusal; without this field the
    * write requirement would simply be absent from the contract, and §2.1's ask list would
@@ -63,14 +63,25 @@ export interface ToolDefinition {
    */
   table?: string;
 
+  /** The argument that holds the sys_id of the record which this tool changes or removes, where that is not `sys_id`. For the change record. */
+  recordArgument?: string;
+
+  /** The argument that holds the sys_id of a record which is only read: the one that was written stands in the answer. For the change record. */
+  sourceArgument?: string;
+
   /**
    * The tool is registered but no REST endpoint backs it: it always refuses with
    * `UNSUPPORTED_ON_THIS_INSTANCE`, naming the UI route that does work.
    *
-   * Declared rather than inferred because a caller reaching for a server-side script FINDS these
-   * two and assumes they work — that is why they stay registered instead of being removed. The
-   * generated rule file names them in its "not a substitute" line, and before this field it had to
-   * name them from a literal, which is a claim about the server kept outside the contract.
+   * Declared rather than inferred because a caller reaching for such a tool FINDS it and assumes
+   * that it works — that is why they stay registered instead of being removed.
    */
   unsupported?: boolean;
+
+  /**
+   * ARC-09-C335: of the tools that always refuse, the two that were to run a script on the server. The
+   * generated rule file names them in its "not a substitute" line, and before there was a field for it,
+   * it had to name them from a literal, which is a claim about the server kept outside the contract.
+   */
+  runsServerScript?: boolean;
 }

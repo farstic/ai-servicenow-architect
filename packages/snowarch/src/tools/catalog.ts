@@ -4,16 +4,34 @@
  * Service Catalog and Approval tools.
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { portions } from './item-by-item.js';
+import { countBeside } from '../utils/beside.js';
+import { GROUP, USER, withSysIds } from './references.js';
+import { plain } from './atf-author.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
+import { shownOf, textOf } from '../utils/record-values.js';
+import { SYS_ID, oneByName, onlySysId, idByNumber, idByName, type Named } from './one-record.js';
+import { inQuery, wordsIn } from '../utils/query-value.js';
+import { linkedTo, pointsTo } from './other-tables.js';
+import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
+
+const CATEGORY: Named = { table: 'sc_category', what: 'catalog category', by: ['title'], apart: ['sc_catalog', 'active'] };
+
+/** The words that this server takes for the type of a variable, and what an instance stores for them. */
+const VARIABLE_TYPES: Record<string, string> = {
+  string: '6', reference: '8', select_box: '1', checkbox: '7', date: '10',
+  date_time: '15', multi_line_text: '2', email: '32',
+};
 
 export function catalogToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_cat_catalog_items_index',
-      description: 'List available service catalog items',
+      description: 'List the active items of the service catalog, or those of one category: an item can stand in several',
       inputSchema: {
         type: 'object',
         properties: {
@@ -41,11 +59,11 @@ export function catalogToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cat_catalog_item_read',
-      description: 'Get full details of a catalog item including its variables',
+      description: 'Get a catalog item by its exact name or its sys_id, with its variables (item_option_new), those of its variable sets too',
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Catalog item sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Catalog item sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -74,6 +92,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sc_cat_item',
     },
     {
       name: 'snow_cat_catalog_item_modify',
@@ -91,6 +110,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sc_cat_item',
     },
     {
       name: 'snow_cat_catalog_item_order',
@@ -105,7 +125,7 @@ export function catalogToolManifest(): ToolDefinition[] {
         required: ['sys_id'],
       },
       gate: 'write',
-      mutates: true,
+      mutates: true, sourceArgument: 'sys_id',
     },
     // Approval tools
     {
@@ -140,10 +160,11 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysapproval_rule',
     },
     {
       name: 'snow_cat_my_approvals_read',
-      description: 'List approvals pending for the currently configured user',
+      description: 'List the approvals that wait for the account that this server signs in as',
       inputSchema: {
         type: 'object',
         properties: {
@@ -161,7 +182,7 @@ export function catalogToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Encoded query filter' },
-          state: { type: 'string', description: 'Approval state filter' },
+          state: { type: 'string', description: 'State: requested (pending and waiting are taken as it), approved or rejected' },
           limit: { type: 'number', description: 'Max results (default: 10)' },
         },
         required: [],
@@ -171,7 +192,7 @@ export function catalogToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_cat_request_approve',
-      description: 'Approve a pending approval request (requires WRITE_ENABLED=true)',
+      description: 'Approve an approval request that waits for the account that this server signs in as. One that waits for somebody else, or no longer waits, is refused (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -182,10 +203,11 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysapproval_approver',
     },
     {
       name: 'snow_cat_request_reject',
-      description: 'Reject a pending approval request (requires WRITE_ENABLED=true)',
+      description: 'Reject an approval request that waits for the account that this server signs in as. One that waits for somebody else, or no longer waits, is refused (requires WRITE_ENABLED=true)',
       inputSchema: {
         type: 'object',
         properties: {
@@ -196,6 +218,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysapproval_approver',
     },
     // SLA tools
     {
@@ -204,7 +227,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          task_sys_id: { type: 'string', description: 'System ID of the task/incident' },
+          task_sys_id: { type: 'string', description: 'The task: sys_id or number' },
         },
         required: ['task_sys_id'],
       },
@@ -238,7 +261,7 @@ export function catalogToolManifest(): ToolDefinition[] {
           cat_item_id: { type: 'string', description: 'Catalog item sys_id' },
           name: { type: 'string', description: 'Variable name' },
           question_text: { type: 'string', description: 'Label shown to user' },
-          type: { type: 'string', description: 'Variable type: string/reference/select_box/checkbox/date/date_time/integer/multi_line_text/email' },
+          type: { type: 'string', description: `Variable type: ${Object.keys(VARIABLE_TYPES).join(', ')}, or the number that the instance stores for the type` },
           order: { type: 'number', description: 'Display order (default: 100)' },
           mandatory: { type: 'boolean', description: 'Required field' },
         },
@@ -246,6 +269,7 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'item_option_new',
     },
     {
       name: 'snow_cat_catalog_ui_policy_add',
@@ -262,8 +286,53 @@ export function catalogToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'catalog_ui_policy',
     },
   ];
+}
+
+/** The account that has signed in, put in by the instance (`markdown/api-reference/rest-apis/c_TableAPI.md`, sysparm_query). */
+const ME = 'javascript:gs.getUserID()';
+const APPROVALS = 'sysapproval_approver';
+const APPROVAL_STATES = ['requested', 'approved', 'rejected'];
+/** The stored word for a state: a person says pending. */
+const approvalState = (asked: unknown): string => (/^(pending|waiting)$/i.test(String(asked).trim()) ? 'requested' : inQuery(String(asked).trim()));
+/** An empty list for a word that no page prints as a state may be empty because of the word. */
+const stateNote = (asked: unknown, count: number): Record<string, unknown> => (asked === undefined || count > 0 || APPROVAL_STATES.includes(approvalState(asked)) ? {}
+  : { note: `Whether "${String(asked)}" is a state of an approval was not checked; the pages name ${APPROVAL_STATES.join(', ')}.` });
+
+/**
+ * ARC-09-C339 — approves or rejects what waits for this account. An administrator of approvals can write everybody's (`markdown/platform-administration/
+ * user-administration/base-system-roles.md:67`), so the instance does not stop an approval in another person's name.
+ */
+async function decide(client: ServiceNowClient, sysId: string, state: 'approved' | 'rejected', comments?: string): Promise<Record<string, unknown>> {
+  const approval = await client.getRecord(APPROVALS, sysId, 'sys_id,state,approver,sysapproval', 'all');
+  const [approver, what] = [shownOf(approval.approver), shownOf(approval.sysapproval) || sysId];
+  if (textOf(approval.state) !== 'requested') {
+    throw new ServiceNowError(`The approval of ${what} by ${approver || '(not shown)'} does not wait for an answer: its state is ${shownOf(approval.state) || '(not shown)'}. Nothing was written.`, 'INVALID_REQUEST');
+  }
+  if (await client.countRecords(APPROVALS, `sys_id=${sysId}^approver=${ME}`) !== 1) {
+    throw new ServiceNowError(`The approval of ${what} waits for ${approver || 'somebody that is not shown'}, not for the account that this server signs in as. Nothing was written.`, 'INVALID_REQUEST');
+  }
+  const result = await client.updateRecord(APPROVALS, sysId, { state, ...(comments ? { comments } : {}) });
+  const kept = textOf(result.state);
+  return { ...result, summary: kept && kept !== state ? `The instance took the answer and kept the state ${kept}: ${what} is not ${state}.` : `${state === 'approved' ? 'Approved' : 'Rejected'}: ${what}, for ${approver}.` };
+}
+
+/** The questions of an item and of its variable sets. No page prints the columns that tie them, so the dictionary says it; without that the answer says that they were not read. */
+async function variablesOf(client: ServiceNowClient, item: string): Promise<Record<string, unknown>> {
+  const way = 'The variables were not read.';
+  try {
+    const [set, of] = await pointsTo(client, 'io_set_item', ['item_option_new_set', 'sc_cat_item'], way) as [string, string];
+    const sets = await linkedTo(client, 'io_set_item', [of, set], item, `the item ${item}`, way);
+    const [own, inSet] = await pointsTo(client, 'item_option_new', ['sc_cat_item', 'item_option_new_set'], way) as [string, string];
+    const page = await client.queryRecords({ table: 'item_option_new', query: `${own}=${item}${sets.length > 0 ? `^OR${inSet}IN${sets.join(',')}` : ''}`, orderBy: 'order', limit: 200,
+      fields: `sys_id,name,question_text,type,mandatory,order,${inSet}` });
+    return { variables: page.records, variables_read: pageOf(page) };
+  } catch (e) {
+    if (!(e instanceof ServiceNowError) || e.code === 'AUTHENTICATION_FAILED') throw e;
+    return { variables: null, variables_note: e.message };
+  }
 }
 
 export async function dispatchCatalogAction(
@@ -274,23 +343,43 @@ export async function dispatchCatalogAction(
   switch (name) {
     case 'snow_cat_catalog_items_index': {
       let query = 'active=true';
-      if (args.category) query += `^category.title=${args.category}^ORcategory=${args.category}`;
+      let incomplete: string | undefined;
+      let categories: string[] | undefined;
+      if (args.category) {
+        // An item has a category of its own and can stand in others (`markdown/servicenow-platform/service-catalog/r_UpgradToMultpleServiceCats.md:28`).
+        const named = String(args.category).trim();
+        // Several catalogs can have a category of one title, and a list may take all of them.
+        const found = SYS_ID.test(named) ? [named] : (await client.queryRecords({ table: 'sc_category', query: `title=${inQuery(named)}`, fields: 'sys_id,title', limit: 50 })).records
+          .filter(({ title }) => textOf(title).toLowerCase() === named.toLowerCase()).map(({ sys_id }) => textOf(sys_id));
+        const ids = found.length > 0 ? found : [textOf((await oneByName(client, named, CATEGORY, NOTHING_READ, 'sys_id,title')).sys_id)];
+        let linked: string[] = [];
+        try {
+          const [item, of] = await pointsTo(client, 'sc_cat_item_category', ['sc_cat_item', 'sc_category'], '') as [string, string];
+          for (const id of ids) linked.push(...await linkedTo(client, 'sc_cat_item_category', [of, item], id, `the category "${named}"`, ''));
+          linked = [...new Set(linked)];
+          if (portions(linked).length > 1) throw new ServiceNowError(`${linked.length} items are linked to it, more than one query can name.`, 'INVALID_REQUEST');
+        } catch (e) {
+          if (!(e instanceof ServiceNowError) || e.code === 'AUTHENTICATION_FAILED') throw e;
+          linked = [];
+          incomplete = `Only the items whose own category this is. Those that stand in it through sc_cat_item_category are not in this list: ${e.message.trim()}`;
+        }
+        if (ids.length > 1) categories = ids;
+        query += `^categoryIN${ids.join(',')}${linked.length > 0 ? `^ORsys_idIN${linked.join(',')}` : ''}`;
+      }
       const resp = await client.queryRecords({ table: 'sc_cat_item', query, limit: args.limit || 20, fields: 'sys_id,name,short_description,category,price' });
-      return { count: resp.count, catalog_items: resp.records };
+      return listAnswer(resp, 'catalog_items', { shown: 'active items only', ...(categories ? { categories } : {}), ...(incomplete ? { note: incomplete } : {}) });
     }
     case 'snow_cat_catalog_query': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
-      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `nameLIKE${args.query}^ORshort_descriptionLIKE${args.query}^active=true`, limit: args.limit || 10 });
-      return { count: resp.count, catalog_items: resp.records };
+      const words = wordsIn(args.query, ['name', 'short_description']);
+      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `${words}^active=true`, limit: args.limit || 10 });
+      const others = resp.count === 0 && !resp.rows_left_out ? await countBeside(client, 'sc_cat_item', `${words}^active=false`) : undefined;
+      return listAnswer(resp, 'catalog_items', { shown: 'active items only, with every word of the search', ...(others === undefined ? {} : { inactive: others }) });
     }
     case 'snow_cat_catalog_item_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sc_cat_item', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({ table: 'sc_cat_item', query: `name=${args.sys_id_or_name}^ORsys_id=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Catalog item not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
-      return resp.records[0];
+      const item = await oneByName(client, args.sys_id_or_name, { table: 'sc_cat_item', what: 'catalog item', by: ['name'], apart: ['category', 'active'] });
+      return { ...item, ...await variablesOf(client, textOf(item.sys_id)) };
     }
     case 'snow_cat_catalog_item_add': {
       requireWrite();
@@ -302,7 +391,7 @@ export async function dispatchCatalogAction(
         active: args.active !== false,
       };
       if (args.description) data.description = args.description;
-      if (args.category) data.category = args.category;
+      if (args.category) data.category = await idByName(client, args.category, CATEGORY, 'Nothing was written.');
       if (args.price !== undefined) data.price = args.price;
       if (args.delivery_time) data.delivery_time = args.delivery_time;
       if (args.roles) data.roles = args.roles;
@@ -318,13 +407,15 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_catalog_item_order': {
       requireWrite();
-      if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      // Use Service Catalog API: POST /api/now/v1/servicecatalog/items/{sys_id}/order_now
-      const result = await client.callNowAssist(`/api/now/v1/servicecatalog/items/${args.sys_id}/order_now`, {
+      if (!SYS_ID.test(String(args.sys_id ?? ''))) throw new ServiceNowError('sys_id must be the sys_id of a catalog item. Nothing was sent.', 'INVALID_REQUEST');
+      // `markdown/api-reference/rest-apis/c_ServiceCatalogAPI.md:6025-6033`
+      const answer = await client.callNowAssist(`/api/sn_sc/servicecatalog/items/${args.sys_id}/order_now`, {
         sysparm_quantity: args.quantity || 1,
         variables: args.variables || {},
       });
-      return { ...result, summary: `Ordered catalog item ${args.sys_id}` };
+      // The request that was made stands under `result`: its sys_id, and not the item's, is what this call wrote.
+      const request = (answer?.result ?? {}) as Record<string, unknown>;
+      return { item_sys_id: args.sys_id, ...request, summary: `Ordered catalog item ${args.sys_id}${plain(request.request_number ?? request.number) ? `: ${plain(request.request_number ?? request.number)}` : ''}` };
     }
     case 'snow_cat_approval_rule_add': {
       requireWrite();
@@ -337,71 +428,65 @@ export async function dispatchCatalogAction(
         active: args.active !== false,
         order: args.order ?? 100,
       };
-      if (args.approver_type === 'group') {
-        data.approver_group = args.approver;
-      } else {
-        data.approver = args.approver;
-      }
+      const kind = args.approver_type === 'group' ? GROUP : USER;
+      const { data: approver, said } = await withSysIds(client, { approver: String(args.approver) }, { approver: kind });
+      data[args.approver_type === 'group' ? 'approver_group' : 'approver'] = approver.approver;
       if (args.condition) data.condition = args.condition;
       const result = await client.createRecord('sysapproval_rule', data);
       return {
         ...result,
+        ...said,
         summary: `Created approval rule "${args.name}" for table "${args.table}" with ${args.approver_type} approver`,
       };
     }
     case 'snow_cat_my_approvals_read': {
-      const username = process.env.SERVICENOW_USERNAME || process.env.SERVICENOW_BASIC_USERNAME || '';
-      const state = args.state || 'requested';
-      let query = `state=${state}`;
-      if (username) query += `^approver.user_name=${username}`;
+      const query = `state=${approvalState(args.state || 'requested')}^approver=${ME}`;
       const resp = await client.queryRecords({ table: 'sysapproval_approver', query, limit: 20, fields: 'sys_id,state,approver,sysapproval,comments,sys_updated_on' });
-      return { count: resp.count, approvals: resp.records };
+      return listAnswer(resp, 'approvals', stateNote(args.state, resp.count));
     }
     case 'snow_cat_approvals_index': {
-      let query = args.query || '';
-      if (args.state) query = query ? `${query}^state=${args.state}` : `state=${args.state}`;
-      const resp = await client.queryRecords({ table: 'sysapproval_approver', query: query || undefined, limit: args.limit || 10 });
-      return { count: resp.count, approvals: resp.records };
+      const query = inEveryPart(args.query, args.state ? `state=${approvalState(args.state)}` : '');
+      const resp = await client.queryRecords({ table: 'sysapproval_approver', query, asked: args.query, limit: args.limit || 10 });
+      return listAnswer(resp, 'approvals', stateNote(args.state, resp.count));
     }
     case 'snow_cat_request_approve': {
       requireWrite();
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const data: Record<string, string> = { state: 'approved' };
-      if (args.comments) data.comments = args.comments;
-      const result = await client.updateRecord('sysapproval_approver', args.sys_id, data);
-      return { ...result, summary: `Approved request ${args.sys_id}` };
+      return await decide(client, args.sys_id, 'approved', args.comments);
     }
     case 'snow_cat_request_reject': {
       requireWrite();
       if (!args.sys_id || !args.comments) throw new ServiceNowError('sys_id and comments are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sysapproval_approver', args.sys_id, { state: 'rejected', comments: args.comments });
-      return { ...result, summary: `Rejected request ${args.sys_id}` };
+      return await decide(client, args.sys_id, 'rejected', args.comments);
     }
     case 'snow_cat_sla_details_read': {
       if (!args.task_sys_id) throw new ServiceNowError('task_sys_id is required', 'INVALID_REQUEST');
-      const resp = await client.queryRecords({ table: 'task_sla', query: `task=${args.task_sys_id}`, fields: 'sys_id,sla,stage,has_breached,percentage,pause_time,business_time_left,sys_updated_on' });
-      return { count: resp.count, slas: resp.records };
+      const resp = await client.queryRecords({ table: 'task_sla', query: `task=${await idByNumber(client, 'task', 'task', args.task_sys_id, NOTHING_READ)}`,
+        fields: 'sys_id,sla,stage,has_breached,percentage,business_percentage,schedule,planned_end_time,pause_time,business_time_left,sys_updated_on' });
+      // `markdown/it-service-management/service-level-management/r_ElapsedTimeCounting.md:21-48`
+      return listAnswer(resp, 'slas', { clocks: 'percentage counts all hours, day and night; business_percentage counts the hours of the schedule and is the one to hold against the agreement when there is one. '
+        + 'Without a schedule read percentage: business_percentage is then the same, or 0 or empty where the instance does not fill it.' });
     }
     case 'snow_cat_active_slas_index': {
       // ARC-09-C229: the two stages an active SLA is in, breached or not; the stored values are PN-25's.
-      let query = 'stageINin_progress,paused';
-      if (args.query) query = `${args.query}^${query}`;
-      const resp = await client.queryRecords({ table: 'task_sla', query, limit: args.limit || 10 });
-      return { count: resp.count, slas: resp.records };
+      const query = inEveryPart(args.query, 'stageINin_progress,paused');
+      const resp = await client.queryRecords({ table: 'task_sla', query, asked: args.query, limit: args.limit || 10 });
+      return listAnswer(resp, 'slas');
     }
     case 'snow_cat_catalog_variable_add': {
       requireWrite();
+      if (args.cat_item_id) onlySysId(args.cat_item_id, 'cat_item_id', 'Nothing was sent.');
       if (!args.cat_item_id || !args.name || !args.question_text || !args.type)
         throw new ServiceNowError('cat_item_id, name, question_text, and type are required', 'INVALID_REQUEST');
-      const typeMap: Record<string, string> = {
-        string: '6', reference: '8', select_box: '1', checkbox: '7', date: '10',
-        date_time: '15', integer: '2', multi_line_text: '2', email: '32',
-      };
+      const type = Object.hasOwn(VARIABLE_TYPES, args.type) ? VARIABLE_TYPES[args.type] : /^\d+$/.test(args.type) ? args.type : undefined;
+      if (type === undefined) {
+        throw new ServiceNowError(`type "${args.type}" is none of ${Object.keys(VARIABLE_TYPES).join(', ')}. Pass one of them, or the number that the instance stores for the type. Nothing was written.`, 'INVALID_REQUEST');
+      }
       const result = await client.createRecord('item_option_new', {
         cat_item: args.cat_item_id,
         name: args.name,
         question_text: args.question_text,
-        type: typeMap[args.type] || args.type,
+        type,
         order: args.order || 100,
         mandatory: args.mandatory ? 'true' : 'false',
       });
@@ -409,12 +494,15 @@ export async function dispatchCatalogAction(
     }
     case 'snow_cat_catalog_ui_policy_add': {
       requireWrite();
+      if (args.cat_item_id) onlySysId(args.cat_item_id, 'cat_item_id', 'Nothing was sent.');
       if (!args.cat_item_id || !args.short_description)
         throw new ServiceNowError('cat_item_id and short_description are required', 'INVALID_REQUEST');
       const result = await client.createRecord('catalog_ui_policy', {
         catalog_item: args.cat_item_id,
         short_description: args.short_description,
-        applies_to: 'catalog_item',
+        // ARC-09-C337: `item` or `set`,
+        // `markdown/application-development/servicenow-sdk/fluent-service-catalog-api.md:1780`
+        applies_to: 'item',
         catalog_conditions: args.conditions || '',
         reverse_if_false: args.reverse_if_false ? 'true' : 'false',
         active: 'true',

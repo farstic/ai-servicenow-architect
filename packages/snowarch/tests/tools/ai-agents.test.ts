@@ -374,13 +374,13 @@ describe('ARC-09-C174 — a partial build names the step that failed', () => {
   const ID = '[0-9a-f]{32}';
   type Method = 'createRecord' | 'updateRecord' | 'getRecord' | 'queryRecords';
   /** The instance refuses `method` on `table`, and serves everything else. */
-  function refusing(method: Method, table: string) {
+  function refusing(method: Method, table: string, refusal = new ServiceNowError('Operation failed', 'INSUFFICIENT_PRIVILEGES')) {
     const fake = fakeInstance(SEED());
     const mock = fake.client[method] as ReturnType<typeof vi.fn>;
     const real = mock.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
     mock.mockImplementation(async (...args: unknown[]) => {
       const name = method === 'queryRecords' ? (args[0] as { table: string }).table : args[0];
-      if (name === table) throw new ServiceNowError('Operation failed', 'INSUFFICIENT_PRIVILEGES');
+      if (name === table) throw refusal;
       return real(...args);
     });
     return fake.client;
@@ -425,6 +425,33 @@ describe('ARC-09-C174 — a partial build names the step that failed', () => {
     const m = error.message.match(new RegExp(`while reading back sn_aia_agent (${ID}) after creating it; sn_aia_agent (${ID}) was created`));
     expect(m).not.toBeNull();
     expect(m![2]).toBe(m![1]);
+  });
+
+  // ARC-09-C334: an inserted agent is active at once (PN-17), and the step that switches it off comes after the links.
+  it.each<[string, Method, string]>([
+    ['a refused tool link', 'createRecord', 'sn_aia_agent_tool_m2m'], ['a refused read-back of the agent', 'getRecord', 'sn_aia_agent'],
+    ['a refused configuration read', 'queryRecords', 'sn_aia_agent_config'], ['a refused configuration update', 'updateRecord', 'sn_aia_agent_config'],
+  ])('C334: active: false and %s: the message says that the agent is ACTIVE and where to switch it off', async (_what, method, table) => {
+    const error = await failure(refusing(method, table), 'snow_ai_ai_agent_add', agentWith({ active: false }));
+    const id = error.message.match(new RegExp(`sn_aia_agent (${ID}) was created`))![1];
+    expect(error.message).toContain(`The agent is ACTIVE, although active: false was asked, until active is false on its sn_aia_agent_config record (agent=${id}).`);
+    const asked = await failure(refusing(method === 'updateRecord' ? 'queryRecords' : method, table), 'snow_ai_ai_agent_add', agentWith());
+    expect(asked.message).not.toContain('ACTIVE');
+  });
+
+  // As the client marks it: a change that nobody knows the end of.
+  const unanswered = Object.assign(new ServiceNowError('no answer in time', 'INSUFFICIENT_PRIVILEGES'), { mayBeDone: true });
+  it.each<[string, Method, ServiceNowError?]>([['a failed read-back', 'getRecord'], ['no answer to it', 'updateRecord', unanswered]])(
+    'C334: active: false, the switch-off was sent, and %s: it is not confirmed, and nobody reads that the agent is ACTIVE', async (_what, method, refusal) => {
+      const error = await failure(refusing(method, 'sn_aia_agent_config', refusal), 'snow_ai_ai_agent_add', agentWith({ active: false }));
+      expect(error.message).toMatch(new RegExp(`The switch-off was sent and could not be confirmed: read active on its sn_aia_agent_config record \\(agent=${ID}\\)\\.`));
+      expect(error.message).not.toContain('ACTIVE');
+    });
+
+  it('C334: a failure after the agent was switched off does not call it active', async () => {
+    const error = await failure(refusing('queryRecords', 'sn_aia_version'), 'snow_ai_ai_agent_add', agentWith({ active: false }));
+    expect(error.message).toContain('while reading sn_aia_version');
+    expect(error.message).not.toContain('ACTIVE');
   });
 
   it('control: a refused first insert wrote nothing, and its error passes through unchanged', async () => {

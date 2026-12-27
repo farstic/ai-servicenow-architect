@@ -7,7 +7,10 @@
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+
 import { requireWrite } from '../utils/permissions.js';
+import { oneByName, onlySysId } from './one-record.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 export function appStudioToolManifest(): ToolDefinition[] {
@@ -68,6 +71,7 @@ export function appStudioToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_app',
     },
     {
       name: 'snow_studio_scoped_app_modify',
@@ -86,6 +90,7 @@ export function appStudioToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_app',
     },
   ];
 }
@@ -98,8 +103,8 @@ export async function dispatchAppStudioAction(
   switch (name) {
     case 'snow_studio_scoped_apps_index': {
       const parts: string[] = [];
-      if (args.active !== undefined) parts.push(`active=${args.active}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORscopeCONTAINS${args.query}`);
+      if (args.active !== undefined) parts.push(`active=${inQuery(args.active)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORscopeCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_app',
         query: parts.join('^') || undefined,
@@ -110,20 +115,12 @@ export async function dispatchAppStudioAction(
 
     case 'snow_studio_scoped_app_read': {
       if (!args.id) throw new ServiceNowError('id is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.id)) {
-        return await client.getRecord('sys_app', args.id);
-      }
-      const resp = await client.queryRecords({
-        table: 'sys_app',
-        query: `scope=${args.id}^ORname=${args.id}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw new ServiceNowError(`Scoped app not found: ${args.id}`, 'NOT_FOUND');
-      return resp.records[0];
+      return await oneByName(client, args.id, { table: 'sys_app', what: 'application', by: ['scope', 'name'], apart: ['version', 'active'] });
     }
 
     case 'snow_studio_scoped_app_add': {
       requireWrite();
+      if (args.logo) onlySysId(args.logo, 'logo', 'Nothing was sent.');
       if (!args.name || !args.scope)
         throw new ServiceNowError('name and scope are required', 'INVALID_REQUEST');
       if (!args.scope.startsWith('x_'))

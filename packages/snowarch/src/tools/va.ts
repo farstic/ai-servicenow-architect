@@ -12,16 +12,23 @@
  * ServiceNow tables: sys_cs_topic, sys_cs_conversation, sys_cs_topic_block
  * API: /api/sn_cs/topic, /api/sn_cs/bot/integration
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { mustShow } from '../utils/record-values.js';
+import { USER, refersTo } from './references.js';
+import { onlySysId, nameOrNone, idByName, type Named } from './one-record.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
+import { fromEach, inOneOf, pointsTo, type Source } from './other-tables.js';
+import { NOTHING_READ } from './states.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 export function vaToolManifest(): ToolDefinition[] {
   return [
     {
       name: 'snow_va_va_topic_add',
-      description: 'Create a new Virtual Agent conversation topic. **[Write]**',
+      description: notOverRestText('snow_va_va_topic_add'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -35,10 +42,11 @@ export function vaToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_va_va_topic_modify',
-      description: 'Update a Virtual Agent topic properties. **[Write]**',
+      description: 'Update a designed Virtual Agent topic (sys_cb_topic). A live copy (sys_cs_topic) is refused: it is cleaned every 12 hours and the design stays as it was. **[Write]**',
       inputSchema: {
         type: 'object',
         properties: {
@@ -49,10 +57,11 @@ export function vaToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_cb_topic',
     },
     {
       name: 'snow_va_va_topic_read',
-      description: 'Get Virtual Agent topic details including intent and trigger phrases',
+      description: 'Get the record of a Virtual Agent topic: the designed one (sys_cb_topic), or a live copy (sys_cs_topic). Its blocks and trigger phrases are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -65,7 +74,7 @@ export function vaToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_va_va_topics_full_index',
-      description: 'List all Virtual Agent topics with category and status details',
+      description: 'List Virtual Agent topics: as they were designed (sys_cb_topic), and beside them the copies that are live (sys_cs_topic, cleaned every 12 hours). record_table says which of the two each is',
       inputSchema: {
         type: 'object',
         properties: {
@@ -85,7 +94,7 @@ export function vaToolManifest(): ToolDefinition[] {
       inputSchema: {
         type: 'object',
         properties: {
-          conversation_id: { type: 'string', description: 'Conversation sys_id or session ID' },
+          conversation_id: { type: 'string', description: 'Conversation sys_id, as snow_va_va_conversations_index lists them' },
           limit: { type: 'number', description: 'Max messages (default 50)' },
         },
         required: ['conversation_id'],
@@ -95,7 +104,7 @@ export function vaToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_va_va_conversations_index',
-      description: 'List recent Virtual Agent conversations',
+      description: 'List recent Virtual Agent conversations, the newest first',
       inputSchema: {
         type: 'object',
         properties: {
@@ -124,6 +133,23 @@ export function vaToolManifest(): ToolDefinition[] {
   ];
 }
 
+const CATEGORY: Named = { table: 'sys_cb_topic_category', what: 'topic category', by: ['name'], apart: [] };
+
+/** The topic as it was designed, and the copy that runs (`markdown/conversational-interfaces/virtual-agent/installed-wth-virtual-agent.md:451-471`). */
+const TOPICS = ['sys_cb_topic', 'sys_cs_topic'] as const;
+
+export async function topics(client: ServiceNowClient, args: Record<string, any>, limit: number): Promise<Record<string, unknown>> {
+  const source = (table: string, is: string): Source => ({ table, is, query: async () => {
+    const own = args.active !== false ? ['active=true'] : [];
+    if (args.category) {
+      const [category] = await pointsTo(client, table, ['sys_cb_topic_category'], `A topic can have several categories, and a column that holds a list is not found this way. Leave category out for all topics. ${NOTHING_READ}`) as [string];
+      own.push(`${category}=${await idByName(client, args.category, CATEGORY, NOTHING_READ)}`);
+    }
+    return { query: inEveryPart(args.query, own), asked: args.query, fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on' };
+  } });
+  return await fromEach(client, 'topics', [source(TOPICS[0], 'designed'), source(TOPICS[1], 'live copy')], limit);
+}
+
 export async function dispatchVaAction(
   client: ServiceNowClient,
   name: string,
@@ -132,75 +158,67 @@ export async function dispatchVaAction(
   switch (name) {
     case 'snow_va_va_topic_add': {
       requireWrite();
-      if (!args.name) throw new ServiceNowError('name is required', 'INVALID_REQUEST');
-      const payload: Record<string, any> = {
-        name: args.name,
-        active: args.active !== false,
-      };
-      if (args.description) payload.description = args.description;
-      if (args.category) payload.category = args.category;
-      if (args.fulfillment_type) payload.fulfillment_type = args.fulfillment_type;
-      const result = await client.createRecord('sys_cs_topic', payload);
-      return { action: 'created', name: args.name, ...result };
+      throw notOverRest('snow_va_va_topic_add');
     }
 
     case 'snow_va_va_topic_modify': {
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sys_cs_topic', args.sys_id, args.fields);
+      const { table } = await inOneOf(client, TOPICS, args.sys_id);
+      if (table !== 'sys_cb_topic') {
+        throw new ServiceNowError(`${args.sys_id} is a live copy of a topic (${table}), which the instance cleans every 12 hours: change the designed topic (sys_cb_topic). Nothing was written.`, 'INVALID_REQUEST');
+      }
+      const result = await client.updateRecord('sys_cb_topic', args.sys_id, args.fields);
       return { action: 'updated', sys_id: args.sys_id, ...result };
     }
 
     case 'snow_va_va_topic_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
-      const result = await client.getRecord('sys_cs_topic', args.sys_id);
-      return result;
+      const { table, record } = await inOneOf(client, TOPICS, args.sys_id);
+      return { record_table: table, ...record };
     }
 
     case 'snow_va_va_topics_full_index': {
-      let query = args.active !== false ? 'active=true' : '';
-      if (args.category) query = query ? `${query}^category.title=${args.category}` : `category.title=${args.category}`;
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
-      const resp = await client.queryRecords({
-        table: 'sys_cs_topic',
-        query: query || undefined,
-        limit: args.limit || 50,
-        fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on',
-      });
-      return { count: resp.count, topics: resp.records };
+      return await topics(client, args, args.limit || 50);
     }
 
     case 'snow_va_va_conversation_read': {
       if (!args.conversation_id) throw new ServiceNowError('conversation_id is required', 'INVALID_REQUEST');
       const resp = await client.queryRecords({
-        table: 'sys_cs_conversation_message',
-        query: `conversation=${args.conversation_id}`,
+        table: 'sys_cs_message',
+        orderBy: 'sys_created_on',
+        query: `conversation=${onlySysId(args.conversation_id, 'conversation_id')}`,
         limit: args.limit || 50,
         fields: 'sys_id,message,speaker,sys_created_on',
       });
-      return { conversation_id: args.conversation_id, message_count: resp.count, messages: resp.records };
+      return listAnswer(resp, 'messages', { conversation_id: args.conversation_id, message_count: resp.total ?? null });
     }
 
     case 'snow_va_va_conversations_index': {
-      let query = '';
-      if (args.topic_sys_id) query = `topic=${args.topic_sys_id}`;
-      if (args.user_sys_id) query = query ? `${query}^user=${args.user_sys_id}` : `user=${args.user_sys_id}`;
+      const own: string[] = [];
+      if (args.topic_sys_id) own.push(`topic=${onlySysId(args.topic_sys_id, 'topic_sys_id')}`);
+      if (args.user_sys_id) own.push(refersTo('user', args.user_sys_id, USER));
       const resp = await client.queryRecords({
         table: 'sys_cs_conversation',
-        query: query || undefined,
+        query: own.join('^') || undefined,
+        orderBy: '-sys_created_on',
         limit: args.limit || 25,
         fields: 'sys_id,topic,user,state,sys_created_on,sys_updated_on',
       });
-      return { count: resp.count, conversations: resp.records };
+      await nameOrNone(client, resp, args.user_sys_id, USER);
+      return listAnswer(resp, 'conversations');
     }
 
     case 'snow_va_va_categories_index': {
       const resp = await client.queryRecords({
-        table: 'sys_cs_category',
+        table: CATEGORY.table,
+        orderBy: 'name',
         limit: args.limit || 25,
-        fields: 'sys_id,title,active,description,order',
+        // The form has Name and Description (`markdown/conversational-interfaces/virtual-agent/create-topic-category.md:49-53`).
+        fields: 'sys_id,name,description,sys_scope,sys_updated_on',
       });
-      return { count: resp.count, categories: resp.records };
+      mustShow(resp.records, CATEGORY.table, ['name']);
+      return listAnswer(resp, 'categories');
     }
 
     default:

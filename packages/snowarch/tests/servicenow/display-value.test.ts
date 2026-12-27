@@ -81,8 +81,8 @@ describe('ARC-09-C205 — nothing that works today changes: no display_value, to
     const r = await tool('snow_core_records_query', { table: 'incident', fields: FIELDS, limit: 1 });
     expect(lastUrl()).toBe(`${BASE}?sysparm_fields=number%2Cstate%2Cassignment_group%2Copened_at&sysparm_limit=1`);
     expect(JSON.stringify(r)).toBe(JSON.stringify({
-      count: 1, records: [STORED_RECORD], limit: 1, offset: 0, total: 1, truncated: false,
-      summary: 'Found 1 record(s) in "incident"',
+      count: 1, total: 1, limit: 1, offset: 0, truncated: false, read_from: { table: 'incident', query: null },
+      summary: 'Found 1 record(s) in "incident"', records: [STORED_RECORD],
     }));
   });
 
@@ -118,7 +118,7 @@ describe('ARC-09-C205 — display_value \'all\': the stored value and the label,
     // Passed through, not reshaped: each field as the instance sent it, the date's two forms included.
     expect(r.records).toEqual([ALL_RECORD]);
     expect([r.count, r.total, r.offset, r.limit, r.truncated]).toEqual([1, 3, 0, 1, true]);
-    expect(r.summary).toBe('Found 1 record(s) in "incident"; 2 more match: read on with offset 1');
+    expect(r.summary).toMatch(/^Found 1 record\(s\) in "incident"; 2 more match: read on with offset 1 /);
     // By key: an asked field no record carries is named, and a field present as an object is not.
     expect(r.fields_not_returned).toEqual(['impact']);
   });

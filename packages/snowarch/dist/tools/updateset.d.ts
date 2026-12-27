@@ -1,18 +1,13 @@
-/**
- * Update Set management tools — full lifecycle for ServiceNow Update Sets.
- *
- * Goes beyond the basic changeset tools in script.ts to provide:
- * - Create / switch / preview / complete / export
- * - Auto-creation guard (ensure active update set exists)
- * - Batch artifact registration
- *
- * Tier 0 (Read):  get_current_update_set, list_update_sets, preview_update_set
- * Tier 3 (Script): create_update_set, switch_update_set, complete_update_set,
- *                   export_update_set, retrieve_remote_update_set
- *
- * ServiceNow tables: sys_update_set, sys_update_xml, sys_remote_update_set
- */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { type ServiceNowClient } from '../servicenow/client.js';
 import type { ToolDefinition } from './types.js';
 export declare function updateSetToolManifest(): ToolDefinition[];
+/**
+ * ARC-09-C335 — closes an update set: the one thing that the three tools for it do. Two of them were named "publish" and "commit" and
+ * said so. A complete set is not reopened, and it tracks nothing more (`markdown/application-development/system-update-sets/t_CompleteUpdateSets.md`),
+ * so whoever captures into it has to be told. The preference is read before the write; afterwards the instance may have changed it.
+ */
+export declare function completeUpdateSet(client: ServiceNowClient, sysId: string): Promise<{
+    action: string;
+    summary: string;
+}>;
 export declare function dispatchUpdateSetAction(client: ServiceNowClient, name: string, args: Record<string, any>): Promise<any>;

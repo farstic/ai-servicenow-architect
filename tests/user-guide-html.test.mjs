@@ -594,6 +594,13 @@ test('ARC-09-C306 — the numbers the page states about the build are the build\
   assert.deepEqual([...'the 164 tools that change an instance'.matchAll(/\b(\d+) tools that change an instance/g)].map((m) => Number(m[1])), [164]);
 });
 
+test('ARC-09-C333 — the counts of the generated permissions that CONTRIBUTING states are the build\'s, as the guide\'s are', () => {
+  const { tools } = JSON.parse(read('packages/snowarch/dist/contract.json'));
+  const asking = tools.filter((t) => t.mutates || t.sessionMutates).length;
+  const stated = [...read('docs/CONTRIBUTING.md').matchAll(/\b(\d+) allow entries and\s+(\d+) ask entries\b/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.deepEqual(stated, [[tools.length - asking, asking]], 'docs/CONTRIBUTING.md, "Editing the registration files": how many tools are allowed and how many ask');
+});
+
 // ── the corpus ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('ARC-09-C306 — the page states the corpus once, in the words of the install page, and the figures are the install page\'s; no size, pin or other count of it is on the page', () => {
   const stated = [...pageText.matchAll(/all (\d+) areas and ([\d,]+) files/g)];

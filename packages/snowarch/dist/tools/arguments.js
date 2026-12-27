@@ -18,6 +18,11 @@
  * A per-call `instance` was ignored silently by ARC-04-S08's choice, because it was never offered. It is refused
  * too, with its own message: a write the caller believes goes to another instance would land on this one, which
  * is worse than a refusal.
+ *
+ * ARC-09-C336 — and of the type that it declares. `active: "false"` is a text, `args.active !== false` holds, and an
+ * ACTIVE record was made; `offset: "100"` plus 100 was "100100", and the rest of the list was never read. So "false" is
+ * handed on as false and "100" as 100, and what fits no declared type is refused. A value that is none of a declared
+ * list (`enum`) is refused by its tool, which can say why (tests/tools/argument-types.test.ts holds every tool to it).
  */
 import { currentInstanceOrNull } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -83,4 +88,74 @@ export function refuseUndeclared(tool, args) {
             + `${inner.length > 0 ? `, and ${inner.join('; ')}` : ''}.`);
     }
     throw new ServiceNowError(`${parts.join(' ')} Nothing was sent.`, 'INVALID_REQUEST', { tool: tool.name, undeclared, declared: Object.keys(declared) });
+}
+const NUMBER = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
+/** Left to the tool, whose refusal says why 'true' is none of the two words, and which takes `false` for 'false' (src/tools/core.ts). */
+const TOLD_BY_THE_TOOL = 'display_value';
+/** A value of a playbook that is not known before its step runs. */
+const isTemplate = (value) => typeof value === 'string' && value.includes('{{');
+/** The value as the declared type, or undefined where it does not fit. A schema without a type takes anything. */
+function asDeclared(type, value) {
+    switch (type) {
+        case 'boolean': return typeof value === 'boolean' ? value : value === 'true' ? true : value === 'false' ? false : undefined;
+        case 'number':
+        case 'integer': {
+            const n = typeof value === 'string' && NUMBER.test(value.trim()) ? Number(value) : value;
+            return typeof n === 'number' && Number.isFinite(n) && (type === 'number' || Number.isInteger(n)) ? n : undefined;
+        }
+        case 'string': return typeof value === 'number' ? String(value) : typeof value === 'string' ? value : undefined;
+        case 'array': return Array.isArray(value) ? value : undefined;
+        case 'object': return isObject(value) ? value : undefined;
+        default: return value;
+    }
+}
+const TAKES = {
+    boolean: 'true or false', number: 'a number', integer: 'a whole number', string: 'text', array: 'a list', object: 'an object',
+};
+/** What came instead, short: a long text is not repeated. */
+const got = (value) => {
+    const text = JSON.stringify(value) ?? String(value);
+    return text.length > 60 ? `${Array.isArray(value) ? 'a list' : `${text.slice(0, 57)}…`}` : text;
+};
+/**
+ * The arguments with every value as the type that `tool` declares for it: a copy, `args` stays as it is. INVALID_REQUEST
+ * names each value that does not fit, with what the argument takes; nothing has been sent. `null` is "not given" to a
+ * tool that reads. A tool that writes refuses it: there it could mean "leave it" as well as "empty it". The columns in
+ * an open object (`fields`) and the parts of an object in a list are the tool's own affair. With `later` a text that
+ * holds `{{...}}` is left for the check of its step.
+ */
+export function typedArguments(tool, args, later = false) {
+    const wrong = [];
+    const fit = (schema, value, at, parts = true) => {
+        if (!isObject(schema) || (later && isTemplate(value)))
+            return value;
+        const fitted = asDeclared(schema.type, value);
+        if (fitted === undefined) {
+            wrong.push(`\`${at}\` takes ${TAKES[schema.type]}, and not ${got(value)}`);
+        }
+        else if (Array.isArray(fitted)) {
+            return fitted.map((item, i) => fit(schema.items, item, `${at}[${i}]`, false));
+        }
+        else if (parts && isObject(fitted) && declaresItsOwn(schema)) {
+            return each(schema, fitted, `${at}.`);
+        }
+        return fitted;
+    };
+    const each = (schema, values, before = '') => {
+        const declared = declaredProperties(schema) ?? {};
+        return Object.fromEntries(Object.entries(values).flatMap(([key, value]) => {
+            if (value === undefined || !has(declared, key) || key === TOLD_BY_THE_TOOL)
+                return [[key, value]];
+            if (value !== null)
+                return [[key, fit(declared[key], value, `${before}${key}`)]];
+            if (tool.mutates || tool.sessionMutates) {
+                wrong.push(`\`${before}${key}\` is null: leave it out, or give the value; a column is emptied with ""`);
+            }
+            return [];
+        }));
+    };
+    const typed = each(tool.inputSchema, isObject(args) ? args : {});
+    if (wrong.length === 0)
+        return typed;
+    throw new ServiceNowError(`${tool.name}: ${wrong.join('; ')}. Nothing was sent.`, 'INVALID_REQUEST', { tool: tool.name });
 }

@@ -15,16 +15,20 @@ export interface AuditEntry {
     instance: string;
     environment: string;
     tool: string;
+    /** ARC-09-C342: for a step of a playbook and for an item of a batch: the tool that sent it, which has a line of its own. */
+    calledBy?: string;
     gate: string;
     table: string | null;
     sysId: string | null;
     query: string | null;
     /** `ok`, or the error code of the refusal or failure. */
     result: string;
+    /** ARC-09-C342: `true` for a call that was a dry run and wrote nothing. Absent otherwise. */
+    dryRun?: boolean;
     ms: number;
     /** Which surface made the call. ARC-07-S06 appends CLI lines through the same writer. */
     source: 'mcp' | 'cli';
-    /** Free-text context for a call with no table — `"switch → prod"`. Never a payload. */
+    /** Server-side context: `"switch → prod"`, or the method of an item of a batch, `"DELETE"`. Never a payload. */
     note?: string;
     /**
      * Present only when the call came back with warnings. `result` stays `ok` for a write that

@@ -1,5 +1,17 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * ServiceNow Mobile tools — mobile app configuration, layout management,
+ * push notifications, offline sync, and mobile analytics.
+ *
+ * ServiceNow tables: sys_sg_mobile_app_config, sys_sg_mobile_layout,
+ *   sys_sg_mobile_applet, sys_sg_push_notification, sys_sg_offline_sync
+ */
+import { onlySysId } from './one-record.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 export function mobileToolManifest() {
     return [
         {
@@ -22,6 +34,7 @@ export function mobileToolManifest() {
             inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'App name' }, description: { type: 'string' }, branding_color: { type: 'string', description: 'Primary colour hex' } }, required: ['name'] },
             gate: 'write',
             mutates: true,
+            table: 'sys_sg_mobile_app_config',
         },
         {
             name: 'snow_mob_mobile_applets_index',
@@ -36,6 +49,7 @@ export function mobileToolManifest() {
             inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Applet name' }, table: { type: 'string', description: 'Applet data table' }, icon: { type: 'string', description: 'Applet icon' }, app_config: { type: 'string', description: 'Parent app config sys_id' } }, required: ['name', 'table'] },
             gate: 'write',
             mutates: true,
+            table: 'sys_sg_mobile_applet',
         },
         {
             name: 'snow_mob_mobile_layouts_index',
@@ -50,6 +64,7 @@ export function mobileToolManifest() {
             inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Layout name' }, table: { type: 'string', description: 'Target table' }, type: { type: 'string', description: 'Layout type: list, form, detail' } }, required: ['name', 'table'] },
             gate: 'write',
             mutates: true,
+            table: 'sys_sg_mobile_layout',
         },
         {
             name: 'snow_mob_offline_sync_configure',
@@ -57,17 +72,19 @@ export function mobileToolManifest() {
             inputSchema: { type: 'object', properties: { table: { type: 'string', description: 'Table to sync offline' }, query: { type: 'string', description: 'Filter query for sync scope' }, max_records: { type: 'number', description: 'Max offline records (default 500)' } }, required: ['table'] },
             gate: 'write',
             mutates: true,
+            table: 'sys_sg_offline_sync',
         },
         {
             name: 'snow_mob_push_notification_send',
-            description: 'Send a push notification to mobile app users. **[Write]**',
+            description: notOverRestText('snow_mob_push_notification_send'),
             inputSchema: { type: 'object', properties: { user: { type: 'string', description: 'Target user sys_id' }, group: { type: 'string', description: 'Target group sys_id (alternative to user)' }, title: { type: 'string', description: 'Notification title' }, body: { type: 'string', description: 'Notification body text' }, action_url: { type: 'string', description: 'Deep link URL on tap' } }, required: ['title', 'body'] },
             gate: 'write',
             mutates: true,
+            unsupported: true,
         },
         {
             name: 'snow_mob_mobile_analytics_read',
-            description: 'Get mobile app usage analytics — sessions, active users, popular applets',
+            description: 'The number of mobile sessions in a period, and the active app configurations',
             inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'Analysis period in days (default 30)' } }, required: [] },
             gate: 'none',
             mutates: false,
@@ -78,7 +95,7 @@ export async function dispatchMobileAction(client, name, args) {
     switch (name) {
         case 'snow_mob_mobile_app_configs_index': {
             const resp = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: args.active !== false ? 'active=true' : undefined, limit: args.limit || 25, fields: 'sys_id,name,description,active,sys_updated_on' });
-            return { count: resp.count, configs: resp.records };
+            return listAnswer(resp, 'configs');
         }
         case 'snow_mob_mobile_app_config_read': {
             if (!args.sys_id)
@@ -93,11 +110,13 @@ export async function dispatchMobileAction(client, name, args) {
             return { action: 'created', ...result };
         }
         case 'snow_mob_mobile_applets_index': {
-            const resp = await client.queryRecords({ table: 'sys_sg_mobile_applet', query: args.app_config ? `app_config=${args.app_config}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,icon,app_config,order,sys_updated_on' });
-            return { count: resp.count, applets: resp.records };
+            const resp = await client.queryRecords({ table: 'sys_sg_mobile_applet', query: args.app_config ? `app_config=${onlySysId(args.app_config, 'app_config')}` : undefined, limit: args.limit || 25, fields: 'sys_id,name,table,icon,app_config,order,sys_updated_on' });
+            return listAnswer(resp, 'applets');
         }
         case 'snow_mob_mobile_applet_add': {
             requireWrite();
+            if (args.app_config)
+                onlySysId(args.app_config, 'app_config', 'Nothing was sent.');
             if (!args.name || !args.table)
                 throw new ServiceNowError('name and table are required', 'INVALID_REQUEST');
             const result = await client.createRecord('sys_sg_mobile_applet', { name: args.name, table: args.table, ...(args.icon ? { icon: args.icon } : {}), ...(args.app_config ? { app_config: args.app_config } : {}) });
@@ -105,7 +124,7 @@ export async function dispatchMobileAction(client, name, args) {
         }
         case 'snow_mob_mobile_layouts_index': {
             const resp = await client.queryRecords({ table: 'sys_sg_mobile_layout', limit: args.limit || 25, fields: 'sys_id,name,table,type,sys_updated_on' });
-            return { count: resp.count, layouts: resp.records };
+            return listAnswer(resp, 'layouts');
         }
         case 'snow_mob_mobile_layout_add': {
             requireWrite();
@@ -123,17 +142,14 @@ export async function dispatchMobileAction(client, name, args) {
         }
         case 'snow_mob_push_notification_send': {
             requireWrite();
-            if (!args.title || !args.body)
-                throw new ServiceNowError('title and body are required', 'INVALID_REQUEST');
-            const result = await client.createRecord('sys_push_notification', { title: args.title, body: args.body, ...(args.user ? { user: args.user } : {}), ...(args.group ? { group: args.group } : {}), ...(args.action_url ? { action_url: args.action_url } : {}) });
-            return { action: 'sent', ...result };
+            throw notOverRest('snow_mob_push_notification_send');
         }
         case 'snow_mob_mobile_analytics_read': {
             const days = args.days || 30;
             const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-            const sessions = await client.queryRecords({ table: 'sys_sg_mobile_session', query: `sys_created_on>=${since}`, limit: 1, fields: 'sys_id' });
+            const sessions = await client.countRecords('sys_sg_mobile_session', `sys_created_on>=${since}`);
             const configs = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: 'active=true', limit: 100, fields: 'sys_id,name' });
-            return { period_days: days, total_sessions: sessions.count, active_apps: configs.count, apps: configs.records };
+            return listAnswer(configs, 'apps', { period_days: days, total_sessions: sessions, active_apps: configs.count });
         }
         default:
             return null;

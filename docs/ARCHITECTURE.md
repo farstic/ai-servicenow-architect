@@ -1026,11 +1026,12 @@ file's count and the doctor), `unsupportedTools`, `alsoRequires`, `errorCodes`, 
 `prefix(config)` and `updateSetCaptureSequence`. `tests/contract/no-literals.test.mjs` is the other
 half of the rule: no engine tool holds a flag name, a preset name or an error code of its own.
 
-**A tool's contract entry carries `unsupported: true` when no REST endpoint backs it.** Two do —
-the script-execution stubs — and they stay registered so a refusal can name the route that works
-instead of reading as a misspelling. The generated rule file filters on that flag; before it
-existed, the file named the two tools from a literal, which is a claim about the server made
-from outside the contract.
+**A tool's contract entry carries `unsupported: true` when no REST endpoint backs it.** Such a tool
+refuses before any request and stays registered, so a refusal can name the route that works instead
+of reading as a misspelling. The two that would run a script on the server also carry
+`runsServerScript: true`, and the generated rule file names the tools that have both; before the flags
+existed, the file named the two from a literal, which is a claim about the server made from outside
+the contract. `packages/snowarch/src/tools/not-over-rest.ts` holds the others, each with its route.
 
 **Mode and preset are the two axes of what a session may do**, and they are documented once, in
 `docs/MODES-AND-PRESETS.md`: what `design-only` and `live` mean, what each of the four presets turns on,
@@ -1104,7 +1105,11 @@ file. It is created 0600 in a 0700 directory, rotates at 10 MB keeping three old
 `@farstic/snowarch/audit` exports `appendAudit` / `tailAudit` / `readAuditTail` so the CLI can write
 its own lines with `source: "cli"`.
 
-The line is `{ ts, instance, environment, tool, gate, table, sysId, query, result, ms, source, note? }`.
+The line is `{ ts, instance, environment, tool, calledBy?, gate, table, sysId, query, result, dryRun?, warnings?, ms,
+source, note?, licence? }`, and `src/audit/line.ts` builds it in one place: for a call, for a step of a playbook and for an
+item of a batch. The last two have a line for each write that was tried, written when it ends, with `calledBy` naming the
+tool that made it, so a playbook that dies half way has left its writes in the trail (ARC-09-C342). The instance of a line
+is the one that the call ran on, also when a switch arrives at the same time.
 What it deliberately omits is the point: **no payload** — `fields`, `data`, `script` and the response
 body never appear, because a trail that recorded what was written would be a second copy of client
 data sitting in a checkout — **no credential**, and **no instance URL**, only the label, because this

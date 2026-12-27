@@ -32,6 +32,13 @@
         "snow_fluent_build",
         "snow_fluent_init"
       ]
+    },
+    {
+      "id": "add-that-stores-nothing",
+      "reason": "Checks a playbook and hands its definition back; nothing goes to the instance (ARC-09-C333). It used to create an active, empty Workflow Studio action. The name stays because a rename would break callers, and a question before a tool that writes nothing teaches people to click it away.",
+      "tools": [
+        "snow_orch_playbook_add"
+      ]
     }
   ],
   "gateClasses": []

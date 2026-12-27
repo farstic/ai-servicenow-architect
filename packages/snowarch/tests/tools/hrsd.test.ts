@@ -24,6 +24,7 @@ describe('HRSD tools', () => {
 
     it('creates HR case when write is enabled', async () => {
       mockClient.createRecord.mockResolvedValue({ sys_id: 'abc123', number: 'HRCS0001' });
+      mockClient.queryRecords.mockResolvedValue({ count: 1, records: [{ sys_id: 'f'.repeat(32), name: 'Onboarding' }] });
       const result = await dispatchHrsdAction(mockClient, 'snow_hr_hr_case_add', {
         short_description: 'New employee onboarding',
         hr_service: 'Onboarding',
@@ -32,6 +33,7 @@ describe('HRSD tools', () => {
       expect(result.summary).toContain('HRCS0001');
       expect(mockClient.createRecord).toHaveBeenCalledWith('sn_hr_core_case', expect.objectContaining({
         short_description: 'New employee onboarding',
+        hr_service: 'f'.repeat(32),
       }));
     });
   });
@@ -61,7 +63,7 @@ describe('HRSD tools', () => {
       mockClient.queryRecords.mockResolvedValue({ count: 0, records: [] });
       await expect(
         dispatchHrsdAction(mockClient, 'snow_hr_hr_case_read', { number_or_sysid: 'HRCS9999' })
-      ).rejects.toThrow('HR case not found');
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 
@@ -76,7 +78,8 @@ describe('HRSD tools', () => {
     it('applies state filter', async () => {
       mockClient.queryRecords.mockResolvedValue({ count: 1, records: [{}] });
       await dispatchHrsdAction(mockClient, 'snow_hr_hr_cases_index', { state: 'open' });
-      expect(mockClient.queryRecords).toHaveBeenCalledWith(expect.objectContaining({ query: 'state=open' }));
+      // ARC-09-C337: a state is stored as a number, so the word went to the instance for nothing.
+      expect(mockClient.queryRecords).toHaveBeenCalledWith(expect.objectContaining({ query: 'active=true' }));
     });
   });
 
