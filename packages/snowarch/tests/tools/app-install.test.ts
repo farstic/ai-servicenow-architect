@@ -371,7 +371,7 @@ describe('ARC-09-C312 — the input is checked before anything is sent', () => {
   ];
   it.each(bad)('%s is refused, and no request goes out', async (_label, args, re) => {
     const { error } = await call(args);
-    expect(error?.code).toBe('VALIDATION_ERROR');
+    expect(error?.code).toBe('INVALID_REQUEST');
     expect(error?.message).toMatch(re);
     expect(cicd.calls).toHaveLength(0);
   });

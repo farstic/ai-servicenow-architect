@@ -85,7 +85,7 @@ export interface BatchInstall {
   summary: string;
 }
 
-const fail = (message: string): ServiceNowError => new ServiceNowError(message, 'VALIDATION_ERROR');
+const fail = (message: string): ServiceNowError => new ServiceNowError(message, 'INVALID_REQUEST');
 const asText = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
 /** `budget_seconds` for the tool's schema: the ATF tools' wording, for an install. */

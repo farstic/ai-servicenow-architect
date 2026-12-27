@@ -52,7 +52,8 @@ it('a tool that writes one table of its own says which: the line of the change r
     const own = tables.length === 1 && tables[0] !== 'callers_table' ? tables[0] : undefined;
     return t.table === own ? [] : [`${t.name} declares ${t.table ?? 'none'} and writes ${tables.join(', ') || 'through another endpoint'}`];
   });
-  expect(wrong).toEqual(['snow_ntf_attachment_upload declares sys_attachment and writes through another endpoint']);
+  expect(wrong).toEqual(['snow_ntf_attachment_upload declares sys_attachment and writes through another endpoint',
+    'snow_deploy_app_batch_install declares sys_batch_install_plan and writes through another endpoint']);
 });
 
 it('gets through every tool but these', () => {

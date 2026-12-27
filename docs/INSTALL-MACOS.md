@@ -971,13 +971,13 @@ On screen after step 2 (example; the tick may look different):
 
 ```
 Project MCPs (/Users/you/AI-Arch/.mcp.json)
-✔   servicenow                  399 tools
+✔   servicenow                  400 tools
 ```
 
 On screen after step 3:
 
 ```
-Mode: live — pdi (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 399 tools (contract)
+Mode: live — pdi (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 400 tools (contract)
 Licence: ok · LIC-2026-0000 · until 2026-12-31
 Integrity: verified · v2.2.5 · 473 files
 Docs: vendor/ServiceNowDocs @ 92a1e74e8a71 (australia) · full

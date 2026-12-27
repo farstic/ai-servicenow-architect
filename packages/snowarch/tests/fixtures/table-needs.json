@@ -376,6 +376,7 @@
 "snow_deploy_background_script_exec": "refuses every call: UNSUPPORTED_ON_THIS_INSTANCE",
 "snow_deploy_cmdb_data_import": {"sys_db_object":{"filter":{"name":[]},"read":{"name":[],"super_class":[]}}},
 "snow_deploy_data_quality_analyze": "only the table that the caller names",
+"snow_deploy_app_batch_install": "only other endpoints: /api/sn_cicd/app/batch/install, /api/sn_cicd/app/batch/results/<id>",
 "snow_fluent_query": "only the table that the caller names",
 "snow_fluent_request_batch": "only other endpoints: /api/now/v1/batch",
 "snow_fluent_script_exec": "refuses every call: UNSUPPORTED_ON_THIS_INSTANCE",
