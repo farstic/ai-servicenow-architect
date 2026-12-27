@@ -33,7 +33,7 @@ import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
 import { stillWaiting } from './checks/server.mjs';
 import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
-import { applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
+import { APPLY_QUESTION, applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
 import { contractSha, root as configRoot, version as engineVersion } from '../config.mjs';
 import { collectPrereqs } from './prereqs.mjs';
@@ -424,12 +424,14 @@ export async function fixCommand({ root, config, registry, options, env, home, n
     return { applied: [], report: first.report, checks: first.checks, skipped: true };
   }
   if (!yes) {
+    // `ask` is null where nobody can answer: then nobody is asked, and the plan ends with the way to apply it.
+    if (ask) write(APPLY_QUESTION);
     const answer = ask ? await ask() : null;
     // Enter applies (principle 10: propose → review → apply); anything else, including a closed
     // stdin, is a no. A non-interactive caller that means yes says `--yes`.
     const said = String(answer ?? '').trim().toLowerCase();
     if (answer === null || !(said === '' || said === 'y' || said === 'yes')) {
-      write('nothing applied.');
+      write(ask ? 'nothing applied.' : 'nothing applied. Add --yes to apply this plan without a question.');
       return { applied: [], report: first.report, checks: first.checks, declined: true };
     }
   }
@@ -573,10 +575,14 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     // Under `--json`, stdout carries ONE thing: the object. The plan, the prompt and the per-fix
     // lines are prose, so they follow every other human line to stderr — a caller piping this into
     // `jq` must not have to strip them, and `JSON.parse(stdout)` is the assertion that proves it.
-    const narrate = flags.json ? (text) => err.write(`${text}\n`) : write;
+    // ARC-09-C321: so they do when a person at a terminal sends stdout to a file and still sees stderr. The question would wait in that file.
+    const typing = Boolean(input?.isTTY);
+    const toErr = Boolean(flags.json) || (typing && !out.isTTY && Boolean(err.isTTY) && flags.yes !== true);
+    const narrate = toErr ? (text) => err.write(`${text}\n`) : write;
     // A plan a nobody can answer is a plan nobody asked for: without a TTY and without `--yes`,
-    // `--fix` prints what it would do and stops, which is the safe half of the interaction.
-    const interactive = Boolean(input?.isTTY) || Boolean(ask);
+    // `--fix` prints what it would do and stops, which is the safe half of the interaction. A question
+    // that goes to a file (`--fix > file 2>&1`) is one that nobody sees, so nobody can answer it either.
+    const interactive = Boolean(ask) || (typing && Boolean((toErr ? err : out).isTTY));
     const outcome = await fixCommand({
       root, config, registry, options: runOptions, env, home, now, write: narrate, platform,
       yes: flags.yes === true,

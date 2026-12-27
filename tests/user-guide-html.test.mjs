@@ -859,3 +859,12 @@ test('ARC-09-C323 — the page says that a restore keeps the store it replaces, 
     `${storeCommand.restorePlan('<file>', '<n>', '<store path>', true)}Proceed? [Y/n]\n${storeCommand.restoreDone(1, '<file>', '<store path>.bak-<time>')}`.trimEnd(),
     'the page\'s screen is not what `store restore` prints');
 });
+
+// ── ARC-09-C321: the question of `doctor --fix` ──────────────────────────────────────────────────────────────────────────────────────────────────
+test('ARC-09-C321 — the page shows the question of doctor --fix in the product\'s words, in its text and on its example screen', async () => {
+  const { APPLY_QUESTION } = await import(href('tools/snowarch/lib/doctor/fix.mjs'));
+  assert.equal(APPLY_QUESTION, 'Apply this plan? Enter = yes · n = no');
+  assert.ok(markup.includes(`<code class="ic">${APPLY_QUESTION}</code>`), 'the text beside the example does not quote the question');
+  const screen = data.terminals.fixplan.split('\n');
+  assert.ok(screen.indexOf(APPLY_QUESTION) > screen.findIndex((l) => l.startsWith('FIX PLAN')), 'the example screen does not show the question under the plan');
+});
