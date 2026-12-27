@@ -175,6 +175,8 @@ describe('SV-03 — the flag matrix', () => {
     const missing = await runCheck('SV-03', { fluent: () => ({ installed: false }) });
     expect(missing.status).toBe('warn');
     expect(missing.detail).toContain('FLUENT_NOT_INSTALLED');
+    // ARC-09-C311: this looks in the checkout and at what is installed for the user. A build takes the project's own SDK first, so the line says that too.
+    expect(missing.detail).toContain('the ServiceNow SDK is not installed for your user; a project that has its own can still be built');
     expect(remedyFor('FLUENT_NOT_INSTALLED')?.command).toContain('@servicenow/sdk');
 
     // B08-03: AC 5's second clause is "with the SDK present it is ok and prints its VERSION", and

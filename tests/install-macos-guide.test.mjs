@@ -54,7 +54,7 @@ const PAGE = 'docs/INSTALL-MACOS.md';
 const page = read(PAGE);
 
 // The launcher a Mac types is the product's own spelling of it for zsh and bash alike, never a copy kept here (the launcher audit, ARC-07-C35).
-const { cliSpelling, bootstrapSpelling } = await import(href('packages/snowarch/dist/cli/tty.js'));
+const { cliSpelling, bootstrapSpelling, npmSpelling } = await import(href('packages/snowarch/dist/cli/tty.js'));
 const cli = cliSpelling('darwin', { SHELL: '/bin/zsh' });
 const bootstrap = bootstrapSpelling('darwin', { SHELL: '/bin/zsh' });
 
@@ -455,7 +455,8 @@ const SCREEN_PHRASES = [
   // The FLUENT line on a Mac without the SDK: the probe's words, the recommendation after them, and the command on its own line below.
   'ServiceNow SDK not installed',
   'recommend: off',
-  'npm i -g @servicenow/sdk',
+  // The product writes npm's name as a value: it is `npm.cmd` in Windows PowerShell (ARC-09-C311).
+  ['npm i -g @servicenow/sdk', '${npm} i -g @servicenow/sdk'],
   // The plan screen's menus.
   'works from the ServiceNow docs and the specialist skills; no instance',
   'also connects one ServiceNow instance (the wizard asks for URL and login)',
@@ -545,7 +546,8 @@ test('ARC-09-C300 — question 7 is the screen the product draws for a PDI on a 
   const { renderReviewScreen, flagQuestion } = await import(href('packages/snowarch/dist/cli/preset-ui.js'));
   const { PRESETS } = await import(href('packages/snowarch/dist/utils/permissions.js'));
   const probes = { auth: 'ok', write: 'ok', cmdb: 'ok', scripting: 'ok', atf: 'ok', nowAssist: 'ok', fluent: 'not installed' };
-  const screen = renderReviewScreen({ cli, label: 'pdi', environment: 'pdi', preset: 'full', flags: { ...PRESETS.full }, probes });
+  const npm = npmSpelling('darwin', { SHELL: '/bin/zsh' });
+  const screen = renderReviewScreen({ cli, npm, label: 'pdi', environment: 'pdi', preset: 'full', flags: { ...PRESETS.full }, probes });
   assert.ok(onScreens.includes(fold(`[7/7] Permissions ${screen}`)), `the screen of question 7 on the page is not the one the product draws:\n${screen}`);
   // Type 6, and the product asks about FLUENT in the words the page quotes in its list of keys.
   const ask = flagQuestion('FLUENT_ENABLED', { ...PRESETS.full }, 'not installed');
@@ -986,7 +988,8 @@ test('ARC-09-C300 — the optional SDK is the package the product tells a reader
   const install = lines.filter((l) => l.startsWith('npm install -g '));
   assert.deepEqual(install, ['npm install -g @servicenow/sdk']);
   // The server runs `now-sdk` and, when it is missing, says to `npm i -g` the same package: the page installs it and checks it by the same two names.
-  assert.ok(read('packages/snowarch/src/tools/fluent.ts').includes('now-sdk not found. Install with: npm i -g @servicenow/sdk'), 'the server no longer names the package and the command of the SDK');
+  assert.ok(read('packages/snowarch/src/tools/fluent.ts').includes('i -g @servicenow/sdk'), 'the server no longer names the package of the SDK');
+  assert.ok(read('packages/snowarch/src/tools/fluent.ts').includes("'now-sdk'"), 'the server no longer names the command of the SDK');
   assert.ok(lines.includes('now-sdk --version'), 'the page does not check the SDK by its command');
   const setFlags = lines.filter((l) => l.startsWith(`${cli} instance set-flags pdi FLUENT=on`));
   assert.equal(setFlags.length, 1, 'the page does not switch the FLUENT permission on once the SDK is there');

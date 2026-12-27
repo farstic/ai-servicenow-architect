@@ -12,8 +12,13 @@
  * that mirrors the GlideQuery API developers use in the platform.
  */
 import { execFile as execFileCb } from 'child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'util';
+import { npmSpelling } from '../cli/tty.js';
 import { aggregateAsked, codeOfStatus, type ServiceNowClient } from '../servicenow/client.js';
+import { checkFluent, npmRoot, type FluentCheck } from '../servicenow/probes.js';
+import { maskPathForShell } from '../store/paths.js';
 import { requireForBatch, TABLE_SWITCHES } from '../utils/table-family.js';
 import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import { requireFluent, requireScripting, requireWrite } from '../utils/permissions.js';
@@ -25,15 +30,77 @@ import type { ToolDefinition } from './types.js';
 
 const execFileAsync = promisify(execFileCb);
 
-async function runNowSdk(args: string[], timeoutMs = 30000): Promise<{ stdout: string; stderr: string }> {
+/** What starting the ServiceNow SDK takes from this machine. A test gives its own. */
+export interface SdkMachine {
+  /** The SDK of a project, from its folder upwards (`own`); without a project, or when it has none, the one that the doctor finds. */
+  find: (project?: string) => FluentCheck & { own?: boolean };
+  start: (file: string, args: string[], timeoutMs: number) => Promise<{ stdout: string; stderr: string }>;
+  /** npm as a reader of the error can type it. */
+  npm: string;
+}
+
+/** Exported for the test of the start itself, which no stand-in can hold. */
+export const thisMachine = (): SdkMachine => ({
+  find: (project) => {
+    const own = project ? checkFluent({ from: join(project, 'package.json'), runNpm: () => null }) : { installed: false };
+    return own.installed ? { ...own, own: true } : checkFluent({ runNpm: () => npmRoot(20_000) });
+  },
+  // Node itself, and no shell: `npx` is a `.cmd` on Windows, which a direct start does not find, and what the model gives as an
+  // argument must not be read by a command interpreter.
+  start: (file, args, timeoutMs) => execFileAsync(process.execPath, [file, ...args],
+    { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, windowsHide: true }),
+  npm: npmSpelling(),
+});
+
+/** What a package.json says; nothing, when it is not there or is damaged. */
+function saidIn(packageJson: string): Record<string, unknown> {
+  try { return Object(JSON.parse(readFileSync(packageJson, 'utf8'))); } catch { return {}; }
+}
+
+/** The file that the command `now-sdk` starts, from the package's own `bin`: one file, or a list of commands. */
+function commandFile(packageJson: string): string | null {
+  const { bin } = saidIn(packageJson);
+  const file = bin !== null && typeof bin === 'object' ? (bin as Record<string, unknown>)['now-sdk'] : bin;
+  return typeof file === 'string' && file !== '' ? join(dirname(packageJson), file) : null;
+}
+
+/** Does this project name the SDK among its packages? Then it is built with the version that it names, and with no other. */
+function namesSdk(project: string): boolean {
+  const { devDependencies, dependencies } = saidIn(join(project, 'package.json'));
+  return [devDependencies, dependencies].some((list) => '@servicenow/sdk' in Object(list));
+}
+
+/** Why a run ended that the SDK did not end itself. Its lines may stop anywhere then, so this stands before them. */
+function cutOff({ killed, signal, code }: { killed?: boolean; signal?: string | null; code?: unknown }, timeoutMs: number): string {
+  if (killed) return `it did not finish within ${timeoutMs / 1000} seconds`;
+  if (signal) return `it was ended by the signal ${signal}`;
+  if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return 'it wrote more than 10 MB and was stopped';
+  return typeof code === 'string' ? `it could not be started (${code})` : '';
+}
+
+async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine, project?: string): Promise<{ stdout: string; stderr: string }> {
+  const { where, own } = find(project);
+  if (project && !own && namesSdk(project)) {
+    throw new ServiceNowError(`This project names the ServiceNow SDK in its package.json and does not have it yet: run ${npm} install in ${maskPathForShell(project)}`,
+      'FLUENT_ERROR');
+  }
+  if (!where) {
+    throw new ServiceNowError(`The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
+  }
+  const file = commandFile(where);
+  if (!file) {
+    // One that is installed for the user would not be looked at while the project has its own.
+    throw new ServiceNowError(own
+      ? `The ServiceNow SDK of this project is damaged: run ${npm} install in the project's folder`
+      : `The installed ServiceNow SDK does not name its command. Install it again with: ${npm} i -g @servicenow/sdk`, 'FLUENT_ERROR');
+  }
   try {
-    const result = await execFileAsync('npx', ['@servicenow/sdk', ...args], { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 });
-    return { stdout: result.stdout, stderr: result.stderr };
+    return await start(file, args, timeoutMs);
   } catch (error: any) {
-    if (error.code === 'ENOENT') {
-      throw new ServiceNowError('now-sdk not found. Install with: npm i -g @servicenow/sdk', 'FLUENT_NOT_INSTALLED');
-    }
-    throw new ServiceNowError(`now-sdk error: ${error.stderr || error.message}`, 'FLUENT_ERROR');
+    // Not `error.message`: it is the command line, with the folder of the user's account in it. Both streams: the SDK writes its
+    // errors to stdout, and a warning of Node on stderr must not take their place.
+    const said = [cutOff(error, timeoutMs), error.stdout, error.stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n');
+    throw new ServiceNowError(`now-sdk error: ${said || `it ended with exit code ${error.code}`}`, 'FLUENT_ERROR');
   }
 }
 
@@ -172,7 +239,7 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_explain',
       description:
-        'Run `npx @servicenow/sdk explain <topic>` to get SDK documentation on a topic. ' +
+        'Run `now-sdk explain <topic>` of the installed ServiceNow SDK to get its documentation on a topic. ' +
         'Returns explanations of fluent APIs, types, patterns, and best practices.',
       inputSchema: {
         type: 'object',
@@ -190,7 +257,7 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_init',
       description:
-        'Initialize a new ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk init`. ' +
+        'Initialize a new ServiceNow fluent/now-sdk project. Runs `now-sdk init` of the installed ServiceNow SDK. ' +
         'REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.',
       inputSchema: {
         type: 'object',
@@ -208,7 +275,8 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_build',
       description:
-        'Build a ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk build`. ' +
+        'Build a ServiceNow fluent/now-sdk project. Runs `now-sdk build` of the ServiceNow SDK that the project has, or of the one installed for the user. ' +
+        'Writes into the project: it empties and fills the output folder, and can change src/fluent/generated/keys.ts. ' +
         'REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.',
       inputSchema: {
         type: 'object',
@@ -224,7 +292,7 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_validate',
       description:
-        'Validate a ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk validate`. ' +
+        'Validate a ServiceNow fluent/now-sdk project. Runs `now-sdk validate` of the installed ServiceNow SDK. ' +
         'REQUIRES FLUENT_ENABLED=true.',
       inputSchema: {
         type: 'object',
@@ -324,7 +392,8 @@ function countsFirst(operations: Array<{ id?: unknown; method?: unknown }>, answ
 export async function dispatchFluentAction(
   client: ServiceNowClient,
   name: string,
-  args: Record<string, any>
+  args: Record<string, any>,
+  machine: SdkMachine = thisMachine()
 ): Promise<any> {
   switch (name) {
     case 'snow_fluent_query': {
@@ -410,7 +479,7 @@ export async function dispatchFluentAction(
     case 'snow_fluent_explain': {
       const topic = args.topic;
       if (!topic) throw new ServiceNowError('topic is required', 'INVALID_REQUEST');
-      const result = await runNowSdk(['explain', topic], 30000);
+      const result = await runNowSdk(['explain', topic], 30000, machine);
       return { topic, output: result.stdout, stderr: result.stderr || undefined };
     }
 
@@ -422,16 +491,18 @@ export async function dispatchFluentAction(
       const initArgs = ['init', '--name', name];
       if (args.template) initArgs.push('--template', args.template);
       if (args.directory) initArgs.push('--directory', args.directory);
-      const result = await runNowSdk(initArgs, 60000);
+      const result = await runNowSdk(initArgs, 60000, machine);
       return { action: 'project_initialized', name, output: result.stdout, stderr: result.stderr || undefined };
     }
 
     case 'snow_fluent_build': {
       requireFluent();
       requireWrite();
-      const buildArgs = ['build'];
-      if (args.directory) buildArgs.push('--directory', args.directory);
-      const result = await runNowSdk(buildArgs, 120000);
+      // `now-sdk build <source>` (application-development/servicenow-sdk/servicenow-sdk-cli-commands.md): the folder is the argument.
+      // `--directory` is an option the command does not know and ignores, so the server's own folder was built. From the root,
+      // so that no name of a folder is read as an option.
+      const folder = resolve(args.directory ?? '');
+      const result = await runNowSdk(['build', ...(args.directory ? [folder] : [])], 120000, machine, folder);
       return { action: 'build_completed', output: result.stdout, stderr: result.stderr || undefined };
     }
 
@@ -439,7 +510,7 @@ export async function dispatchFluentAction(
       requireFluent();
       const validateArgs = ['validate'];
       if (args.directory) validateArgs.push('--directory', args.directory);
-      const result = await runNowSdk(validateArgs, 60000);
+      const result = await runNowSdk(validateArgs, 60000, machine);
       return { action: 'validation_completed', output: result.stdout, stderr: result.stderr || undefined };
     }
 

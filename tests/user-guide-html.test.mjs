@@ -779,9 +779,9 @@ test('ARC-09-C310 — wherever the page names the install of the SDK it shows a 
   assert.ok(named >= 2, 'the page no longer names the install of the SDK in its tables: the pattern found too few');
   assert.equal(mac, named, 'the install is shown to a Windows reader as the bare npm: put it in an element for the Mac, and give the Windows reader npm.cmd');
   assert.equal(pairs, named, 'a Mac reader\'s command has no Windows reader\'s command beside it');
-  // The two tables, in the words the architect approved (2026-11-23): the permission FLUENT, and the error FLUENT_NOT_INSTALLED.
-  assert.ok(markup.includes(`Needs the SDK installed for your user with <code class="ic os-mac">${MAC}</code><span class="os-or"> or </span><code class="ic os-win">${WIN}</code>`
-    + '<span class="os-win">, with <code class="ic">%APPDATA%\\npm</code> on PATH</span>.'));
+  // The two tables: the permission FLUENT, and the error FLUENT_NOT_INSTALLED. The first says since ARC-09-C311 that a project's own SDK is enough, and names no PATH: the tools use none.
+  assert.ok(markup.includes('Needs the ServiceNow SDK, in the project that is built or installed for your user with '
+    + `<code class="ic os-mac">${MAC}</code><span class="os-or"> or </span><code class="ic os-win">${WIN}</code>.`));
   assert.ok(markup.includes(`Install the ServiceNow SDK for your user: <code class="ic os-mac">${MAC}</code><span class="os-or"> or </span><code class="ic os-win">${WIN}</code>.`));
   // The troubleshooting row is plain text with no switch for a computer, so it says both.
   const rows = data.trouble.filter((r) => r.do.includes(MAC));

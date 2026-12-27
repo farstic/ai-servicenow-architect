@@ -291,7 +291,7 @@ export function wizardProbeFailure(probe) {
       return { status: 'fail', remedy: `run ${SPELL.cli} mode live again, and report this if it repeats`,
         detail: `the wizard probe was killed by ${probe.signal} before it answered` };
     case WIZARD.CRASHED:
-      return { status: 'fail', remedy: 'run: npm ci --omit=dev --ignore-scripts   (at the repository root)',
+      return { status: 'fail', remedy: `run: ${SPELL.npm} ci --omit=dev --ignore-scripts   (at the repository root)`,
         detail: `the wizard probe exited ${probe.status}: ${probe.detail || 'no output'}` };
     default:
       return { status: 'fail', detail: WIZARD_ABSENT, remedy: null };

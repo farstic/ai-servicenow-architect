@@ -848,7 +848,8 @@ Proposed: full (everything on)
   3  [x] SCRIPTING    probe: ok
   4  [x] ATF          probe: ok
   5  [x] NOW_ASSIST   probe: ok
-  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6)
+  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6), unless your
+                      projects have their own
                       npm i -g @servicenow/sdk
 Enter = apply as shown · a number opens that flag · "preset <name>" switches · "?" explains
 ```

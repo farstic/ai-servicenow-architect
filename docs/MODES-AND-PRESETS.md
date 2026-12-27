@@ -59,10 +59,10 @@ sub-command changes these two; edit the store entry if you need a different `max
   ATF.
 - **NOW_ASSIST** (`NOW_ASSIST_ENABLED`) — the Now Assist / generative-AI tools; needs a Now Assist licence on the
   instance.
-- **FLUENT** (`FLUENT_ENABLED`) — the ServiceNow SDK (Fluent) build and deploy tools; needs `@servicenow/sdk` on `PATH`
-  (install it globally: `npm i -g @servicenow/sdk` — the doctor checks `PATH`, so a checkout-local install does not
-  count; see `docs/TROUBLESHOOTING.md`), and deploys also need WRITE. On Windows npm puts a global tool in `%APPDATA%\npm`,
-  which has to be on `PATH` for `now-sdk` to be found, and a window sees a changed `PATH` only once it is reopened
+- **FLUENT** (`FLUENT_ENABLED`) — the ServiceNow SDK (Fluent) build and deploy tools; needs the ServiceNow SDK, in the
+  project that is built or installed for your user (`npm i -g @servicenow/sdk`; see `docs/TROUBLESHOOTING.md`), and
+  deploys also need WRITE. On Windows npm puts a global tool in `%APPDATA%\npm`, which has to be on `PATH` when you type
+  `now-sdk` yourself, and a window sees a changed `PATH` only once it is reopened
   ([INSTALL-WINDOWS.md](INSTALL-WINDOWS.md), Step 2b, adds the folder).
 
 A flag holds for the table, whichever tool writes it: the generic record tools, the imports, the note tools and a batch
@@ -100,7 +100,8 @@ Proposed: full (everything on)
   4  [x] ATF          probe: ok
   5  [x] NOW_ASSIST   probe: no Now Assist licence detected — tools will fail until licensed —
                       recommend: off (type 5)
-  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6)
+  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6), unless your
+                      projects have their own
                       npm i -g @servicenow/sdk
 Enter = apply as shown · a number opens that flag · "preset <name>" switches · "?" explains
 ```

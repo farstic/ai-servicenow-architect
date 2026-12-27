@@ -1,0 +1,238 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ERROR_CODES } from '../../src/errors/codes.js';
+import type { ServiceNowClient } from '../../src/servicenow/client.js';
+import type { FluentCheck } from '../../src/servicenow/probes.js';
+import { maskPathForShell } from '../../src/store/paths.js';
+import { dispatchFluentAction, fluentToolManifest, thisMachine } from '../../src/tools/fluent.js';
+import { withPreset } from '../helpers/preset.js';
+import { trackTempDir } from '../helpers/server-child.js';
+
+withPreset('full');
+
+/**
+ * ARC-09-C311 — the tools that start the ServiceNow SDK.
+ *
+ * They started `npx`. On Windows that is `npx.cmd`, which a direct start does not find, so an SDK that was installed was
+ * "not found". Elsewhere `npx` downloads a missing package without a question when it has no terminal, so "not found"
+ * never came at all. Now the tool takes the package that the probe finds and starts, with Node itself, the file that its
+ * command `now-sdk` names.
+ */
+const ECHO = 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n';
+const NAMES = { sdk: 'bin/index.js', 'now-sdk': 'bin/index.js', 'now-sdk-debug': 'bin/debug.js' };
+
+/** The package as npm leaves it below a root, with the shape of the real one: three commands, and no package.json among its exports. `null`: it names none. */
+function install(root: string, bin: unknown = NAMES, script: string = ECHO): string {
+  const dir = join(root, '@servicenow', 'sdk');
+  mkdirSync(join(dir, 'bin'), { recursive: true });
+  writeFileSync(join(dir, 'bin', 'index.js'), script);
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(
+    { name: '@servicenow/sdk', version: '0.0.0-fixture', bin: bin ?? undefined, exports: { './api': './dist/api/index.js' } }));
+  return join(dir, 'package.json');
+}
+
+const call = (tool: string, args: Record<string, unknown>, machine?: unknown): Promise<any> =>
+  (dispatchFluentAction as (...all: unknown[]) => Promise<any>)({} as ServiceNowClient, tool, args, ...(machine ? [machine] : []));
+
+let prefix = '';
+beforeEach(() => {
+  // A space in the path, as in the folder of many Windows accounts.
+  prefix = trackTempDir(mkdtempSync(join(tmpdir(), 'npm prefix-')));
+  vi.stubEnv('npm_config_prefix', prefix);
+  // Whatever a tool starts here, it must not fetch the real package: 57 MB, and a test that needs a network.
+  vi.stubEnv('npm_config_offline', 'true');
+  vi.stubEnv('npm_config_cache', join(prefix, 'cache'));
+  vi.stubEnv('npm_config_update_notifier', 'false');
+});
+afterEach(() => { vi.unstubAllEnvs(); });
+
+const globalRoot = () => (process.platform === 'win32' ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules'));
+
+describe('ARC-09-C311 — a package installed for the user is found by npm and started by Node', () => {
+  it.each([
+    ['snow_fluent_explain', { topic: 'tables' }, 'explain'],
+    ['snow_fluent_init', { name: 'example-app' }, 'init'],
+    ['snow_fluent_build', {}, 'build'],
+    ['snow_fluent_validate', {}, 'validate'],
+  ])('%s reaches it', async (tool, args, command) => {
+    install(globalRoot());
+    const { output } = await call(tool, args);
+    expect(JSON.parse(output)[0]).toBe(command);
+  });
+
+  it('an argument arrives unchanged, whatever a command interpreter would make of it', async () => {
+    install(globalRoot());
+    const topic = 'tables & fields | "quoted" %PATH% $HOME ^ (all)';
+    const { output } = await call('snow_fluent_explain', { topic });
+    expect(JSON.parse(output)).toEqual(['explain', topic]);
+  });
+});
+
+describe('ARC-09-C311 — a build takes the SDK that the project itself has', () => {
+  // `devDependencies` names the version that an application uses (application-development/servicenow-sdk/upgrade-servicenow-sdk.md),
+  // and `npx` installs it there, not globally (install-servicenow-sdk.md, the same area).
+  const says = (word: string) => `process.stdout.write(${JSON.stringify(word)});\n`;
+  const build = async (directory: string) => (await call('snow_fluent_build', { directory })).output;
+  let project = '';
+  beforeEach(() => { project = join(prefix, 'work', 'an app'); mkdirSync(join(project, 'src'), { recursive: true }); });
+
+  it('although no SDK is installed for the user, and from a folder inside the project too', async () => {
+    install(join(project, 'node_modules'), NAMES, says('the project'));
+    expect(await build(project)).toBe('the project');
+    expect(await build(join(project, 'src'))).toBe('the project');
+  });
+
+  it('before the one that is installed for the user, which is taken for a project without its own', async () => {
+    install(globalRoot(), NAMES, says('the user'));
+    expect(await build(project)).toBe('the user');
+    install(join(project, 'node_modules'), NAMES, says('the project'));
+    expect(await build(project)).toBe('the project');
+  });
+
+  const refused = (directory: string) => build(directory).then((said) => said, (e: { code: string; message: string }) => `${e.code}: ${e.message}`);
+
+  it('a damaged one is installed again in the project: one for the user would never be looked at', async () => {
+    // An `npm install` that was interrupted, or a full disk, leaves a package.json that is empty or cut.
+    install(globalRoot(), NAMES, says('the user'));
+    const damaged = install(join(project, 'node_modules'));
+    for (const text of ['', '{"name":"@servicenow/sdk","vers']) {
+      writeFileSync(damaged, text);
+      expect(await refused(project)).toMatch(/^FLUENT_ERROR: The ServiceNow SDK of this project is damaged: run npm(\.cmd)? install in the project's folder$/);
+    }
+  });
+
+  it.each(['devDependencies', 'dependencies'])('a project whose %s name it and that has none is not built with the one of the user, which is another version', async (list) => {
+    install(globalRoot(), NAMES, says('the user'));
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'an-app', [list]: { '@servicenow/sdk': '4.6.0' } }));
+    const said = await refused(project);
+    expect(said).toMatch(/^FLUENT_ERROR: This project names the ServiceNow SDK in its package\.json and does not have it yet: run npm(\.cmd)? install in /);
+    expect(said.endsWith(` install in ${maskPathForShell(project)}`)).toBe(true);
+    // The same project, once it no longer names it: the one that is there is taken, as for every project that has none.
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'an-app', [list]: { '@servicenow/glide': '26.0.1' } }));
+    expect(await refused(project)).toBe('the user');
+  });
+});
+
+describe('ARC-09-C311 — what is started, and what is not', () => {
+  let started: Array<{ file: string; args: string[] }> = [];
+  const machine = (found: FluentCheck, over: Record<string, unknown> = {}) => ({
+    find: () => found,
+    start: async (file: string, args: string[]) => { started.push({ file, args }); return { stdout: 'done', stderr: '' }; },
+    npm: 'npm.cmd',
+    ...over,
+  });
+  const installed = (bin: unknown): FluentCheck => ({ installed: true, where: install(join(prefix, 'here'), bin) });
+  const refusal = async (tool: string, args: Record<string, unknown>, m: unknown) => {
+    const error = await call(tool, args, m).then(() => null, (e: unknown) => e as { code: string; message: string });
+    expect(error, `${tool} did not refuse`).not.toBeNull();
+    return error!;
+  };
+  beforeEach(() => { started = []; });
+
+  it.each([
+    ['a list of commands', NAMES, join('bin', 'index.js')],
+    ['one file', 'cli.js', 'cli.js'],
+  ])('the file of the command `now-sdk`, when the package gives %s', async (_what, bin, file) => {
+    await call('snow_fluent_explain', { topic: 'tables' }, machine(installed(bin)));
+    expect(started).toEqual([{ file: join(prefix, 'here', '@servicenow', 'sdk', file), args: ['explain', 'tables'] }]);
+  });
+
+  it.each([
+    ['names no command', null],
+    ['names other commands only', { 'now-sdk-debug': 'bin/debug.js' }],
+    ['names something that is no file', { 'now-sdk': '' }],
+  ])('a package that %s is said to be broken, and nothing is started', async (_what, bin) => {
+    const error = await refusal('snow_fluent_explain', { topic: 'tables' }, machine(installed(bin)));
+    expect(error.code).toBe('FLUENT_ERROR');
+    expect(error.message).toContain('Install it again with: npm.cmd i -g @servicenow/sdk');
+    expect(started).toEqual([]);
+  });
+
+  it.each([
+    ['snow_fluent_explain', { topic: 'tables' }], ['snow_fluent_init', { name: 'example-app' }], ['snow_fluent_build', {}], ['snow_fluent_validate', {}],
+  ])('%s without the package says how to install it, and nothing is started', async (tool, args) => {
+    const error = await refusal(tool, args, machine({ installed: false }));
+    expect(error.code).toBe('FLUENT_NOT_INSTALLED');
+    expect(error.message).toBe('The ServiceNow SDK was not found. Install it for your user: npm.cmd i -g @servicenow/sdk');
+    expect(started).toEqual([]);
+  });
+
+  it('no text about a missing SDK sends a reader to PATH: the SDK is looked for in folders, the checkout\'s among them', () => {
+    const entry = ERROR_CODES.find((e) => e.code === 'FLUENT_NOT_INSTALLED')!;
+    expect(`${entry.meaning} ${entry.remedy}`).toBe('The ServiceNow SDK was not found. install it for your user');
+    const page = readFileSync(resolve(fileURLToPath(import.meta.url), '../../../../../docs/MODES-AND-PRESETS.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(page).toContain('installed for your user (`npm i -g @servicenow/sdk`');
+    expect(page).not.toMatch(/`@servicenow\/sdk` on `PATH`|the doctor checks `PATH`|does not count/);
+  });
+
+  it('build gives the SDK its folder as the argument that the SDK takes, and never as an option', async () => {
+    // `now-sdk build <source>` (application-development/servicenow-sdk/servicenow-sdk-cli-commands.md). An option it does not know is
+    // ignored, so `--directory` built the folder of the server. A path from the root cannot be read as an option.
+    await call('snow_fluent_build', { directory: 'apps/first app' }, machine(installed(NAMES)));
+    await call('snow_fluent_build', { directory: '--profile' }, machine(installed(NAMES)));
+    await call('snow_fluent_build', {}, machine(installed(NAMES)));
+    expect(started.map((s) => s.args)).toEqual([['build', resolve('apps/first app')], ['build', resolve('--profile')], ['build']]);
+  });
+
+  it('...and the project\'s own SDK is looked for from that folder, or from the server\'s own when none is given; an explanation is for no project', async () => {
+    const asked: unknown[] = [];
+    const found = installed(NAMES);
+    const looking = machine(found, { find: (project?: string) => { asked.push(project); return found; } });
+    await call('snow_fluent_build', { directory: 'apps/first app' }, looking);
+    await call('snow_fluent_build', {}, looking);
+    await call('snow_fluent_explain', { topic: 'tables' }, looking);
+    expect(asked).toEqual([resolve('apps/first app'), process.cwd(), undefined]);
+  });
+
+  it('the time limit of a tool reaches the process: a program that never ends is ended', async () => {
+    const limits: number[] = [];
+    const start = async (_file: string, _args: string[], timeoutMs: number) => { limits.push(timeoutMs); return { stdout: '', stderr: '' }; };
+    for (const [tool, args] of [['snow_fluent_explain', { topic: 'tables' }], ['snow_fluent_build', {}]] as const) await call(tool, args, machine(installed(NAMES), { start }));
+    expect(limits).toEqual([30_000, 120_000]);
+    // The rows below give a made-up error with `killed`: this is the real start, and the real error.
+    const endless = join(prefix, 'endless.js');
+    writeFileSync(endless, 'setInterval(() => {}, 1000);\n');
+    const error = await thisMachine().start(endless, [], 500).then(() => null, (e: unknown) => e);
+    expect(error).toMatchObject({ killed: true });
+  });
+
+  it.each([
+    ['what it wrote as errors', { stderr: 'no such topic', stdout: '', code: 1 }, 'now-sdk error: no such topic'],
+    ['what it wrote, when it wrote no errors', { stderr: '', stdout: 'Build failed: 2 errors', code: 1 }, 'now-sdk error: Build failed: 2 errors'],
+    ['its own error beside a warning of Node', { stderr: '(node:1) Warning: old\n', stdout: '[now-sdk] ERROR: Build failed\n', code: 1 },
+      'now-sdk error: [now-sdk] ERROR: Build failed\n(node:1) Warning: old'],
+    ['that it did not finish in time', { stderr: '', stdout: '', killed: true, code: null, signal: 'SIGTERM' }, 'now-sdk error: it did not finish within 30 seconds'],
+    ['the time limit first, and then what it had written', { stderr: '', stdout: '[now-sdk] Building...\n', killed: true, code: null, signal: 'SIGTERM' },
+      'now-sdk error: it did not finish within 30 seconds\n[now-sdk] Building...'],
+    // The system ends a large build for lack of memory, or Node itself does: no time limit, and no exit code either.
+    ['the signal that ended it', { stderr: '', stdout: '[now-sdk] Building...\n', killed: false, code: null, signal: 'SIGKILL' },
+      'now-sdk error: it was ended by the signal SIGKILL\n[now-sdk] Building...'],
+    ['the signal, when it had written nothing', { stderr: '', stdout: '', killed: false, code: null, signal: 'SIGABRT' }, 'now-sdk error: it was ended by the signal SIGABRT'],
+    ['that it could not be started', { stderr: '', stdout: '', code: 'ENOENT', syscall: 'spawn node' }, 'now-sdk error: it could not be started (ENOENT)'],
+    ['that it wrote too much', { stderr: '', stdout: 'a line\n', code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' },
+      'now-sdk error: it wrote more than 10 MB and was stopped\na line'],
+    ['its exit code, when it wrote nothing', { stderr: '', stdout: '', code: 3 }, 'now-sdk error: it ended with exit code 3'],
+  ])('a run that fails says %s, and shows no path of this computer', async (_what, failure, message) => {
+    const start = async () => { throw Object.assign(new Error(`Command failed: ${process.execPath} ${prefix}`), failure); };
+    const error = await refusal('snow_fluent_explain', { topic: 'tables' }, machine(installed(NAMES), { start }));
+    expect(error.code).toBe('FLUENT_ERROR');
+    expect(error.message).toBe(message);
+  });
+
+  it('the description of build says whose SDK runs, and that it writes into the project', () => {
+    // `--skipClean` and `--frozenKeys` are false by default: the output folder is emptied, and keys.ts is a source file (servicenow-sdk-cli-commands.md).
+    const { description } = fluentToolManifest().find((t) => t.name === 'snow_fluent_build')!;
+    expect(description).toContain('the ServiceNow SDK that the project has, or of the one installed for the user');
+    expect(description).toContain('Writes into the project: it empties and fills the output folder, and can change src/fluent/generated/keys.ts.');
+  });
+
+  it('no description tells the model that npx runs', () => {
+    expect(fluentToolManifest().filter((t) => /npx/.test(t.description)).map((t) => t.name)).toEqual([]);
+  });
+});

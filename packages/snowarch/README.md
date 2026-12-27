@@ -394,7 +394,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `FLAGS_INCOMPLETE` | state every flag explicitly by re-applying a preset — the review screen shows what changes before anything is written |
 | `FLUENT_ERROR` | the message carries the SDK output |
 | `FLUENT_NOT_ENABLED` | raise the preset; a `prod` instance additionally needs `--ack-prod` |
-| `FLUENT_NOT_INSTALLED` | install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there |
+| `FLUENT_NOT_INSTALLED` | install it for your user |
 | `INSTANCE_NOT_LOADED` | read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement |
 | `INSTANCE_REFUSED` | the instance's own rule refused the record — read the message, correct the fields it names and send the write again, as a new write with its own approval; do not change roles |
 | `INSTANCE_SENT_WEB_PAGE` | open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com |

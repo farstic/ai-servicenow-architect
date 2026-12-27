@@ -61,14 +61,15 @@ test('the Mode line has exactly two base forms', () => {
 test('AC 4 — the spellings follow the SHELL, not only the platform', () => {
   // Git Bash on Windows runs `./bootstrap.sh` perfectly well; telling that user to type
   // `.\bootstrap.cmd` would be telling them to type something that does not work.
+  // `npm` follows the shell too (ARC-09-C311): PowerShell takes the script `npm.ps1` for the bare name, and blocks it by default.
   assert.deepEqual(spellings({ platform: 'linux', env: {} }),
-    { bootstrap: './bootstrap.sh', cli: './snowarch' });
+    { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm' });
   assert.deepEqual(spellings({ platform: 'win32', env: {} }),
-    { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd' });
+    { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm: 'npm.cmd' });
   assert.deepEqual(spellings({ platform: 'win32', env: { SHELL: '/usr/bin/bash' } }),
-    { bootstrap: './bootstrap.sh', cli: './snowarch' }, 'Git Bash');
+    { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm' }, 'Git Bash');
   assert.deepEqual(spellings({ platform: 'win32', env: { MSYSTEM: 'MINGW64' } }),
-    { bootstrap: './bootstrap.sh', cli: './snowarch' }, 'MSYS');
+    { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm' }, 'MSYS');
 
   assert.equal(isWindowsShell({ platform: 'win32', env: {} }), true);
   assert.equal(isWindowsShell({ platform: 'darwin', env: {} }), false);

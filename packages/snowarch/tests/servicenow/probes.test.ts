@@ -1,9 +1,9 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
@@ -11,6 +11,7 @@ import {
   CAPABILITY_TABLE, HONESTY_NOTE, ROLE_MISSING_HINT, ROLES_UNREADABLE_HINT, ROPC_ERROR_TABLE,
   checkFluent, probeAll, probeAuth, probeCapability, toLastProbe,
 } from '../../src/servicenow/probes.js';
+import * as probes from '../../src/servicenow/probes.js';
 import { instanceSchema } from '../../src/store/schema.js';
 import { ServiceNowError } from '../../src/utils/errors.js';
 import { fakeRest, networkFailure } from '../helpers/fake-rest.js';
@@ -242,11 +243,55 @@ describe('probeCapability — criterion 4', () => {
     }
   });
 
+  it('ARC-09-C311 — an SDK in the checkout is found although it does not export its package.json', () => {
+    // The real package lists what may be imported from it, and `./package.json` is not in the list. Asking Node to resolve that
+    // file therefore said "not found" about a package that is there; its folder is looked for instead.
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'fluent-')));
+    const sdk = join(dir, 'node_modules', '@servicenow', 'sdk');
+    mkdirSync(sdk, { recursive: true });
+    writeFileSync(join(sdk, 'package.json'),
+      JSON.stringify({ name: '@servicenow/sdk', version: '0.0.0-fixture', exports: { './api': './dist/api/index.js' } }));
+    const found = checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => null });
+    expect(found).toEqual({ installed: true, where: join(sdk, 'package.json'), version: '0.0.0-fixture' });
+  });
+
+  it('ARC-09-C311 — on Windows the program behind npm.cmd is started by Node: cmd cuts a path with a parenthesis or an `&`', () => {
+    const dir = join(trackTempDir(mkdtempSync(join(tmpdir(), 'npm-'))), 'Program Files (x86) & more');
+    const bin = join(dir, 'node_modules', 'npm', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(dir, 'npm.cmd'), '@exit /b 1\r\n');
+    writeFileSync(join(bin, 'npm-cli.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
+    const root = (probes.npmRoot as (...all: unknown[]) => string | null)(5_000, { platform: 'win32', env: { PATH: dir, PATHEXT: '.cmd' } });
+    expect(root).toBe('["root","-g"]');
+  });
+
+  it('ARC-09-C311 — ...and an npm.cmd without that program beside it is started through cmd, as before', () => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'npm-')));
+    writeFileSync(join(dir, 'npm.cmd'), '@echo %*\r\n');
+    // Only Windows has a `cmd`. Elsewhere this one stands for it, and says what came after `/c <the npm.cmd>`.
+    if (process.platform !== 'win32') writeFileSync(join(dir, 'cmd'), `#!/bin/sh\n[ "$1 $2" = "/c ${join(dir, 'npm.cmd')}" ] || exit 1\nshift 2\necho "$@"\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `${dir}${delimiter}${process.env.PATH ?? ''}`);
+    try {
+      const root = (probes.npmRoot as (...all: unknown[]) => string | null)(5_000, { platform: 'win32', env: { PATH: dir, PATHEXT: '.cmd' } });
+      expect(root).toBe('root -g');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('...and an npm that cannot be run at all is `not installed`, not a crash', async () => {
     const r = await probeCapability(fakeRest({}), 'FLUENT_ENABLED',
       { fluent: () => ({ installed: false }) });
     expect(r.status).toBe('not installed');
-    expect(r.detail).toContain('npm i -g @servicenow/sdk');
+  });
+
+  it('ARC-09-C311 — the command that installs the SDK is npm.cmd in a Windows shell, and npm elsewhere', async () => {
+    // Windows PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
+    const detail = async (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) =>
+      (await probeCapability(fakeRest({}), 'FLUENT_ENABLED', { fluent: () => ({ installed: false }), platform, env })).detail;
+    expect(await detail('win32', {})).toBe('@servicenow/sdk not found — npm.cmd i -g @servicenow/sdk');
+    expect(await detail('win32', { MSYSTEM: 'MINGW64' })).toBe('@servicenow/sdk not found — npm i -g @servicenow/sdk');
+    expect(await detail('darwin', {})).toBe('@servicenow/sdk not found — npm i -g @servicenow/sdk');
   });
 });
 

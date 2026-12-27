@@ -42,9 +42,10 @@
  * attempt at this used `{cli}`, which was a second convention AND printed literally to users because
  * the engine's reader substituted nothing — the reason C32 became a row instead of a fix.
  *
- * Note the two KINDS of `<…>` here, because they read alike and behave oppositely: `<cli>` and
- * `<bootstrap>` are substituted by the code, while `<label>` and `<preset>` are meant to SURVIVE for
- * the reader to fill in. A new placeholder belongs to one group or the other, never both.
+ * Note the two KINDS of `<…>` here, because they read alike and behave oppositely: `<cli>`,
+ * `<bootstrap>` and `<npm>` are substituted by the code, while `<label>` and `<preset>` are meant to
+ * SURVIVE for the reader to fill in. A new placeholder belongs to one group or the other, never both.
+ * `<npm>` is `npm.cmd` in a Windows shell, where the bare name is a script that PowerShell blocks (ARC-09-C311).
  */
 export interface ErrorCode {
   code: string;
@@ -457,9 +458,9 @@ export const ERROR_CODES = [
   },
   {
     code: 'FLUENT_NOT_INSTALLED',
-    meaning: "The ServiceNow SDK is not on `PATH`.",
-    remedy: "install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there",
-    command: "npm i -g @servicenow/sdk",
+    meaning: "The ServiceNow SDK was not found.",
+    remedy: "install it for your user",
+    command: "<npm> i -g @servicenow/sdk",
     showInRule: true,
   },
   {
@@ -668,16 +669,16 @@ export type ErrorCodeName = (typeof ERROR_CODES)[number]['code'];
  * an import here would make `./snowarch bootstrap --mode design` fail on a fresh clone —
  * `tools/snowarch/tests/b04-deps.test.mjs` asserts `dist/errors/codes.js` has zero imports, and it
  * is what caught my first version importing `cli/tty.js`. So the caller resolves the shell with
- * `cliSpelling`/`bootstrapSpelling` and hands the answers in; this does pure string work.
+ * `cliSpelling`/`bootstrapSpelling`/`npmSpelling` and hands the answers in; this does pure string work.
  *
  * ABSENT means unfilled rather than guessed: a caller that supplies nothing gets the placeholder
  * back and `tests/contract/launcher-placeholder.test.mjs` fails on it, which is better than this
  * module inventing a shell it has no way to know.
  */
-export interface LauncherSpelling { cli: string; bootstrap: string }
+export interface LauncherSpelling { cli: string; bootstrap: string; npm: string }
 
 const fillLaunchers = (text: string, spell?: LauncherSpelling): string =>
-  (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap) : text);
+  (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm) : text);
 
 export function remedyFor(code: ErrorCodeName, spell?: LauncherSpelling): ErrorCode;
 export function remedyFor(code: string, spell?: LauncherSpelling): ErrorCode | undefined;

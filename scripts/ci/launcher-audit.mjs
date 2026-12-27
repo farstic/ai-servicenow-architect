@@ -119,7 +119,7 @@ const TEST_PATHS = ['tests', 'tools/snowarch/tests', 'packages/snowarch/tests'];
  * sentence moves when the ASSERTION changes, which is exactly when someone should look.
  *
  * AND A COUNT PER TRIPLE, because eight keys collided when there was one entry per distinct sentence:
- * `tools/snowarch/tests/text.test.mjs` has FOUR sites whose sentence is two launchers and nothing else, and two
+ * `tools/snowarch/tests/text.test.mjs` has THREE sites whose sentence is two launchers and the name of npm, and two
  * other files have three each of a bare launcher. Without the count, one of those resolving would leave the
  * others matching and the drift would be silent — this item's own defect, one level down.
  *
@@ -200,6 +200,7 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: 'Bash(~ doctor*)', kind: 'PINNED', n: 2, why: 'no product line carries this sentence' },
   ]],
   ['tests/contract/launcher-placeholder.test.mjs', [
+    { at: '<npm> i ~ ~', kind: 'PINNED', n: 1, why: 'no product line carries this sentence' },
     { at: '~', kind: 'EXPECTED_RENDERING', n: 2, why: 'the assertion is about the launcher alone' },
     { at: '~', kind: 'PINNED', n: 2, why: 'the assertion is about the launcher alone' },
   ]],
@@ -361,7 +362,8 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '~ instance', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
     { at: '~ instance set-preset pdi', kind: 'EXPECTED_RENDERING', n: 1, why: 'outside the product index' },
     { at: '~ mode live', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
-    { at: '~ ~', kind: 'EXPECTED_RENDERING', n: 4, why: 'the assertion is about the launcher alone' },
+    { at: '~ ~ npm', kind: 'EXPECTED_RENDERING', n: 3, why: 'no product line carries this sentence' },
+    { at: '~ ~ npm.cmd', kind: 'EXPECTED_RENDERING', n: 1, why: 'no product line carries this sentence' },
   ]],
 ]));
 
@@ -761,7 +763,7 @@ export function audit({ tests = testSources(), product: productFiles = productSo
   /*
    * A MULTISET PER FILE, not a list of unique sentences — measured, because eight keys collided.
    *
-   * `tools/snowarch/tests/text.test.mjs` has FOUR sites whose sentence is two launchers and nothing else, and
+   * `tools/snowarch/tests/text.test.mjs` has THREE sites whose sentence is two launchers and the name of npm, and
    * `win32-remedies` and `windows-spellings` have three each of a bare launcher. With one entry per distinct
    * sentence, one of those resolving would leave the others matching and the drift would be silent — the very
    * defect this item is about, moved one level down. So each distinct `{ at, kind, why }` carries a COUNT, and
