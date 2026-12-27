@@ -235,7 +235,7 @@ export function stage(root, clone, ref, { onto = null, tag = false, coverage = C
     gitIn(clone, ['update-index', '--add', '--index-info'], { input: `${lines.join('\n')}\n`, env: { GIT_INDEX_FILE: index } });
     const tree = gitIn(clone, ['write-tree'], { env: { GIT_INDEX_FILE: index } });
 
-    const date = annotated?.date ?? gitIn(root, ['show', '-s', '--format=%ct %cz', commit]);
+    const date = annotated?.date ?? gitIn(root, ['show', '-s', '--format=%ct %cd', '--date=format:%z', commit]);
     const who = { GIT_AUTHOR_NAME: RELEASE_IDENTITY.name, GIT_AUTHOR_EMAIL: RELEASE_IDENTITY.email,
       GIT_COMMITTER_NAME: RELEASE_IDENTITY.name, GIT_COMMITTER_EMAIL: RELEASE_IDENTITY.email,
       GIT_AUTHOR_DATE: `@${date}`, GIT_COMMITTER_DATE: `@${date}` };
