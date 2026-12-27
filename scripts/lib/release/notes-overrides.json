@@ -30,5 +30,45 @@
   "19930f9a201a0342379a87168f6b25884bdeb777": {
     "line": "changelog: ARC-09-C227, the Notes line and the Fixed bullet name ServiceNow-hosted instance URLs",
     "why": "its subject said every instance URL; the change covers ServiceNow-hosted instance URLs only (the architect's correction, 2026-10-23)"
+  },
+  "b42ef9c09224763baa0e775f4e31717ee805622f": {
+    "omit": true,
+    "why": "the six gateway clauses were taken out again before the release by 18768f87; no skill in 2.2.7 has them"
+  },
+  "18768f87b6a5fa373b7f2614029a28584dd5d22c": {
+    "omit": true,
+    "why": "it takes out what no release ever had (b42ef9c0)"
+  },
+  "c32ede21c89a0f8785f10e59ca6adec7ec85124f": {
+    "omit": true,
+    "why": "an earlier state of the Stop hook; 2.2.7 asks about two classes (ARC-09-C267, ARC-09-C291)"
+  },
+  "1df9bdc71bb1bbf8bc7534071e76e533f8fec2c3": {
+    "omit": true,
+    "why": "an earlier state of the Stop hook; 2.2.7 asks about two classes (ARC-09-C267, ARC-09-C291)"
+  },
+  "fdc1ccd2d045990ad34e8e9d7968d23a00da61fa": {
+    "line": "engine: the Stop hook that checks an answer's citations, in its first form; what 2.2.7 asks about is in ARC-09-C267 and ARC-09-C291 (ARC-09-C263)",
+    "why": "the subject describes a wider ask than the one that ships"
+  },
+  "82342b8e289b185ce677db49e2ff6c1984449d7b": {
+    "omit": true,
+    "why": "it records a result in the plan; the change itself has its own lines (a592dd12, fe09c4f4)"
+  },
+  "870054a06f1e3ec562309cb5dc9b6f63b5510404": {
+    "omit": true,
+    "why": "it records a result in the plan; the change itself has its own line (020fcb9d)"
+  },
+  "1b74e7d2b6a10d4e1e8dc33c315b526f211b225e": {
+    "omit": true,
+    "why": "it records a result in the plan; the change itself has its own line (12c09480)"
+  },
+  "11707c34912ab9d7cbfa9afc0ef392e55c8d3445": {
+    "omit": true,
+    "why": "it records a result in the plan; the change itself has its own lines (ARC-09-C267)"
+  },
+  "b5176edb382bc9758ff7a749fa9a3fb4c20464b5": {
+    "omit": true,
+    "why": "a plan row that was closed without a change (ARC-09-C289); there is nothing to describe"
   }
 }

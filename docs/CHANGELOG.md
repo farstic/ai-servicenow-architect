@@ -9,22 +9,13 @@ All notable changes to this project are documented in this file. Everything hand
 
 ### Notes
 
-**The corpus map no longer shows a release family at the start of a title.** The corpus is the Australia family's, and 45 of its
-area index titles open with "Brazil" (four delta areas with "australia", one with "Australia"), which made the map read as if the
-documentation were the Brazil family's. `vendor/docs-map.md` now leaves a family out of each part of a title, so "Brazil release
-notes" is "Release notes", and no area, page count or product in it changes. Nine sentences in the gateway skills no longer name a
-plan row, an id that the reader of an answer has no use for.
-
 **CLAUDE.md says which family the corpus is, when a question turns on the release.** The corpus family is the one
 `vendor/ServiceNowDocs/README.md` and each page's `release:` field name. The release-notes area and some area index titles can
-name a newer family, which they then describe instead of the corpus, so a patch they list is not the corpus family's patch. The
-sentence takes `CLAUDE.md` from 20,543 to 20,861 bytes, so its byte cap is now 21,000.
+name a newer family, which they then describe instead of the corpus, so a patch they list is not the corpus family's patch.
 
 **The citation check reads a page named by its bare file name in a list.** The skills write several pages of one folder as a full
 path followed by file names, as in `markdown/a/b/x.md`, `y.md`, and the check read only the first. A name that follows a full
-citation over a comma is now the page of that name in that path's folder, and `docs verify` checks it. On the files as they were
-before the corpus bump of 2026-11-15 it reports the four names that the bump took out of the corpus, which the check passed over;
-on this tree it reads 22 such names, and all of them resolve.
+citation over a comma is now the page of that name in that path's folder, and `docs verify` checks it.
 
 **The Windows install guide has a form that runs from disk.** `docs/AI-Architect-Windows-Install-Guide.html` is one file that opens in Edge or
 Chrome without a server: the steps of `docs/INSTALL-WINDOWS.md`, a Copy button on every command, and helpers that read what a reader pastes back and
@@ -33,49 +24,13 @@ nothing leaves the page. The release writer moves its clone tag and its release 
 Release carries it as an asset, so a reader with nothing installed can download it before cloning.
 
 **Typing Status no longer asks for permission.** `CLAUDE.md` §2 tells a session to run `./snowarch status` when the user types Status, and nothing allowed it: the
-`snowarch` skill's own `allowed-tools` apply only while the skill is active, so the plain word prompted, and in the C268 sitting it was refused 7 times in 39
-refused calls. The generated `.claude/settings.json` now allows it as it allows `docs lookup`, a Bash entry and a PowerShell entry in the same shape
+`snowarch` skill's own `allowed-tools` apply only while the skill is active, so the plain word prompted.
+The generated `.claude/settings.json` now allows it as it allows `docs lookup`, a Bash entry and a PowerShell entry in the same shape
 (`./snowarch status *` and `.\snowarch.cmd status *`), and nothing else of the launcher: not `doctor`, not `upgrade`, not `instance` (ARC-09-C288).
 
-**The Stop hook asks once about a corpus page that an answer cites and the session never opened.** At the end of a turn it lists the
-pages that the final answer, or a file written in that turn, cites and that no read route of the session showed: a `Read`; a Bash or
-PowerShell command that shows the page (`cat`, `sed`, `head`, `tail`, `awk`, `nl`, `grep`, `rg`, `Get-Content`, `Select-String`, and the
-filters that print a file again), from the folder a `cd` set, which the next call keeps (a sub-agent's folder, and the main thread's when
-`CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` is set, is reset before every Bash call), with a brace list or a glob in its arguments expanded against
-the file system; a Grep that printed lines of it; an MCP file read; a sub-agent's read; a read before a compaction. A call that does not name its
-pages (a loop, `xargs`, `find -exec`, `$( )`, a variable, code of another language, `git show`) counts every page whose file name is in it as
-shown, and every page that a glob or brace word of it could name (`for f in dir/c_Esc*.md`, `find . -name 'c_Esc*.md' | xargs cat`, a folder lost by
-`cd ~`), and, if it has a viewer, every page named in its output; a failed viewer call counts the pages it names that are on disk. A bare file name that a
-corpus page has (`c_CaseRouting.md`, "(citation: `x.md`)") is a citation of every page of that name, shown if any was. A search's name filter (`find -iname`, `-ipath`, `rg -g`, `--glob`, `--iglob`, `grep --include`, `fd -g`, `Get-ChildItem -Filter`, `-Include`) is read as written, with the case its tool gives it; a folder under the corpus that a call with a viewer names, or lists without naming it because the shell stands in it (`rg -l X dir | xargs cat`, `for f in $(ls dir); do head "dir/$f"; done`, `cd dir && ls | xargs head`), covers its pages; a call that only lists, counts or echoes (`xargs grep -l`, `xargs wc -l`, a loop that echoes) covers none. A file the turn wrote and then ran is a script, not a document: what it names is not a citation, and the pages it names count as shown. A file outside the corpus that the session read, wrote or edited, or a name the answer gives a path to, is not a citation of a corpus page of the same name (`incident.md`). A relative line of a Grep is the session's folder's and names a page only where that page exists on disk; a call that was refused never ran and shows nothing, one that ran and failed says `Exit code N` or holds a line of the page; and a `grep -rh` or `rg -I` with a name filter, whose lines carry no file name, shows the pages the filter matches below the folder it ran on, when it is the only thing in the call that prints. A name filter names a page only below the corpus folders its search ran on, and a pattern with no folder that names more pages than `ubiquityPages` counts for none. A Grep of one page that found nothing ("No matches found") shows nothing; a failed call counts a page it names only when the result holds a line of that page (the prefix says the call ran, not which command did); and a partial path to a corpus page (`.../x.md`, `folder/x.md`) cites it by its file name. A sentence that only points
-("see also", "start with", "read … first"), a path the user typed, a page the answer says it did not open and a page that is not on disk (C254's) are
-not claims. An input cut short (more than 200 sub-agent files or 64 MB of them, a line of the session file that does not parse) asks nothing and says
-why when `SNOWARCH_HOOK_DEBUG` is set; so does a run that passes its 3 s deadline. The hook asks the model once, in these words: "You cited pages that this session never opened: …. Open each one now. Where a
-page contradicts your answer, correct the answer. Where a citation only tells the reader where to look, mark it as a pointer on its Correction
-line." After the continuation it tells the user what stayed open, and never asks again in the turn: a citation of the first answer or of the
-continuation stays open until a page is read, by any route the ask counted, or a Correction line names it as a pointer or withdrawn, and silence
-closes nothing; it lists no item that the ask did not name (the first twelve it listed, and a count of the rest). `tools/snowarch/lib/docs/grounding-classes.json` decides what may ask: it names `citedUnread` and, since ARC-09-C291, `unsupportedName`, and an empty list, or a missing or
-unreadable file, switches the grounding asks off. No `CLAUDE.md`, skill or agent changes. On a 63 MB session file the hook takes 0.5 to 1.1 s, and the
-continuation about 1.1 s; the first build took 2.4 to 3.9 s, and 10 s for the continuation. The names that a session's pages print, which were nearly all of
-that time, are now collected only for a class that asks for them. On the architect's sitting of 150 interleaved sessions (none failed), never-opened citations fell from 48 to 5, blind support rose from 82.1 % to 83.6 %, and every guard held: no dead path, no invented name, no verdict changed by an ask, a median time of 83.1 s against 86.0 s, at most one ask in a turn, and no false "never opened" claim. A search (`grep`, `rg`, `Select-String`) shows a page it names only when its result holds a line of that page, so a multi-file grep that matched nothing in one of its files, and a pattern that missed the page's markdown escapes, no longer count as reading it.
+**The Stop hook asks once about a page that an answer cites and the session never opened.** At the end of a turn it compares the cited pages with those the session has read, by any tool or sub-agent. The model is asked once to open a missing page and to correct the answer where the page says something else. A page that stays unopened is named to you. Paths written with back-slashes are read too. An answer it does not ask about is not proven right by that (ARC-09-C267).
 
-**The Windows install guides show the corpus of the current pin.** `docs/INSTALL-WINDOWS.md` and `docs/AI-Architect-Windows-Install-Guide.html` still showed a
-run at the old pin (`[docs] 51,665 files · 299 MB working tree`, "all 51,665 pages") after the install page moved to 54 areas, 51,186 files and a 293 MB
-Windows working tree (ARC-09-C279), because the check of ARC-09-C283 read only the install page. They now say 51,186 files and 293 MB on the screen and 51,178
-pages in the sentence, the pages as `docs lookup` counts them (the corpus has 8 more files that are no page), and the example screens show the 96d3212 pin. A docs bump reads both guides as it reads the
-install page and says in its pull request which of their figures differ from the corpus and from the install page's Windows working tree, and a standing
-test holds the real guides to `docs/INSTALL.md` (ARC-09-C290).
-
-**`docs lookup` says where the corpus is.** Under its header it prints `corpus: <folder>`, the corpus folder as an absolute path in the platform's spelling, and
-says that a page is opened with the Read tool at that folder plus the path printed below (`offset` and `limit` select lines); `--json` has the folder as
-`corpus`. The page lines are unchanged. A path the lookup printed is relative to the corpus, so a reader built the Read path or went into the folder with `cd` and
-read with `sed`, and a compound with a `cd` is what the permission rules of the C268 sitting refused: 15 of its 39 refused calls touched the corpus, 3 of them
-lookups run from inside it. On the architect's sitting the refused calls of the classes the line can reach fell from 18 to 12, corpus Reads rose 7 %, `cd`-into-corpus calls fell 9 % and shell reads 7 % (ARC-09-C287).
-
-**The Stop hook also asks about a name that the cited page does not print.** On the C267 and C287 sittings a reply line cited a corpus page for a snake_case name that the page does not print in 27 to 36 % of the answers (0.35 to 0.63 such lines an answer): most of the names are printed on another page, some on none. A line of the final reply that cites a corpus page, by path or by a bare file name that names one page, and names a snake_case construct is now checked. Unless it is hedged ("not documented", "does not mention", "not opened") or an anti-pattern line, a page it cites must print the name, with escapes dropped, case ignored and spaces normalised, or print its label; names that start `snow_`, `x_` or `u_` are never asked about. A name that no cited page prints is asked about in the one ask of the turn, beside the never-opened pages: ABSENT when no page of the corpus prints it, ELSEWHERE when another page does, at most six names. The model is told to add a Correction line for a platform name and to leave a name of its own design. `grounding-classes.json` names the class beside `citedUnread`; the continuation asks nothing, and the notice to the user names no name. On the architect's sitting of 150 sessions the unsupported citation lines left uncorrected fell from 44 to 3, the ask drove 36 corrections, and every guard held: no false ask over 47 names, no right answer made wrong over 60 Correction lines, at most one ask a turn, and no verdict changed by it (ARC-09-C291).
-
-**A page cited only with back-slashes is checked.** The Stop hook's check of a page that an answer cites and the session never opened looked for `markdown/`, with a forward slash, before it read any citation. An answer that cited a page only the way a Windows tool prints it (`markdown\csm\c_Esc.md`), or a file the turn wrote that did, was never checked. The gate now takes either separator, in the answer, in a file the turn wrote and in the hook's look at the session file (ARC-09-C292).
-
-**The name check no longer asks about a prefix, and a Correction cites an opened page.** On the architect's sitting the hook asked "No corpus page prints `sn_ins`" about a backticked prefix, `sn_ins_`, that the model had written as shorthand for a family of tables, and the model had to explain it. A token that ends with an underscore is now a prefix and no construct, and a name that no page prints is not asked about as ABSENT when an indexed name starts with it and an underscore. The ELSEWHERE clause also asks for a Correction that "cites a page you have opened that prints it": all 13 of the extra never-opened citations of the sitting's N were Correction lines that cited a page seen only in a lookup listing. On the architect's replay of the hook over the 75 turns of that sitting's N sessions, 74 were unchanged, and the one that changed lost its whole ask, which had named a prefix; on a sitting of its own (150 sessions) the never-opened citations on the Correction lines written after an ask fell from 11 of 69 to 8 of 67, a small measured gain (one-sided p 0.34), and every guard held (ARC-09-C293).
+**The Stop hook also asks about a name that the cited page does not print.** If a line of the answer cites a page for a table, field or role name that the page does not print, the model is asked, in the same single question, to correct the citation. Names that start with `snow_`, `x_` or `u_` are not asked about. A prefix such as `sn_ins_` is not asked about (ARC-09-C291).
 
 **The install guide for macOS, and a page that runs from disk.** `docs/INSTALL-MACOS.md` is for a Mac user with Apple silicon who has never used a terminal, and every
 step is a command to copy. One path serves every such Mac. Git comes from Apple's Command Line Tools, which can ask a company Mac for an administrator once;
@@ -99,18 +54,18 @@ step of both install guides, and of their pages, says that every command and set
 test can read: every `snowarch` command to the product's help tables and parsers, its floors to `engine.config.json`, the numbers it states about the build to the build, and its
 one figure of the corpus to the corpus. What no test can read, its prose, is read by a person before each final (step 5c of the release list in `docs/CONTRIBUTING.md`).
 
-**The Windows guides type `npm.cmd` and `now-sdk.cmd`.** A reader who followed `docs/INSTALL-WINDOWS.md` in Windows PowerShell 5.1 got `npm.ps1 cannot be loaded because running scripts is disabled on this system` at step 2e: the Node.js zip puts `npm.ps1` beside `npm.cmd`, PowerShell picks the script, and the default policy blocks it. CI's Windows runners allow scripts, so no test saw it. The product is not affected: the launchers start PowerShell with `-ExecutionPolicy Bypass`, and it runs npm as `npm.cmd`. Step 2e and the optional SDK step, in the guide and in its page, now type the `.cmd` names and say why; both have a troubleshooting row with the error line; the page's paste check reads the error and names the fix; the user guide shows a Windows reader the `.cmd` spelling; and a test holds that no Windows PowerShell command of the three guides runs a bare `npm`, `npx` or a tool that npm installed.
+**The Windows guides type `npm.cmd` and `now-sdk.cmd`.** A reader who followed `docs/INSTALL-WINDOWS.md` in Windows PowerShell 5.1 got `npm.ps1 cannot be loaded because running scripts is disabled on this system` at step 2e: the Node.js zip puts `npm.ps1` beside `npm.cmd`, PowerShell picks the script, and the default policy blocks it. The product is not affected: the launchers start PowerShell with `-ExecutionPolicy Bypass`, and it runs npm as `npm.cmd`. Step 2e and the optional SDK step, in the guide and in its page, now type the `.cmd` names and say why; both have a troubleshooting row with the error line; the page's paste check reads the error and names the fix; the user guide shows a Windows reader the `.cmd` spelling; and a test holds that no Windows PowerShell command of the three guides runs a bare `npm`, `npx` or a tool that npm installed.
 
-**The install guides name ServiceNow's Basic authentication restriction.** Two users of 2.2.6 on Windows could not connect, although their passwords were right: their accounts lacked the role `snc_basic_auth_api_access`. Where the restriction is enforcing, a Basic authentication call to the API is blocked unless the account has that role, is a web services access only account, or presents a valid one-time password, and the product then reports a refused login: the login check of the wizard says `AUTHENTICATION_FAILED`, and `instance test` says `auth: auth failed`. Neither guide said that a right password can be refused, so a reader retyped it. Question 6 of `docs/INSTALL-WINDOWS.md` and `docs/INSTALL-MACOS.md`, and of their pages, now sends a reader whose password is right to a new row of "If something goes wrong". The row quotes the two messages, says not to retype the password, names what the instance's administrator can do (the decision **Maintain current login** for the account, in the **Identified Users** table of **All › Basic Auth Restriction › Properties**; it needs the role `security_admin`), what not to ask for (**Convert to web service access only account**, which blocks the reader's own login in the browser) and the other way, an OAuth client at question 4. The three places of the user guide's page that told a reader to change the password after `AUTHENTICATION_FAILED` (its table of errors and two entries of its list of problems) say the same in one sentence. The product's own text for `AUTHENTICATION_FAILED` is not changed here.
+**The install guides name ServiceNow's Basic authentication restriction.** Two users of 2.2.6 on Windows could not connect, although their passwords were right: their accounts lacked the role `snc_basic_auth_api_access`. Where the restriction is enforcing, a Basic authentication call to the API is blocked unless the account has that role, is a web services access only account, or presents a valid one-time password, and the product then reports a refused login: the login check of the wizard says `AUTHENTICATION_FAILED`, and `instance test` says `auth: auth failed`. Neither guide said that a right password can be refused, so a reader retyped it. Question 6 of `docs/INSTALL-WINDOWS.md` and `docs/INSTALL-MACOS.md`, and of their pages, now sends a reader whose password is right to a new row of "If something goes wrong". The row quotes the two messages, says not to retype the password, names what the instance's administrator can do (the decision **Maintain current login** for the account, in the **Identified Users** table of **All › Basic Auth Restriction › Properties**; it needs the role `security_admin`), what not to ask for (**Convert to web service access only account**, which blocks the reader's own login in the browser) and the other way, an OAuth client at question 4. The product's own text for `AUTHENTICATION_FAILED` is not changed here.
 
 **A corpus without a `legal/` folder is complete.** Upstream removed the corpus's `legal/` folder at the 92a1e74 pin, and the completeness check had
 named it: `docs sync` failed on a whole corpus with a missing root entry, `./snowarch doctor` said E-12 "the corpus is on disk but incomplete — missing legal" with
-`docs sync` as the remedy, which cannot restore a folder upstream no longer has, and docs-real would have failed on every cell, since its `assert-docs.mjs` asked the checkout for `legal`. The checkout now requires the corpus's root
+`docs sync` as the remedy, which cannot restore a folder upstream no longer has. The checkout now requires the corpus's root
 files, `LICENSE` among them, and no folder (`ALWAYS_DIRS` in `tools/snowarch/lib/docs/sync.mjs` is empty). An install that has the folder syncs to the new pin: the
 folder goes with the checkout, `docs status` reports the corpus complete, and a second run does nothing. The line that ends `docs sync` is `docs: ServiceNow
 product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`, and `NOTICE`, `LICENSING.md` and the user guide describe the corpus by its own `LICENSE`.
 
-**A known limit of 2.2.6 and earlier: `docs sync --upstream` over a corpus that has no `legal/`.** Those releases ask the corpus for a `legal/` folder, which upstream removed at the 92a1e74 pin, and `docs sync --upstream` (the maintainer refresh, which the distribution's CLI carries) does not check completeness. On a family tip from 92a1e74 on it is not refused and nothing is restored: it moves the checkout and the pin and prints its report, and afterwards `./snowarch doctor` says E-12 (the corpus is on disk but incomplete, missing legal) and `./snowarch docs sync` prints `INCOMPLETE: missing root path(s): legal` and exits 1, and neither can restore a folder upstream no longer has. Upgrade to 2.2.7 first: it asks the corpus for its `LICENSE` and no folder. A release's own pin is not affected, and neither is an upgrade.
+**`docs sync --upstream` is a maintainers' command; do not use it on 2.2.6 or earlier.** Since 10 December 2026 the documentation no longer has a folder that those releases ask for. Upgrade to 2.2.7 first.
 
 ### Added
 
@@ -136,25 +91,19 @@ product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`
 - `./snowarch docs lookup <name or phrase>…` says which pages of the documentation corpus print a name, or print it under another
   word: a table's label ("requested item" for `sc_req_item`), a synonym the corpus lists, a page title. For each term it prints
   whether the corpus prints it, and one `path:line: text` line per page; it takes several terms in one call, runs in well under a
-  second and exits 1 when a term is not printed (ARC-09-C268).
+  second and exits 1 when a term is not printed (ARC-09-C268). It prints the documentation's folder, so that a page can be opened at once (ARC-09-C287).
 - The Stop hook asks once at the end of a turn about a corpus page cited in the answer, or in a file written in that turn, that no read
   route of the session showed (`lib/docs/read-routes.mjs`, `glob-fs.mjs`, `turn-sources.mjs`, `grounding-check.mjs`, `hooks/stop-citations.mjs`;
   the data in `lib/docs/grounding-classes.json`). A sub-agent's reads, the reads before a compaction, a `cd` and a relative path, a brace list or
   a glob expanded against the file system, the lines of a recursive `grep` or Grep, and every page named in a call that cannot be resolved (a
   loop, `xargs`, code of another language) count as reads; a pointer sentence, a path the user typed and a page the answer says it did not open do
-  not need one. A page that is still cited and unread after the ask is told to the user, never to the model again (ARC-09-C267). The review of #600
-  adds the glob and brace words of an unresolved call, a folder reset before each call of a sub-agent, an input cut short that asks nothing, a glob
-  budget for each pattern, a notice that closes a page by the rules of the ask, and a bare file name as a citation. The second review adds a name filter of
-  any search read as written, a folder fed to a viewer, a script the turn wrote and ran, a client file named like a page, a notice that lists what the ask listed,
-  and a call that only lists. The architect's sitting measured it on 150 sessions: never-opened citations 48 against 5, blind support 82.1 % against 83.6 %, every guard held. A search verb shows a page it names only when its result holds a line of that page.
-- The grounding check has an eighth class, `unsupportedName`: a name that a reply line cites a corpus page for and that no page it cites prints (`lib/docs/name-support.mjs` has the text rules, `supportFindings` in `lib/docs/grounding-check.mjs` the check). The Stop hook asks about it in its one ask. Measured on the architect's sitting: the lines left uncorrected 44 against 3, every guard held (ARC-09-C291).
+  not need one. A page that is still cited and unread after the ask is told to the user, never to the model again (ARC-09-C267).
+- The grounding check has an eighth class, `unsupportedName`: a name that a reply line cites a corpus page for and that no page it cites prints (`lib/docs/name-support.mjs` has the text rules, `supportFindings` in `lib/docs/grounding-check.mjs` the check). The Stop hook asks about it in its one ask (ARC-09-C291).
 
 ### Changed
 
 - The generated `.claude/settings.json` allows `./snowarch status` and `.\snowarch.cmd status` without a prompt, beside `docs lookup`: the generator's pair becomes
   a list of the two read-only commands that the instructions tell a session to run. 240 allow entries (ARC-09-C288).
-- `./snowarch docs lookup` prints `corpus: <folder>` under its header, once, as an absolute path in the platform's spelling, with how to open a page with the
-  Read tool, and `--json` has a `corpus` field; the page lines are unchanged and carry no folder. No allow entry, `CLAUDE.md` or skill changes. Measured on the architect's sitting: the refused calls of the classes it can reach fell from 18 to 12 (ARC-09-C287).
 - The release writes the interactive Windows guide (`writeGuideRelease`, beside `writeInstallTag`): its clone command, and the `release` field its
   hero and help message read. A release candidate leaves the page alone, as it leaves the other pages, and a page without the field is refused. The
   page is in the signed manifest's coverage (`packages/snowarch/src/licence/integrity.ts`), so a distribution carries it, and `release.yml` attaches
@@ -162,10 +111,9 @@ product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`
 - The release writes the macOS guide and its page as it writes the Windows pair (`writeInstallTag` for the Markdown, `writeGuideRelease` for the page). Both are in
   the signed manifest's coverage (`packages/snowarch/src/licence/integrity.ts`), and `release.yml` attaches the page to the GitHub Release after the Windows page, as
   its ninth asset (ARC-09-C300).
-- CI runs Node 26 on macOS, as a `test` cell and a `bootstrap` cell: 63 required contexts, where there were 61. The macOS guide installs Node.js 26.13.1, so a Mac
-  gets the cells that Node 26 on Windows has had since ARC-09-C271. The README, the install page, the Windows guide and its page say that Node.js 20, 22, 24 and 26
+- CI tests Node 26 on macOS too. The README, the install page, the Windows guide and its page say that Node.js 20, 22, 24 and 26
   are tested on Linux, macOS and Windows (ARC-09-C300).
-- A docs bump checks the macOS guides' corpus figures, `[docs] 51,186 files · 286 MB working tree` and "all 51,178 pages", against the corpus and against the working
+- A docs bump checks the macOS guides' corpus figures against the corpus and against the working
   tree the bump measured, which on a Mac is the Linux one; the pull request says which differ (ARC-09-C300).
 - `docs/INSTALL.md`, and the README that is composed from it, link the macOS guide beside the Windows one (ARC-09-C300).
 - `docs/INSTALL-WINDOWS.md` and `docs/AI-Architect-Windows-Install-Guide.html` record a second end-to-end install, on a new laptop on 19 November 2026, that followed
@@ -175,8 +123,8 @@ product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`
   It is in the signed manifest's coverage (`packages/snowarch/src/licence/integrity.ts`), and `release.yml` attaches it to the GitHub Release after the macOS page, as its tenth asset
   (the release steps of `docs/CONTRIBUTING.md` say so, and attach it by hand to the Release of farstic/snowarch). Step 5c of that list asks for the page to be read before each final,
   against the changes since the previous release (ARC-09-C306).
-- A docs bump checks the user guide's corpus figure, "all 54 areas and 51,186 files", against the corpus, as it does the install page's: the pull request says which of the two numbers
-  differ, or that the page does not state them where the bump reads them (ARC-09-C306).
+- A docs bump checks the user guide's corpus figure against the corpus, as it does the install page's: the pull request says when it differs,
+  or that the page does not state it where the bump reads it (ARC-09-C306).
 - The last step of both install guides, in Markdown and in HTML, says that every command and setting is in `docs/AI-Architect-User-Guide.html`, and the README lists the page among the
   files of the repository. The pinned-clone guards of `tests/install-page.test.mjs` read the page too: its clone commands quiet git's detached-HEAD advice, name a release, and name the
   newest one that exists (ARC-09-C306).
@@ -184,47 +132,27 @@ product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`
   HTML file in the tree. A page that a Windows checkout rewrote to CRLF would no longer match the hash the signed manifest holds for it (ARC-09-C285).
 - The pinned-clone guards of `tests/install-page.test.mjs` read the interactive guide too: its clone command quiets git's detached-HEAD advice,
   names a release, and names the newest one that exists (ARC-09-C285).
-- The corpus map, `vendor/docs-map.md`, no longer shows a release family at the start of an area's title. The corpus is the
-  Australia family's, and 45 of its area index titles open with "Brazil", four delta areas with "australia" and one with
-  "Australia"; the map copied them and read as a map of the Brazil family's documentation. `scripts/gen-docs-map.mjs` now leaves a
-  family out of each part of a title, from one list of ServiceNow's families and the corpus's own family, only where it opens the
-  title ("Brazil release notes" is "Release notes"). 50 of the map's 54 title cells change, and no area, page-count or product
-  cell does (ARC-09-C277).
-- Nine sentences in the gateway skills ended in, or held, a plan row id: `(ARC-09-C160)` in the six review-mode answers,
-  `(ARC-09-C161)` in the CSM and ITSM always-evaluate leads, and "until ARC-02-S13 measured it" in the CSM anti-patterns. A row id
-  means nothing to the reader of an answer, so the sentences no longer carry one, and the two tests that pin the leads follow.
-  A new test fails on a plan row id in the prose of a skill or an agent, HTML comments aside (ARC-09-C282).
+- `vendor/docs-map.md` shows no release family at the start of a title, and nine sentences in the gateway skills no longer carry an internal plan id (ARC-09-C277, ARC-09-C282).
 - `CLAUDE.md` says, when a question turns on the release, which release family the corpus is: the one
   `vendor/ServiceNowDocs/README.md` and each page's `release:` field name. It says that the release-notes area and some area index
   titles can name a newer family, which they then describe instead of the corpus, so a patch they list is not the corpus family's
-  patch. One sentence of 318 bytes: the file is 20,861 bytes, and its cap, 20,600 since ARC-09-C256, is 21,000 on the owner's
-  decision of 2026-11-15 (ARC-09-C277).
+  patch (ARC-09-C277).
 - `docs verify` checks a page named by its bare file name in a comma list after a full citation, in the folder of the full path
-  before it (`markdown/a/b/x.md`, `y.md`). Until now only the full path was read, and four such names that the 96d3212 bump took
-  out of the corpus stayed unseen. A glob, a placeholder or braces in a folder name give no folder, and a repository file name
-  ends the list. The check goes from 593 to 609 citations on this tree, all resolving; the Stop hook, which reads an answer, still
-  takes full paths only (ARC-09-C281).
-- The install page's corpus costs describe the corpus at the 96d3212 pin: 54 areas and 51,186 files (it said 56 and 51,665), a 286
-  MB working tree on Linux and macOS and 293 MB on Windows (293 and 299), and 476 MB Ubuntu, 484 MB macOS and 482 MB Windows with
-  `.git` (484, 491 and 489), fetched in about 30 to 45 seconds, the median of five `docs-real.yml` runs of 2026-11-15. The README
-  is the page's copy (ARC-09-C279).
+  before it (`markdown/a/b/x.md`, `y.md`). Until now only the full path was read.
+  A glob, a placeholder or braces in a folder name give no folder, and a repository file name
+  ends the list (ARC-09-C281).
+- The documentation is the Australia family's as of 10 December 2026: 56 areas and 52,048 files, 297 MB on Linux and macOS and 303 MB on Windows. The guides and their example screens show it.
 - The names index that E-33 checks, under `.local/corpus-names/`, is format 2: it now also holds the labels the corpus prints
-  beside a name and the page titles, which `docs lookup` reads, and it is about 11.6 MB for the whole corpus at the 96d3212 pin
+  beside a name and the page titles, which `docs lookup` reads, and it is about 12 MB for the whole corpus
   (it was about 9 MB). An index of the old format loads as missing, and E-33 sends the reader to `doctor --fix`, which builds the
   new one (ARC-09-C268).
 - The Architect says that something is not documented in the corpus only after `./snowarch docs lookup <names or words>` has shown it
-  ABSENT, and it opens a page the lookup lists before it answers. Measured over 54 answers in each of two arms, the text without the
-  sentence and with it: false "not documented" claims fell from 9 to 2, and the rest held: the key page was read and cited in 52 answers
-  of 54 in both, no cited page was missing, no name was invented, the verdict letters were the same, and the median time of an
-  answer did not move. The rule is one sentence that ends the grounding rule's first sentence in `CLAUDE.md` (line 12): 100 bytes, so
-  the file is 20,961 bytes against a cap of 21,000. The owner confirmed the edit on 2026-11-16 (ARC-09-C268).
+  ABSENT, and it opens a page the lookup lists before it answers. The rule is one sentence in `CLAUDE.md` (ARC-09-C268).
 - The checkout's `.claude/settings.json` lets a session run that one command without asking, as `Bash(./snowarch docs lookup *)`
-  and, for the PowerShell tool on Windows, `PowerShell(.\snowarch.cmd docs lookup *)`; no other command of the launcher is
-  allowed. The two entries are generated from the launcher spelling, like the rest of `permissions` (ARC-09-C268).
-- The ELSEWHERE clause of the name check asks for a Correction that cites "a page you have opened that prints it", where it said "a page that prints it". Measured on the architect's sitting: the never-opened citations on those lines 11 of 69 against 8 of 67, every guard held (ARC-09-C293).
+  and, for the PowerShell tool on Windows, `PowerShell(.\snowarch.cmd docs lookup *)`.
+  The two entries are generated from the launcher spelling, like the rest of `permissions` (ARC-09-C268).
 - The line that ends `docs sync` and the launcher recipe is `docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`. `NOTICE`,
   `LICENSING.md`, the README, the architecture page and the user guide describe the corpus by its own `LICENSE`.
-- The install guides, the README and the user guide state 52,048 files for the corpus at the 92a1e74 pin (52,049 at c85139f), and their example screens show that pin.
 
 ### Fixed
 
@@ -233,14 +161,11 @@ product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE`
   that ran it because its inputs had moved (a changed `.claude/settings.json`, say) printed
   `release manifest: could not be reached` with the licences repository out of reach, though the manifest was held and E-32
   verified, and with the repository reachable it fetched the manifest again and rewrote the cache (ARC-09-C268).
-- The two Windows install guides state the corpus of the current pin: 51,186 files and a 293 MB working tree on the example screen and 51,178 pages in the
-  sentence under it, where they said 51,665 and 299 MB, and their example screens show the 96d3212 pin. A docs bump now checks both guides against the corpus and the install page (ARC-09-C290).
-- The Stop hook asks about a never-opened page that is cited only with back-slashes, in an answer and in a file the turn wrote (ARC-09-C292).
-- The name check does not ask about a prefix that ends with an underscore (`sn_ins_`), nor about a token that starts indexed names at a name boundary. On the architect's replay over the sitting's 75 turns, 74 were unchanged and the one that changed lost an ask that named a prefix (ARC-09-C293).
 - The Windows install guide and its page type `npm.cmd --version` at step 2e, and `npm.cmd install -g @servicenow/sdk` and `now-sdk.cmd --version` in the optional SDK step, where they typed `npm` and `now-sdk`: Windows PowerShell takes `npm.ps1` for the bare name, and its default policy blocks the script (`npm.ps1 cannot be loaded because running scripts is disabled on this system`). The guide and its page say why in one sentence and have a row of problems with the error and the fix, the page's paste check reads the error and names `npm.cmd --version`, `docs/TROUBLESHOOTING.md` has the message, and the user guide shows a Windows reader `npm.cmd i -g @servicenow/sdk` (ARC-09-C310).
-- The install guides for Windows and macOS, and their pages, say what to do when the login check or `instance test` answers `AUTHENTICATION_FAILED` although the user name and password are right: ServiceNow's Basic authentication restriction blocks an account that has not been allowed (the role `snc_basic_auth_api_access`), and the guides had sent the reader to retype the password. The user guide's page says so in the three places that told the reader to change it (ARC-09-C313).
+- The install guides for Windows and macOS, and their pages, say what to do when the login check or `instance test` answers `AUTHENTICATION_FAILED` although the user name and password are right: ServiceNow's Basic authentication restriction blocks an account that has not been allowed (the role `snc_basic_auth_api_access`), and the guides had sent the reader to retype the password (ARC-09-C313).
 - `docs sync`, `docs status` and doctor's E-12 accept a corpus that has no `legal/` folder, as the 92a1e74 pin has none. An install that has the folder syncs to that pin
-  and loses it, and docs-real asks a real checkout for the corpus `LICENSE` only.
+  and loses it.
+- The install guides say what `FAIL B08: timed out after 15 s` means, most often a developer instance that was asleep, and to run the installer again (ARC-09-C314).
 
 ## 2.2.6 — 2026-11-15
 
