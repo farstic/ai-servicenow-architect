@@ -57,6 +57,10 @@ request can end in.
 **The ServiceNow SDK is started by Node itself (ARC-09-C311, C330).** No `npx`, no `.cmd`, no shell; the project's own SDK first.
 `snow_fluent_validate` always refuses, since the SDK has no such command.
 
+**The release of an instance is read and kept (ARC-09-C297).** `servicenow/release.ts` holds the one list of property names and the
+shape of a build. `probeAll` reads it beside the capabilities, `lastProbe.release` keeps the build or null, and `instance:info` uses
+the same reading. A record of an older server has no such field.
+
 **Known gap, raised not closed: a second failed login (ARC-09-C119).** A call that wrote a cut value and
 then failed with `AUTHENTICATION_FAILED` still reads the dictionary to confirm the cut: a second request
 with credentials the instance has just refused.

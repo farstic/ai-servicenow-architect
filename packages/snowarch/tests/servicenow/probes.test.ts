@@ -359,11 +359,12 @@ describe('probeAll — criterion 5', () => {
     expect(result.auth.status).toBe('ok');
     expect(result.capabilities.map((c) => c.status)).toEqual(Array(6).fill('ok'));
     expect(rest.calls[0]).toBe('sys_user');
-    // One request per probe, and no more: five tables plus the roles read.
-    for (const table of ['sys_update_set', 'sys_script_include', 'cmdb_ci', 'sys_atf_test',
-      'sys_properties']) {
+    // One request per probe, and no more: five tables plus the roles read. The properties are asked twice: for Now Assist and
+    // for the release of the instance (ARC-09-C297).
+    for (const table of ['sys_update_set', 'sys_script_include', 'cmdb_ci', 'sys_atf_test']) {
       expect(rest.countOf(table), table).toBe(1);
     }
+    expect(rest.countOf('sys_properties')).toBe(2);
   });
 
   it('the honesty note exists once, and says what a probe does not prove', () => {
@@ -407,7 +408,7 @@ describe('toLastProbe — criterion 6', () => {
     expect(serialised).not.toContain(PASSWORD);
     expect(serialised).not.toContain('admin');
     expect(Object.keys(lastProbe).sort()).toEqual(
-      ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'scripting', 'write'].sort());
+      ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'release', 'scripting', 'write'].sort());
   });
 });
 
