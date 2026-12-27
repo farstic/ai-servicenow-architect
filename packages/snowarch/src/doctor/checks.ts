@@ -15,7 +15,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { instanceManager } from '../servicenow/instances.js';
-import { detectCloudSync } from '../store/index.js';
+import { findCloudSync } from '../store/index.js';
 import { exposureSentence, isProductFolder, realAclTools, type Exposure } from '../store/acl.js';
 import { maskPath, resolveStorePath, standsAt, underPrefix } from '../store/paths.js';
 import { CURRENT_SCHEMA_VERSION } from '../store/migrations/index.js';
@@ -168,7 +168,7 @@ export const svStore: Check = {
 
     // The PROVIDER, not just the fact: "a cloud-sync folder" tells a reader nothing they can act
     // on, and the folder to move out of is the one piece of the answer they need (ARC-07-S07).
-    const synced = detectCloudSync(res.path);
+    const synced = findCloudSync(res.path, { icloud: { platform: ctx.platform, ...ctx.icloud } });
     if (synced && status === 'ok') {
       status = 'warn';
       notes.push(`the store is under ${synced.provider} (${maskPath(synced.root)}); `

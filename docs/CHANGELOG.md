@@ -88,6 +88,15 @@ with a break between the lines.
 
 **A tool that installs applications.** No snowarch tool installed an application: asked to install SPM on a live instance, the Architect refused to call `/api/sn_cicd/app/batch/install` around the server with the stored credentials, and had no tool to call instead. `snow_deploy_app_batch_install` installs a batch of applications and plugins through the CI/CD API. It sends one POST with the name, the notes and the packages (the sys_id of an application with its requested version, or the identifier of a plugin; demo data stays off unless it is asked for), and the POST is never retried, because a second one could install the batch twice. It follows the progress for up to `budget_seconds` (default 300, at most 1800), as the ATF tools follow theirs, and reads the plan's results: each package's state with the message the instance gave it, and the rollback id. An install still going when the budget ends is reported with its ids and is not cancelled. The result says that an install is captured in no update set, so no update-set capture is possible, and how to roll the batch back (`POST /api/sn_cicd/app/batch/rollback/<id>`, for which this server has no tool). It is a write: it needs `WRITE_ENABLED`, a production instance refuses it without `--ack-prod`, and Claude asks `write approved` for it by name like the other tools that change an instance, which are 164 now. The account needs the `sn_cicd.sys_ci_automation` or `admin` role, and the CI/CD API refusals read as they do for the ATF tools: the role, an instance that does not serve the API, and a progress that failed with its own text.
 
+**A checkout in Documents or Desktop is warned about while iCloud's folders are on.** On a Mac, iCloud Drive can copy `~/Documents` and `~/Desktop` ("Desktop & Documents
+Folders"), and a checkout there has no vendor name in its path, so none of the cloud-sync warnings could see it: the saved password file would have been copied at mode 0600. The
+setting is not in the path, because macOS keeps it in Finder's preferences. The new rule asks the path first and the setting second, and the setting only for a checkout whose real
+path is inside one of those two folders, where the folder is a real directory and not a link, and never as root: one `defaults read com.apple.finder FXICloudDriveDocuments` (or
+`FXICloudDriveDesktop`), about 5 ms, in which only the exact value `1` counts as on, so a key that Apple renames makes the rule quiet and never wrong. The wizard asks before it
+writes (stop is still the default, and `--yes` continues with the warning), the server logs it at start, the installer's check records it and the summary repeats it, and a new
+check, E-34 in the full doctor, names it with the remedy E-25 gives, to move the checkout to a local path such as `~/work/`. The quick doctor, `status` and the banner say nothing of
+it, because a quick check may not start a process. The keys were measured on macOS 26 with the setting on; what a Mac prints with it off, or before 26, was not measured.
+
 ### Added
 
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
@@ -103,6 +112,9 @@ with a break between the lines.
 - `./snowarch instance test`, the instance wizard and the doctor say which release the instance is on, for example `Release:
   Australia (glide-australia-02-11-2026)`, or "not read". The probe reads it once and the store keeps it with the probe's result
   (ARC-09-C297).
+- E-34, in the full doctor, warns about a checkout in `~/Documents` or `~/Desktop` while iCloud's "Desktop & Documents Folders" is on, with E-25's remedy. The wizard's cloud-sync
+  question, the server's start-up line and the installer's check (B01, repeated by B09) ask the same rule, which reads Finder's preferences only for a checkout inside one of the two
+  folders and never as root (ARC-09-C305).
 
 ### Changed
 

@@ -60,6 +60,13 @@ request can end in.
 **The release of an instance is read and kept (ARC-09-C297).** `servicenow/release.ts` holds the one list of property names and the
 shape of a build. `probeAll` reads it beside the capabilities, `lastProbe.release` keeps the build or null, and `instance:info` uses
 the same reading. A record of an older server has no such field.
+**A checkout in `~/Documents` or `~/Desktop` is a cloud-sync folder while iCloud's "Desktop & Documents Folders" is on (ARC-09-C305).** `store/icloud.ts` adds `detectIcloudFolders`,
+`finderKeyReader` and `findCloudSync`, exported from `store/index.ts`. `findCloudSync` is `detectCloudSync`, which is not changed, and then this rule, which asks the path first (the
+checkout's real path inside `<home>/Desktop` or `<home>/Documents` by whole segments, case ignored; that folder a real directory and not a link; darwin only; never as root) and the
+setting second, with one `/usr/bin/defaults read com.apple.finder FXICloudDrive<Folder>` for that folder only: on is exactly `1`, and an absent key, an error, a timeout or any other
+text is off. The wizard's `cloudSyncGate` takes the machine's answers as a fifth argument (`AddDeps.icloud`) and asks `findCloudSync`, so a store in either folder gets the existing
+warning, with `iCloud Drive` as the provider and `<home>/Documents` as the folder, and the same default of stop; the server's start-up line asks it too. A run whose checkout is
+anywhere else starts nothing. Measured on macOS 26.5.2 with the setting on; what a Mac prints with it off, or before 26, was not.
 
 **Known gap, raised not closed: a second failed login (ARC-09-C119).** A call that wrote a cut value and
 then failed with `AUTHENTICATION_FAILED` still reads the dictionary to confirm the cut: a second request
