@@ -370,15 +370,16 @@ function copyTracked(work) {
  *
  * `licences`, when given, is the world's own licences repository (ARC-11-C7): the config names it for the release
  * manifests alone, so each release's signed manifest is fetched from a path and the revocation list stays unconfigured.
+ * `pin` is the corpus commit this release is bound to, where that is not the fixture's usual one (ARC-09-C191).
  */
-function pointAtFixtureCorpus(work, upstream, { licences = null } = {}) {
+function pointAtFixtureCorpus(work, upstream, { licences = null, pin = upstream.pin } = {}) {
   const config = JSON.parse(readFileSync(join(work, 'engine.config.json'), 'utf8'));
   // No revocation list (ARC-11-C6): the cases start the CLI licensed, and a licensed `upgrade` refreshes the
   // list, so a configured one would be a fetch from the network on every case. Unconfigured, the refresh
   // fetches and prints nothing; the refresh itself is `licence-fetch`'s, against a local list repository.
   writeFileSync(join(work, 'engine.config.json'), `${JSON.stringify({
     ...config,
-    docs: { ...config.docs, upstream: pathToFileURL(upstream.bare).href, pin: upstream.pin,
+    docs: { ...config.docs, upstream: pathToFileURL(upstream.bare).href, pin,
       family: 'australia' },
     licence: licences ? { manifests: { repo: licences, ref: 'main', dir: 'releases' } } : {},
   }, null, 2)}\n`);
@@ -642,13 +643,48 @@ export async function buildManifestWorld(t, { modules = 'link' } = {}) {
   return buildTwoReleaseWorld(t, { from: 'v2.0.13', to: '2.1.0-rc.1', label: 'manifest', modules, manifests: true });
 }
 
+/** The newest final release below `version`, of the tags given: the release a user of today upgrades from. `null` when there is none. */
+export function newestFinalBelow(version, tags) {
+  const parts = (v) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number) ?? null;
+  const order = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const limit = parts(version);
+  return tags.filter((tag) => parts(tag) && order(parts(tag), limit) < 0).sort((a, b) => order(parts(a), parts(b))).at(-1) ?? null;
+}
+
+/**
+ * ARC-09-C191 — the world of the user who upgrades to this release: the PREVIOUS FINAL release, from its own tag, onto this
+ * tree at the version it will be released as. So the previous release's own U1 to U5 meet what this one brings: its manifest,
+ * its coverage, its tags. Both releases carry a signed manifest, the old one over its own coverage.
+ *
+ * The documentation moves with it, as it does between 2.2.6 and the release after it: the old release is bound to the last
+ * commit that has a `legal/` folder and this one to the commit without (`tests/helpers/docs-fixture.mjs`).
+ */
+export async function buildPreviousReleaseWorld(t, { modules = 'link' } = {}) {
+  const to = JSON.parse(readFileSync(join(REAL_ROOT, 'package.json'), 'utf8')).version.replace(/-.*$/, '');
+  const from = newestFinalBelow(to, gitRaw(['tag', '--list', 'v*'], { cwd: REAL_ROOT }).split('\n').map((x) => x.trim()));
+  if (from === null) throw new Error(`harness: no final release below ${to} is tagged in this clone — run git fetch --tags, then run again`);
+  const world = await buildTwoReleaseWorld(t, { from, to, label: 'previous', modules, manifests: true, signFrom: true,
+    pins: (upstream) => [upstream.withLegal, upstream.legalGone] });
+  return { ...world, from, to: `v${to}` };
+}
+
+/**
+ * ARC-09-C191's control, and it has to be refused: v2.2.0 onto a tree shaped as 2.2.1. That release read the manifest of another
+ * with its own coverage and refused it at U4 (ARC-09-C192). A world in which it passes would not see that fault come back.
+ */
+export async function buildRefusedWorld(t, { modules = 'link' } = {}) {
+  return buildTwoReleaseWorld(t, { from: 'v2.2.0', to: '2.2.1', label: 'refused', modules, manifests: true, signFrom: true });
+}
+
 /**
  * Two releases: `from`, a REAL tag of this repository, from its own tree, and this tree at version `to`. So an upgrade
  * between them runs `from`'s U1 to U5 and its finish(), and `to`'s bootstrap and doctor. The tag has to be in this
  * clone: CI's upgrade-e2e job checks out with `fetch-depth: 0`, and a shallow clone is told how to fetch it.
- * `manifests`: the world gets a licences repository, and `to`'s signed manifest is published in it.
+ * `manifests`: the world gets a licences repository, and `to`'s signed manifest is published in it; with `signFrom`, the one of
+ * `from` too, over the coverage that release's own code has. `pins`: the corpus commits the two are bound to, from the upstream.
  */
-async function buildTwoReleaseWorld(t, { from, to, label, modules = 'link', manifests = false }) {
+async function buildTwoReleaseWorld(t, { from, to, label, modules = 'link', manifests = false, signFrom = false,
+  pins = (upstream) => [upstream.pin, upstream.pin] }) {
   const marks = [];
   const worldStart = process.hrtime.bigint();
   try { gitRaw(['rev-parse', '--verify', '-q', `${from}^{commit}`], { cwd: REAL_ROOT }); } catch {
@@ -667,14 +703,18 @@ async function buildTwoReleaseWorld(t, { from, to, label, modules = 'link', mani
     execFileSync('tar', ['-xf', 'old.tar', '-C', 'work'], { cwd: scratch, stdio: 'pipe' });
   });
   const upstream = phase('corpus-upstream', marks, () => buildUpstream(join(scratch, 'corpus')));
+  const [pinFrom, pinTo] = pins(upstream);
   const licences = manifests ? licencesRepo(scratch) : null;
-  pointAtFixtureCorpus(work, upstream, { licences: licences?.url ?? null });
+  // Read before the tree is replaced: what `from` covers is said by `from`'s code, not by this tree's.
+  const coverageFrom = signFrom
+    ? (await import(pathToFileURL(join(work, 'tools/snowarch/lib/licence/manifest.mjs')).href)).COVERAGE : null;
+  pointAtFixtureCorpus(work, upstream, { licences: licences?.url ?? null, pin: pinFrom });
   phase(`modules-${modules}`, marks, () => placeModules(work, modules));
   phase('gen-all-old', marks, () => regenerate(work));
   phase('git-init', marks, () => initFixtureRepo((args) => git(work, args), work, ['-q', '-b', 'main']));
   persistLongPaths(work);
   disableBackgroundGit(work);
-  commit(work, from, upstream.pin);
+  commit(work, from, pinFrom);
   await tagRelease(work, from.slice(1));
 
   // This tree at `to`. Everything the old one held goes first, so a file deleted since is not carried over.
@@ -684,11 +724,12 @@ async function buildTwoReleaseWorld(t, { from, to, label, modules = 'link', mani
     }
     marks.push(`files=${copyTracked(work)}`);
   });
-  pointAtFixtureCorpus(work, upstream, { licences: licences?.url ?? null });
+  pointAtFixtureCorpus(work, upstream, { licences: licences?.url ?? null, pin: pinTo });
   phase('rewrite-version-new', marks, () => rewriteVersion(work, to));
-  commit(work, `v${to}`, upstream.pin);
+  commit(work, `v${to}`, pinTo);
   await tagRelease(work, to);
-  if (licences) phase('manifests', marks, () => publishManifests(work, licences, [`v${to}`]));
+  if (licences) phase('manifests', marks, () => publishManifests(work, licences, [...(signFrom ? [from] : []), `v${to}`],
+    signFrom ? { coverage: { [from]: coverageFrom } } : {}));
 
   const origin = join(scratch, 'origin.git');
   phase('clone-bare', marks, () => gitRaw(['clone', '--quiet', '--bare', work, origin]));
@@ -704,7 +745,7 @@ async function buildTwoReleaseWorld(t, { from, to, label, modules = 'link', mani
 
   marks.push(`TOTAL=${Math.round(Number(process.hrtime.bigint() - worldStart) / 1e6)}ms`);
   writeSync(1, `    ${label} world[${process.platform}] ${marks.join(' ')}\n`);
-  return { scratch, work, origin, user, bin, licences };
+  return { scratch, work, origin, user, bin, licences, pins: { from: pinFrom, to: pinTo } };
 }
 
 /**

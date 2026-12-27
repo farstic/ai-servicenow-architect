@@ -20,7 +20,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { npmCommand, spawnFor } from '../../tools/snowarch/lib/spawn-batch.mjs';
 
-import { buildWorld, LONGPATHS, NOT_COPIED, persistLongPaths } from './harness.mjs';
+import { buildWorld, LONGPATHS, newestFinalBelow, NOT_COPIED, persistLongPaths } from './harness.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 import { applyWrites } from '../../scripts/lib/release/writers.mjs';
 import { scanProductStarts } from '../../tools/snowarch/tests/helpers/licence-hook/starts.mjs';
@@ -355,4 +355,11 @@ test('ARC-09-C212 — the two product starts in tests/upgrade/ both give their c
     `the product starts moved: ${starts.map((s) => `${posix(s.file)}:${s.line}`).join(', ')}`);
   const bare = starts.filter((s) => !/\bfixtureHome\(/.test(s.args)).map((s) => `${posix(s.file)}:${s.line}`);
   assert.deepEqual(bare, [], 'a product start that does not give its child the fixture home');
+});
+
+test('ARC-09-C191 — the previous release is the newest final one below this version: no candidate, not this one, and by number', () => {
+  const tags = ['v2.2.6', 'v2.2.10', 'v2.2.9', 'v2.3.0-rc.1', 'v2.3.0', 'v2.4.0', 'v1.9.99', 'docs-1', ''];
+  assert.equal(newestFinalBelow('2.3.0', tags), 'v2.2.10');
+  assert.equal(newestFinalBelow('2.2.7', tags), 'v2.2.6');
+  assert.equal(newestFinalBelow('1.0.0', tags), null);
 });
