@@ -445,7 +445,7 @@ OQ-DS-4 (source manager change scenarios) is a real question that the input didn
 
 ## 1. Purpose
 
-Add AI-driven case deflection to the Acme customer-facing portal. Before a customer submits a case, the deflection skill (a Now Assist skill backed by AI Search over the published Knowledge Base) suggests relevant KB articles. If the customer accepts an article, the case submission is abandoned and a deflection event is logged. If not, the case is submitted with the customer's draft preserved.
+Add AI-driven case deflection to the Acme customer-facing portal. Before a customer submits a case, the deflection skill (a Now Assist skill backed by AI Search over the published Knowledge Base; OQ-DS-3 weighs the shipped case form first) suggests relevant KB articles. If the customer accepts an article, the case submission is abandoned and a deflection event is logged. If not, the case is submitted with the customer's draft preserved.
 
 ## 2. Scope decision
 
@@ -563,7 +563,7 @@ No deflection-rate job: Self-Service Analytics is assumed to supply the rate (Se
 
 OQ-DS-1. **Customer-content classification policy** — does Acme have a published policy on what customer-submitted text can be logged to the platform vs. tokenised/redacted? Decision required before go-live. Routing to Security & GRC Specialist.
 OQ-DS-2. **Portal widget design** — the Service Portal widget UX (suggestion display, accept/decline interactions, draft preservation) is owned by UI/UX Specialist; this design covers only the platform-side surface.
-OQ-DS-3. **Deflection skill design** — the Now Assist skill itself (prompt, tools, confidence routing, AI Control Tower governance) is owned by Now Assist Specialist; this design covers only the platform integration point.
+OQ-DS-3. **Deflection skill design** — first weigh the shipped record producer *Create case for a product (Otto)*: it shows Genius Results and related articles on the case form before Submit, and a copy serves another case type *(citations: `markdown/customer-service-management/using-ai-search-with-q-a-within-the-portal-form.md`, `markdown/customer-service-management/now-assist-for-csm/set-up-now-assist-in-the-portal-case-form.md`)*; only what it lacks needs a skill, a widget and a subflow. The Now Assist skill itself (prompt, tools, confidence routing, AI Control Tower governance) is owned by Now Assist Specialist; this design covers only the platform integration point.
 OQ-DS-4. **Multi-language support** — is the deflection skill expected to support multiple languages? Drives Now Assist Specialist's skill design.
 OQ-DS-5. **Deflection-event retention** — how long do we keep deflection events for skill tuning? 12 months default; confirm with Acme legal.
 OQ-DS-6. **Self-Service Analytics activity** — Self-Service Analytics derives deflection outcomes from recorded activity types (for example, viewed knowledge article, submitted positive feedback) within a configured window, and needs the Self-Service Analytics Core plugin (`com.snc.self_service_analytics_core`). Confirm that the widget's accept and decline are recorded as activities it reads; if they are not, the 30% target cannot be measured from it *(citations: `markdown/servicenow-platform/knowledge-management/ssa-concepts.md`, `markdown/servicenow-platform/knowledge-management/self-service-analytics.md`)*.
@@ -586,7 +586,7 @@ OQ-DS-6. **Self-Service Analytics activity** — Self-Service Analytics derives 
 
 ### §6.2 post-build manifest
 
-> *Technical design produced. Proposing handoffs:*
+> *Technical design produced. Proposing handoffs, 2 and 3 once OQ-DS-3 is settled:*
 >
 > 1. *Developer for the `LogDeflectionEvent` Script Include — proceed?*
 > 2. *Flow Designer Specialist for the Portal Deflection Orchestrator Subflow — proceed?*

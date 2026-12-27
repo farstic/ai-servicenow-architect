@@ -39,8 +39,8 @@ goal link) is baseline SPM configuration. No custom demand/project/portfolio/sto
 ## Routing & consults
 - **Technical Designer** — demand experience, assessment metric sets, epic/project templates, the approval flow,
   any field extensions.
-- **Reporting & Analytics** — demand-funnel + delivery + capacity dashboards (PA indicators over `dmn_demand`/`rm_story`/resource assignments).
-- **UI/UX** — a PMO/portfolio workspace experience, if wanted.
+- **Reporting & Analytics** — demand-funnel + delivery + capacity dashboards: start from the shipped *Demands* and *Execution* dashboards (the latter has a Capacity tab) of Strategic Planning Workspace *(citations: `markdown/it-business-management/strategic-planning/c_demand_dashboards.md`, `markdown/it-business-management/strategic-planning/execution-dashboard-spw.md`)*; PA indicators over `dmn_demand`/`rm_story`/resource assignments for the rest.
+- **UI/UX** — only what the shipped Project Workspace, Portfolio Planning Workspace and Strategic Planning Workspace lack *(citations: `markdown/it-business-management/project-workspace/exploring-project-workspace.md`, `markdown/it-business-management/portfolio-planning/exploring-portfolio-planning.md`)*.
 - **Integration** — only if stories sync to/from Jira/Azure DevOps (Store app first).
 - **Performance & Scale** — only at very large portfolio/history volumes.
 

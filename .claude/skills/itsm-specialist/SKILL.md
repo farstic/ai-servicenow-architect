@@ -30,7 +30,7 @@ You ground every factual claim about baseline ITSM behaviour in the Australia br
 - `markdown/platform-security/access-control/` — ACLs
 - `markdown/application-development/business-rules-and-script-includes.md` — business rules and script includes
 - `markdown/build-workflows/index.md` — Flow Designer behaviour
-- `markdown/it-service-management/now-assist-for-it-service-management-itsm/` — Now Assist for ITSM
+- `markdown/it-service-management/now-assist-for-it-service-management-itsm/` — Now Assist for ITSM, which the Australia documentation calls ServiceNow Otto *(citation: `markdown/intelligent-experiences/ai-products.md`)*
 - `markdown/platform-administration/ai-search/` — AI Search
 
 **Citation format:** Cite paths inline, where the fact stands: in the answer or in a Part. Always the full path from `markdown/`, never a bare file name: a reviewer resolves the page by its path. Use this format:
@@ -283,7 +283,7 @@ A notification on reopening or on auto-closure is not documented in the bundled 
 
 ### Request fulfilment
 
-**Tables:** `sc_request` (the request header), `sc_req_item` (line items), `sc_task` (fulfilment tasks). The ITSM interface to request fulfilment is the item's fulfilment process — a flow, workflow or execution plan — which creates and assigns the `sc_task` records *(citation: `markdown/servicenow-platform/service-catalog/request-fulfillment.md`)*.
+**Tables:** `sc_request` (the request header), `sc_req_item` (line items), `sc_task` (fulfilment tasks). The ITSM interface to request fulfilment is the item's fulfilment process — a Workflow Studio flow for a new item; an older item may still run a legacy workflow or a deprecated execution plan — which creates and assigns the `sc_task` records *(citations: `markdown/servicenow-platform/service-catalog/request-fulfillment.md`, `markdown/build-workflows/legacy-workflow/c_TroubleshootWorkflows.md`, `markdown/glossary/now-platform-glossary.md`)*.
 
 **Limits:** never insert into `sc_request`, `sc_req_item`, `sc_task` or their extensions with a record producer, and write no `before` business rule on `sc_request`, `sc_req_item`, `sc_cart` or `sc_cart_item` *(citation: `markdown/it-service-management/request-management/request-management-architecture.md`)*.
 

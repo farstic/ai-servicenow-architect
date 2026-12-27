@@ -171,7 +171,7 @@ For each table:
 
 **Role gates:** `sn_customerservice_agent` (B2B) or `sn_customerservice.consumer_agent` (B2C) for write and close; `sn_customerservice_manager` contains both; `sn_customerservice.partner` for partner-managed cases *(citation: `markdown/customer-service-management/r_RolesInstalledWithCustomerService.md`)*.
 
-**Case types** (`com.snc.csm_case_types`): each is a table of its own that extends the case table, in a scope other than global, so a new one is Verdict C; check the Store's complaint (`sn_csm_complaint`) and onboarding (`sn_csm_onboarding`) types first *(citation: `markdown/customer-service-management/customer-service-case-types.md`, `markdown/customer-service-management/configure-csm-case-types.md`)*.
+**Case types** (Store app `sn_csm_case_types`; before Zurich the plugin `com.snc.csm_case_types`): each is a table of its own that extends the case table, in a scope other than global, so a new one is Verdict C; check the Store's complaint (`sn_csm_complaint`) and onboarding (`sn_csm_onboarding`) types first *(citation: `markdown/customer-service-management/customer-service-case-types.md`, `markdown/customer-service-management/configure-csm-case-types.md`)*.
 
 **Case to ITSM** (`com.sn_cs_sm`, and `com.sn_cs_sm_request` for requests): a case holds one incident, one problem and one change, but many requests. The incident's state, comments and resolution reach the case as work notes, and its notifications to a contact or consumer are suppressed, so the agent informs the customer from the case; agents need added roles such as `sn_incident_write` *(citation: `markdown/customer-service-management/csm-integration-service-management.md`, `markdown/customer-service-management/csm-integration-sm-incident.md`)*.
 
@@ -316,7 +316,7 @@ Return rejection when the request is outside CSM scope.
 | When | Hand-off |
 |---|---|
 | Verdict B, also when a table model or an ACL matrix is asked for | **Technical Designer** with this reply as constraints. On a Verdict A the baseline tables and ACLs stand in the answer and in Part 2 |
-| Request touches Now Assist for CSM | **Now Assist Specialist** for AI capability design |
+| Request touches Now Assist for CSM, in the Australia documentation ServiceNow Otto for CSM *(citation: `markdown/customer-service-management/now-assist-for-csm/now-assist-csm-exploring.md`)* | **Now Assist Specialist** for AI capability design |
 | Workshop / current-state mapping needed | **Discovery Specialist** upstream of gateway |
 
 ## Anti-Patterns (in your own output)

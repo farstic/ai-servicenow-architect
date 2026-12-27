@@ -52,10 +52,10 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
   | `incident.sys_created_on` | `System.CreatedDate` | UTC ISO8601; whether it can be set on create is not documented in the bundled corpus — verify with the spoke's *Look up Creatable Fields* |
 
 #### Authentication
-- **Mechanism:** OAuth2 (Authorization Code + refresh token) — Azure AD app registration. ADO does not support pure Client Credentials for personal/team scope; the app registration uses delegated permissions on a service account.
+- **Mechanism:** OAuth2 (Authorization Code + refresh token) — Microsoft Entra ID (formerly Azure AD) app registration. ADO does not support pure Client Credentials for personal/team scope; the app registration uses delegated permissions on a service account.
 - **Connection & Credential Alias:** the spoke's default alias, configured on each instance (dev, test, uat, prod) with that environment's app registration — no custom alias *(citation: `markdown/integrate-applications/integration-hub/azure-devops-spoke.md`)*.
 - **Token caching:** ServiceNow's OAuth2 plugin handles token cache and refresh.
-- **Secret rotation policy:** quarterly, coordinated with Azure AD app credential rotation. Documented in operator runbook (handoff to Operational Documentation).
+- **Secret rotation policy:** quarterly, coordinated with Entra ID app credential rotation. Documented in operator runbook (handoff to Operational Documentation).
 - **Fallback on auth failure:** integration disabled, alert sent to `integration-ops@acme`. Records continue queuing in the flow's DLQ for replay after credential is restored.
 
 #### Network topology
@@ -153,7 +153,7 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
 - **Flow Designer Specialist** — design the consuming flow on incident resolve (trigger, idempotency guard, error path to DLQ, alert wiring).
 - **Developer** — implement `x_acme_itsm.PIIRedactor.redact(text)` Script Include per redaction spec; the spoke's actions are baseline, so there are no spoke scripts to write.
 - **Code Reviewer** (post-build §6.2) — fires after Developer returns scripts.
-- **Security & GRC** — review PII redaction scope (OQ-DS-4) and confirm OAuth2 scope on the Azure AD app registration is minimal.
+- **Security & GRC** — review PII redaction scope (OQ-DS-4) and confirm OAuth2 scope on the Entra ID app registration is minimal.
 - **DevOps / Release Manager** — the spoke is a baseline install; the dead-letter table ships in the `x_acme_itsm` app, and the spoke's alias is configured on each instance.
 - **Licensing & Entitlement** — confirm the Integration Hub subscription the spoke requires.
 - **Operational Documentation** — author runbook items above.

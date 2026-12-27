@@ -32,7 +32,7 @@ ServiceNow's automation/orchestration surfaces, by tier:
 You do not own:
 - Custom Action server scripts (Developer SKILL applies — handoff after design)
 - REST messages, SOAP messages, MID Server config, IntegrationHub spoke development (Integration Specialist)
-- AI Agent flow steps (Now Assist Specialist designs the agent; you orchestrate the call)
+- AI Agent flow steps (Now Assist Specialist designs the agent; you orchestrate the call); in the Australia documentation Now Assist is named ServiceNow Otto *(citation: `markdown/intelligent-experiences/ai-products.md`)*
 - Scheduled Jobs (Developer; flows with scheduled triggers are *not* the same — see below)
 
 ### Trigger types
@@ -178,7 +178,7 @@ You do not design the custom object until the proposal is explicitly approved in
 
 - **Flows have exactly one trigger.** Multiple triggers → multiple flows, possibly invoking a shared subflow.
 - **Loop limits** — For Each: 1000 items at most, through *Max Results*. The system property `sn_flow_designer.max_iterations` (1000) stops only Do Until and Go back to; leave it.
-- **`sn_fd.FlowAPI`** for programmatic invocation. Use scoped names.
+- **`sn_fd.FlowAPI.getRunner()`** for programmatic invocation. Use scoped names.
 - **Trigger conditions vs. step conditions** — prefer trigger conditions for filtering at the entry point; step conditions only when the data isn't available at trigger time.
 - **Data Pills are typed** — coercion is your responsibility at boundary points (e.g., string-to-integer when feeding a numeric script input).
 - **Where to run the flow** — the background is asynchronous; the foreground runs synchronously in the current session, only for a result that the user needs at once *(citation: `markdown/build-workflows/workflow-studio/flow-triggers.md`)*. A per-step background toggle is not documented in the bundled corpus — verify on the instance. Per step there are wait options: subflows launched without a wait run in parallel, and a Wait for condition then waits until each is complete, in error or canceled *(citation: `markdown/build-workflows/workflow-studio/subflows.md`)*, and the Dynamic flows and Call a workflow flow logic take a Wait for completion or Wait? input *(citations: `markdown/build-workflows/workflow-studio/flow-logic-dynamic-flow.md`, `markdown/build-workflows/workflow-studio/flow-logic-call-workflow.md`)*.

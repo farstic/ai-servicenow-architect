@@ -29,7 +29,7 @@ One example. Read alongside `SKILL.md`.
 - *Open cases* — a data visualization on `sn_customerservice_case`, filter on open states (check that `state` is indexed), bar by priority, drill-down to the list.
 
 ## Dashboard composition
-Audience: CSM leadership. One tab: top row = Open cases + SLA attainment scorecard (with target); second row = SLA trend line + resolution-by-tier breakdown. Consistent date filter.
+Platform Analytics dashboard. Audience: CSM leadership. One tab: top row = Open cases + SLA attainment scorecard (with target); second row = SLA trend line + resolution-by-tier breakdown. Consistent date filter.
 
 ## Visibility & ACL
 Dashboard shared to a CSM-leadership group. Customer-identifying detail stays out of leadership aggregates → confirm with **Security & GRC** that drill-downs don't expose PII beyond the audience's rights.

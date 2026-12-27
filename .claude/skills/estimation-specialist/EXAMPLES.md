@@ -14,7 +14,7 @@ Worked examples of the two modes. Illustrative scopes only; story-point and pers
 **Basis of estimate:** the one-paragraph description; analogy to prior baseline approval features.
 
 **Assumptions** (each confirmable)
-- Baseline-first path: baseline catalog item + Flow Designer approval + baseline notification + a standard report. *No custom table.*
+- Baseline-first path: baseline catalog item + Flow Designer approval + baseline notification + a data visualization for the report. *No custom table.*
 - Managers approve via the baseline approval record (approver licence, no fulfiller write-role) — see Licensing consult.
 - "2 business days" uses an existing schedule; no new schedule build.
 - One portal (Employee Center); no new portal.
@@ -25,7 +25,7 @@ Worked examples of the two modes. Illustrative scopes only; story-point and pers
 |---|---|---|
 | Catalog item + variables | baseline config | S |
 | Approval flow + 2-day reminder | one flow, one timer, one notification | M |
-| Pending-approvals report | baseline report on `sysapproval_approver` | S |
+| Pending-approvals report | baseline config: data visualization on `sysapproval_approver` | S |
 | Test / ATF | single-component happy path + reminder edge | S–M |
 | Release | one update set | S |
 
@@ -71,7 +71,7 @@ Worked examples of the two modes. Illustrative scopes only; story-point and pers
 
 **§1.1 note:** two §1.1 objects are in scope — the Connection & Credential Alias (OAuth2) and the dead-letter store behind the DLQ pattern, which the Integration Specialist writes as "a §1.1-approved object named in the envelope". This estimate assumes the approved LLD records both approvals as ADRs; without them, each is a blocking OPEN QUESTION before commit. The Script Include is code, not a custom *table*. No custom-path delta to show.
 
-**Records into:** Planned effort on the project tasks (`markdown/it-business-management/project-management/create-a-project-form.md`) and the Project cost plan (`markdown/it-business-management/project-management/cost-plan-breakdown.md`); resource assignment for the spike (`markdown/it-business-management/resource-management/`).
+**Records into:** Planned effort on the project tasks (`markdown/it-business-management/project-management/create-a-project-form.md`) and the Project cost plan (`markdown/it-business-management/project-management/cost-plan-breakdown.md`); resource assignment for the spike (`markdown/it-business-management/resource-management/explore-rmw.md`).
 
 **Verify-before-commit:** velocity; whether a 1–2 day API-auth spike is approved (converts ±25% → ±10%).
 

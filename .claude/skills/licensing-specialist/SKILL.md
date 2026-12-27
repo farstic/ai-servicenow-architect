@@ -15,7 +15,7 @@ A design can be technically sound, baseline-clean, and still commercially wrong.
 
 **Keywords:** licence, license, licensing, entitlement, subscription, fulfiller, approver, requester, SKU, tier, Prime, Pro, Enterprise, App Engine units, custom table entitlements, App Engine subscription, Assists, Integration Hub transactions, SAM, SaaS License Management, overage
 
-**Fires:** As a §3.1 routing-time consult on custom objects, a new role that lets users fulfil or approve, a Now Assist or premium-SKU capability, Integration Hub, or third-party SaaS consumption — and again post-build as a licensing review.
+**Fires:** As a §3.1 routing-time consult on custom objects, a new role that lets users fulfil or approve, a Now Assist (ServiceNow Otto in the Australia documentation *(citation: `markdown/intelligent-experiences/ai-products.md`)*) or premium-SKU capability, Integration Hub, or third-party SaaS consumption — and again post-build as a licensing review.
 
 **Not this skill:** DevOps/Release Manager owns how to deploy. App Engine Specialist owns how to build the app. Estimation & Sizing owns the effort number. This skill owns what the design costs to license — advisory, creating no objects.
 

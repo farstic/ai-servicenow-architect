@@ -64,7 +64,7 @@ The requirement is satisfied entirely by baseline CSDM v5 constructs:
 1. One **Business service** record (`cmdb_ci_service_business`) for "Acme Connect" as published to customers.
 2. One or more **Technology management services** (`cmdb_ci_service_technical`) for the provider-side delivery, meeting the business service at the service instance, through offerings.
 3. CSM cases reach the business service through the sold product's `service_offering`.
-4. ITSM incidents carry the service, its offering and the CI; with the incident property on, **Refresh Impacted Services** lists the related services (a business service only once converted to an application service).
+4. ITSM incidents carry the service, its offering and the CI; with the incident property on, **Refresh Impacted Services** lists the related services (a business service only once converted to a service instance).
 
 No bridging table. No custom CI class. No custom relationship type. The shared service layer *is* the integration.
 

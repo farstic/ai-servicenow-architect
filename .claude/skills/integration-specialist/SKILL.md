@@ -33,7 +33,7 @@ ServiceNow's integration surface, by direction and tier:
 ### Inbound (external → ServiceNow)
 1. **Scripted REST API** (`sys_ws_definition` / `sys_ws_operation`) — the canonical inbound primitive.
 2. **Web Services (legacy)** — deprecated. Migrate.
-3. **Webhooks** — external systems calling Scripted REST endpoints; security enforced via HMAC signature verification + IP allowlist + role gate.
+3. **Webhooks** — to start a flow, first an **external trigger**: an event source in Workflow Studio is the endpoint, checks Basic, OAuth, hash (HMAC) or token, and starts flows; the Jira, GitHub, Docusign and Azure DevOps Boards spokes bring one; needs External Trigger Builder and an Integration Hub subscription *(citations: `markdown/build-workflows/workflow-studio/manage-external-event-sources.md`, `markdown/build-workflows/workflow-studio/create-saved-external-trigger.md`)*. Else external systems calling Scripted REST endpoints; security enforced via HMAC signature verification + IP allowlist + role gate.
 4. **REST API trigger** — an inbound call or webhook starts a flow without code; asynchronous, returns an execution ID, needs an Integration Hub subscription *(citation: `markdown/integrate-applications/integration-hub/rest-trigger.md`)*.
 
 ### Async / queued
@@ -44,9 +44,9 @@ ServiceNow's integration surface, by direction and tier:
 ### Authentication surface
 | Mechanism | When to use | Notes |
 |---|---|---|
-| **OAuth2 (Client Credentials)** | System-to-system; counterparty supports it | Default for new integrations. Inbound it is off until you create `glide.oauth.inbound.client.credential.grant_type.enabled` = true and set the client's **OAuth Application User** *(citation: `markdown/platform-security/authentication/client-credentials.md`)*. |
+| **OAuth2 (Client Credentials)** | System-to-system; counterparty supports it | Default for new integrations. Inbound it is off until you create `glide.oauth.inbound.client.credential.grant_type.enabled` = true and set the client's **OAuth Application User**; register the client in Machine Identity Console *(citations: `markdown/platform-security/authentication/client-credentials.md`, `markdown/platform-security/authentication/configure-an-oauth-client-credential-grant.md`)*. |
 | **OAuth2 (Authorization Code)** | User-context calls | Rare in steady-state integration. |
-| **OAuth2 (JWT Bearer)** | When OAuth2 client_secret cannot be stored externally | Common with Azure AD app registrations. |
+| **OAuth2 (JWT Bearer)** | When OAuth2 client_secret cannot be stored externally | Common with app registrations in Microsoft Entra ID (formerly Azure AD *(citation: `markdown/integrate-applications/integration-hub/microsoft-azure-ad-spoke.md`)*). |
 | **Mutual TLS** | High-assurance; partners that require it | Combine with Connection Alias for cert management. |
 | **API Key + HMAC signing** | Webhooks; legacy partners | HMAC verification mandatory. |
 | **Basic auth** | Legacy only | Avoid for new integrations. Block on PII flows. |
@@ -132,14 +132,14 @@ When the same external system will be called from multiple flows:
 
 For inbound webhooks (e.g., GitHub, Slack):
 
-1. Endpoint: Scripted REST `/api/x_acme/webhook/<source>`.
+1. Endpoint: an external event source, which also does step 2 (Inbound, item 3); without its subscription, or when the caller needs an answer in the same call, Scripted REST `/api/x_acme/webhook/<source>`.
 2. HMAC authentication profile (plugin `com.glide.tokenbased_auth`) in a REST API Access Policy, with a REST API HMAC Secret; own HMAC script only if the format differs *(citation: `markdown/platform-security/authentication/configure-hmac.md`)*.
 3. IP allowlist (counterparty's published ranges): IP Filter Criteria in an authentication policy of the same access policy.
 4. Then the normal payload validation + role check + processing pipeline.
 
 ### Bidirectional sync with conflict resolution
 
-For two-way sync (e.g., ServiceNow ↔ Jira):
+For two-way sync that no shipped application covers (agile work with Jira has **SPW Jira Integrations**, for Enterprise Agile Planning *(citation: `markdown/it-business-management/strategic-planning/exploring-spw-jira-integrations.md`)*):
 
 1. Each side has a "last-modified" timestamp + an `external_id` field.
 2. Conflict policy stated explicitly: last-writer-wins (timestamp-based), or one side authoritative for specific field groups.

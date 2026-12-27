@@ -51,7 +51,7 @@ Acme Customer Service Management currently handles ~3,500 cases per month across
 The Acme CSM Case Escalation programme delivers a structured escalation capability over six months in four releases:
 
 1. **R1 — Case escalation** (this HLD's primary scope; the Escalation Button feature, delivered on the baseline): the agent escalates from the case's Escalate Case related link, the Escalation form captures reason, justification, severity and template, the duty manager on the escalation's watch list is emailed, and the escalation's updates are replicated to the case's work notes *(citations: `markdown/customer-service-management/escalate-csm-case.md`, `markdown/customer-service-management/case-escalation-process.md`, `markdown/customer-service-management/case-escalation-form.md`)*.
-2. **R2 — Escalation Reporting** (Q3): Performance Analytics dashboards on escalation rate, reason mix, and duty manager response time.
+2. **R2 — Escalation Reporting** (Q3): Platform Analytics dashboards on escalation rate, reason mix, and duty manager response time.
 3. **R3 — On-Call Rota Integration** (Q4): replace the static `sys_user_group.manager` resolution with an On-Call Scheduling rota for duty managers.
 4. **R4 — Manager-Side De-Escalation** (Q4): structured workflow for duty managers to de-escalate a case with documented disposition; the baseline de-escalation requester role covers it (OQ-DS-1).
 
@@ -106,7 +106,7 @@ The Acme CSM Case Escalation programme delivers a structured escalation capabili
 
 **Regional duty manager** (a `sys_user`: the manager of the case's assignment group, `assignment_group.manager` *(citation: `markdown/platform-administration/user-administration/t_CreateAGroup.md`)*) — primary journey: receives the escalation's email notifications as a watch-list member. Opens the case — and the escalation record, subject to the read-access check in §6.1 — reviews the work notes, takes action (assigns to themselves, reassigns, etc.).
 
-**sn_customerservice_manager** — observational journey: reviews escalation patterns via case work notes during weekly team retrospectives (R1); shifts to Performance Analytics dashboards in R2.
+**sn_customerservice_manager** — observational journey: reviews escalation patterns via case work notes during weekly team retrospectives (R1); shifts to Platform Analytics dashboards in R2.
 
 ### 3.3 Module and feature mapping
 
@@ -117,7 +117,7 @@ The Acme CSM Case Escalation programme delivers a structured escalation capabili
 | Audit trail | The Escalation record and the case's work notes | Baseline. No custom table per §1.1. |
 | Duty manager | The case assignment group's manager, added to the watch list by the agent (R1) → On-Call Scheduling (R3) | Baseline field R1; On-Call Scheduling plugin R3. |
 | Notification | Email to the current user and the watch list on each escalation update | Baseline *(citation: `markdown/customer-service-management/case-escalation-process.md`)*. |
-| Reporting | Performance Analytics (R2 only) | Acme's own indicators need a Performance Analytics subscription; some Professional and Enterprise offerings include it *(citation: `markdown/now-intelligence/performance-analytics/c_PremiumPerformanceAnalytics.md`)*. |
+| Reporting | Performance Analytics indicators on a Platform Analytics dashboard (R2 only) | Acme's own indicators need a Performance Analytics subscription; some Professional and Enterprise offerings include it *(citation: `markdown/now-intelligence/performance-analytics/c_PremiumPerformanceAnalytics.md`)*. |
 
 ---
 
