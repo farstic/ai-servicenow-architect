@@ -46,6 +46,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false            # one OS failing is a finding about that OS
+      # ARC-09-C360 — ONE SYSTEM AFTER THE OTHER. The suite tries three wrong passwords to show that they do not lock the account;
+      # three systems at the same time are nine, and they did lock it.
+      max-parallel: 1             # the three share one account
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
@@ -65,6 +68,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # ARC-09-C360 — a developer instance sleeps, and the first request of the night can meet one that is still waking up. This
+      # asks without a user name or a password until it answers, at most five minutes, and ends the job with one line if it does not.
+      - name: The instance answers
+        env:
+          SNOW_E2E_URL: ${{ secrets.SNOW_E2E_URL }}
+        run: node scripts/ci/wait-for-instance.mjs
       - run: npm ci --ignore-scripts
 
       # WHICH TREE THE INSTANCE SAW. A run whose log does not say this cannot be read afterwards:

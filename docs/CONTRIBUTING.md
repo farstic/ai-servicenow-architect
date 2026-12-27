@@ -215,7 +215,9 @@ second — it means the notes it held are either engagement content, which belon
 
 ## The live E2E secrets — names only
 
-`e2e-live.yml` runs the wizard against a real instance nightly, on the default branch only. It reads
+`e2e-live.yml` runs the wizard against a real instance nightly, on the default branch only, one system after
+the other, because the three share one account. Its first step asks the instance without a password until it
+answers, at most five minutes; "the instance did not answer" means that nothing was tested (ARC-09-C360). It reads
 five repository secrets, and this list is the whole of what a maintainer has to create:
 
 | Secret | What it is |
