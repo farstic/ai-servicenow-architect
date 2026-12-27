@@ -5,6 +5,7 @@ markdown/build-workflows
 markdown/core-business-suite
 markdown/customer-relationship-management
 markdown/customer-service-management
+markdown/delta-washingtondc-australia
 markdown/delta-xanadu-australia
 markdown/employee-service-management
 markdown/financial-services-operations
@@ -21,4 +22,5 @@ markdown/platform-administration
 markdown/platform-security
 markdown/platform-user-interface
 markdown/release-notes
+markdown/security-management
 markdown/servicenow-platform
