@@ -12,6 +12,7 @@ import {
   checkFluent, probeAll, probeAuth, probeCapability, toLastProbe,
 } from '../../src/servicenow/probes.js';
 import { instanceSchema } from '../../src/store/schema.js';
+import { ServiceNowError } from '../../src/utils/errors.js';
 import { fakeRest, networkFailure } from '../helpers/fake-rest.js';
 import { trackTempDir } from '../helpers/server-child.js';
 
@@ -69,6 +70,12 @@ describe('probeAuth — criterion 1', () => {
     expect(result.status).toBe('unreachable');
     expect(result.code).toBe('DNS_FAILURE');
     expect(result.detail).toContain('does not resolve');
+  });
+
+  it('ARC-09-C322: a failure without a name keeps its cause, which stands in the client\'s message and nowhere else', async () => {
+    const said = 'Failed to query records: read ECONNRESET — the message carries the underlying cause (the system code was ECONNRESET)';
+    const rest = { queryRecords: async () => { throw new ServiceNowError(said, 'NETWORK_ERROR'); } };
+    expect(await probeAuth(rest, { env: {} })).toEqual({ status: 'unreachable', code: 'NETWORK_ERROR', detail: said });
   });
 });
 

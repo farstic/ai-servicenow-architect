@@ -84,6 +84,8 @@ export interface CheckContext {
    * flags an entry actually states — the loaded runtime has had every absent one filled in.
    */
   storeEntry?: (label: string) => { flags?: Record<string, string | undefined> } | undefined;
+  /** ARC-09-C322 — called once, with the instance's label, when SV-04 has waited `WAITING_AFTER_MS` for its answer. The caller owns the words and the channel. */
+  onWaiting?: (label: string) => void;
   /**
    * ARC-09-C272 — the Windows lock tools, injected for the reason `fluent` is: SV-02 reads who can read the store through them, and a test
    * never runs icacls. Absent means the real ones for this process.

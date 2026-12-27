@@ -17,6 +17,7 @@ export declare class ServiceNowClient {
     private maxRetries;
     private retryDelayMs;
     private requestTimeoutMs;
+    private limitBody;
     /** For impersonation mode: user sys_id to pass in X-Sn-Impersonate */
     private impersonateUserSysId?;
     /** For per-user mode: pre-loaded token overrides service-account auth */
@@ -54,6 +55,10 @@ export declare class ServiceNowClient {
      * from a tool argument (`QueryRecordsParams.retries`), so a value that raised it, or that was not
      * a count at all (`NaN`, `Infinity`, a string), would let a caller pick how many times this
      * client hammers an instance. Anything that is not a non-negative integer is ignored.
+     *
+     * ARC-09-C332 — a request that changes something is sent again only when it surely was not carried out. Until then a create that timed out was sent up to
+     * three times more, and an instance that was only slow made a record of each. A caller that sets `requestedRetries` for a change (the start of a CI/CD
+     * run) says in its own words where to look.
      */
     private request;
     /**

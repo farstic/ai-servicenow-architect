@@ -11,6 +11,8 @@ export interface DoctorOptions {
         where?: string;
         version?: string;
     };
+    /** ARC-09-C322 — told the label of an instance that has not answered for ten seconds; the server package prints nothing itself. */
+    onWaiting?: (label: string) => void;
     /** Reserved for ARC-08's merged report; only `server` exists today. */
     section?: 'server';
     /**

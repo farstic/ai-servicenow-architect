@@ -27,6 +27,11 @@ export interface ServiceNowConfig {
     maxRetries?: number;
     retryDelayMs?: number;
     requestTimeoutMs?: number;
+    /**
+     * ARC-09-C322 — `requestTimeoutMs` is the time until the headers of an answer. A probe sets this and holds the body to it as well: it asks whether the
+     * instance speaks. For any other request a body that is still arriving is no silence, however large it is.
+     */
+    limitBody?: boolean;
 }
 export interface QueryRecordsParams {
     table: string;

@@ -31,6 +31,7 @@ import { askOnce } from '../ask.mjs';
 import { versionInfo } from '../version-info.mjs';
 import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
+import { stillWaiting } from './checks/server.mjs';
 import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
 import { applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
@@ -203,7 +204,9 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
   // ARC-07-W17 — the PLATFORM, so the Mode line's spelling is the one this run was TOLD about rather
   // than the machine's. A fixture capture pins it (`make-status-fixtures.mjs` passes `linux`), which is
   // what stops a committed fixture depending on the shell that captured it.
-  platform = process.platform } = {}) {
+  platform = process.platform,
+  // ARC-09-C322 — called with the instance's label when SV-04 has waited ten seconds for it.
+  onWaiting = null } = {}) {
   const startedAt = started ?? now();
   const options = { quick, noNetwork: noNetwork || quick, fix, section, sections, exclude };
 
@@ -246,6 +249,7 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
      * not wrapped, in both directions.
      */
     now,
+    ...(onWaiting ? { onWaiting } : {}),
   };
 
   const checks = registry.all();
@@ -555,6 +559,8 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     section: options.section,
     writeCache: flags['no-cache'] === true ? false : 'auto',
     started,
+    // On stderr, with and without `--json`: stdout carries the report and nothing else.
+    onWaiting: (label) => err.write(`${stillWaiting(label)}\n`),
   };
 
   let report;

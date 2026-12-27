@@ -310,6 +310,21 @@ describe('ARC-09-C94 — snow_atf_atf_suite_exec runs the suite through the CI/C
     expect(error?.message).toMatch(/sys_atf_test_suite_result/);
   });
 
+  // ARC-09-C332 — a change that got no answer says "read the record before you send this again". Here there is no record yet, and the run has its own sentence.
+  it.each([
+    ['a 500', refused(500, 'Internal Server Error'), 'REQUEST_FAILED'],
+    ['a web page', { status: 200, body: '<!DOCTYPE html>\n<html><body>Instance</body></html>' }, 'INSTANCE_SENT_WEB_PAGE'],
+  ])('%s on the run: where to look is said once, in the words of this tool', async (_what, answer, code) => {
+    cicd.run = answer;
+
+    const { error } = await call('snow_atf_atf_suite_exec', { sys_id: SUITE });
+
+    expect(error?.code).toBe(code);
+    expect(posts()).toHaveLength(1);
+    expect(error?.message).toMatch(/look for a new sys_atf_test_suite_result record/);
+    expect(error?.message).not.toMatch(/Read the record/);
+  });
+
   it('a sys_id that is not one is refused before anything is sent', async () => {
     const { error } = await call('snow_atf_atf_suite_exec', { sys_id: 'Mixed Test Suite' });
 

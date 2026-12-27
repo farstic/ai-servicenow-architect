@@ -325,6 +325,7 @@ const defaultClient = (entry) => new ServiceNowClient({
     authMethod: entry.auth.method === 'basic' ? 'basic' : 'oauth',
     maxRetries: 0,
     requestTimeoutMs: 15_000,
+    limitBody: true,
     ...(entry.auth.method === 'basic'
         ? { basic: { username: entry.auth.username, password: entry.auth.password } }
         : { oauth: { username: entry.auth.username, password: entry.auth.password,
