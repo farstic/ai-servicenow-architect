@@ -167,6 +167,10 @@ with a break between the lines.
 - The macOS guide no longer makes the small commands `drawio` and `soffice`: the product finds both apps in the Applications folder
   of your home folder (ARC-09-C301). A Mac that has the two commands keeps working.
 - The check of a file written for a client names the page that a dead citation stands for, where that is no guess.
+- A live `./snowarch bootstrap` with no licence in force skipped the instance steps, yet it closed by saying that `/mcp`
+  would show the server connected, listed commands that are refused without a licence, and never said that the
+  bootstrap has to run again once the licence is installed. It now says the instance steps were skipped, and to install
+  the licence and run the bootstrap again to finish (ARC-09-C235).
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 
