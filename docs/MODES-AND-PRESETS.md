@@ -179,13 +179,12 @@ unanswerable.
 | 2 | per-checkout | `<CLAUDE_PROJECT_DIR or cwd>/.local/instances.json` (0600, gitignored, one per checkout) |
 | 3 | global | `~/.config/snowarch/instances.json`, or `%APPDATA%\snowarch\instances.json` on Windows |
 
-`SNOW_STORE` pointing at a missing file is an **error, not a fallback**: silently loading an instance other than the
-one named is the failure an explicit override has to avoid. The same holds for the checkout's own store when it cannot be
-reached (a link that points nowhere, a folder this account may not search): the server starts unconfigured with
-`STORE_UNREADABLE`, and the global store is not taken in its stead. **Env-defined instances win over all three** — with
-`SERVICENOW_INSTANCE_URL` or any `SN_INSTANCE_<NAME>_URL` set, those are the instances and no store is read. That is
-the CI path, and the server says so: `instance source: env (SERVICENOW_*/SN_INSTANCE_*); store ignored: …`. The
-variable names — per-instance `SN_INSTANCE_<NAME>_*`, the **bare** flag and tuning variables that apply to every env
+`SNOW_STORE` pointing at a missing file is an **error, not a fallback**: silently loading an instance other than the one named is the
+failure an explicit override has to avoid. The same holds for the checkout's own store when it cannot be reached (a link that points
+nowhere, a folder this account may not search): the server starts unconfigured with `STORE_UNREADABLE`, and the global store is not taken
+in its stead. **Env-defined instances win over all three** — with `SERVICENOW_INSTANCE_URL` or any `SN_INSTANCE_<NAME>_URL` set, those are
+the instances and no store is read. That is the CI path, and the server says so: `instance source: env (SERVICENOW_*/SN_INSTANCE_*); store
+ignored: …`. The variable names — per-instance `SN_INSTANCE_<NAME>_*`, the **bare** flag and tuning variables that apply to every env
 instance at once, and the legacy set — are in `docs/ARCHITECTURE.md`, *Env-defined instances*.
 
 **What protects the file.** It holds a password, so on macOS and Linux the *file* is refused — not warned about — if
@@ -228,8 +227,7 @@ This folder is inside Dropbox — the saved password file would sync with it.
 Enterprise "Known Folder Move" — `Documents` redirected into OneDrive with the word OneDrive nowhere in the path — is
 caught by the `%OneDrive%` variables, the only detector that exists for it.
 
-**What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed
-into a transcript.
+**What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed into a transcript.
 
 ## 7. Typing secrets safely
 
