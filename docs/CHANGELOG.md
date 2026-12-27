@@ -54,6 +54,12 @@ sentence, so a Linux reader who lacked git or Node.js was told to run `xcode-sel
 `bootstrap.sh` prints on that platform. Nothing the launcher prints changes. The Windows remedy for the checkout root has two lines and cut its row on GitHub; it is one cell now,
 with a break between the lines.
 
+**A docs bump says what moved in the corpus.** Its pull request now has, between the checklist and the report, `content changed: N pages` with the first 20 of them (git's letter and the path, then `… and K more`), and `markdown tree unchanged (<tree id>)` when the two `markdown/` trees are the same object, which is what settles that no sitting can change anything. Below that, `outside markdown/: M paths` lists what changed beside the pages, and `REQUIRED PATH CHANGED: <path>` flags every changed path that is one the product requires of every checkout, so that a bump which takes such a path away shows it in the pull request and not in CI.
+
+### Added
+
+- `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
+
 ### Changed
 
 - The loader's `STORE_UNREADABLE` message is content-free. It was `<path>: <the parser's own message>`, which V8 words with the first characters of the file (`Unexpected token 's', "sk-live-…" is not valid JSON`), or `<path>: EACCES: permission denied, open '<absolute path>'`; it is `<path> is not valid JSON` or `<path> cannot be read (<errno code>)`, in the words `store migrate` already uses. `instance list`, the doctor's SV-02 and the server's start-up line print it, so they change with it (ARC-09-C307).
