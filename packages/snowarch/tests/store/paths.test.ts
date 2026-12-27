@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  envPath, globalStorePath, isUnderCloudSyncFolder, maskPath, maskUsername, projectStorePath,
+  envPath, globalStorePath, isUnderCloudSyncFolder, maskHome, maskPath, maskUsername, projectStorePath,
   resolveStorePath,
 } from '../../src/store/paths.js';
 import { trackTempDir } from '../helpers/server-child.js';
@@ -113,6 +113,18 @@ describe('masking — criterion 6 of the architect ruling', () => {
 
   it('leaves an unrelated absolute path alone', () => {
     expect(maskPath('/opt/shared/instances.json')).toBe('/opt/shared/instances.json');
+  });
+
+  // ARC-09-C330 — a text of another program. Made-up homes: the machine's own would shorten a temporary folder that lies in it.
+  it.each([
+    ['wherever it stands', '/', 'cannot write /Users/ivan/app, nor /Users/ivan', 'cannot write ~/app, nor ~'],
+    ['not a folder whose name only begins like it', '/', '/Users/ivan-old/x /Users/ivan.old/x', '/Users/ivan-old/x /Users/ivan.old/x'],
+    ['the second home as well', '/', 'at /private/home/ivan/x', 'at ~/x'],
+    ['in either separator and any case', '\\', 'C:\\Users\\Иван Петров\\app and c:/users/иван петров/app', '~\\app and ~/app'],
+    ['in an address, as Node writes a module', '\\', 'file:///C:/Users/%D0%98%D0%B2%D0%B0%D0%BD%20%D0%9F%D0%B5%D1%82%D1%80%D0%BE%D0%B2/a.mjs:3', 'file:///~/a.mjs:3'],
+  ])('maskHome replaces the home folder: %s', (_what, sepChar, text, masked) => {
+    const homes = sepChar === '/' ? ['/Users/ivan', '/private/home/ivan/'] : ['C:\\Users\\Иван Петров', ''];
+    expect((maskHome as (t: string, o: unknown) => string)(text, { sepChar, homes })).toBe(masked);
   });
 
   it('maskUsername keeps only the first character, and the domain when there is one', () => {

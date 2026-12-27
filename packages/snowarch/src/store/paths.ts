@@ -239,6 +239,29 @@ export function maskPath(p: string, { sepChar = sep }: { sepChar?: string } = {}
   return out;
 }
 
+/** The home of the environment, and the one of the user database: a shell can have been given another. */
+function homeFolders(): string[] {
+  let osHome = '';
+  try { osHome = userInfo().homedir; } catch { /* no user database: the variable is all there is */ }
+  return [homedir(), osHome];
+}
+
+/**
+ * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
+ * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
+ * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ */
+export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }: Partial<{ sepChar: string; homes: string[] }> = {}): string {
+  const windows = sepChar === '\\';
+  const literal = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return homes.reduce((out, home) => {
+    const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/');
+    if (parts.join('') === '') return out;
+    const spelled = parts.map((part) => `(?:${literal(part)}|${literal(encodeURI(part))})`).join(windows ? '[\\\\/]' : '/');
+    return out.replace(new RegExp(`${spelled}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
+  }, text);
+}
+
 /**
  * A file beside the store, as the reader can give it back to a command (ARC-09-C323): from the checkout, `.local/instances.json.bak-…`. The `<checkout>/…` of
  * `maskPath` is for prose: to a shell it is a redirection, and to a command no path.

@@ -276,7 +276,7 @@ with Group Policy, that command has no effect, and `npm.cmd` is the way. The pro
 
 ### FLUENT_NOT_INSTALLED
 
-**Meaning.** The ServiceNow SDK was not found.
+**Meaning.** The ServiceNow SDK was not found, or npm did not say where its global programs are.
 
 **Remedy.** install it for your user
 

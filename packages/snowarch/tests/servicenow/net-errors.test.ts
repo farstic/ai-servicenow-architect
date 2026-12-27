@@ -1,7 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { describe, expect, it } from 'vitest';
-import { classifyNetworkError, maskProxyUrl } from '../../src/servicenow/net-errors.js';
+import { classifyNetworkError, maskProxiesIn, maskProxyUrl } from '../../src/servicenow/net-errors.js';
 import { ERROR_CODES } from '../../src/errors/codes.js';
 
 /**
@@ -164,5 +164,29 @@ describe('the codes are registered', () => {
     const entry = ERROR_CODES.find((c) => c.code === code);
     expect(entry, `${code} missing from src/errors/codes.ts`).toBeDefined();
     expect(entry!.remedy.length).toBeGreaterThan(0);
+  });
+});
+
+describe('ARC-09-C330 — the address of a proxy in the text of another program', () => {
+  // An address is read up to the LAST `@` before its first slash (the URL standard), so a password with an `@` in it works, and what stands before that one goes.
+  it.each([
+    ['a name and a password', ['ivan', 'secret'].join(':')],
+    ['a password with an @ in it', ['ivan', 'p@ss@w0rd'].join(':')],
+    ['a name with an @ in it', ['ivan@corp.example', 'secret'].join(':')],
+    ['a name alone, which can be a token', 'a-token'],
+  ])('%s is masked whole, and the host stays', (_what, user) => {
+    expect(maskProxiesIn(`connect ECONNREFUSED http://${user}@proxy.example:8080/ (HTTPS_PROXY)`))
+      .toBe('connect ECONNREFUSED http://***@proxy.example:8080/ (HTTPS_PROXY)');
+  });
+
+  it('an address without a user stays as it is, with an @ in its path too', () => {
+    const text = 'see https://docs.example/a@b and http://proxy.example:8080, or write to help@docs.example';
+    expect(maskProxiesIn(text)).toBe(text);
+  });
+
+  it('a long line without an address costs no time', () => {
+    const from = performance.now();
+    for (const text of ['a'.repeat(40_000), `http://${'a'.repeat(40_000)}`, 'a://'.repeat(10_000), 'http://a@'.repeat(5_000)]) maskProxiesIn(text);
+    expect(performance.now() - from).toBeLessThan(1_000);
   });
 });

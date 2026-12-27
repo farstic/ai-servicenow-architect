@@ -12,10 +12,12 @@ import {
   checkFluent, probeAll, probeAuth, probeCapability, toLastProbe,
 } from '../../src/servicenow/probes.js';
 import * as probes from '../../src/servicenow/probes.js';
+import { annotate, annotationCommand } from '../../src/cli/preset-ui.js';
 import { instanceSchema } from '../../src/store/schema.js';
 import { ServiceNowError } from '../../src/utils/errors.js';
 import { fakeRest, networkFailure } from '../helpers/fake-rest.js';
 import { trackTempDir } from '../helpers/server-child.js';
+import { npmThat } from '../helpers/made-up-npm.js';
 
 /**
  * ARC-07-S03 — the probes, and the requests they must not make.
@@ -283,6 +285,40 @@ describe('probeCapability — criterion 4', () => {
     const r = await probeCapability(fakeRest({}), 'FLUENT_ENABLED',
       { fluent: () => ({ installed: false }) });
     expect(r.status).toBe('not installed');
+  });
+
+  it('ARC-09-C330 — an npm that does not answer in time: it is not known, no advice to turn the flag off and no install command', async () => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'npm-')));
+    const env = { PATH: npmThat('sleeps', dir), PATHEXT: '.CMD' };
+    const { status, detail } = await probeCapability(fakeRest({}), 'FLUENT_ENABLED', {
+      fluent: () => checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => probes.npmRoot(300, { env }) }),
+    });
+    expect(detail).toBe('npm did not say within 0.3 seconds where its global programs are, so it is not known whether the ServiceNow SDK is installed');
+    // What the wizard prints is made from the status alone, which the store keeps, so its words hold for every reason.
+    expect(probes.probeFieldText('fluent', status)).toBe('fluent: npm gave no answer');
+    expect(annotate(status, undefined, null, 6)).toBe('probe: npm gave no answer — it is not known whether the ServiceNow SDK is installed');
+    expect(annotationCommand(status, 'npm')).toBeNull();
+  });
+
+  it.each([
+    ['fails', (dir: string) => ({ env: { PATH: npmThat('fails', dir), PATHEXT: '.CMD' } }), /^npm ended with exit 7 when it was asked /],
+    ['says nothing', (dir: string) => ({ env: { PATH: npmThat('says nothing', dir), PATHEXT: '.CMD' } }), /^npm printed nothing when it was asked /],
+    // A file of that name on PATH that no system can start; its code differs from one to the other.
+    ['cannot be started', (dir: string) => { writeFileSync(join(dir, 'npm'), 'no program'); return { env: { PATH: dir }, platform: 'linux' as const }; },
+      /^npm could not be started \([A-Z]+\) when it was asked /],
+  ])('ARC-09-C330 — an npm that %s has not said that the SDK is missing either', async (_what, on, words) => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'npm-')));
+    const { status, detail } = await probeCapability(fakeRest({}), 'FLUENT_ENABLED', {
+      fluent: () => checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => probes.npmRoot(5_000, on(dir)) }),
+    });
+    expect(detail).toMatch(words);
+    expect(detail.replace(words, '')).toBe('where its global programs are, so it is not known whether the ServiceNow SDK is installed');
+    expect(status).toBe('not known');
+  });
+
+  it('ARC-09-C330 — no npm on PATH: nothing is installed for the user, as before', () => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'npm-')));
+    expect(checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => probes.npmRoot(5_000, { env: { PATH: dir } }) })).toEqual({ installed: false });
   });
 
   it('ARC-09-C311 — the command that installs the SDK is npm.cmd in a Windows shell, and npm elsewhere', async () => {

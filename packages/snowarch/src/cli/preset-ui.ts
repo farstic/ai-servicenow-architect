@@ -207,6 +207,8 @@ function annotationParts(status: ProbeStatus | undefined, hint?: string,
       //
       // THE EXCEPTION IS IN THE NOTE (ARC-09-C311): a build takes the SDK that the project itself has, and this probe has looked at no project.
       return { head: statusWords(status), tail: ` — ${recommendOff}, unless your projects have their own` };
+    // No advice to turn it off (ARC-09-C330): nobody knows, and an SDK that is there would be turned off for an npm that failed.
+    case 'not known': return { head: statusWords(status), tail: ' — it is not known whether the ServiceNow SDK is installed' };
     case 'skipped': return { head: 'skipped', tail: '' };
     case undefined: return { head: 'not run', tail: '' };
     default: return { head: String(status), tail: '' };

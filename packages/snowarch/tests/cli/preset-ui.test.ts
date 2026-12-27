@@ -619,7 +619,7 @@ describe('ARC-07-C4 — the screen and the non-interactive path share one rule',
     // by omission — one shown, the other never consulted. This walks every status and requires
     // them to agree, so a new probe outcome cannot be added to one side alone.
     const statuses: ProbeStatus[] = ['ok', 'auth failed', 'role missing', 'unreachable', 'error',
-      'not licensed', 'not installed', 'skipped'];
+      'not licensed', 'not installed', 'not known', 'skipped'];
     for (const status of statuses) {
       // ARC-07-C14 changed the SHAPE of the advice — `— recommend: off (type n)` rather than
       // `keep on? (recommend: off)` — so the marker moves with it. The PROPERTY is untouched: the
@@ -653,7 +653,7 @@ describe('ARC-07-C4 — the screen and the non-interactive path share one rule',
 describe('ARC-07 — probe provenance', () => {
   const AT = '2026-09-19T08:11:02.000Z';
   const STATUSES: Array<ProbeStatus | undefined> =
-    ['ok', 'role missing', 'not licensed', 'not installed', 'skipped', undefined];
+    ['ok', 'role missing', 'not licensed', 'not installed', 'not known', 'skipped', undefined];
 
   it('a fresh probe renders exactly as it always did', () => {
     // The fresh path is the one every other caller uses, and it must not have moved: this is the

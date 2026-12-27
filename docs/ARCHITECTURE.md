@@ -1026,12 +1026,14 @@ file's count and the doctor), `unsupportedTools`, `alsoRequires`, `errorCodes`, 
 `prefix(config)` and `updateSetCaptureSequence`. `tests/contract/no-literals.test.mjs` is the other
 half of the rule: no engine tool holds a flag name, a preset name or an error code of its own.
 
-**A tool's contract entry carries `unsupported: true` when no REST endpoint backs it.** Such a tool
-refuses before any request and stays registered, so a refusal can name the route that works instead
-of reading as a misspelling. The two that would run a script on the server also carry
-`runsServerScript: true`, and the generated rule file names the tools that have both; before the flags
-existed, the file named the two from a literal, which is a claim about the server made from outside
-the contract. `packages/snowarch/src/tools/not-over-rest.ts` holds the others, each with its route.
+**A tool's contract entry carries `unsupported: true` when nothing backs it.** That is no REST
+endpoint, or, for `snow_fluent_validate`, no such command in the ServiceNow SDK. Such a tool refuses
+before any request and stays registered, so a refusal can name the route that works instead of
+reading as a misspelling. The two that would run a script on the server also carry
+`runsServerScript: true`, and the generated rule file names the tools that have both; before the
+flags existed, the file named the two from a literal, which is a claim about the server made from
+outside the contract. `packages/snowarch/src/tools/not-over-rest.ts` holds the others, each with its
+route.
 
 **Mode and preset are the two axes of what a session may do**, and they are documented once, in
 `docs/MODES-AND-PRESETS.md`: what `design-only` and `live` mean, what each of the four presets turns on,
