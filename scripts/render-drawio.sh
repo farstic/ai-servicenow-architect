@@ -77,7 +77,7 @@ find_drawio() {
 
   [[ -n "$DRAWIO" ]] && return 0
   case "$os" in
-    mac) how='Install it: brew install --cask drawio' ;;
+    mac) how='Install it: brew install --cask drawio, or without Homebrew: docs/INSTALL-MACOS.md, step 2f' ;;
     windows) how='Without administrator rights: download the zip whose name ends in -windows.zip from https://github.com/jgraph/drawio-desktop/releases and unpack it into %LOCALAPPDATA%\Programs\drawio, so that draw.io.exe is in that folder. (The installer on the same page needs administrator rights.)' ;;
     *) how='Install the .deb or .rpm from https://github.com/jgraph/drawio-desktop/releases, or put its AppImage on PATH under the name drawio.' ;;
   esac

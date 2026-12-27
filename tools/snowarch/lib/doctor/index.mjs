@@ -510,7 +510,7 @@ export function resolveCheckout({ cwd = process.cwd(), who = 'DOCTOR', node = pr
   const floor = config?.floors?.node;
   if (floor && !meetsFloor(node, floor).ok) {
     return fail(`${who}: Node ${node} is below the floor ${floor} — `
-      + 'install it (macOS: brew install node@22 · '
+      + `install it (macOS: ${remedyFor('node', { platform: 'darwin' })} · `
       + `Windows: ${remedyFor('node', { platform: 'win32' })} · `
       + "Linux: your distribution's package or nvm)");
   }

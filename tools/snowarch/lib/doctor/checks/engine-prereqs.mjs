@@ -218,9 +218,9 @@ export function enginePrereqChecks() {
         return passes
           ? ok(`${formatVersion(found) ?? version} (floor ${floor})`, data)
           : fail(`Node ${version} is below the floor ${floor}`, {
-            // The Windows part is the sentence remedies.json holds (ARC-09-C271 added the way that needs no administrator rights),
+            // Both parts are the sentences remedies.json holds (ARC-09-C271 added the way that needs no administrator rights),
             // not a copy of it: the launchers and the tables print that one.
-            remedy: 'install Node 20+ (macOS: brew install node@22 · '
+            remedy: `install Node 20+ (macOS: ${remedyFor('node', { platform: 'darwin' })} · `
               + `Windows: ${remedyFor('node', { platform: 'win32' })} · Linux: your distribution or nvm)`,
             data,
           });
@@ -308,7 +308,7 @@ export function enginePrereqChecks() {
           hint: missing.length === 0 ? null
             : (ctx.platform === 'win32'
               ? 'winget install drawio.drawio · winget install TheDocumentFoundation.LibreOffice'
-              : 'brew install --cask drawio libreoffice'),
+              : `brew install --cask drawio libreoffice${ctx.platform === 'darwin' ? ', or without Homebrew: docs/INSTALL-MACOS.md, steps 2f and 2g' : ''}`),
         });
       },
     }),
