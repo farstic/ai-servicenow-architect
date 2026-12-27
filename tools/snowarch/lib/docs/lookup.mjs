@@ -11,7 +11,8 @@
 //   phrase   `requested item`, `data policy`       a label the corpus prints beside a name, a synonym of the corpus's, or a title
 //
 // WHAT COMES BACK, per term, one status and then lines:
-//   PRINTED       the corpus prints it as typed (a name) or under that label, synonym or title (a phrase)
+//   PRINTED       the corpus prints it as typed (a name) or under that label, synonym or title (a phrase); `PRINTED, run together with its label ("…")` for
+//                 a name that stands on its page only with nothing between it and its label (ARC-09-C320)
 //   NEAR          a NAME that no page prints as typed, but which the corpus prints under another spelling: the names listed
 //   ABSENT        a name that no page of the corpus prints, and the index covers the whole corpus: an absence claim is grounded
 //   UNKNOWN       the same on a sparse checkout, whose index says nothing about the areas it does not hold: no claim either way
@@ -24,8 +25,8 @@
 // Exit: 0 every term PRINTED · 1 some term is not · 2 usage · 3 no corpus or no index for this pin (the remedy is printed).
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { bare, dotted } from './name-rules.mjs';
-import { GENERIC, contentWords, normalisePhrase, parseSynonyms, wordsOf } from './label-rules.mjs';
+import { bare, dotted, gluedForms } from './name-rules.mjs';
+import { GENERIC, contentWords, normalisePhrase, parseSynonyms, runBefore, wordsOf } from './label-rules.mjs';
 import { COVERAGE, loadNamesIndex } from './names-index.mjs';
 import { corpusNamesDir } from '../local-paths.mjs';
 
@@ -37,6 +38,7 @@ const DEFAULT_NAMES = 3;
 const MAX_TERMS = 40;
 const DENSITY_MAX = 300;          // a name on more pages than this is ranked on titles and label pairs only
 const LINE_WINDOW = 110;          // characters kept on each side of the match in a long line
+const GLUED = 'run together with its label';
 
 const ESC = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A name as the corpus may print it: `\_` for `_`, bounded so `sc_req_item` is not found inside `x_sc_req_item_y`. */
@@ -172,6 +174,23 @@ function nearNames(key, idx, max) {
   return out.slice(0, max);
 }
 
+/**
+ * A name the corpus prints only run together with its label: `{ entry, printed }`, the entry of `name` with the pages of its glued forms, and the words the first
+ * page prints (`Severity Calculatorsn_si_severity_calculator`). Null when the index holds no such form.
+ */
+function gluedName(name, ctx) {
+  const forms = gluedForms(name, ctx.idx);
+  if (!forms.length) return null;
+  const entries = forms.map((form) => ({ form, ...nameEntry({ ctx, name: form, via: GLUED }) }));
+  const pages = entries.flatMap((e) => e.pages.map((p) => ({ ...p, form: e.form })))
+    .filter((p, i, all) => all.findIndex((q) => q.path === p.path) === i).slice(0, ctx.limit);          // a page with two of the forms is one page
+  const { text, form } = pages[0];
+  const at = text ? text.search(namePattern(form)) : -1;
+  const printed = at < 0 ? form : [...runBefore(text, at), text.slice(at, at + form.length)].join(' ');
+  const count = new Set(forms.flatMap((f) => ctx.idx.pagesOf(f))).size;
+  return { entry: { name, via: GLUED, count, atLeast: false, pages: pages.map(({ form: _, ...p }) => p) }, printed };
+}
+
 function resolveName(c, ctx) {
   const { idx } = ctx;
   if (idx.count(c.key) > 0) {
@@ -185,6 +204,8 @@ function resolveName(c, ctx) {
     }
     return { status: STATUS.printed, names: [nameEntry({ ctx, name: c.key, via: 'name' })], related };
   }
+  const glued = gluedName(c.key, ctx);
+  if (glued) return { status: STATUS.printed, names: [glued.entry], glued: glued.printed };
   // Not printed as typed. The words it is made of may be a label the corpus prints beside a real name.
   const words = c.key.split('_').map((w) => normalisePhrase(w)).join(' ');
   const names = labelCandidates(idx, labelFormsOf(words, ctx.synonyms), words).slice(0, ctx.maxNames)
@@ -244,9 +265,11 @@ function resolveDotted(c, ctx) {
       return { status: STATUS.printed, names: [{ name: c.key, via: `${a} and ${b} on one page`, count: seen.length, atLeast: candidates.length >= DENSITY_MAX, pages }] };
     }
   }
-  const printed = parts.filter(known);
+  const glued = new Map(parts.filter((p) => !known(p)).map((p) => [p, gluedName(p, ctx)?.entry]).filter(([, entry]) => entry));
+  const printed = parts.filter((p) => known(p) || glued.has(p)).slice(0, ctx.maxNames);
   if (printed.length) {
-    return { status: STATUS.near, names: printed.slice(0, ctx.maxNames).map((p) => nameEntry({ ctx, name: p, via: parts.length === 2 ? `printed, but never on a page with ${parts.find((x) => x !== p)}` : 'one part of the name' })) };
+    const via = (p) => (parts.length === 2 && !glued.size ? `printed, but never on a page with ${parts.find((x) => x !== p)}` : 'one part of the name');
+    return { status: STATUS.near, names: printed.map((p) => glued.get(p) ?? nameEntry({ ctx, name: p, via: via(p) })) };
   }
   return { status: idx.coverage === COVERAGE.full && missing.length ? STATUS.absent : STATUS.unknown, names: [] };
 }
@@ -323,7 +346,8 @@ export function formatLookup(results, { pin, idx, corpus = null }) {
   for (const r of results) {
     const named = r.names.map((n) => n.name);
     let head;
-    if (r.status === STATUS.printed) head = r.related?.length ? `PRINTED; see also ${r.related.map((n) => n.name).join(', ')}` : 'PRINTED';
+    if (r.status === STATUS.printed && r.glued) head = `PRINTED, ${GLUED} ("${r.glued}")`;
+    else if (r.status === STATUS.printed) head = r.related?.length ? `PRINTED; see also ${r.related.map((n) => n.name).join(', ')}` : 'PRINTED';
     else if (r.status === STATUS.near) head = `NOT PRINTED as typed; the corpus prints: ${named.join(', ')}`;
     else if (r.status === STATUS.absent) head = `ABSENT: no page of the corpus prints this name (${sayCoverage(idx)}), so "not documented in the bundled corpus" is grounded`;
     else if (r.status === STATUS.unknown) head = `UNKNOWN: no page prints it, but this index covers ${sayCoverage(idx)}; no claim either way`;

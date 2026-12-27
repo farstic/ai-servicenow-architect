@@ -263,6 +263,73 @@ test('ARC-09-C268 — warm, a call of several terms takes well under a second on
   assert.equal(r.code, LOOKUP_EXIT.notPrinted);
 });
 
+// ---- ARC-09-C320: a name the corpus prints only run together with its label. Some "installed with" tables have nothing between the two, so the index holds
+// one name for both (`calculatorsn_si_severity_calculator`), and the real name was ABSENT, "not documented is grounded", which is not true.
+const SIR = 'markdown/security-management/installed-with-sir.md';
+const HOLD = 'markdown/employee-service-management/legal-hold.md';
+const cell = (label, name, rest) => `<tr><td>\n\n${label}${name.replaceAll('_', '\\_')}\n\n</td><td>\n\n${rest}\n\n</td></tr>\n`;
+const GLUED = {
+  ...FILES,
+  [SIR]: `${front('Components installed with Security Incident Response')}<table>\n${cell('Severity Calculator', 'sn_si_severity_calculator', 'Rules for the severity of an incident.')}`
+    + `${cell('Qualys CI', 'sn_vul_qualys_ci', 'A configuration item.')}</table>\n`,
+  [HOLD]: `${front('Legal hold')}<table>\n${cell('Legal hold custodian', 'sn_lg_hold_custodian', 'People asked to keep data.')}</table>\n`,
+  // names of other systems that only end like a platform name: Active Directory, a data source, packages of Oracle, a function of SAP
+  'markdown/integrate/other-systems.md': `${front('Other systems')}|USN created|usn\\_created|\nconnect to dsn\\_name with \`xxsn\\_ap\\_integration\\_pkg\` and call ZSN\\_BAPI\\_GET\\_DATA; `
+    + 'also v2sn\\_flow\\_step, my\\_sn\\_scope\\_name and system\\_owner.\n',
+};
+
+test('ARC-09-C320 — a name printed only run together with its label is PRINTED, with the words of the page and its line', (t) => {
+  const w = world(t, { files: GLUED });
+  const r = run(w, ['sn_si_severity_calculator']);
+  assert.equal(r.code, LOOKUP_EXIT.ok, r.text);
+  assert.deepEqual(r.out.slice(1), [
+    'sn_si_severity_calculator: PRINTED, run together with its label ("Severity Calculatorsn_si_severity_calculator")',
+    '  sn_si_severity_calculator: 1 page (run together with its label)',
+    `  ${SIR}:9: Severity Calculatorsn_si_severity_calculator`,
+  ]);
+  assert.match(run(w, ['sn\\_vul\\_qualys\\_ci']).out[1], /: PRINTED, run together with its label \("Qualys CIsn_vul_qualys_ci"\)$/, 'a label that ends in capitals, and a term typed as the corpus escapes it');
+  assert.match(run(w, ['sn_lg_hold_custodian']).out[1], /: PRINTED, run together with its label \("Legal hold custodiansn_lg_hold_custodian"\)$/, 'a label in small letters');
+  const doc = JSON.parse(run(w, ['sn_lg_hold_custodian', '--json']).raw.join('\n')).terms[0];
+  assert.deepEqual([doc.status, doc.names[0].name, doc.names[0].pages[0].path, doc.glued], ['PRINTED', 'sn_lg_hold_custodian', HOLD, 'Legal hold custodiansn_lg_hold_custodian']);
+});
+
+test('ARC-09-C320 — presence is proof on a sparse checkout too; the table of a dotted name counts; a name that is printed on its own is answered as before', (t) => {
+  assert.match(run(world(t, { files: GLUED, full: false }), ['sn_lg_hold_custodian']).out[1], /: PRINTED, run together/);
+  const w = world(t, { files: GLUED });
+  const dotted = run(w, ['sn_lg_hold_custodian.state']);
+  assert.equal(dotted.code, LOOKUP_EXIT.notPrinted, 'no page prints the table with that field');
+  assert.equal(dotted.out[1], 'sn_lg_hold_custodian.state: NOT PRINTED as typed; the corpus prints: sn_lg_hold_custodian');
+  assert.ok(dotted.text.includes(HOLD), dotted.text);
+  const withField = run(w, ['sn_lg_hold_custodian.assigned_to']);
+  assert.equal(withField.out[1], 'sn_lg_hold_custodian.assigned_to: NOT PRINTED as typed; the corpus prints: sn_lg_hold_custodian, assigned_to');
+  assert.doesNotMatch(withField.text, /never on a page with/, 'which nothing has checked for a name that is run together with its label');
+  // two forms on one page are one page, and two pages are two
+  const twice = `${front('Two labels')}<table>\n${cell('Legal hold custodian', 'sn_lg_hold_custodian', 'One label.')}${cell('Hold Contact', 'sn_lg_hold_custodian', 'Another label.')}</table>\n`;
+  const two = run(world(t, { files: { ...GLUED, 'markdown/itsm/two-labels.md': twice } }), ['sn_lg_hold_custodian']);
+  assert.equal(two.out[2], '  sn_lg_hold_custodian: 2 pages (run together with its label)', two.text);
+  assert.equal(two.out.slice(3).length, 2, two.text);
+  const both = world(t, { files: { ...GLUED, 'markdown/itsm/clean.md': `${front('Clean')}The table sn\\_si\\_severity\\_calculator holds the rules.\n` } });
+  assert.deepEqual(run(both, ['sn_si_severity_calculator']).out.slice(1, 3), ['sn_si_severity_calculator: PRINTED', '  sn_si_severity_calculator: 1 page (name)']);
+});
+
+test('ARC-09-C320 — a name of another system that only ends like a platform name is no label, and an invented name stays ABSENT', (t) => {
+  const w = world(t, { files: GLUED });
+  const absent = ['sn_created', 'sn_name', 'sn_ap_integration_pkg', 'sn_bapi_get_data', 'sn_flow_step', 'sn_scope_name', 'em_owner'];
+  for (const name of absent) {
+    const r = run(w, [name]);
+    assert.equal(r.code, LOOKUP_EXIT.notPrinted, r.text);
+    assert.doesNotMatch(r.out[1], /: PRINTED/, r.text);
+  }
+  // 200 invented names, from the words of real ones: a fixed sequence, so that a failure can be repeated
+  const words = ['risk', 'hold', 'case', 'task', 'calculator', 'custodian', 'severity', 'policy', 'score', 'item', 'audit', 'control', 'vendor', 'plan', 'type', 'stage'];
+  let seed = 320;
+  const pick = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return words[seed % words.length]; };
+  for (let i = 0; i < 200; i += 1) {
+    const name = `sn_${pick()}_${pick()}_${pick()}`;
+    assert.doesNotMatch(run(w, [name]).out[1], /: PRINTED/, name);
+  }
+});
+
 // ---- the rules the index and the lookup share (label-rules.mjs)
 
 test('ARC-09-C268 — words: underscores and escapes are separators, plurals are folded, stop words leave a title\'s content words', () => {

@@ -32,7 +32,7 @@
 //
 // stdlib only; imports leaves (name-rules, turn-sources, finding-copy) so the Stop hook stays fast.
 import { copyLines } from '../finding-copy.mjs';
-import { ABSENCE_ANYWHERE, CUSTOM, DECLARED, MARKER, PLATFORM_PREFIXES, bare, dotted, markedAbsent, nameSpans, qualifiesWhole } from './name-rules.mjs';
+import { ABSENCE_ANYWHERE, CUSTOM, DECLARED, MARKER, PLATFORM_PREFIXES, bare, dotted, gluedForms, markedAbsent, nameSpans, qualifiesWhole } from './name-rules.mjs';
 import { MAX_NAMES, constructsOf, isAntiPattern, isHedged, printsConstruct } from './name-support.mjs';
 import { COVERAGE } from './names-index.mjs';
 import { isFolderless, mentionsPage, namesMoreThan, walkThread, wordNamesPage } from './read-routes.mjs';
@@ -506,7 +506,8 @@ function citedPagesOf(flat, pagesNamed) {
  * ARC-09-C291 — a cited page must print the name it is cited for. Pure: `lines` are `[line, index]` pairs of the final reply, `pageNorm(page)` is a page's normalised text
  * (name-support.mjs) or null when it cannot be read, `index` is the names index. A line is checked when it cites at least one corpus page, names at least one construct
  * and is neither hedged nor an anti-pattern; a construct is supported when any page the line cites prints it (or the index puts it on one of them). One that is not is
- * ELSEWHERE when the index has it on another page and ABSENT when it has it on none; each name once, with the first three pages of the first line that names it. Nothing is
+ * ELSEWHERE when the index has it on another page, also run together with its label (`gluedForms`, ARC-09-C320), and ABSENT when it has it on none;
+ * each name once, with the first three pages of the first line that names it. Nothing is
  * judged that cannot be: a line one of whose pages cannot be read, a reply with no names index or no way to read a page, and, for ABSENT, an index that is not whole
  * or a token that starts indexed names at a name boundary (`sn_ins`, the stem of `sn_ins_policy`), which is a family's shorthand and no name (ARC-09-C293).
  * `{ items, notes, aborted }`; `aborted` when `shouldStop` said stop.
@@ -545,7 +546,8 @@ export function supportFindings({ lines, index = null, pagesNamed = null, pageNo
       if (elsewhere.some((p) => pages.includes(p))) continue;
       if (elsewhere.length === 0 && (!whole || startsNames(name))) continue;
       seen.add(name);
-      out.items.push({ kind: 'unsupportedName', name, where: elsewhere.length > 0 ? 'elsewhere' : 'absent', pages: pages.slice(0, 3), line });
+      const printed = elsewhere.length > 0 || gluedForms(name, index).length > 0;
+      out.items.push({ kind: 'unsupportedName', name, where: printed ? 'elsewhere' : 'absent', pages: pages.slice(0, 3), line });
     }
   }
   return out;
