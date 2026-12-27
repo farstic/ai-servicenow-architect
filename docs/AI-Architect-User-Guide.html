@@ -3661,18 +3661,10 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "renderer-missing-mac",
    "see": "ERROR: draw.io Desktop not found, or ERROR: LibreOffice (soffice) not found (Mac)",
-   "do": "On a Mac installed with the install guide for macOS, repeat its step 2f (draw.io) or 2g (LibreOffice), including the command that makes drawio or soffice; 2f's ls command must answer with both paths, and soffice --version must answer. Then ask the AI Architect again.",
+   "do": "On a Mac installed with the install guide for macOS, repeat its step 2f (draw.io) or 2g (LibreOffice); the last command of the step must answer as the guide shows. Then ask the AI Architect again.",
    "href": "#diagrams",
    "link": "Diagrams",
    "k": "drawio draw.io libreoffice soffice not found error render pdf diagram mac"
-  },
-  {
-   "id": "renderer-command-mac",
-   "see": "zsh: command not found: drawio, or soffice (Mac)",
-   "do": "Run the PATH line of step 2d of the install guide for macOS, for your shell, then quit Terminal and open it again. If it persists, run 2f's ls command (for soffice, the check in 2g): a missing file means that the printf command that makes it did not run, so run it again.",
-   "href": "#path-reload",
-   "link": "Reload PATH",
-   "k": "command not found drawio soffice path zsh bash mac"
   },
   {
    "id": "legacy-reg",
