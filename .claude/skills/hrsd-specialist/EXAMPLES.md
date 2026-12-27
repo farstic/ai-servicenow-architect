@@ -346,7 +346,7 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
 4. Alternatives if rejected:
    - **Alternative A: Pure dictionary extension on `sn_hr_core_profile` with per-field ACLs** (option (a) above). Accept the ACL-brittleness risk. Documented as a known-risk pattern. Acceptable if engagement has mature ACL governance and the field count stays small.
    - **Alternative B: Defer to HRIS integration** (option (d) above). Read passport/clearance/emergency from Workday/SAP/etc. via integration. Cleanest separation but breaks "store in ServiceNow" requirement.
-   - **Alternative C: Hybrid** — keep emergency contacts in baseline `sn_hr_core_contact` (broad access tier, simple ACL), but defer passport and clearance to HRIS or a sealed scoped-app integration with column-level encryption (advanced security pattern, requires GRC consult).
+   - **Alternative C: Hybrid** — keep emergency contacts in baseline `sn_hr_core_contact` (broad access tier, simple ACL), but defer passport and clearance to HRIS or a sealed scoped-app integration with Field Encryption *(citation: `markdown/platform-security/field-encryption.md`)* (advanced security pattern, requires GRC consult).
 
 Decision required from Chief Architect before any specialist is dispatched.
 
@@ -381,7 +381,7 @@ After the decision, follow the recommendation in Part 3.
 ## Open Questions
 
 OQ-EV-1. **Country-specific HR data law applicability** — Passport, work-permit, security-clearance storage may be subject to different regulations per country (GDPR vs APPI vs LGPD vs local employment laws). Discovery follow-up required on engagement's geographic footprint and per-country compliance posture.
-OQ-EV-2. **Encryption-at-rest requirement** — Does engagement's DPO require column-level encryption for passport/clearance fields? Affects design pattern (custom-table with encryption vs sealed scoped-app integration).
+OQ-EV-2. **Encryption-at-rest requirement** — Does engagement's DPO require Field Encryption for passport/clearance fields? Affects design pattern (custom-table with encryption vs sealed scoped-app integration).
 OQ-EV-3. **HRIS authoritative source** — Is the engagement's HRIS (Workday/SAP/BambooHR) the authoritative source for any of these fields? If yes, ServiceNow becomes a read-only consumer, simplifying the storage question.
 OQ-EV-4. **Dependants — PII or special-category?** Family member data may be special-category in some jurisdictions. Clarify whether storage in ServiceNow is acceptable at all.
 OQ-EV-5. **Emergency contact — do the baseline records carry all four attributes?** Relationship and phone are covered (Part 2); confirm a full address and the field for the alternative phone, which are not documented in the bundled corpus — verify on the instance.

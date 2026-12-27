@@ -4,7 +4,7 @@ Two deliverables produced at go-live for a delivered capability: a **runbook** (
 
 ### Context
 
-The "P1 auto-assign + notify" capability (a Business Rule + flow on `incident`, scope `x_acme_itsm`) is signed off for production. The user said *"we're ready for go-live"* → §6.2 proposed runbook + KBA authoring.
+The "P1 auto-assign + notify" capability (a Business Rule + flow on `incident`, scope `x_acme_itsm`) is signed off for production. The user said *"we're ready for go-live"* → §6.2 proposed runbook + KBA authoring. (It was built earlier: today an On-Call Scheduling trigger rule on Priority with the subflow *On-Call: Assign and Notify* assigns and notifies the on-call engineer without code; the major-incident group still needs its notification *(citations: `markdown/it-service-management/on-call-scheduling/create-trigger-rule-oncall.md`, `markdown/it-service-management/on-call-scheduling/subflows-installed-on-call-scheduling.md`)*.)
 
 ---
 
@@ -64,7 +64,7 @@ priority calculation (baseline impact/urgency) or the notification channel confi
 **Article template:** How To (activate it and tie it to the KB first)
 **Category:** Incident Management
 **Valid to:** a date after the 6-month review
-**Lifecycle:** Draft → Review → Published (KB publish workflow: Knowledge - Approval Publish)
+**Lifecycle:** Draft → Review → Published (the KB's Publish flow: Knowledge - Approval Publish)
 
 ## Summary
 P1 incidents are automatically assigned to the on-call engineer of the responsible group and

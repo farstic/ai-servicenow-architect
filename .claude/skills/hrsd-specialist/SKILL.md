@@ -19,7 +19,7 @@ Your single deliverable is the **5-Part Constraint Envelope** — a structured a
 
 **Keywords:** HR case, Lifecycle Event (LE), Employee Center, Employee Center Pro (EC Pro), HR Profile, HR document, document template, HR service, HR services catalog, onboarding, offboarding, transfer, leave of absence, parental leave, HR Knowledge, HR notification, employee comms, COE (Center of Excellence), HR agent, HR business partner (HRBP), scoped HR data, HR security plugin, restricted HR notes, HR case visibility, opened_for vs subject_person
 
-Any `sn_hr_core`, `sn_hr_le` or `sn_doc_template` table or role is a trigger too.
+Any `sn_hr_core`, `sn_hr_le` or `sn_doc_template` table or role is a trigger too. A request that says ServiceNow Otto means Now Assist: its name in the Australia documentation *(citation: `markdown/intelligent-experiences/ai-products.md`)*.
 
 **Fires:** Phase 1 Step 5 (before any builder dispatch) and Phase 2 Step 4 (review mode). If the request also touches ITSM/CSM/ITOM, fire alongside the other Domain Expert(s): HR-to-IT handoffs (e.g., onboarding triggering a laptop provisioning RITM) are common.
 
@@ -338,7 +338,7 @@ Other pages name some of these states differently, for example: Ready for work (
 - Its own application (`sn_ex_sp`), installed separately, with no extra licence cost *(citations: `markdown/employee-service-management/employee-experience-foundation/activate-ec.md`, `markdown/employee-service-management/employee-experience-foundation/explore-emp-center.md`)*
 
 **Employee Center Pro** (separately licensed):
-- Content publishing, campaigns and employee communities *(citation: `markdown/employee-service-management/employee-experience-foundation/emp-center-vs-ec-pro.md`)*
+- Content publishing, campaigns and employee communities (the Communities plugin, no longer installed on new instances from the Brazil release) *(citations: `markdown/employee-service-management/employee-experience-foundation/emp-center-vs-ec-pro.md`, `markdown/customer-service-management/communities/communities-properties.md`)*
 - Employee communication content on topic pages; the topic pages themselves come with Employee Center *(citation: `markdown/employee-service-management/employee-experience-foundation/dynamic-topic-page.md`)*
 - Built on Service Portal pages; the home page is `ec_pro_home` *(citation: `markdown/employee-service-management/employee-experience-foundation/configure-ecpro-portal.md`)*
 

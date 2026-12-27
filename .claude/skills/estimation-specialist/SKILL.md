@@ -38,7 +38,7 @@ Estimates do not float free — they land in baseline SPM artefacts. Cite where 
 - **Agile relative sizing (story points / backlog):** `markdown/it-business-management/agile-development/create-a-story.md`, `markdown/it-business-management/agile-development/manage-maintain-backlog.md`, `markdown/it-business-management/agile-development/plan-sprint-activities.md`
 - **Project effort (bottom-up / WBS):** the **Planned effort** of the tasks (in Agile and Hybrid projects of the stories too) rolls up to the project — `markdown/it-business-management/project-management/create-a-project-form.md`
 - **Project cost per fiscal period:** `markdown/it-business-management/project-management/cost-plan-breakdown.md`
-- **Capacity / resource grounding:** `markdown/it-business-management/resource-management/`
+- **Capacity / resource grounding:** resource assignments in Resource Management Workspace — `markdown/it-business-management/resource-management/explore-rmw.md`
 
 ## §1.1 — the estimation-specific reading
 - **Advisory only (NOT a §1.1 trigger):** producing any estimate, complexity score, or range creates no object.
@@ -56,7 +56,7 @@ Size by counting the drivers, not by gut feel. Each driver pushes a component up
 | Automation | one flow / a couple of BRs | several flows + custom actions | orchestration + integrations |
 | Integration | none | one inbound or outbound, simple auth | bidirectional, MID, retry/DLQ, multi-system |
 | UI surface | classic form tweak | one portal page / list config | configurable workspace / UIB pages |
-| AI (Now Assist) | none | one OOB skill | agentic workflow, custom skills, HITL |
+| AI (Now Assist; the Australia documentation says ServiceNow Otto, `markdown/intelligent-experiences/ai-products.md`) | none | one OOB skill | agentic workflow, custom skills, HITL |
 | Data migration | none | one source, clean | multi-source, dedup, cutover |
 | Test / ATF | smoke | single-component ATF | full-app ATF suite |
 | Release overhead | one update set | multi-app, dependency order | multi-env, data preservers, backout |

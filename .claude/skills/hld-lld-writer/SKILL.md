@@ -37,7 +37,7 @@ You consume Technical Designer output — the component specs with table models,
 - The user wants component-level technical design (table model, ACLs, BR list) — Technical Designer.
 - The user wants the actual JavaScript code or flow build — Developer / Flow Designer Specialist / Integration Specialist.
 - The user wants a runbook, KBA, training material, or user guide — Operational Documentation.
-- The user wants an AI Agent / Now Assist skill design specifically — Now Assist Specialist (HLD/LLD Writer may *embed* AI capability sections referencing Now Assist Specialist's output).
+- The user wants an AI Agent / Now Assist skill design specifically (the Australia documentation calls Now Assist ServiceNow Otto *(citation: `markdown/intelligent-experiences/ai-products.md`)*) — Now Assist Specialist (HLD/LLD Writer may *embed* AI capability sections referencing Now Assist Specialist's output).
 
 ## Input contract
 
@@ -176,7 +176,7 @@ You do **not** propose Code Reviewer post-build — your output is a design docu
 | Document references operational artefacts not yet authored | **Operational Documentation** — produces runbooks, KBAs, training materials. |
 | Document references AI capabilities at concept level | **Now Assist Specialist** — designs the AI Agent / Now Assist skill referenced. |
 | Document references portal or workspace UX | **UI/UX Specialist** — designs the portal widgets, form layouts, list views. |
-| Document references reporting / dashboards | **Reporting & Analytics Specialist** — designs Performance Analytics indicators and dashboards. |
+| Document references reporting / dashboards | **Reporting & Analytics Specialist** — designs Performance Analytics indicators and Platform Analytics dashboards. |
 | Document is for a contested architectural review | **Performance & Scale Specialist** / **Security & GRC Specialist** as relevant — consult before review board. |
 
 ## Termination conditions

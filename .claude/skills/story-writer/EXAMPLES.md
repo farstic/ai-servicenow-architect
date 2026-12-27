@@ -311,7 +311,7 @@ This example shows a Story Writer producing a sprint-ready output with an embedd
 
 The story correctly slices the at-risk scenarios into four observable cases including the multi-contract mixed-status edge case. Three of the four OPEN QUESTIONS materially affect the design choice (u_primary_contract semantic, reopen behaviour, self-routing edge case).
 
-The §6.2 manifest also surfaces a **CSM Specialist consult** — Story Writer writes the account fields the request describes as the engagement's own (`u_`), and doesn't pretend to know whether a baseline construct should replace them: the corpus keeps an account's team as Account Team Members [`sn_customerservice_team_member`] *(citation: `markdown/customer-service-management/r_TIWCustomerService.md`)*. That goes to the domain expert before design starts.
+The §6.2 manifest also surfaces a **CSM Specialist consult** — Story Writer writes the account fields the request describes as the engagement's own (`u_`), and doesn't pretend to know whether a baseline construct should replace them: the corpus keeps an account's team as Account Team Members [`sn_customerservice_team_member`] *(citation: `markdown/customer-service-management/r_TIWCustomerService.md`)*, and Customer Success Management, a separate subscription, keeps the customer success manager and risk signals on the account's Engagement *(citations: `markdown/acct-lifecycle-events/account-lifecycle-create-engage.md`, `markdown/acct-lifecycle-events/account-lifecycle-risk-frmwrk.md`, `markdown/acct-lifecycle-events/account-lifecycle-activate.md`)*. That goes to the domain expert before design starts.
 
 ---
 
