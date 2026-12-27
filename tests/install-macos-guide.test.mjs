@@ -27,9 +27,7 @@
  * run (19 November 2026) went through Step 1 and Step 2, so the page ends with the record of those two steps and "Not yet tested end to end on a Mac.", and
  * the record of a whole run takes the Windows twin's place when Steps 3 to 8 have run.
  *
- * AND WHAT IS NOT HERE YET, deliberately: the twin of the remedies check (the product's darwin remedies for git and Node.js still name Homebrew, and
- * name no step of this page; rewriting them, and TROUBLESHOOTING's Mac paragraph, are rows of 2.2.8) and the twin of the check that both pages hold
- * the same troubleshooting messages.
+ * AND WHAT IS NOT HERE YET, deliberately: the twin of the check that both pages hold the same troubleshooting messages.
  *
  * The commands the page makes the reader type that are safe to run, and whose behaviour the page describes (the PATH line, the licence copy, the
  * `drawio` and `soffice` commands, the checksum, and on a Mac the disk-image steps against a synthetic image), are run here against a temporary home
@@ -1593,4 +1591,17 @@ test('ARC-09-C300 — "If something goes wrong" has the rows the first run on a 
   assert.ok(gone[1].includes('The download before it did not finish, or did not happen. Run that step\'s download command again, wait until the table of numbers reaches 100 and the line that ends in `%` comes back, then go on from the line after the download command.'));
   // The rows are in the table once each, and none holds a pipe (a pipe in a cell cuts the row on GitHub).
   assert.equal(new Set(rows.map(([s]) => s)).size, rows.length, 'two rows share a symptom');
+});
+
+test('the messages of the product that name Homebrew name the step of this guide too, and each step is about that program', () => {
+  const { git, node } = JSON.parse(read('tools/snowarch/lib/remedies.json'));
+  const messages = { 'Git': [git.darwin, '2a'], 'Node.js': [node.darwin, '2b'],
+    'draw.io': [/^\s+mac\) how='([^']+)' ;;$/m.exec(read('scripts/render-drawio.sh'))?.[1] ?? '', '2f'],
+    'LibreOffice': [/echo "(ERROR: LibreOffice [^"]+)" >&2/.exec(read('scripts/render-pdf.sh'))?.[1] ?? '', '2g'] };
+  for (const [name, [message, step]] of Object.entries(messages)) {
+    assert.match(message, /brew install/, name);
+    assert.ok(message.includes(`docs/INSTALL-MACOS.md, step ${step}`), `${name}: "${message}" names no step ${step}`);
+    const heading = page.split('\n').find((l) => l.startsWith('### ') && l.includes(`${step} · `)) ?? '';
+    assert.ok(heading.toLowerCase().includes(name === 'Git' ? 'git' : name.toLowerCase()), `step ${step} is headed "${heading}"`);
+  }
 });
