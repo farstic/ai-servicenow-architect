@@ -100,6 +100,9 @@ with a break between the lines.
   ones add, each row marked, and an access rule names its roles (ARC-09-C348).
 - `snow_fluent_init` takes `package_name` and `scope_name`, runs only in an empty folder, and says when a failed run left files
   (ARC-09-C330).
+- `./snowarch instance test`, the instance wizard and the doctor say which release the instance is on, for example `Release:
+  Australia (glide-australia-02-11-2026)`, or "not read". The probe reads it once and the store keeps it with the probe's result
+  (ARC-09-C297).
 
 ### Changed
 

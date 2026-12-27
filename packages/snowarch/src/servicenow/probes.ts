@@ -25,6 +25,7 @@ import { remedyFor } from '../errors/codes.js';
 import { FLAG_NAMES, type FlagName } from '../utils/permissions.js';
 import { npmSpelling } from '../utils/shell.js';
 import { classifyNetworkError } from './net-errors.js';
+import { readRelease } from './release.js';
 
 /**
  * The sentence every review screen prints ONCE, above the probe lines.
@@ -63,6 +64,8 @@ export interface LastProbe {
   atf: ProbeStatus;
   nowAssist: ProbeStatus;
   fluent: ProbeStatus;
+  /** ARC-09-C297 — the build that the instance runs, `null` when it was asked for and not read. Absent after a refused sign-in, and in a record of 2.2.7 and earlier. */
+  release?: string | null;
 }
 
 /**
@@ -80,7 +83,7 @@ export interface LastProbe {
  * capability — it is the question the other six presuppose, and a reader scanning a row wants the
  * answer to "did it log in" before the answer to "may it write".
  */
-export const PROBE_FIELD_OF: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth'>>> =
+export const PROBE_FIELD_OF: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth' | 'release'>>> =
   Object.freeze({
     WRITE_ENABLED: 'write',
     CMDB_WRITE_ENABLED: 'cmdb',
@@ -94,7 +97,7 @@ export interface ProbeField {
   /** How it is written for a reader: the flag's own name, lower-cased. `auth` is its own. */
   label: string;
   /** The key in the stored record. */
-  key: keyof Omit<LastProbe, 'at'>;
+  key: keyof Omit<LastProbe, 'at' | 'release'>;
   /** The flag that turns the capability on — `null` for `auth`, which no flag gates. */
   flag: FlagName | null;
 }
@@ -440,6 +443,8 @@ export async function probeCapability(client: ProbeClient, flag: FlagName, {
 export interface ProbeAll {
   auth: AuthProbe;
   capabilities: CapabilityProbe[];
+  /** ARC-09-C297 — see `LastProbe`. */
+  release?: string | null;
 }
 
 /**
@@ -476,16 +481,18 @@ export async function probeAll(client: ProbeClient, {
       })),
     };
   }
-  const capabilities = await Promise.all(
-    FLAG_NAMES.map((flag) => probeCapability(client, flag, { env, fluent })),
-  );
-  return { at: now().toISOString(), auth, capabilities };
+  // The release is read beside the capabilities, so it adds a request and no time of its own (ARC-09-C297).
+  const [release, ...capabilities] = await Promise.all([
+    readRelease(client),
+    ...FLAG_NAMES.map((flag) => probeCapability(client, flag, { env, fluent })),
+  ]);
+  return { at: now().toISOString(), auth, capabilities, release };
 }
 
 /**
  * The store shape.
  *
- * STATUSES ONLY. No username, no role list, no hint text — the store is read by the banner, the
+ * STATUSES ONLY, and the build that the instance runs. No username, no role list, no hint text — the store is read by the banner, the
  * doctor and `/snowarch status`, and a probe record that carried an account name would put it in
  * every one of them.
  */
@@ -501,6 +508,7 @@ export function toLastProbe(result: ProbeAll & { at: string }): LastProbe {
     atf: status('ATF_ENABLED'),
     nowAssist: status('NOW_ASSIST_ENABLED'),
     fluent: status('FLUENT_ENABLED'),
+    ...(result.release === undefined ? {} : { release: result.release }),
   };
 }
 

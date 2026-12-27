@@ -47,6 +47,7 @@ import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
 import { basicNoteFor, probeAll, PROBE_FIELDS, probeFieldText, toLastProbe, type AuthProbe, type LastProbe,
   type ProbeClient } from '../servicenow/probes.js';
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
+import { releaseWords } from '../servicenow/release.js';
 import { nameList, type AclTools } from '../store/acl.js';
 import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js';
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
@@ -513,6 +514,9 @@ export function maskEntry(entry: StoreInstance): MaskedEntry {
     prodWriteAck: entry.prodWriteAck,
   };
 }
+
+/** ARC-09-C297 — the release of the instance, a line of its own under the probes. */
+const releaseLine = (release: string | null): string => `Release: ${releaseWords(release)}`;
 
 /**
  * The probe line of the summary: enabled flags report, disabled ones read `off`.
@@ -1265,6 +1269,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     probeSummary(probeResult?.last ?? null, masked.flags, options.noProbes === true), COLUMNS)) {
     io.write(`${line}\n`);
   }
+  if (probeResult?.last?.release !== undefined) io.write(`${releaseLine(probeResult.last.release)}\n`);
   io.write(`${storeLine(storePath, platform, projectStorePath(), written.acl, env)}\n`);
   // The warning is REPEATED after the save, not only before it: the line that matters is the one
   // still on screen when the command ends.
@@ -1771,6 +1776,7 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
     writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
     if (!quiet) {
       io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
+      if (last.release !== undefined) io.write(`${releaseLine(last.release)}\n`);
       // ARC-09-C313 — the line above says `auth failed` or `role missing`, and neither word suggests that a Basic sign-in may be blocked for the account.
       const note = basicNoteFor(all.auth, entry.auth.method);
       if (note !== undefined) io.write(`${all.auth.status === 'role missing' ? roleMissingText(all.auth, note) : note}\n`);
