@@ -428,3 +428,13 @@ test('ARC-09-C310 — the record says that the .cmd names rest on something othe
   assert.equal(bullets[4], '- **`npm.cmd` and `now-sdk.cmd`** (step 2e, Optional tools). The two installs typed `npm` and `now-sdk`, which ran on those computers. '
     + 'A reader whose PowerShell blocked scripts reported the failure, and the `.cmd` names are the ones that need no change to that setting.');
 });
+
+test('the Node.js that step 2b installs is above the floor of engine.config.json, and one of the versions CI tests on Windows', () => {
+  const [, version] = /nodejs\.org\/dist\/v(\d+\.\d+\.\d+)\//.exec(page) ?? [];
+  assert.ok(version, 'the page downloads no Node.js');
+  const parts = (v) => v.split('.').map(Number);
+  const floor = JSON.parse(read('engine.config.json')).floors.node;
+  const [a, b] = [parts(version), parts(floor)];
+  assert.ok((a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) >= 0, `the guide installs ${version}, below the floor ${floor}`);
+  assert.ok(JSON.stringify(JSON.parse(read('tests/fixtures/required-contexts.json'))).includes(`test (windows-latest, node ${a[0]})`), `no CI cell tests Node.js ${a[0]} on Windows`);
+});
