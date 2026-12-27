@@ -1,0 +1,8 @@
+{
+  "docs/CHANGELOG.md": {
+    "2.2.7": "6fafa96ac77366909e3d5025c6c24b37722e8e39d8cbb3d0b418317b9941fa29"
+  },
+  "packages/snowarch/CHANGELOG.md": {
+    "2.2.7": "8af70ebcd259ec5c0b328816d0b1c008e46b051fa01b65a7f06de244751178b7"
+  }
+}
