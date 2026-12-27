@@ -9,6 +9,36 @@ All notable changes to this project are documented in this file. Everything hand
 
 ### Notes
 
+**2.2.8 makes the live tools say only what is true, and corrects the texts against the documentation.** On an instance, a tool now
+reports what was really done and counted, looks a name up or refuses it, and says when something is not known. In every mode, the
+gateways answer first and explain below, and what the skills say about ServiceNow was read against the Australia documentation.
+
+**A live tool says what was done, and no more.** Tools that cannot do their work over REST refuse and name the way that works; some
+reported a rollback, a discovery scan or a started flow that had not happened. A write says which values the instance did not store
+as they were sent. A change that got no answer is not sent again by itself: the message says to read the record first.
+
+**Lists and figures can be relied on.** Every list says how many records there are, whether it was cut and where to read on.
+Averages and sums are computed by the instance; they came back as counts. A filter by a column that the table does not have is
+refused with the nearest names; ServiceNow drops such a part without a word, and the answer was that of the whole table. A figure
+that cannot be known is "unknown" or empty, never 0.
+
+**A name opens one record, or none.** The name of a user, a group, a state or another record is looked up before anything is read or
+written. When none or several have it, the tool refuses and lists the candidates. Until now the text itself could be stored, and the
+record then belonged to nobody.
+
+**A switch that is off holds for every tool.** With SCRIPTING off, the generic record tools and a batch could still write a business
+rule or an access rule. They now ask for the switch of the table that they write. With the preset `pdi-developer` they therefore no
+longer write the tables of AI agents and Now Assist skills; the preset `full` allows it.
+
+**The skills follow the Australia documentation.** Every statement of the skills and sub-agents was read against it: over 580 are
+corrected, about 100 missing mechanisms are added, and features that Australia calls deprecated, replaced or renamed are named as
+such, with what the platform ships now. A gateway's reply begins with the answer in two or three sentences and the decisions that
+are yours; the five-part Envelope follows. A proposal for a custom table or application waits for your word, also when you are away.
+
+**A silent instance does not fail an install.** The installer waits long enough, says for whom it waits, and calls a sleeping
+developer instance by its name, with the way to wake it. A refused sign-in with a password names the Basic authentication
+restriction that may block it.
+
 **A store that cannot be read is never replaced.** `./snowarch instance add`, `instance add --replace`, the wizard that the installer starts, `instance import --from-legacy` and
 `mode live --instance-file` each read a store that was there and did not load as if there were none, built a store of one instance and saved it over the file, with no backup: every
 saved instance and its password, gone. Now a path with nothing at it is a new store, and nothing else is. A store that is there and is not valid JSON, cannot be read, is at a mode
@@ -62,6 +92,14 @@ with a break between the lines.
 
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
 - `snow_deploy_app_batch_install` installs a batch of applications and plugins through the CI/CD API, waits for it within `budget_seconds`, and returns each package's state, the batch plan and the rollback id; it is under the write gate, and its result says that the install is captured in no update set (ARC-09-C312).
+- `doctor --fix` asks "Apply this plan? Enter = yes · n = no" before it changes anything. Where nobody can see the question it
+  prints the plan and changes nothing; `--yes` applies it without a question (ARC-09-C321).
+- `snow_core_table_schema_read` gives the columns of a table with their types, the inherited ones too; it showed the values of one
+  record (ARC-09-C351).
+- A list of business rules, client scripts, UI actions or UI policies for a table also holds what the parent tables and the global
+  ones add, each row marked, and an access rule names its roles (ARC-09-C348).
+- `snow_fluent_init` takes `package_name` and `scope_name`, runs only in an empty folder, and says when a failed run left files
+  (ARC-09-C330).
 
 ### Changed
 
@@ -69,6 +107,20 @@ with a break between the lines.
 - The loader's `STORE_SCHEMA_INVALID` message is content-free too. It still names the field path (`` `instances.pdi.maxRecords` Number must be greater than or equal to 1 ``), and a value that is not one of the allowed ones now lists the allowed ones without the value it found (`` `instances.pdi.environment` Invalid enum value. Expected 'pdi' | 'dev' | 'test' | 'prod' ``). An unknown field says `Unrecognized key(s) in object` and no longer the field's name, and a path through a record names an instance label only when it is one (`^[a-z][a-z0-9_-]{0,31}$`, as `instance list` prints it); any other label, and a flag name that is not a flag, is `<key>`. Each of those could be a password pasted where a name or a value goes, and the sentence is printed by `instance list`, the doctor's SV-02 and the server's start-up line, and written to `.local/logs` (ARC-09-C307).
 - `docs/TROUBLESHOOTING.md` covers both forms of `STORE_UNREADABLE` (not valid JSON, and cannot be read, with the operating system's error code) and the remedy that goes with them, from the error registry; the registry's text changed, so the contract's hash and its pin did (ARC-09-C307).
 - `instance add`, the import, `instance list`, `test`, `set-credentials`, `set-preset`, `set-flags`, `set-default`, `remove`, `store migrate` and the installer's instance step (B06) say what to do for the class of the store they refuse, in a second line (the installer: in its remedy), from one module that imports nothing, `store/refusal.ts`. The loader's `STORE_UNREADABLE` error carries `reason` (`not-json` or `cannot-read`) and, for a failed read, the system's `errno`, so that nothing matches its sentence; a Windows run is told no POSIX command. The registry's remedies for `STORE_UNREADABLE` and `STORE_SCHEMA_INVALID` say the same, so the contract's hash and its pin moved, and `docs/TROUBLESHOOTING.md` with them (ARC-09-C316).
+- `snow_orch_playbook_add` checks a playbook and hands it back; it stores nothing on the instance and therefore asks for no
+  permission. A playbook is checked whole before its first step, in the dry run too (ARC-09-C333).
+- A new update set becomes the default only when `switch_to` is true, a copied artifact is active only when `active` is true, and a
+  DevOps change is a normal one unless you ask for an emergency (ARC-09-C334).
+- `snow_deploy_cmdb_data_import` identifies the CIs instead of creating them blindly, needs `data_source`, and refuses more than 50
+  rows; `snow_cmdb_reconcile` moves all relationships of a duplicate before it retires it (ARC-09-C340).
+- An argument of another type than its tool declares is refused before anything is sent, and "false" and "100" are taken as false
+  and 100 (ARC-09-C336).
+- Three arguments that had no effect are gone: `period` of the scorecard, `sample_size` of the completeness check, and
+  `license_sys_id` of the licence tools, which take `software_name` (ARC-09-C349).
+- `./snowarch store restore` keeps the file that it replaces, beside it and under its name, and a store that cannot be reached is an
+  error; another store is no longer taken in its place (ARC-09-C323).
+- The partial download of the documentation holds the pages that the corrected skills name, five areas more. The names index is
+  built again once after the upgrade (ARC-09-C319, ARC-09-C324, ARC-09-C358).
 
 ### Fixed
 
@@ -84,6 +136,32 @@ with a break between the lines.
   says where they look (ARC-09-C301).
 - The table of remedies on the install page and in the README has a column of its own for Linux. It showed a Linux reader the macOS sentences, `xcode-select --install (or: brew install git)`
   and `brew install node@22`. The Windows remedy for the checkout root has two lines and cut its row on GitHub; it is one cell now, with a break between the lines (ARC-09-C302).
+- SUM, AVG, MIN and MAX are computed by the instance, and a failed count is an error. Four tools reported 0 or 1 for any number of
+  records (ARC-09-C186).
+- Completing, submitting, resolving, closing and retiring use the state of that class of record and say what the instance stored.
+  Completing an incident as a task put it On Hold, and submitting a change for approval set it to New (ARC-09-C337).
+- Lists filter a state, a type or a category by its label on your instance, and a word that is no choice is refused with the choices
+  there are (ARC-09-C346).
+- A query of several parts (^NQ) keeps the tool's own condition in each part, and a ^ in a search word is searched for (ARC-09-C352,
+  ARC-09-C354).
+- My approvals and my tasks are those of the account that signs in, and retiring an article takes its published version
+  (ARC-09-C339).
+- Eighteen lists are read from the table that holds their records, and the scores of an indicator come from there too (ARC-09-C347).
+- An impact analysis lists what depends on a CI, where it listed what the CI stands on, and follows only the relationships whose
+  direction the documentation gives. Records that share only their name are no longer called duplicates (ARC-09-C349).
+- A licence is judged from owned, used and needed rights, and not at all when they are missing (ARC-09-C349).
+- A record that exists and that your account may not see is told as that, where it was "not found" (ARC-09-C329).
+- A changed scheduled job or task is written to the table of the record itself; a corrected script could go to a table without a
+  script while the old one ran on (ARC-09-C336).
+- Setting several properties tells the old value of each and what was not tried, and an export that was cut is not imported
+  (ARC-09-C340).
+- `snow_ntf_attachment_upload` stores the file or refuses; it stored a damaged file for some inputs and said "Uploaded"
+  (ARC-09-C342).
+- `snow_fluent_query` refuses an operator that it does not know; NOT LIKE was sent as "=" (ARC-09-C350).
+- The tools of the ServiceNow SDK find an installed SDK on Windows, take the project's own one first, show the SDK's own error, and
+  print no proxy password (ARC-09-C311, ARC-09-C330).
+- The documentation search reads the title of a page with a long header, and finds a name that a page prints run together with its
+  label. For 81 such names it had said that the documentation does not have them (ARC-09-C319, ARC-09-C320).
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 

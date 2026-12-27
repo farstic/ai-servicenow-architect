@@ -29,6 +29,34 @@ tool: `write` gate, `mutates: true`, `table: sys_batch_install_plan`. `ServiceNo
 exports what both CI/CD tools share: `followProgress` (the poll, which `runSuite` now calls, with its behaviour unchanged), `classifyCicd` (the classes of refusal, which
 the ATF messages now read from) and the status readers. The contract grows by the one tool, so `dist/contract.json`, its engine pin and the generated pages move.
 
+**A tool reports what was done and nothing else (ARC-09-C333 to C335, C342).** `[Unsupported]` tools live in
+`tools/not-over-rest.ts`, each with the way that works; the contract entry `runsServerScript` marks the two that would run a script.
+Playbooks are checked whole before the first step, and each write in a playbook or a batch has a line of its own in the change
+record.
+
+**Reads say how much they show (ARC-09-C329, C344, C346, C347, C349, C352, C354).** Lists share one answer (`utils/list-page.ts`):
+total, cut or not, where to read on, table and query. Columns in a filter are checked against the dictionary, words against the
+choices of the instance, a condition of the tool stands in every ^NQ part, and a figure that is not known is null.
+
+**Writes say what was stored (ARC-09-C336 to C341, C345, C348, C351).** Arguments are taken as the declared type or refused
+(INVALID_REQUEST). Names are looked up before a write. The switch of the table is asked by the generic tools too
+(`utils/table-family.ts`). `FIELD_NOT_STORED` and `VALUE_NOT_AS_SENT` now come from every write that can compare.
+
+**The Aggregate API gets the function it was asked for (ARC-09-C186).** `runAggregateQuery` always sent `sysparm_count`; it sends
+`sysparm_<function>_fields`, and a failed count carries its own code.
+
+**No answer is told as no answer (ARC-09-C322, C332).** New code `INSTANCE_SENT_WEB_PAGE`. The probes hold the whole answer to their
+limit. POST, PATCH and DELETE are sent again only when the request surely was not carried out.
+
+**A restore keeps the store it replaces (ARC-09-C323).** `standsAt` tells there, missing and unreachable apart for the loader, the
+writers and the doctor. Copies are named after their file, and a store on Windows is private before the passwords are in it.
+
+**A refused Basic sign-in carries a note (ARC-09-C313).** The registry has `basicNote` for the two codes that a refused first
+request can end in.
+
+**The ServiceNow SDK is started by Node itself (ARC-09-C311, C330).** No `npx`, no `.cmd`, no shell; the project's own SDK first.
+`snow_fluent_validate` always refuses, since the SDK has no such command.
+
 **Known gap, raised not closed: a second failed login (ARC-09-C119).** A call that wrote a cut value and
 then failed with `AUTHENTICATION_FAILED` still reads the dictionary to confirm the cut: a second request
 with credentials the instance has just refused.
