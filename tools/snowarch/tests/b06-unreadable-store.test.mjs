@@ -67,8 +67,8 @@ const validStore = (version = 1) => ({
 
 /** The stores B06 meets that cannot be read as JSON, and the ones the server's loader refuses for another reason. */
 const PLANTS = [
-  { name: 'unparseable', code: 'STORE_UNREADABLE', json: false, mode: 0o600, text: `${SECRET_LIKE} { "version": 1, "instances": { "keep": { "auth": { "password": "` },
-  { name: 'unreadable (mode 000)', code: 'STORE_UNREADABLE', json: false, mode: 0o000, text: `${JSON.stringify(validStore())}\n`, posixOnly: true, notRoot: true },
+  { name: 'unparseable', code: 'STORE_UNREADABLE', reason: 'not-json', json: false, mode: 0o600, text: `${SECRET_LIKE} { "version": 1, "instances": { "keep": { "auth": { "password": "` },
+  { name: 'unreadable (mode 000)', code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'EACCES', json: false, mode: 0o000, text: `${JSON.stringify(validStore())}\n`, posixOnly: true, notRoot: true },
   { name: 'too open (mode 0644)', code: 'STORE_PERMISSIONS_TOO_OPEN', json: true, mode: 0o644, text: `${JSON.stringify(validStore())}\n`, posixOnly: true },
   { name: 'newer schema', code: 'STORE_SCHEMA_NEWER', json: true, mode: 0o600, text: `${JSON.stringify(validStore(99))}\n` },
   { name: 'older schema', code: 'STORE_SCHEMA_OUTDATED', json: true, mode: 0o600, text: `${JSON.stringify(validStore(0))}\n` },
@@ -100,10 +100,20 @@ const release = (root) => { const file = join(root, REL); if (!isWindows && exis
 const refuseToSpawn = () => { throw new Error('the wizard was started over a store that cannot be read'); };
 
 const WORDS = {
-  detailWizard: `STORE_UNREADABLE — ${REL} cannot be read as JSON, so the instance wizard was not started and nothing was changed`,
-  detailFile: `STORE_UNREADABLE — ${REL} cannot be read as JSON, so the instance file was not used and nothing was changed`,
-  remedy: `restore a backup (${CLI} store backups lists them) and run ${CLI} mode live again, or ask for help; moving the file aside starts an empty store`,
+  // ARC-09-C316 — what the file could not be: JSON (`cannot be read as JSON`), or read at all (`cannot be read`: an EACCES, or a folder at the path, was never
+  // a file that is not JSON)
+  detailWizard: (p) => `STORE_UNREADABLE — ${REL} ${p.reason === 'cannot-read' ? 'cannot be read' : 'cannot be read as JSON'}, so the instance wizard was not started and nothing was changed`,
+  detailFile: (p) => `STORE_UNREADABLE — ${REL} ${p.reason === 'cannot-read' ? 'cannot be read' : 'cannot be read as JSON'}, so the instance file was not used and nothing was changed`,
+  // ARC-09-C316 (the architect's words of 2026-12-19): a store that is not JSON and a store this account cannot read are two problems, with two remedies.
+  // The clauses end in how to run the step again, and have no full stop.
+  notJson: `if ${CLI} store backups lists a backup, run ${CLI} store restore with its file name (only ${CLI} store migrate writes backups, so there may be none) and run ${CLI} mode live again; if it lists none, move the file aside, which starts an empty store, and run ${CLI} mode live again`,
+  cannotRead: `give this account read access: run chmod 600 ${REL} (from the checkout) as the account that owns the file, or ask that account or an administrator to change the owner or the mode, then run ${CLI} mode live again; a backup is not the fix`,
+  cannotReadWindows: `give this account read access to the file, or ask the account that owns it or an administrator to do so, then run ${CLI} mode live again; a backup is not the fix`,
+  cannotReadOther: (errno) => `the system could not read it (${errno}), so it is not a permissions problem: look at what is at that path, move it aside, which starts an empty store, and run ${CLI} mode live again`,
+  invalid: `run ${CLI} instance list, which names the field that is wrong, then correct it in the file, or restore a backup if ${CLI} store backups lists one (${CLI} store restore with its file name), or move the file aside, and run ${CLI} mode live again`,
 };
+/** The remedy for a store that cannot be read as JSON, by why it cannot. */
+const remedyFor = (p) => (p.reason === 'cannot-read' ? WORDS.cannotRead : WORDS.notJson);
 
 /** An instance file outside any checkout, 0600, with a password of its own. */
 function instanceFile(t) {
@@ -127,8 +137,8 @@ for (const p of PLANTS.filter((x) => !x.json)) {
     try {
       const result = await runB06(ctxFor(root, { isTTY: true, spawn: refuseToSpawn }));
       assert.equal(result.status, 'fail');
-      assert.equal(result.detail, WORDS.detailWizard);
-      assert.equal(result.remedy, WORDS.remedy);
+      assert.equal(result.detail, WORDS.detailWizard(p));
+      assert.equal(result.remedy, remedyFor(p));
       unchanged(root, was);
     } finally { release(root); }
   });
@@ -141,8 +151,8 @@ for (const p of PLANTS.filter((x) => !x.json)) {
         const result = await runB06(ctxFor(root, { ...over, spawn: refuseToSpawn }));
         assert.equal(result.status, 'fail', JSON.stringify(over));
         assert.notEqual(result.detail, NO_TERMINAL, JSON.stringify(over));
-        assert.equal(result.detail, WORDS.detailWizard);
-        assert.equal(result.remedy, WORDS.remedy);
+        assert.equal(result.detail, WORDS.detailWizard(p));
+        assert.equal(result.remedy, remedyFor(p));
       }
       unchanged(root, was);
     } finally { release(root); }
@@ -171,8 +181,8 @@ for (const p of PLANTS.filter((x) => !x.json)) {
     try {
       const result = await runB06(ctxFor(root, { instanceFile: file, contract, spawn: refuseToSpawn, probeAuth: async () => { probed += 1; return { ok: true }; } }));
       assert.equal(result.status, 'fail');
-      assert.equal(result.detail, WORDS.detailFile);
-      assert.equal(result.remedy, WORDS.remedy);
+      assert.equal(result.detail, WORDS.detailFile(p));
+      assert.equal(result.remedy, remedyFor(p));
       assert.equal(probed, 0, 'the instance was probed before the store was found unreadable');
       unchanged(root, was);
       assert.ok(!said(result, []).includes(FILE_PASSWORD));
@@ -214,9 +224,9 @@ const WHAT = {
 };
 const REMEDY = {
   STORE_PERMISSIONS_TOO_OPEN: `run chmod 600 ${REL} (from the checkout), then run ${CLI} mode live again`,
-  STORE_SCHEMA_INVALID: WORDS.remedy,
+  STORE_SCHEMA_INVALID: WORDS.invalid,
   STORE_SCHEMA_NEWER: `run ${CLI} upgrade, then run ${CLI} mode live again`,
-  STORE_SCHEMA_OUTDATED: `run ${CLI} store migrate, then run ${CLI} mode live again`,
+  STORE_SCHEMA_OUTDATED: `run ${CLI} store migrate, which keeps a backup, then run ${CLI} mode live again`,
 };
 
 /** A store with no default instance (so that the step cannot "keep" it), and one thing changed in its instance. */
@@ -379,4 +389,70 @@ test('control: in design-only mode a store that cannot be read is neither writte
   // design-only never writes a store in this step, so it is not asked (and a checkout with no node_modules could not ask: the question is the package's)
   assert.deepEqual([result.status, result.detail], ['ok', 'store present and current; no wizard in design-only mode']);
   unchanged(root, was);
+});
+
+// ── ARC-09-C316: the remedy is the one for the class, and the rule has a name ───────────────────────────────────────────────────────────────
+
+const UNREADABLE = PLANTS.find((x) => x.reason === 'cannot-read');
+
+test('on Windows (the platform stub) a store this account cannot read is told no POSIX command: --instance-file and the wizard path say the Windows words', { skip: !canPlant(UNREADABLE) ? 'a mode 000 file cannot be made here' : false }, async (t) => {
+  const root = makeCheckout({}, t);
+  const was = put(root, UNREADABLE);
+  const file = instanceFile(t);
+  try {
+    const viaFile = await fromInstanceFile({ root, instanceFile: file, contract, plat: 'win32', line: () => {}, probeAuth: async () => ({ ok: true }) });
+    assert.equal(viaFile.status, 'fail');
+    assert.equal(viaFile.remedy, WORDS.cannotReadWindows);
+    assert.equal(viaFile.detail, WORDS.detailFile(UNREADABLE));
+    const viaWizard = await runB06(ctxFor(root, { isTTY: true, plat: 'win32', spawn: refuseToSpawn }));
+    assert.equal(viaWizard.status, 'fail');
+    assert.equal(viaWizard.remedy, WORDS.cannotReadWindows);
+    assert.equal(viaWizard.detail, WORDS.detailWizard(UNREADABLE));
+    for (const said of [viaFile, viaWizard]) assert.ok(!/chmod|chown|\bsudo\b/.test(JSON.stringify(said)), 'a POSIX command was printed for Windows');
+    unchanged(root, was);
+  } finally { release(root); }
+});
+
+test('a folder at the path of the store is not a permissions problem: the read failed with its own errno, the remedy names it, and no chmod is printed (it can be made on every platform)', async (t) => {
+  const root = makeCheckout({}, t);
+  mkdirSync(join(root, '.local'), { recursive: true });
+  mkdirSync(join(root, REL), { mode: 0o700 });
+  const { loadStore } = await import('../../../packages/snowarch/dist/store/index.js');
+  const loaded = loadStore(join(root, REL));
+  const errno = loaded.error?.errno;
+  assert.match(errno ?? '', /^E[A-Z]+$/, 'the loader names the errno of the failed read');
+  const permission = errno === 'EACCES' || errno === 'EPERM';
+  const expected = permission ? (isWindows ? WORDS.cannotReadWindows : WORDS.cannotRead) : WORDS.cannotReadOther(errno);
+  const viaFile = await fromInstanceFile({ root, instanceFile: instanceFile(t), contract, line: () => {}, probeAuth: async () => ({ ok: true }) });
+  assert.equal(viaFile.status, 'fail');
+  assert.equal(viaFile.remedy, expected);
+  // a folder, or a read that was refused, is a file that could not be READ: the step does not say that it is not JSON
+  assert.equal(viaFile.detail, WORDS.detailFile({ reason: 'cannot-read' }));
+  const viaWizard = await runB06(ctxFor(root, { isTTY: true, spawn: refuseToSpawn }));
+  assert.equal(viaWizard.remedy, expected);
+  assert.equal(viaWizard.detail, WORDS.detailWizard({ reason: 'cannot-read' }));
+  if (!permission) for (const said of [viaFile, viaWizard]) assert.ok(!/chmod|chown|\bsudo\b/.test(JSON.stringify(said)), 'a chmod on a folder would do harm');
+  assert.ok(statSync(join(root, REL)).isDirectory(), 'the folder is still there');
+});
+
+test('ARC-09-C316 — no path of the installer that refuses a store prints no remedy: every planted class, by every entry, has one, and it is not "none recorded"', async (t) => {
+  let refusals = 0;
+  for (const p of [...PLANTS.filter((x) => !x.json), ...WIZARD_PLANTS]) {
+    if (!canPlant(p)) continue;
+    const root = makeCheckout({}, t);
+    put(root, p);
+    try {
+      for (const over of [{ isTTY: true }, { yes: true, isTTY: false }]) {
+        const result = await runB06(ctxFor(root, { ...over, spawn: refuseToSpawn }));
+        assert.equal(result.status, 'fail', `${p.name} ${JSON.stringify(over)}`);
+        assert.ok(typeof result.remedy === 'string' && result.remedy.length > 0, `${p.name}: a failure with no remedy prints "none recorded"`);
+        assert.ok(/\b(run|restore|move|give|correct|look)\b/.test(result.remedy), `${p.name}: the remedy carries no instruction: ${result.remedy}`);
+        refusals += 1;
+      }
+      const viaFile = await fromInstanceFile({ root, instanceFile: instanceFile(t), contract, line: () => {}, probeAuth: async () => ({ ok: true }) });
+      assert.ok(typeof viaFile.remedy === 'string' && viaFile.remedy.length > 0 && /\b(run|restore|move|give|correct|look)\b/.test(viaFile.remedy), `${p.name} --instance-file: ${viaFile.remedy}`);
+      refusals += 1;
+    } finally { release(root); }
+  }
+  assert.ok(refusals >= 20, `the rule judged ${refusals} refusals`);
 });

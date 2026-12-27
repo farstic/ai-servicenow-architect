@@ -18,7 +18,8 @@
 import { statSync } from 'node:fs';
 import { cliSpelling, needCli, promptLine } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE } from './instance.js';
-import { maskPath, resolveStorePath } from '../store/paths.js';
+import { maskPath, resolveStorePath, shellClause } from '../store/paths.js';
+import { storeRefusalLine2 } from '../store/refusal.js';
 import { STORE_SUB_COMMANDS, storeSubCommandLines, storeSubCommandList } from './help-tables.js';
 import { CURRENT_SCHEMA_VERSION, listBackups, migrateStore, restoreBackup, } from '../store/migrations/index.js';
 export const defaultStoreIo = () => ({
@@ -66,6 +67,19 @@ async function confirm(io, question) {
     return answer !== 'n' && answer !== 'no';
 }
 /**
+ * What `store migrate` prints when it cannot go on (ARC-09-C316): its own first line, as it was (a file that cannot be read now goes through the
+ * loader's error, `CODE — message`, where it printed the system's own sentence with the absolute path), and, when it is the STORE that is wrong, a
+ * second line that says what to do for that class, from the same words as every other command. A refusal that is about the migration chain, or about
+ * a backup that is being restored, has the first line only: moving the store aside would be the wrong advice for it.
+ */
+function migrateRefusalLines(err, path, cli, platform) {
+    const code = err.code ?? 'STORE_UNREADABLE';
+    const first = err.reason === 'cannot-read' ? `${code} — ${err.message}` : `${code}: ${err.message}`;
+    if (!err.ofStore)
+        return [first];
+    return [first, storeRefusalLine2({ code, reason: err.reason, errno: err.errno }, { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: shellClause('chmod 600', path) })];
+}
+/**
  * `chain` is the same seam `migrateStore` exposes, passed through rather than re-invented.
  *
  * The shipped registry is empty at v1, so without it the plan screen, the `n` path and `--yes`
@@ -76,12 +90,18 @@ async function confirm(io, question) {
 export async function runStoreMigrate(argv, io = defaultStoreIo(), chain = {}) {
     // ARC-07-C31 slice 3 — resolved ONCE for this command and threaded into both `migrateStore` calls,
     // so the plan and the applied run cannot render two different shells in one invocation.
-    const cli = cliSpelling();
+    const platform = io.platform ?? process.platform;
+    const cli = cliSpelling(platform, io.env ?? process.env);
     const dryRun = argv.includes('--dry-run');
     const yes = argv.includes('--yes');
-    const path = storePath(io, cliSpelling());
+    const path = storePath(io, cli);
     if (path === null)
         return EXIT_FAILED;
+    const refused = (e) => {
+        for (const line of migrateRefusalLines(e, path, cli, platform))
+            io.error(`${line}\n`);
+        return EXIT_FAILED;
+    };
     let plan;
     try {
         plan = migrateStore(path, { ...chain, dryRun: true, cli });
@@ -90,9 +110,7 @@ export async function runStoreMigrate(argv, io = defaultStoreIo(), chain = {}) {
         // Every refusal this can produce is a NAMED code with a remedy of its own, and printing the
         // code is what lets a user find it in TROUBLESHOOTING. A stack trace here would be the tool
         // telling a person their credential file crashed it.
-        const err = e;
-        io.error(`${err.code ?? 'STORE_UNREADABLE'}: ${err.message}\n`);
-        return EXIT_FAILED;
+        return refused(e);
     }
     if (!plan.dryRun && !plan.migrated && plan.from === plan.to) {
         io.write(`store: schema v${plan.from} is current — nothing to do\n`);
@@ -121,9 +139,7 @@ export async function runStoreMigrate(argv, io = defaultStoreIo(), chain = {}) {
         return EXIT_OK;
     }
     catch (e) {
-        const err = e;
-        io.error(`${err.code ?? 'STORE_UNREADABLE'}: ${err.message}\n`);
-        return EXIT_FAILED;
+        return refused(e);
     }
 }
 export function runStoreBackups(io = defaultStoreIo()) {
