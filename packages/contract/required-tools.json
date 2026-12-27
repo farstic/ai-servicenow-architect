@@ -1,7 +1,7 @@
 {
   "$schema": "./required-tools.schema.json",
   "contractVersion": 1,
-  "contractSha256": "00de972b7043cb9e2b7eaf705a4f2ed40f68d5933d140f13fd8679d8270950a2",
+  "contractSha256": "f1860aa9c5d74e5fba4cd5c64d573c2692dcb769ba35e3e88501e84ad33482da",
   "serverKey": "servicenow",
   "tools": [
     {
