@@ -236,8 +236,6 @@ const HDIUTIL_ATTACH = /^hdiutil attach -nobrowse -mountpoint ~\/snowarch-dl\/(m
 const HDIUTIL_DETACH = /^hdiutil detach ~\/snowarch-dl\/(mnt-[a-z]+) > \/dev\/null$/;
 const COPY_APP = /^cp -R ~\/snowarch-dl\/(mnt-[a-z]+)\/([A-Za-z.]+\.app) ~\/Applications\/$/;
 const COPY_LICENCE = 'cp ~/Downloads/LIC-*.json .local/licence.json';
-/** The two small commands that make `drawio` and `soffice` in the folder 2d puts on PATH, each starting the app 2f or 2g copied into ~/Applications. */
-const WRAPPER = /^printf '#!\/bin\/sh\\nexec "\$HOME\/Applications\/([A-Za-z.]+\.app)\/Contents\/MacOS\/([A-Za-z.]+)" "\$@"\\n' > ~\/\.local\/bin\/(drawio|soffice) && chmod \+x ~\/\.local\/bin\/\3$/;
 
 test('ARC-09-C300 — no command needs an administrator but Apple\'s tools in 2a, and everything else the page writes goes into the home folder', () => {
   for (const { line, heading } of commands) {
@@ -250,7 +248,7 @@ test('ARC-09-C300 — no command needs an administrator but Apple\'s tools in 2a
     assert.doesNotMatch(line.replace(/ > \/dev\/null$/, ''), /(?:^|[\s"'=])\/[A-Za-z]/, `${heading}: this names a place outside the home folder (no /Applications, /usr or /opt): ${line}`);
     if (/^cp\b/.test(line)) assert.ok(line === COPY_LICENCE || COPY_APP.test(line), `${heading}: a copy that is neither the licence nor an app into ~/Applications: ${line}`);
     if (/^hdiutil\b/.test(line)) assert.ok(HDIUTIL_ATTACH.test(line) || HDIUTIL_DETACH.test(line), `${heading}: a disk-image command in neither of the two forms the page allows: ${line}`);
-    if (/\bchmod\b/.test(line)) assert.match(line, WRAPPER, `${heading}: chmod belongs to the two small commands of 2f and 2g, and nothing else: ${line}`);
+    assert.doesNotMatch(line, /\bchmod\b/, `${heading}: the page makes no program of its own, so nothing needs chmod: ${line}`);
     if (/^mkdir\b/.test(line)) assert.match(line, /^mkdir -p (?:~\/[A-Za-z.\-/]+|\.local)$/, `${heading}: a folder made outside the home folder: ${line}`);
     if (/^tar\b/.test(line)) assert.match(line, / -C ~\/\.local\/node /, `${heading}: an archive unpacked outside ~/.local/node: ${line}`);
   }
@@ -301,8 +299,8 @@ test('ARC-09-C300 — a PATH change is the user\'s, in one shape for both folder
     assert.equal(m[1], m[2], `${heading}: the file appended to is not the file that is sourced: ${line}`);
     assert.ok(heading.startsWith('2d · '), `${heading}: the PATH line is the one of 2d, and 2b adds no second one`);
   }
-  // Every redirect on the page writes one of three places: the zsh file or the bash file by appending, and the `drawio` and `soffice` commands by creating them.
-  const WRITES = { '>>': ['~/.zshrc', '~/.bash_profile'], '>': ['~/.local/bin/drawio', '~/.local/bin/soffice'] };
+  // Every redirect on the page writes one of two places: the zsh file or the bash file, by appending.
+  const WRITES = { '>>': ['~/.zshrc', '~/.bash_profile'], '>': [] };
   for (const { line, heading } of commands) {
     for (const m of line.matchAll(/(>>?)\s*(~\/\S+)/g)) assert.ok(WRITES[m[1]]?.includes(m[2]), `${heading}: ${m[1]} ${m[2]} writes a file this page does not account for: ${line}`);
   }
@@ -894,8 +892,8 @@ test('ARC-09-C300 — exactly four commands are optional, each says so in the li
   ], 'the optional commands are not the three checksums and the one opening of draw.io, in the order of the page');
   for (const c of optional) assert.match(c.label, /^\*\*Optional\.\*\* .*Run:$/, `${c.heading}: the label of an optional command is not "**Optional.** … Run:": ${c.label}`);
   for (const c of commands.filter((x) => /^(?:shasum|open)\b/.test(x.line))) assert.ok(c.label.startsWith('**Optional.**'), `${c.heading}: ${c.line} is not marked optional, and nothing after it depends on it`);
-  // The one `open` starts the app the reader has just installed, so that macOS's questions come up while they watch; it is the app the `drawio` command starts.
-  const app = /\$HOME\/Applications\/(draw\.io\.app)\//.exec(commands.find((c) => WRAPPER.test(c.line) && /drawio$/.test(c.line))?.line ?? '')?.[1];
+  // The one `open` starts the app the reader has just installed, so that macOS's questions come up while they watch; it is the app that 2f copied.
+  const app = commands.map((c) => COPY_APP.exec(c.line)?.[2]).find((a) => a?.startsWith('draw.io'));
   assert.equal(optional.find((c) => c.line.startsWith('open '))?.line, `open ~/Applications/${app}`);
   assert.match(page, /A command marked \*\*Optional\*\* can be skipped\./);
 });
@@ -908,56 +906,43 @@ test('ARC-09-C300 — the page says what the install takes: about 45 minutes, 6 
   const floor = /export const DISK_FULL = ([\d.]+) \* GB;/.exec(read('tools/snowarch/lib/steps/B00.mjs'))?.[1];
   assert.ok(floor && prose.includes(`the installer checks for ${floor} GB in Step 6a`), `the page does not say that the installer checks for ${floor} GB`);
 
-  // Uninstall step 4 names everything Step 2 makes in the home folder: the two apps, the two small commands, the Node.js folder and the download folder.
+  // Uninstall step 4 names everything Step 2 makes in the home folder: the two apps, the Node.js folder and the download folder; and the two small files that
+  // the guide of 2.2.7 made, for a reader who installed with it.
   const uninstall = sectionOf('Uninstall');
   const apps = commands.filter((c) => COPY_APP.test(c.line)).map((c) => COPY_APP.exec(c.line)[2].replace(/\.app$/, ''));
-  const small = commands.filter((c) => WRAPPER.test(c.line)).map((c) => WRAPPER.exec(c.line)[3]);
+  const small = ['drawio', 'soffice'];
   const unpacked = /-C ~\/(\.local)\/(node) /.exec(commands.find((c) => /^tar\b/.test(c.line))?.line ?? '');
-  assert.deepEqual([apps, small], [['draw.io', 'LibreOffice'], ['drawio', 'soffice']], 'the apps and small commands the page makes are not the two and two the Uninstall step is written for');
+  assert.deepEqual(apps, ['draw.io', 'LibreOffice'], 'the apps the page copies are not the two the Uninstall step is written for');
   assert.ok(unpacked, 'the page does not unpack Node.js into ~/.local/node');
   assert.ok(uninstall.includes('~/Applications') && apps.every((a) => uninstall.includes(`**${a}**`)), 'Uninstall does not say where the two apps are and name both');
-  assert.ok(uninstall.includes('~/.local/bin') && small.every((s) => uninstall.includes(`\`${s}\``)), 'Uninstall does not name the two small commands and the folder they are in');
+  assert.ok(uninstall.includes('~/.local/bin') && small.every((s) => uninstall.includes(`\`${s}\``)), 'Uninstall does not name the two small files of the older guide and the folder they are in');
   assert.ok(uninstall.includes(`\`~/${unpacked[1]}\``) && uninstall.includes(`the folder \`${unpacked[2]}\``), 'Uninstall does not name the folder Node.js was unpacked into');
   assert.ok(uninstall.includes('the folder `snowarch-dl` of your home folder'), 'Uninstall does not name the download folder');
   assert.ok(uninstall.includes('The PATH line that 2d added to `.zshrc` (or `.bash_profile`) can stay'), 'Uninstall does not say what becomes of the PATH line');
   assert.ok(uninstall.includes('The programs from Step 2 stay on your Mac unless you remove them as in step 4.'), 'the sentence under the Uninstall command does not point at step 4');
 });
 
-// ───────────────────────────── draw.io and LibreOffice: the two small commands, and the renderers' side ─────────────────────────────
+// ───────────────────────────── draw.io and LibreOffice: where the page puts them, and where the product looks ─────────────────────────────
 
-test('ARC-09-C300 — the two small commands of 2f and 2g start the apps the page copied, from the folder 2d puts on PATH, in the bundle layout the product knows', async () => {
-  const made = commands.filter((c) => WRAPPER.test(c.line)).map((c) => ({ ...c, m: WRAPPER.exec(c.line) }));
-  assert.deepEqual(made.map((c) => [c.m[3], c.heading.slice(0, 2)]), [['drawio', '2f'], ['soffice', '2g']], 'the page does not make `drawio` in 2f and `soffice` in 2g, and nothing else');
-  // Each starts the app its step copies out of the disk image.
-  assert.deepEqual(made.map((c) => c.m[1]), commands.filter((c) => COPY_APP.test(c.line)).map((c) => COPY_APP.exec(c.line)[2]), 'a small command does not start the app that the step before it copied');
-  // The folder they go into is Claude Code's, the first folder of the PATH line of 2d, and the product's own line for Claude Code puts the same folder on PATH.
-  const offPath = JSON.parse(read('tools/snowarch/lib/remedies.json')).claudeCode.offPath.darwin;
-  assert.ok(offPath.includes('export PATH="$HOME/.local/bin:$PATH"'), 'the product no longer puts ~/.local/bin on PATH when it finds Claude Code off it');
-  assert.ok(commands.find((c) => PATH_LINE.test(c.line)).line.includes('export PATH="$HOME/.local/bin:'), 'the folder of the small commands is not the first folder of the PATH line of 2d');
-  // The product looks for a bundle with this layout in /Applications, and the page keeps the apps in the home folder: the layout inside the bundle is the same.
+test('ARC-09-C301 — the page makes no command for draw.io or LibreOffice: the doctor and both renderers look in the folder it copies them to', async () => {
+  assert.equal(commands.some((c) => /^printf\b|\.local\/bin\/(?:drawio|soffice)/.test(c.line)), false, 'the page still makes a small command');
+  const copied = commands.filter((c) => COPY_APP.test(c.line)).map((c) => COPY_APP.exec(c.line)[2]);
+  assert.deepEqual(copied, ['draw.io.app', 'LibreOffice.app']);
+  // The bundle layout is the same in /Applications, which the product knew first, and in the home folder's Applications, where the page puts the app.
   const { DRAWIO_CANDIDATES, SOFFICE_CANDIDATES } = await import(href('tools/snowarch/lib/doctor/checks/engine-prereqs.mjs'));
-  const inside = (path) => path.replace(/^\/Applications\//, '');
-  const drawioSh = read('scripts/render-drawio.sh');
-  const pdfSh = read('scripts/render-pdf.sh');
-  const [drawio, soffice] = made;
-  assert.equal(inside(DRAWIO_CANDIDATES.posix[0]), `${drawio.m[1]}/Contents/MacOS/${drawio.m[2]}`, 'the doctor\'s first place for draw.io on a Mac is not the layout the page starts');
-  assert.equal(inside(/^\s+mac\)\s*\n\s+pick "([^"]+)"/m.exec(drawioSh)?.[1] ?? ''), `${drawio.m[1]}/Contents/MacOS/${drawio.m[2]}`, 'the renderer\'s first place for draw.io on a Mac is not the layout the page starts');
-  assert.equal(inside(SOFFICE_CANDIDATES[0]), `${soffice.m[1]}/Contents/MacOS/${soffice.m[2]}`, 'the doctor\'s place for LibreOffice on a Mac is not the layout the page starts');
-  assert.ok(pdfSh.includes(`/Applications/${soffice.m[1]}/Contents/MacOS/${soffice.m[2]}`), 'the PDF renderer\'s place for LibreOffice on a Mac is not the layout the page starts');
-  // Both renderers look on PATH FIRST, under the names the page gives the commands, and only then in /Applications: that is why the page makes the commands.
-  assert.match(drawioSh, /for n in drawio draw\.io draw\.io\.exe; do/, 'the renderer no longer looks for a command called drawio on PATH');
-  const pdfCode = pdfSh.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');           // the script's header comment names both places, in the other order
-  assert.ok(pdfCode.includes('command -v soffice') && pdfCode.indexOf('command -v soffice') < pdfCode.indexOf('/Applications/LibreOffice.app'), 'the PDF renderer no longer looks for soffice on PATH before it looks in /Applications');
-  // The check of 2f: the app and the command, and the order in which `ls` prints two paths (byte order puts the dot first), as the screen shows them.
-  const ls = commands.find((c) => /^ls ~\/Applications\//.test(c.line));
-  assert.equal(ls?.heading.slice(0, 2), '2f', 'the check of draw.io is not in 2f');
-  const paths = ls.line.slice('ls '.length).split(' ');
-  assert.deepEqual([...paths].sort(), [`~/Applications/${drawio.m[1]}/Contents/MacOS/${drawio.m[2]}`, '~/.local/bin/drawio'].sort(), 'the check of 2f does not name the app and the command that 2f makes');
-  assert.deepEqual(screenAfter(ls.line)?.lines.filter((l) => l.trim() !== ''), paths.map((p) => p.replace('~', '/Users/you')).sort(), 'the screen of the check is not the two paths, home folder written out, in the order `ls` prints them');
-  assert.ok(lines.includes('soffice --version') && commands.find((c) => c.line === 'soffice --version').heading.startsWith('2g · '), 'the check of 2g is not `soffice --version`');
-  // Each check comes after the command it checks.
-  assert.ok(at((c) => c.line === 'soffice --version') > at((c) => c.line === soffice.line), 'the check of LibreOffice comes before the command that makes `soffice`');
-  assert.ok(at((c) => c.line === ls.line) > at((c) => c.line === drawio.line), 'the check of draw.io comes before the command that makes `drawio`');
+  const drawio = `${copied[0]}/Contents/MacOS/draw.io`;
+  const soffice = `${copied[1]}/Contents/MacOS/soffice`;
+  assert.equal(DRAWIO_CANDIDATES.posix[0], `/Applications/${drawio}`);
+  assert.equal(SOFFICE_CANDIDATES[0], `/Applications/${soffice}`);
+  assert.ok(read('scripts/render-drawio.sh').includes(`"$HOME/Applications/${drawio}"`), 'the diagram renderer does not look where the page puts draw.io');
+  assert.ok(read('scripts/render-pdf.sh').includes(`"$HOME/Applications/${soffice}"`), 'the PDF renderer does not look where the page puts LibreOffice');
+  // The check of each step asks for the app at that place, after the step has copied it.
+  for (const [n, line] of [`ls ~/Applications/${drawio}`, `~/Applications/${soffice} --version`].entries()) {
+    const check = commands.find((c) => c.line === line);
+    assert.ok(check?.heading.startsWith(['2f · ', '2g · '][n]), `no "${line}" in ${['2f', '2g'][n]}`);
+    assert.ok(at((c) => c.line === line) > at((c) => COPY_APP.exec(c.line)?.[2] === copied[n]), `"${line}" comes before the copy`);
+  }
+  assert.deepEqual(screenAfter(`ls ~/Applications/${drawio}`)?.lines.filter((l) => l.trim() !== ''), [`/Users/you/Applications/${drawio}`], 'the screen of the check is not the one path, home folder written out');
 });
 
 test('ARC-09-C300 — the Word converter on a Mac is python3, and the doctor says so in the words the page quotes', async (t) => {
@@ -1053,52 +1038,26 @@ test('ARC-09-C300 — the licence copy does what the page says: one file is copi
   assert.equal(readFileSync(join(folder, '.local', 'licence.json'), 'utf8'), '{"licence":"placeholder"}\n', 'a refused copy changed the licence in place');
 });
 
-test('ARC-09-C300 — the small commands make `drawio` and `soffice` that pass their arguments on to the app, and the doctor and both renderers find them on PATH', BASH, async (t) => {
+test('ARC-09-C301 — a Mac with nothing but the two apps in the home folder: the check of 2f prints its screen, and the doctor and both renderers find them', BASH, async (t) => {
   const home = tempDir('install-macos-guide-', t);
-  const bin = join(home, '.local', 'bin');
-  mkdirSync(bin, { recursive: true });                          // Claude Code's installer makes this folder; 2d puts it on PATH
-  const made = commands.filter((c) => WRAPPER.test(c.line)).map((c) => ({ line: c.line, m: WRAPPER.exec(c.line) }));
-  assert.equal(made.length, 2);
-  for (const { line, m } of made) {
-    // The stand-in for the app: where the step before copied the real one. It says how it was started and exits with 3, so a command that does not
-    // pass the arguments on, or the exit code, or does not start the app at all, is seen. The real draw.io and LibreOffice are never started here.
-    const exe = join(home, 'Applications', m[1], 'Contents', 'MacOS', m[2]);
-    mkdirSync(dirname(exe), { recursive: true });
-    writeFileSync(exe, '#!/bin/sh\nprintf "%s|%s|%s" "$0" "$1" "$2"\nexit 3\n', { mode: 0o755 });
-    const ran = bash(line, { home });
-    assert.equal(ran.status, 0, ran.stderr);
-    assert.equal(ran.stdout + ran.stderr, '', `${m[3]}: the page says the command prints nothing when it works`);
-    const wrapper = join(bin, m[3]);
-    assert.ok((statSync(wrapper).mode & 0o111) !== 0, `${m[3]} is not executable`);
-    assert.equal(readFileSync(wrapper, 'utf8'), `#!/bin/sh\nexec "$HOME/Applications/${m[1]}/Contents/MacOS/${m[2]}" "$@"\n`, `${m[3]}: the file is not the two lines the page means to write`);
-    // unlicensed start: the command is the small command the page makes, which starts a stand-in app this case wrote; it reads no licence and starts no product
-    const started = spawnSync(wrapper, ['one', 'two words'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: home } });
-    assert.equal(started.stdout, `${exe}|one|two words`, `${m[3]} does not pass its arguments to the app, or does not start it`);
-    assert.equal(started.status, 3, `${m[3]} does not hand the app's exit code back`);
+  // Stand-ins where the page copies the real ones. The real draw.io and LibreOffice are never started here, and neither are these.
+  const exe = Object.fromEntries([['drawio', 'draw.io.app', 'draw.io'], ['soffice', 'LibreOffice.app', 'soffice']]
+    .map(([name, app, program]) => [name, join(home, 'Applications', app, 'Contents', 'MacOS', program)]));
+  for (const file of Object.values(exe)) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '#!/bin/sh\nexit 3\n', { mode: 0o755 });
   }
-  // The check of 2f, as it prints on a Mac: `ls` of the app and the command, in the order the page shows (byte order, the dot first).
   const ls = commands.find((c) => /^ls ~\/Applications\//.test(c.line)).line;
   const listed = bash(ls, { home });
   assert.equal(listed.status, 0, listed.stderr);
-  assert.deepEqual(listed.stdout.trimEnd().split('\n').map((l) => l.replace(home, '/Users/you')), screenAfter(ls).lines.filter((l) => l.trim() !== ''), 'the screen of the check is not what `ls` prints for the two paths');
+  assert.deepEqual(listed.stdout.trimEnd().split('\n').map((l) => l.replace(home, '/Users/you')), screenAfter(ls).lines.filter((l) => l.trim() !== ''), 'the screen of the check is not what `ls` prints');
 
-  // E-04 looks for `drawio` and for `soffice` on PATH first: a Mac whose PATH has the folder of 2d finds both apps through the two commands.
+  // The Mac's own /Applications is empty for the doctor, whatever this machine has there.
   const { capabilityPacks } = await import(href('tools/snowarch/lib/doctor/checks/engine-prereqs.mjs'));
-  const packs = capabilityPacks({ env: { PATH: bin }, platform: 'darwin', exists: () => false });
-  assert.equal(packs.drawio.how, join(bin, 'drawio'), 'the doctor does not find draw.io through the command of 2f');
-  assert.equal(packs.pdf.how, join(bin, 'soffice'), 'the doctor does not find LibreOffice through the command of 2g');
-
-  // The renderers are SOURCED, which defines `find_drawio` and `find_soffice` and runs nothing, and asked where they would look: they only look. The
-  // folder of PATH leads with the home folder's own.
-  const empty = join(home, 'empty');
-  mkdirSync(empty);
-  const onPath = { PATH: `${bin}:/usr/bin:/bin`, HOME: home };
-  // unlicensed start: the case sources the diagram renderer, which only looks for draw.io (find_drawio) and starts nothing
-  const sourced = spawnSync('bash', ['-c', 'source "$1" "$2" && find_drawio > /dev/null && printf %s "$DRAWIO"', 'bash', join(root, 'scripts', 'render-drawio.sh'), empty], { encoding: 'utf8', env: onPath });
-  assert.equal(sourced.stdout, join(bin, 'drawio'), `the diagram renderer does not choose the command of 2f: ${sourced.stderr}`);
-  // unlicensed start: the case sources the PDF renderer, which only looks for LibreOffice (find_soffice) and starts nothing
-  const looked = spawnSync('bash', ['-c', 'source "$1" "$2" && find_soffice > /dev/null && printf %s "$SOFFICE"', 'bash', join(root, 'scripts', 'render-pdf.sh'), empty], { encoding: 'utf8', env: onPath });
-  assert.equal(looked.stdout, join(bin, 'soffice'), `the PDF renderer does not choose the command of 2g: ${looked.stderr}`);
+  const packs = capabilityPacks({ env: { PATH: '', HOME: home }, platform: 'darwin', exists: (p) => p.startsWith(home) && existsSync(p) });
+  assert.equal(packs.drawio.how, exe.drawio, 'the doctor does not find draw.io where 2f puts it');
+  assert.equal(packs.pdf.how, exe.soffice, 'the doctor does not find LibreOffice where 2g puts it');
+  // That both renderers look there after the Mac's own folder is held by their own cases (ARC-09-C301: render-drawio.test.mjs, render-pdf.test.mjs).
 });
 
 const DARWIN = { skip: process.platform === 'darwin' ? false : 'disk images are opened on a Mac' };

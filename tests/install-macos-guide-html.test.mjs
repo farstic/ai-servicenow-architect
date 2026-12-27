@@ -592,10 +592,10 @@ const SENTENCES = [
   'v20. Step 2b installs v26.13.1. The AI Architect is tested with Node.js 20, 22, 24 and 26 on Windows, macOS and Linux.',
   'If you have moved the folder snowarch-dl to the Trash since 2b, run the first command of 2b again first.',
   'Download the disk image. It is about 160 MB.',
-  'It must answer with both paths, with your home folder written out. If it answers No such file or directory for one of them, see "If something goes wrong".',
-  'The AI Architect looks for draw.io on your PATH, so give it a small command named drawio that starts the program from your own Applications folder.',
+  'Check that draw.io is in place. The AI Architect finds it in this folder by itself.',
+  'It must answer with this path, with your home folder written out. If it answers No such file or directory, see "If something goes wrong".',
   'Download the disk image. It is about 300 MB, so it takes a few minutes.',
-  'Give the AI Architect a small command named soffice that starts LibreOffice from your own Applications folder, as 2f did for draw.io.',
+  'Check that LibreOffice works. The AI Architect finds it in this folder by itself. The command prints the version of LibreOffice and takes a few seconds.',
   'The disk images are no longer needed: you can move the folder snowarch-dl to the Trash once the install is done (at the end of Step 6).',
   // Step 4, Step 5.
   'readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves.',
