@@ -37,6 +37,10 @@ server starts on, by the rule the loader follows and the two messages above say 
 which does not start the server, asks that rule of the store (`loads`, which the store readers now report for each entry, and `null` when this build cannot tell, as for a preset that a newer build wrote: such an entry does not turn the line design-only); a full run takes the server's own answer, which its instance list now carries (`active`).
 When the store says that no instance loads, a quick run names none and does not call itself live: it says `Mode: design-only — server enabled but no saved instance loads (./snowarch instance list says why)`, as the full run already said design-only for that store. A test holds the line to the loader over generated stores.
 
+**A skipped instance step says how to get it run.** With no licence in force the bootstrap skips the instance wizard (B06) and the verify step (B08) and printed only the licence's
+remedy: install a valid licence, restart Claude Code. A reader who did that had a licence and still no instance, because only the next bootstrap runs those two steps. Their note now
+ends with "Once a valid licence is in place, run ./bootstrap.sh again: it runs this step" (`.\bootstrap.cmd` on Windows). The licence's own remedy, which E-31 and the server print, is unchanged.
+
 ### Changed
 
 - The loader's `STORE_UNREADABLE` message is content-free. It was `<path>: <the parser's own message>`, which V8 words with the first characters of the file (`Unexpected token 's', "sk-live-…" is not valid JSON`), or `<path>: EACCES: permission denied, open '<absolute path>'`; it is `<path> is not valid JSON` or `<path> cannot be read (<errno code>)`, in the words `store migrate` already uses. `instance list`, the doctor's SV-02 and the server's start-up line print it, so they change with it (ARC-09-C307).
@@ -51,6 +55,8 @@ When the store says that no instance loads, a quick run names none and does not 
 - `./snowarch store migrate` over a store its account cannot read printed the system's own sentence, `EACCES: EACCES: permission denied, open '<absolute path>'`, which carries the account's folder, and nothing to do. It prints the loader's error, `STORE_UNREADABLE — <path> cannot be read (EACCES)`, and the line for that case, with exit 1 as before; over a store of a version it cannot migrate (a version 0) it says what to do, where it said `run store migrate` again (ARC-09-C316).
 - `instance set-default` no longer says that a reload moves the running server to the new default, and `instance remove` of the default no longer says that the server starts unconfigured when other instances remain: each says where a new session starts, from the loader's own rule, and the guide says the same (ARC-09-C308).
 - The Mode line names the instance a new session starts on, where it named the first instance of the store: with a default that is not first, `Mode: live — alpha` was said about a session on `beta`; and when no instance loads it says so, where a quick run named the first and called itself live (ARC-09-C309).
+- The note of the skipped B06 (instance) and B08 (verify) says to run the installer again once a valid licence is in place. It said only to install the licence and restart Claude Code,
+  which leaves no instance (ARC-09-C304).
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 
