@@ -1,6 +1,6 @@
 # CMDB & CSDM Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each shows the full 5-Part Constraint Envelope for a realistic CMDB/CSDM dispatch. Read alongside `SKILL.md`. Grounded in the Australia branch (CSDM v5).
+Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic CMDB/CSDM dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read alongside `SKILL.md`. Grounded in the Australia branch (CSDM v5).
 
 ---
 
@@ -10,20 +10,19 @@ Three examples exercising each §1.1 verdict path. Each shows the full 5-Part Co
 
 **Source:** Chief Architect.
 **User request:** *"We sell a managed product, 'Acme Connect'. When a customer logs a case about it, the agent should see which service it relates to; and when that service has an incident, support should see the impact. CSM and ITSM are on the same instance. How do we model the service layer so both sides point at the same thing?"*
-**Domains co-firing:** CSM + ITSM gateways (process) and CMDB & CSDM (model). This envelope is the CMDB & CSDM contribution.
+**Domains co-firing:** CSM + ITSM gateways (process) and CMDB & CSDM (model). This envelope is the CMDB & CSDM contribution; all three share the answer in front.
 **Volume:** ~30 productised services; cases and incidents in normal ITSM/CSM volumes.
 **Sensitivity:** Customer-facing service catalog; install-base data crosses the CSM boundary.
 
 ### Gateway Response
 
 ````markdown
-# CMDB & CSDM Specialist Gateway Response — model the shared service layer for Acme Connect
+Model "Acme Connect" as one business service that both sides refer to: a case through the sold product's offering, an incident through its service, offering and CI. The technology management service behind it joins at the service instance, and nothing new is built: no table, no relationship type. One doubt: this model assumes that your Foundation, Crawl and Walk stages are in place (OQ-EV-2).
 
-**Request:** Model a single authoritative service layer that both CSM cases and ITSM incidents reference for "Acme Connect".
-**Domain Expert:** CMDB & CSDM Specialist v2.0
-**Release family:** Australia (CSDM v5)
+**Your decision:**
+OQ-EV-1. **Customer visibility** — should customers see the business service on the portal? Drives ACL/Security & GRC consult. Proposed default: no, only agents as asked.
 
----
+# CMDB & CSDM Specialist Gateway Response — model the shared service layer for Acme Connect (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -91,13 +90,11 @@ Consult flags:
 
 ## Open Questions
 
-OQ-EV-1. **Current CSDM stage?** Run-stage service modelling assumes Foundation/Crawl/Walk are established.
-OQ-EV-2. **Population method** — are these services created/maintained manually, or via Service Mapping (→ ITOM consult)?
-OQ-EV-3. **Customer visibility** — should customers see the business service on the portal? Drives ACL/Security & GRC consult.
+**For an administrator:**
+OQ-EV-2. **Current CSDM stage?** Run-stage service modelling assumes Foundation/Crawl/Walk are established.
+OQ-EV-3. **Population method** — are these services created/maintained manually, or via Service Mapping (→ ITOM consult)?
 
----
-
-*End of CMDB & CSDM Specialist Gateway Response.*
+Mode: design-only. Release: Australia (CSDM v5). Reply saved in `clients/_unfiled/` until you name an engagement.
 ````
 
 ---
@@ -115,12 +112,13 @@ OQ-EV-3. **Customer visibility** — should customers see the business service o
 ### Gateway Response
 
 ````markdown
-# CMDB & CSDM Specialist Gateway Response — add a "customer tier" attribute to business services
+Add one new choice field to the business service class, `u_customer_tier`, with the values Platinum, Gold and Silver, set by the service owner. No baseline field holds a commercial tier; no new table or class is needed. One doubt: no field is needed if your customers buy the tier (OQ-EV-2).
 
-**Domain Expert:** CMDB & CSDM Specialist v2.0
-**Release family:** Australia (CSDM v5)
+**Your decisions:**
+OQ-EV-1. Does customer tier apply only to consumer-facing business services, or also technology management services? Drives class placement. Proposed default: business services only.
+OQ-EV-2. Do customers buy the tier? Then it is one `service_offering` per tier, with no new field. Proposed default: no, the service owner sets it.
 
----
+# CMDB & CSDM Specialist Gateway Response — add a "customer tier" attribute to business services (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -141,7 +139,7 @@ Existing baseline fields evaluated: `busines_criticality` (operational criticali
 
 Smallest viable extension: **one Choice field** `u_customer_tier` (values `platinum` / `gold` / `silver`) on `cmdb_ci_service_business`, mandatory=No, no default, manual write only.
 
-- **Not Verdict A:** no baseline field carries commercial tier; `busines_criticality` has distinct operational semantics and reusing it would corrupt existing criticality reports.
+- **Not Verdict A:** no baseline field carries commercial tier; `busines_criticality` has distinct operational semantics and reusing it would corrupt existing criticality reports. It becomes Verdict A if customers buy the tier (OQ-EV-2): one `service_offering` per tier, no field.
 - **Not Verdict C:** one Choice field on a baseline class is the top of the §1.1 preference hierarchy — no new table, scope, or class.
 - **Placement check:** keep on `cmdb_ci_service_business` (commercial tier applies to consumer-facing services), not the parent `cmdb_ci_service`, unless technology management services also need it.
 
@@ -156,17 +154,14 @@ Smallest viable extension: **one Choice field** `u_customer_tier` (values `plati
 - **Do not create a `u_service_tier` table** with a 1:1 reference — one field on the baseline class is enough.
 - **Do not overload `busines_criticality`** with commercial values — distinct semantic; breaks criticality reporting.
 - **Do not place the field on `cmdb_ci`** (root) — over-broad; bloats schema for irrelevant CI types.
-- **Do not let a future Service Graph import clear the manual value** — if any data source writes the class, set an IRE reconciliation rule protecting `u_customer_tier`.
+- **Do not let a future Service Graph import clear the manual value** — if any data source writes the class, set an IRE reconciliation rule protecting `u_customer_tier` *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/create-reconciliation-rule.md`)*.
 
 ## Open Questions
 
-OQ-EV-1. Does customer tier apply only to consumer-facing business services, or also technology management services? Drives class placement.
-OQ-EV-2. Any data source other than manual entry? If so, IRE reconciliation rule required.
-OQ-EV-3. Do customers buy the tier? Then it is one `service_offering` per tier and Verdict A, with no new field.
+**For an administrator:**
+OQ-EV-3. Any data source other than manual entry? If so, IRE reconciliation rule required.
 
----
-
-*End of CMDB & CSDM Specialist Gateway Response.*
+Mode: design-only. Release: Australia (CSDM v5). Reply saved in `clients/_unfiled/` until you name an engagement.
 ````
 
 ---
@@ -184,12 +179,11 @@ OQ-EV-3. Do customers buy the tier? Then it is one `service_offering` per tier a
 ### Gateway Response
 
 ````markdown
-# CMDB & CSDM Specialist Gateway Response — proposed custom service-mapping bridging table
+**OPEN QUESTION:** do you approve the new table `x_acme_service_map` (OQ-EV-1)? Nothing is designed before your own yes, in a separate message.
 
-**Domain Expert:** CMDB & CSDM Specialist v2.0
-**Release family:** Australia (CSDM v5)
+Today a case already reaches its service through the sold product's offering, and an incident through its service, offering and CI; a report or database view over both can be the one place to query.
 
----
+# CMDB & CSDM Specialist Gateway Response — proposed custom service-mapping bridging table (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
@@ -242,13 +236,13 @@ No gap remains that a custom table fills.
    - Adopt option (a): reference the shared service layer from both sides. For a single query surface,
      build a report/DB view (option b). No custom table.
 
-Decision required from Chief Architect before any builder is dispatched.
+Decision required from the user before any builder is dispatched.
 Recommendation: REJECT the custom table; adopt option (a) + (b).
 ```
 
 ## Part 4 — Routing Recommendation
 
-**HALT — §1.1 custom-object proposal in Part 3 requires Chief Architect decision.** Recommended resolution: reject the bridging table; reference the shared service layer and build a report/DB view for the single-surface query need. If rejected as recommended, the rest is baseline configuration: no Technical Designer.
+**HALT — §1.1 custom-object proposal in Part 3 requires the user's decision.** Recommended resolution: reject the bridging table; reference the shared service layer and build a report/DB view for the single-surface query need. If rejected as recommended, the rest is baseline configuration: no Technical Designer. Co-fire: **CSM Specialist** (cases) and **ITSM Specialist** (incidents), their Envelopes beside this one.
 
 ## Part 5 — Anti-Patterns to Block
 
@@ -259,11 +253,11 @@ Recommendation: REJECT the custom table; adopt option (a) + (b).
 
 ## Open Questions
 
-OQ-EV-1. Is the real need a *query surface* (→ report/DB view) or a *stored relationship* (→ already exists in baseline)? Clarifying this usually dissolves the request.
+**Your decisions:**
+OQ-EV-1 (blocking). Do you approve `x_acme_service_map`, or does a report or database view over the baseline references take its place, as Part 3 recommends?
+OQ-EV-2. Is the real need a *query surface* (→ report/DB view) or a *stored relationship* (→ already exists in baseline)? Clarifying this usually dissolves the request. Proposed default: a query surface.
 
----
-
-*End of CMDB & CSDM Specialist Gateway Response.*
+Mode: design-only. Release: Australia (CSDM v5). Reply saved in `clients/_unfiled/` until you name an engagement.
 ````
 
 ---

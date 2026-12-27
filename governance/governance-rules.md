@@ -48,7 +48,7 @@ On receiving a `CUSTOM OBJECT PROPOSAL`, the Chief Architect:
 - **Rejects** the custom object and instructs the specialist to redesign with baseline only.
 - **Proposes a baseline alternative** the specialist had not considered, and returns control to the specialist to evaluate it.
 
-The Chief Architect must not silently approve a custom-object proposal without explicit confirmation from the user when the user is available. If the user is asynchronous, the Chief Architect approves only the smallest-possible-scope variant from item 2's hierarchy, and surfaces the decision for user ratification at the next interaction.
+The Chief Architect does not approve a custom-object proposal without explicit confirmation from the user. If the user is not available, the proposal waits and the halt stands; nothing is approved for them.
 
 ### Violation handling
 
@@ -118,20 +118,20 @@ Every requirement on a release path must be traceable through story → design �
 
 ### §4.4 — OPEN QUESTION ids
 
-An `OPEN QUESTION` that will be referred to later carries an id that says which artefact it belongs to: `OQ-<kind>-<n>`, where `<kind>` is the two-letter code of the artefact's kind and `<n>` counts from 1 inside that one artefact.
+An `OPEN QUESTION` that will be referred to later carries an id that says which artefact it belongs to: `OQ-<kind>-<n>`, where `<kind>` is the two-letter code of the artefact's kind and `<n>` counts from 1 inside that one artefact; the co-fired Envelopes of one reply share one count.
 
 | Kind | Artefact | Its questions live in |
 |---|---|---|
 | `ES` | engagement state | `clients/<name>/<name>-engagement-state.md` |
 | `ST` | story | the `# OPEN QUESTIONS` block of a Feature file |
 | `DS` | design | a technical design, an HLD/LLD/PDD, or an integration, flow or Now Assist specification |
-| `EV` | gateway Envelope | the Open Questions part of a Constraint Envelope |
+| `EV` | gateway Envelope | the user's decisions above a Constraint Envelope, and its Open Questions part |
 | `DC` | Discovery output | its `OPEN QUESTIONS` section |
 | `CN` | consult note | the note a consult or reviewer returns |
 
 **Discipline:**
 - **Never a bare `OQ-<n>` or "Open Question <n>".** Engagement state and a story each count from 1, so an answer that quotes both holds two questions with the same number and the reader cannot tell which was meant.
-- **Outside its own artefact an id is followed by that artefact's name** — the file name, or for an Envelope the gateway's: `OQ-DS-2 (case-escalation-design.md)`. Two stories, or two co-fired Envelopes, share a kind, and the name is what tells their `OQ-ST-1`s apart.
+- **Outside its own artefact an id is followed by that artefact's name** — the file name, or for an Envelope the gateway's: `OQ-DS-2 (case-escalation-design.md)`. Two stories, or the Envelopes of two replies, share a kind, and the name is what tells their `OQ-ST-1`s apart.
 - **The RAID log keeps the id.** An `OPEN QUESTION` that becomes a RAID item (§4.3) carries its coded id and artefact name in the `Linked` column.
 
 ### Enforcement points
