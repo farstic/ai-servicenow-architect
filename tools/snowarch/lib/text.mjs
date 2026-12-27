@@ -377,10 +377,10 @@ export function nextBlock({ mode, dialogs = EXPECTED_DIALOGS, serverKey, root = 
     + '`claude` again.)');
   // ARC-09-C235 — A LIVE RUN WITH NO LICENCE IN FORCE skipped B06 and B08, and the server refuses to start (ARC-11-C6),
   // so /mcp cannot show it connected. What finishes the install is the licence and then this bootstrap again, which
-  // runs what was skipped. The architect's words, naming the licensed path only.
+  // runs what was skipped, named as the note of the skipped steps names it (ARC-09-C304). The architect's words.
   if (mode === 'live' && !licenceInForce) {
     lines.push('      The instance steps were skipped: no licence in force (E-31 above). Install the licence, then',
-      `      run ${s.cli} bootstrap again to finish — /mcp shows ${serverKey} ✔ connected after that.`);
+      `      run ${s.bootstrap} again to finish — /mcp shows ${serverKey} ✔ connected after that.`);
     return lines.join('\n');
   }
   lines.push(mode === 'live'
