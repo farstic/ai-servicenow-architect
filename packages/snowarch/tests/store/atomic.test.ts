@@ -1,7 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkFileModes, loadStore, saveStore } from '../../src/store/index.js';
@@ -74,6 +74,47 @@ describe('saveStore — criterion 5', () => {
       expect(JSON.parse(raw).instances.pdi.maxRecords).toBe((i % 1000) + 1);
     }
     expect(readdirSync(tmp).filter((f) => f.includes('tmp-'))).toEqual([]);
+  });
+});
+
+// ARC-09-C323 — the rename used to replace the LINK: whoever keeps the store on an encrypted volume had the passwords on the local disk after the first write.
+describe.skipIf(win32)('ARC-09-C323 — saveStore writes through a link (skipped on Windows: a link to a file needs a privilege there)', () => {
+  it('the file that the link leads to is replaced, 0600, the link is as it was, and nothing lies beside it', () => {
+    const real = join(tmp, 'volume', 'the-store.json');
+    mkdirSync(join(tmp, 'volume'), { mode: 0o700 });
+    mkdirSync(join(tmp, '.local'), { mode: 0o700 });
+    writeFileSync(real, '{}\n', { mode: 0o600 });
+    const link = join(tmp, '.local', 'instances.json');
+    symlinkSync(real, link);
+    saveStore(link, store());
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(link)).toBe(real);
+    expect(JSON.parse(readFileSync(real, 'utf8')).instances.pdi.auth.username).toBe('admin');
+    expect(statSync(real).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(tmp, '.local'))).toEqual(['instances.json']);
+    expect(readdirSync(join(tmp, 'volume'))).toEqual(['the-store.json']);
+  });
+
+  it('a link to a link and a relative link are followed to the file itself, and every one of them stays a link', () => {
+    const real = join(tmp, 'volume', 'the-store.json');
+    const middle = join(tmp, 'volume', 'middle.json');
+    for (const dir of ['volume', '.local']) mkdirSync(join(tmp, dir), { mode: 0o700 });
+    writeFileSync(real, '{}\n', { mode: 0o600 });
+    symlinkSync('the-store.json', middle);
+    const link = join(tmp, '.local', 'instances.json');
+    symlinkSync(join('..', 'volume', 'middle.json'), link);
+    saveStore(link, store());
+    expect([link, middle, real].map((path) => lstatSync(path).isSymbolicLink())).toEqual([true, true, false]);
+    expect(JSON.parse(readFileSync(real, 'utf8')).instances.pdi.auth.username).toBe('admin');
+    expect(readdirSync(join(tmp, 'volume')).sort()).toEqual(['middle.json', 'the-store.json']);
+  });
+
+  it('a link to a place that is not there now is not written over: the write fails, and no password reaches the local disk', () => {
+    const link = join(tmp, 'instances.json');
+    symlinkSync(join(tmp, 'not-mounted', 'instances.json'), link);
+    expect(() => saveStore(link, store())).toThrow(/ENOENT/);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readdirSync(tmp)).toEqual(['instances.json']);
   });
 });
 

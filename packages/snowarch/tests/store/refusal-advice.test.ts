@@ -9,10 +9,11 @@
  * second, and the schema errors said only "left as it is". The words here are the architect's (2026-12-19), written out in
  * `helpers/refusal-words.ts` and not derived from the function under test.
  *
- * What the product offers is the whole basis of a remedy, so each one is held to it: `store migrate` is the only thing that writes a backup
- * (`instances.json.bak-<stamp>`), so "restore a backup" is conditional on one being listed; `chmod 600` is the product's own permission
+ * What the product offers is the whole basis of a remedy, so each one is held to it: `store migrate` and `store restore` are the only things that write a
+ * backup (`instances.json.bak-<stamp>`), so "restore a backup" is conditional on one being listed; `chmod 600` is the product's own permission
  * command and is never printed on Windows, which has none; and a read that failed for a reason that is not permissions (a folder at the
- * path, a link that points nowhere) is not given a chmod, which would do harm.
+ * path, a link that points nowhere) is not given a chmod, which would do harm. A link that points nowhere is a store on a drive that is not
+ * connected, more often than not, so nobody is told to start an empty one in its place (ARC-09-C323).
  */
 import { describe, expect, it } from 'vitest';
 import { storeRefusalLine2, type StoreRefusalInput } from '../../src/store/refusal.js';
@@ -31,7 +32,7 @@ const line2 = (error: StoreRefusalInput, nothing: Nothing = 'Nothing saved', pla
 const NOTHINGS: readonly Nothing[] = ['Nothing saved', 'Nothing imported', 'Nothing changed', 'Nothing listed'];
 
 describe('ARC-09-C316 — the second line of a store refusal, class by class', () => {
-  it('STORE_UNREADABLE, not JSON: restore a backup only if one is listed (only store migrate writes them), else move the file aside and add the instances again', () => {
+  it('STORE_UNREADABLE, not JSON: restore a backup only if one is listed (only store migrate and store restore write them), else move the file aside and add the instances again', () => {
     for (const n of NOTHINGS) {
       expect(line2({ code: 'STORE_UNREADABLE', reason: 'not-json' }, n)).toBe(W.notJson(n));
       expect(line2({ code: 'STORE_UNREADABLE', reason: 'not-json' }, n, 'win32')).toBe(W.notJson(n));
@@ -56,8 +57,16 @@ describe('ARC-09-C316 — the second line of a store refusal, class by class', (
     }
   });
 
-  it('STORE_UNREADABLE, a read that failed for a reason that is not permissions (a folder at the path, a link that points nowhere): no chmod, on any platform', () => {
-    for (const platform of ['linux', 'darwin', 'win32']) for (const errno of ['EISDIR', 'ENOENT', 'ENOTDIR', 'ELOOP', 'EIO']) {
+  it('ARC-09-C323 — STORE_UNREADABLE with ENOENT, a link to a place that is not there now: connect the drive or repair the link, and never an empty store', () => {
+    for (const platform of ['linux', 'darwin', 'win32']) for (const n of NOTHINGS) {
+      const said = line2({ code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'ENOENT' }, n, platform);
+      expect(said, platform).toBe(W.linkToNowhere(n));
+      expect(said, platform).not.toMatch(/chmod|chown|\bsudo\b|empty store|instance add|\bmove\b/);
+    }
+  });
+
+  it('STORE_UNREADABLE, a read that failed for another reason that is not permissions (a folder at the path): no chmod, on any platform', () => {
+    for (const platform of ['linux', 'darwin', 'win32']) for (const errno of ['EISDIR', 'ENOTDIR', 'ELOOP', 'EIO']) {
       const said = line2({ code: 'STORE_UNREADABLE', reason: 'cannot-read', errno }, 'Nothing saved', platform);
       expect(said, `${platform} ${errno}`).toBe(W.cannotReadOther('Nothing saved', errno));
       expect(said, `${platform} ${errno}`).not.toMatch(/chmod|chown|\bsudo\b/);
@@ -115,6 +124,7 @@ const EVERY_ERROR_OF_THE_LOADER: Record<Exclude<StoreError['code'], 'STORE_NOT_F
     { code: 'STORE_UNREADABLE', reason: 'not-json' },
     { code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'EACCES' },
     { code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'EISDIR' },
+    { code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'ENOENT' },
   ],
   STORE_SCHEMA_INVALID: [{ code: 'STORE_SCHEMA_INVALID' }],
   STORE_SCHEMA_OUTDATED: [{ code: 'STORE_SCHEMA_OUTDATED' }, { code: 'STORE_SCHEMA_OUTDATED', reason: 'no-migration' }],

@@ -8,7 +8,7 @@
 // remedy. ARC-11-C6 step 5 makes a refused state a FAIL.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { engineChecks } from '../../tools/snowarch/lib/doctor/checks/index.mjs';
@@ -16,7 +16,7 @@ import { statusCommand } from '../../tools/snowarch/lib/commands/status.mjs';
 import { spellings } from '../../tools/snowarch/lib/text.mjs';
 import { greenTree } from './helpers/tree.mjs';
 import { licencePath } from '../../tools/snowarch/lib/local-paths.mjs';
-import { REMEDY, writeListCache } from '../../tools/snowarch/lib/licence/state.mjs';
+import { bannerLine, REMEDY, writeListCache } from '../../tools/snowarch/lib/licence/state.mjs';
 import { keyPair, licence, licenceText, listDoc, productKeys } from '../../tools/snowarch/tests/helpers/licence.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 
@@ -46,6 +46,17 @@ test('ARC-11-C6 — no licence is a FAIL, with the line the banner prints and th
   assert.equal(r.detail, 'Licence: missing');
   assert.match(r.remedy, /^Run .+ licence check to see why, then install a valid licence as \.local\/licence\.json\./);
   assert.match(r.command, /licence check$/);
+});
+
+test('ARC-09-C323 — a licence that cannot be read is the same FAIL and remedy, its line says why, and the panel can print that line from the check\'s data', async (t) => {
+  const ctx = ctxFor(t);
+  rmdirSync(join(ctx.root, '.local'));
+  symlinkSync(join(ctx.root, 'not-connected'), join(ctx.root, '.local'), 'junction');
+  const r = await E31.run(ctx);
+  assert.equal(r.status, 'fail');
+  assert.equal(r.detail, 'Licence: missing · cannot be read (ENOENT)');
+  assert.equal(bannerLine(r.data), r.detail);
+  assert.equal(r.remedy, REMEDY(spellings({ platform: ctx.platform, env: ctx.env }).cli));
 });
 
 test('ARC-11-C6 — E-31\'s remedy is the remedy alone, by the owner\'s ruling from the rc.3 sitting', async (t) => {

@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { afterAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,19 @@ describe('ARC-11-C6 step 4b — with no licence in force, the package CLI refuse
     expect(r.status).toBe(3);
     expect(r.stdout).toBe('');
     expect(r.stderr).toContain(`snowarch ${args[0]}: licence missing (Code: LICENCE_NOT_VALID)`);
+    expect(r.stderr).toContain(remedy);
+  });
+
+  it('ARC-09-C323 — a .local that cannot be reached: the same refusal and exit, and the text says that the licence cannot be read, not that it is missing', () => {
+    const root = join(base, 'away');
+    mkdirSync(root);
+    symlinkSync(join(base, 'not-connected'), join(root, '.local'), 'junction');
+    const r = spawnSync(process.execPath, [CLI, 'instance', 'list'], { encoding: 'utf8', cwd: base, timeout: 30_000,
+      env: licensedEnv({ ...process.env, CLAUDE_PROJECT_DIR: root }, { licence: false }) });
+    expect(r.status).toBe(3);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('snowarch instance: licence cannot be read (ENOENT) (Code: LICENCE_NOT_VALID)');
+    expect(r.stderr).not.toContain('licence missing');
     expect(r.stderr).toContain(remedy);
   });
 

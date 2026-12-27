@@ -51,7 +51,7 @@ export function licenceChecks() {
         // `perpetual` because the status panel renders its Licence line from this data with the banner's
         // function, and a perpetual licence has no `validUntil` to print.
         const data = { state: s.state, id: s.id, scope: s.scope, validUntil: s.validUntil, perpetual: s.perpetual,
-          enforced: s.enforced, listVersion: s.list?.version ?? null };
+          enforced: s.enforced, listVersion: s.list?.version ?? null, ...(s.unreadable === undefined ? {} : { unreadable: s.unreadable }) };
         const line = bannerLine(s);
         if (s.state === 'ok') return ok(line, data);
         const why = s.state === 'expiring' ? daysLeftPhrase(s.daysLeft) : (s.state === 'missing' ? null : s.reason);

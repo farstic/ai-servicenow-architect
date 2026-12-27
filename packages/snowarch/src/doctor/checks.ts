@@ -17,7 +17,7 @@ import { spawn } from 'node:child_process';
 import { instanceManager } from '../servicenow/instances.js';
 import { detectCloudSync } from '../store/index.js';
 import { exposureSentence, isProductFolder, realAclTools, type Exposure } from '../store/acl.js';
-import { maskPath, resolveStorePath, underPrefix } from '../store/paths.js';
+import { maskPath, resolveStorePath, standsAt, underPrefix } from '../store/paths.js';
 import { CURRENT_SCHEMA_VERSION } from '../store/migrations/index.js';
 import { FLAG_NAMES, checkProdPosture } from '../utils/permissions.js';
 import { checkFluent } from '../servicenow/probes.js';
@@ -749,7 +749,7 @@ export const svStoreSchema: Check = {
     // as the one legitimate read, and a win32 case drives every remedy below by argument.
     const cli = cliSpelling(ctx.platform, ctx.env);
     const res = resolveStorePath();
-    if (res.path === null || !existsSync(res.path)) {
+    if (res.path === null || standsAt(res.path).state === 'missing') {
       return skip('SV-09', 'store schema', 'no store to check');
     }
     let version: unknown;

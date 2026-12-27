@@ -19,9 +19,9 @@ const passwords = (shown: string): string => `${shown} may hold saved passwords,
 export function refusalWords(cli: string, shown: string, chmod: string) {
   const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
   return {
-    /** STORE_UNREADABLE: the text is not JSON. Only `store migrate` writes a backup, so there may be none. */
+    /** STORE_UNREADABLE: the text is not JSON. Only `store migrate` and `store restore` write a backup (ARC-09-C323), so there may be none. */
     notJson: (n: Nothing): string => `${n}: ${passwords(shown)} If ${cli} store backups lists a backup, run ${cli} store restore with its file name `
-      + `(only ${cli} store migrate writes backups, so there may be none). If it lists none, move the file aside, which starts an empty store, `
+      + `(only ${cli} store migrate and store restore write backups, so there may be none). If it lists none, move the file aside, which starts an empty store, `
       + `and add the instances again with ${cli} instance add.`,
     /** STORE_UNREADABLE: this account cannot read the file (EACCES, EPERM), on macOS and Linux. A backup is not the fix. */
     cannotRead: (n: Nothing): string => `${n}: ${passwords(shown)} This account cannot read it: ${chmod} as the account that owns the file; `
@@ -29,7 +29,10 @@ export function refusalWords(cli: string, shown: string, chmod: string) {
     /** ...and on Windows, where no POSIX command is printed. */
     cannotReadWindows: (n: Nothing): string => `${n}: ${passwords(shown)} This account cannot read it: give this account read access to the file, `
       + 'or ask the account that owns it or an administrator to do so. A backup is not the fix.',
-    /** STORE_UNREADABLE: a read that failed for a reason that is not permissions (a folder at the path, a link that points nowhere): a chmod would do harm. */
+    /** STORE_UNREADABLE with ENOENT, which only a link gives: to a drive that is not connected, for example. Nobody is told to start an empty store. */
+    linkToNowhere: (n: Nothing): string => `${n}: ${passwords(shown)} It, or a folder on the way to it, is a link to a place that is not there now: `
+      + 'connect the drive or repair the link, then run this again.',
+    /** STORE_UNREADABLE: a read that failed for another reason that is not permissions (a folder at the path): a chmod would do harm. */
     cannotReadOther: (n: Nothing, errno: string): string => `${n}: ${passwords(shown)} The system could not read it (${errno}), so it is not a permissions problem: `
       + `look at what is at that path, move it aside, which starts an empty store, and add the instances again with ${cli} instance add.`,
     /** STORE_PERMISSIONS_TOO_OPEN: the first line holds the chmod. */
@@ -54,11 +57,12 @@ export function installerWords(cli: string, file: string) {
   const again = `run ${cli} mode live again`;
   const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
   return {
-    notJson: `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate writes backups, so there may be none) and ${again}; `
+    notJson: `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate and store restore write backups, so there may be none) and ${again}; `
       + `if it lists none, move the file aside, which starts an empty store, and ${again}`,
     cannotRead: `give this account read access: run chmod 600 ${file} (from the checkout) as the account that owns the file, or ask that account or an administrator `
       + `to change the owner or the mode, then ${again}; a backup is not the fix`,
     cannotReadWindows: `give this account read access to the file, or ask the account that owns it or an administrator to do so, then ${again}; a backup is not the fix`,
+    linkToNowhere: `it, or a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link, then ${again}`,
     cannotReadOther: (errno: string): string => `the system could not read it (${errno}), so it is not a permissions problem: look at what is at that path, `
       + `move it aside, which starts an empty store, and ${again}`,
     tooOpen: `run chmod 600 ${file} (from the checkout), then ${again}`,

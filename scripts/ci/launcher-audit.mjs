@@ -170,12 +170,20 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
   ['packages/snowarch/tests/cli/store-command.test.ts', [
     { at: 'usage: ~ store', kind: 'DERIVED', n: 1, why: 'a pinned and a deriving line both carry it' },
   ]],
+  ['packages/snowarch/tests/cli/store-restore-copy.test.ts', [
+    { at: '2 backups — no store that can be read stands beside 1 of', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (packages/snowarch/src/cli/store-command.ts)' },
+    { at: '2 backups — no store that can be read stands beside them', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (packages/snowarch/src/cli/store-command.ts)' },
+    { at: '~ doctor --fix tries again', kind: 'PINNED', n: 1, why: 'the case drives a pinned shell in another statement' },
+  ]],
   ['packages/snowarch/tests/cli/tty.test.ts', [
     { at: 'On PowerShell/cmd use: ~ instance add … --password-stdin', kind: 'PINNED', n: 1, why: 'the case drives a pinned shell in another statement' },
     { at: '~ instance add', kind: 'EXPECTED_RENDERING', n: 1, why: 'a pinned and a deriving line both carry it' },
   ]],
   ['packages/snowarch/tests/servicenow/prod-ack.test.ts', [
     { at: '~ instance set-preset prod full --ack-prod', kind: 'DERIVED', n: 1, why: 'outside the product index' },
+  ]],
+  ['packages/snowarch/tests/store/unreachable-place.test.ts', [
+    { at: 'STORE_UNREADABLE ~ cannot be read (~) — run ~ instance l', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (packages/snowarch/src/cli/store-command.ts)' },
   ]],
   ['packages/snowarch/tests/tools/gate-split.test.ts', [
     { at: '~ instance set-preset pdi pdi-developer', kind: 'DERIVED', n: 1, why: 'outside the product index' },

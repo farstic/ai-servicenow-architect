@@ -34,11 +34,6 @@ export declare function checkFileModes(path: string): {
     error?: StoreError;
     warning?: string;
 };
-/**
- * The code of a failed system call (`EACCES`) and nothing else of it. The system's own sentence carries the path, unmasked, and a store's
- * path under a home folder names the account (ARC-09-C307).
- */
-export declare function errnoName(e: unknown): string;
 export declare function loadStore(path: string): {
     store: Store;
     warning?: string;
@@ -57,11 +52,11 @@ export declare function loadStore(path: string): {
  * read. They built a store of one instance and saved it over the file, with no backup: every saved instance and its password, gone. The loader
  * answers an error for a reader's sake, and a reader should stop; a writer that goes on destroys what the reader could not see.
  *
- * Only a path that is NOT THERE is nothing, and "not there" is ENOENT from `lstat` and nothing else: a link that points nowhere, a folder that
- * cannot be searched, a path that runs through a file are all somebody's store that cannot be seen. `lstat` and not `stat`, so that a link is
- * something, whatever it points at.
+ * Only a path that is NOT THERE is nothing (`standsAt`): a link that points nowhere, a folder that cannot be searched, a path that runs through a
+ * file are all somebody's store that cannot be seen, and the loader refuses them.
  *
- * The one writer that replaces a store that did not load is `store restore`: the user names the backup, and answers Proceed?
+ * The one writer that replaces a store that did not load is `store restore`: the user names the backup and answers Proceed?, and what stood there
+ * is kept beside it (ARC-09-C323).
  */
 export type StoreForWrite = {
     state: 'new';
@@ -155,4 +150,18 @@ export interface SaveStoreOptions {
 export interface SaveStoreResult {
     acl: StoreAclOutcome;
 }
-export declare function saveStore(path: string, store: Store, options?: SaveStoreOptions): SaveStoreResult;
+/**
+ * Take away a file that may hold the saved passwords, and say whether it is gone (ARC-09-C323). A scanner that looks at a file which was just written
+ * refuses it for a moment on Windows, so it is tried again, for a second in all. By hand: `rmSync` has a `retryDelay`, but Node 24 cuts it to whole
+ * seconds, and 100 ms is no wait at all (measured).
+ */
+export declare function takeAway(file: string): boolean;
+/** What is said of such a file that is still there. */
+export declare const stillThere: (file: string) => string;
+/** A save that failed and could not take its own new file away: `left` is the sentence that names it, and `code` is that of what failed first. */
+export declare class StoreFileLeft extends Error {
+    readonly code: string;
+    readonly left: string;
+    constructor(cause: unknown, file: string);
+}
+export declare function saveStore(at: string, store: Store, options?: SaveStoreOptions): SaveStoreResult;

@@ -13,10 +13,7 @@
  * spreading an object that happens to carry an auth block.
  */
 import { instanceManager, type LoadReport } from '../servicenow/instances.js';
-import { existsSync } from 'node:fs';
-import {
-  envPath, globalStorePath, maskPath, projectStorePath, resolveStorePath,
-} from '../store/index.js';
+import { candidateAt, envPath, globalStorePath, maskPath, projectStorePath } from '../store/index.js';
 import { getPackageVersion } from '../utils/version.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 
@@ -43,16 +40,18 @@ import { cliSpelling } from '../cli/tty.js';
  * instances, they are in the file, and the remedy is one command that the generic sentence does not
  * name. A schema `configError` therefore speaks for itself — its own code, its own message — and
  * everything else keeps the sentence it always had.
+ *
+ * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
+ * several, so it names the command that prints the one for the case.
  */
-export const SCHEMA_CONFIG_ERRORS = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER'] as const;
+export const STORE_ERRORS_THAT_SPEAK = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER', 'STORE_UNREADABLE'] as const;
 
 export function unconfiguredRefusal(configErrors: readonly { code: string; message: string }[]):
 { code: ErrorCodeName; message: string } {
-  const schema = configErrors.find((e) =>
-    (SCHEMA_CONFIG_ERRORS as readonly string[]).includes(e.code));
-  return schema
-    ? { code: schema.code as ErrorCodeName, message: schema.message }
-    : { code: 'NO_INSTANCE_CONFIGURED', message: NO_INSTANCE_MESSAGE(cliSpelling()) };
+  const own = configErrors.find((e) => (STORE_ERRORS_THAT_SPEAK as readonly string[]).includes(e.code));
+  if (!own) return { code: 'NO_INSTANCE_CONFIGURED', message: NO_INSTANCE_MESSAGE(cliSpelling()) };
+  const more = own.code === 'STORE_UNREADABLE' ? ` — run ${cliSpelling()} instance list in a terminal: it says what to do` : '';
+  return { code: own.code as ErrorCodeName, message: `${own.message}${more}` };
 }
 
 /** Set by the server so the status tool can report the real number without importing it. */
@@ -64,20 +63,19 @@ export function getAdvertisedCount(): number { return advertisedCount; }
 let notifyToolListChanged: (() => void) | null = null;
 export function setToolListChangedNotifier(fn: (() => void) | null): void { notifyToolListChanged = fn; }
 
-/** The precedence as a reader needs to see it: the override, then the two file locations. */
-export function storeCandidates(): Array<{ source: string; path: string | null; exists: boolean }> {
+/**
+ * The precedence as a reader needs to see it: the override, then the two file locations. All three, whatever is set: with SNOW_STORE,
+ * `resolveStorePath` reports only it, and the other two are still the places that would have been tried.
+ *
+ * `unreachable` stands beside `exists: false` for a place that could not be looked at, with the system's code (ARC-09-C323).
+ */
+export function storeCandidates(): Array<{ source: string; path: string | null; exists: boolean; unreachable?: string }> {
   const override = envPath('SNOW_STORE');
-  const resolved = resolveStorePath();
-  const files = override
-    // With SNOW_STORE set, resolveStorePath reports only it — the other two are still the
-    // places that would have been tried, so they are named here.
-    ? [{ path: projectStorePath(), exists: existsSync(projectStorePath()) },
-       { path: globalStorePath(), exists: existsSync(globalStorePath()) }]
-    : resolved.candidates;
+  const shown = (source: string, path: string) => ({ source, ...candidateAt(path), path: maskPath(path) });
   return [
-    { source: 'env', path: override ? maskPath(override) : null, exists: override ? existsSync(override) : false },
-    { source: 'project', path: maskPath(files[0].path), exists: files[0].exists },
-    { source: 'global', path: maskPath(files[1].path), exists: files[1].exists },
+    override ? shown('env', override) : { source: 'env', path: null, exists: false },
+    shown('project', projectStorePath()),
+    shown('global', globalStorePath()),
   ];
 }
 

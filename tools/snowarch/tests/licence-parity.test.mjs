@@ -10,7 +10,7 @@
 // run against the server's COMMITTED build, which is what a checkout actually starts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -111,6 +111,18 @@ test('ARC-11-C1 — the banner line and the server\'s notice say the state in th
       assert.equal(serverState.licenceLine(s, { enforced }), cliBanner(s, { enforced }), `${name} enforced=${enforced}`);
     }
   }
+});
+
+test('ARC-09-C323 — a licence that cannot be read: the CLI and the server read the same status and say the same line', async (t) => {
+  const { licenceStatus: cliStatus } = await import('../lib/licence/state.mjs');
+  const root = tempDir('snowarch-licence-unreadable-', t);
+  symlinkSync(join(root, 'not-connected'), join(root, '.local'), 'junction');
+  const o = { keys: KEYS, now: NOW };
+  const [ours, theirs] = [cliStatus(root, o), serverState.licenceStatus(root, o)];
+  assert.deepEqual(ours, theirs);
+  assert.equal(ours.unreadable, 'ENOENT');
+  assert.equal(cliBanner(ours), 'Licence: missing · cannot be read (ENOENT)');
+  assert.equal(serverState.licenceLine(theirs), cliBanner(ours));
 });
 
 test('ARC-11-C1 — the CLI refuses with the remedy the server\'s error code carries', () => {

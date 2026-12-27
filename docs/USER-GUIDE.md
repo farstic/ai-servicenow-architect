@@ -57,7 +57,8 @@ with its remedy. A warning is **named but not listed** — its id appears in the
 warning's remedy would be a report rather than a panel.
 
 The `Licence:` line is the session banner's, in every state: `Licence: missing` on a checkout with no
-licence, and `Licence: ok · LIC-… · until <date>` with one in force. From 2.0.13 a state that is not in
+licence, `Licence: missing · cannot be read (<error code>)` when the file is there and out of reach, and
+`Licence: ok · LIC-… · until <date>` with one in force. From 2.0.13 a state that is not in
 force refuses every MCP tool, and every command but `licence`, `doctor`, `status`, `version`, `upgrade`,
 `bootstrap` and `mode design`, and nothing turns that off. `./snowarch licence check` says why. A licence's
 `valid_until` is a calendar date in UTC: the last day counts, until 00:00 UTC of the next day, and the

@@ -6,9 +6,10 @@
  * A command that will not go on over such a store prints two lines. The FIRST is the loader's own sentence and its code. The SECOND says what to
  * do for THAT class, and this module is where its words are, for the commands (`storeRefusalLine2`) and for the installer (`storeRefusalWords`):
  *
- *   a file that is not JSON         restore a backup if one is listed (only `store migrate` writes them), else move the file aside and add the instances again
+ *   a file that is not JSON         restore a backup if one is listed (only `store migrate` and `store restore` write them), else move the file aside and add the instances again
  *   a file this account cannot read  give this account read access; a backup is not the fix, and Windows is told no POSIX command
- *   a read that failed otherwise     look at what is at the path (a folder, a link that points nowhere): a chmod there would do harm
+ *   a link to a place that is gone   connect the drive or repair the link; nobody is told to start an empty store in its place (ARC-09-C323)
+ *   a read that failed otherwise     look at what is at the path (a folder): a chmod there would do harm
  *   a wrong shape                    correct the field the first line names, restore a backup if one is listed, or move the file aside
  *   a mode that is too open          the chmod, which the first line holds
  *   a schema from a newer release    upgrade
@@ -62,7 +63,7 @@ export interface StoreRefusalInput {
 
 /**
  * A command's own word for "it did not do what it was for", which its second line begins with: `Nothing saved` (it would have saved), `Nothing imported`,
- * `Nothing listed` for `list`, which never changes anything, and `Nothing changed` for `test` and `store migrate`.
+ * `Nothing listed` for `list`, which never changes anything, and `Nothing changed` for `test`, `store migrate` and `store restore`.
  */
 export type StoreRefusalNothing = 'Nothing saved' | 'Nothing imported' | 'Nothing changed' | 'Nothing listed';
 
@@ -90,13 +91,17 @@ export interface StoreRefusalWords {
 /** The errors of a failed read that are about permissions: the only ones a chmod or an access grant can answer. */
 const PERMISSION_ERRNOS: ReadonlySet<string> = new Set(['EACCES', 'EPERM']);
 
-type Kind = 'not-json' | 'permission' | 'other-read' | 'invalid' | 'too-open' | 'newer' | 'outdated' | 'no-migration' | 'unknown';
+type Kind = 'not-json' | 'permission' | 'link-to-nowhere' | 'other-read' | 'invalid' | 'too-open' | 'newer' | 'outdated' | 'no-migration' | 'unknown';
 
 function kindOf(code: string, reason: StoreRefusalReason | undefined, errno: string | undefined): Kind {
   switch (code) {
     case 'STORE_UNREADABLE':
       // A read that failed with no errno carried (a caller that predates the field) is told the permissions remedy: it is what a failed read nearly always is.
-      if (reason === 'cannot-read') return errno === undefined || PERMISSION_ERRNOS.has(errno) ? 'permission' : 'other-read';
+      if (reason === 'cannot-read') {
+        if (errno === undefined || PERMISSION_ERRNOS.has(errno)) return 'permission';
+        // A path with nothing at it is "not found" before anybody reads it (`standsAt`), so a read that ends in ENOENT is a link that leads nowhere.
+        return errno === 'ENOENT' ? 'link-to-nowhere' : 'other-read';
+      }
       return 'not-json';
     case 'STORE_SCHEMA_INVALID': return 'invalid';
     case 'STORE_PERMISSIONS_TOO_OPEN': return 'too-open';
@@ -105,6 +110,9 @@ function kindOf(code: string, reason: StoreRefusalReason | undefined, errno: str
     default: return 'unknown';
   }
 }
+
+/** Said by both, after the "it, or" that each begins with: the link is the store's own, or that of a folder such as `.local`. */
+const LINK_TO_NOWHERE = 'a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link';
 
 /**
  * The SECOND line a command prints when it refuses a store that is there and does not load: its own word (`Nothing saved`), what happened to the
@@ -119,12 +127,14 @@ export function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptio
   switch (kindOf(error.code, error.reason, error.errno)) {
     case 'not-json':
       return `${nothing}: ${kept} If ${cli} store backups lists a backup, run ${cli} store restore with its file name `
-        + `(only ${cli} store migrate writes backups, so there may be none). If it lists none, move the file aside, which starts an empty store, and ${addAgain}.`;
+        + `(only ${cli} store migrate and store restore write backups, so there may be none). If it lists none, move the file aside, which starts an empty store, and ${addAgain}.`;
     case 'permission':
       return platform === 'win32'
         ? `${nothing}: ${kept} This account cannot read it: give this account read access to the file, or ask the account that owns it or an administrator to do so. A backup is not the fix.`
         : `${nothing}: ${kept} This account cannot read it: ${chmod} as the account that owns the file; `
           + 'if another account owns it, ask that account or an administrator to change the owner or the mode. A backup is not the fix.';
+    case 'link-to-nowhere':
+      return `${nothing}: ${kept} It, or ${LINK_TO_NOWHERE}, then run this again.`;
     case 'other-read':
       return `${nothing}: ${kept} The system could not read it (${error.errno}), so it is not a permissions problem: `
         + `look at what is at that path, move it aside, which starts an empty store, and ${addAgain}.`;
@@ -151,7 +161,7 @@ export function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptio
 export function storeRefusalWords(code: string, cli: string, file: string, detail: StoreRefusalDetail = {}): StoreRefusalWords {
   const again = `run ${cli} mode live again`;
   const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
-  const notJson = `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate writes backups, so there may be none) and ${again}; `
+  const notJson = `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate and store restore write backups, so there may be none) and ${again}; `
     + `if it lists none, move the file aside, which starts an empty store, and ${again}`;
   switch (kindOf(code, detail.reason, detail.errno)) {
     case 'permission':
@@ -159,6 +169,8 @@ export function storeRefusalWords(code: string, cli: string, file: string, detai
         ? `give this account read access to the file, or ask the account that owns it or an administrator to do so, then ${again}; a backup is not the fix`
         : `give this account read access: run chmod 600 ${file} (from the checkout) as the account that owns the file, or ask that account or an administrator `
           + `to change the owner or the mode, then ${again}; a backup is not the fix` };
+    case 'link-to-nowhere':
+      return { code: 'STORE_UNREADABLE', what: 'cannot be read', remedy: `it, or ${LINK_TO_NOWHERE}, then ${again}` };
     case 'other-read':
       return { code: 'STORE_UNREADABLE', what: 'cannot be read', remedy: `the system could not read it (${detail.errno}), so it is not a permissions problem: `
         + `look at what is at that path, move it aside, which starts an empty store, and ${again}` };

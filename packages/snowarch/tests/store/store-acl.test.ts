@@ -10,7 +10,10 @@
  * ONE THING A ROUTINE WRITE MUST DO, and the measurement on a windows-latest runner is why: `saveStore` replaces the file with one
  * made in its folder, and a file made in a folder takes the folder's permissions. A file that was private in an open folder would come
  * out of an ordinary save readable by everyone — the privacy a person was told about, undone by the next probe result. So the file
- * is read before the replace, and one that was private is made private again after it.
+ * is read before the replace, and the one that replaces it is made private.
+ *
+ * ARC-09-C323: BEFORE ANYTHING IS IN IT. It was made private after the replace, so every saved password stood for a moment in a file that the
+ * folder's readers could open, and for good when the process ended in that moment. A rename keeps the permissions that the file has.
  *
  * The lock tools are a seam here — a fake that records its calls — and the folder is a real one in the temp directory, so the
  * store is really written. `acl.platform` is what makes the same code run as Windows on any host.
@@ -51,18 +54,21 @@ function fakeAcl(script: {
   ensure?: (path: string, dir: boolean) => EnsureResult;
 } = {}) {
   const calls: string[] = [];
+  /** The new file has a name of its own until it replaces the store: it is told by how much is in it. */
+  const named = (path: string): string => (/\.instances\.json\.tmp-[\w-]+$/.test(path) ? `<the new file, ${readFileSync(path).length} bytes>` : path);
   const acl: AclTools = {
     platform: script.platform ?? 'win32',
     userSid: () => 'S-1-5-21-1-2-3-1001',
-    read: (path) => { calls.push(`read ${path}`); return (script.read ?? (() => ({ ok: true, exposure: { who: [], read: false } } as const)))(path); },
-    lock: (path, { dir }) => { calls.push(`lock ${dir ? 'dir' : 'file'} ${path}`); return (script.lock ?? (() => ({ ok: true } as const)))(path, dir); },
+    read: (path) => { calls.push(`read ${named(path)}`); return (script.read ?? (() => ({ ok: true, exposure: { who: [], read: false } } as const)))(path); },
+    lock: (path, { dir }) => { calls.push(`lock ${dir ? 'dir' : 'file'} ${named(path)}`); return (script.lock ?? (() => ({ ok: true } as const)))(path, dir); },
     ensurePrivate: (path, { dir }) => {
-      calls.push(`ensure ${dir ? 'dir' : 'file'} ${path}`);
+      calls.push(`ensure ${dir ? 'dir' : 'file'} ${named(path)}`);
       return (script.ensure ?? (() => ({ state: 'private' } as const)))(path, dir);
     },
   };
   return { acl, calls };
 }
+const EMPTY = '<the new file, 0 bytes>';
 
 let tmp: string;
 beforeEach(() => { tmp = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-store-acl-'))); });
@@ -92,16 +98,16 @@ describe('ARC-09-C272 — saveStore on Windows locks what it creates', () => {
     const p = join(dir, 'instances.json');
     const { acl, calls } = fakeAcl();
     const written = saveStore(p, store(), { acl });
-    expect(calls).toEqual([`lock file ${p}`]);
+    expect(calls).toEqual([`lock file ${EMPTY}`]);
     expect(written.acl).toEqual({ state: 'created' });
   });
 
-  it('a routine write keeps a private file private: it is read before the replace, and the replacement is locked again', () => {
+  it('a routine write keeps a private file private: it is read before the replace, and the one that replaces it is locked while it is empty', () => {
     const p = join(tmp, '.local', 'instances.json');
     saveStore(p, store(), { acl: fakeAcl({ platform: 'linux' }).acl });
     const { acl, calls } = fakeAcl();   // the file reads as private
     const written = saveStore(p, store(250), { acl });
-    expect(calls).toEqual([`read ${p}`, `lock file ${p}`]);
+    expect(calls).toEqual([`read ${p}`, `lock file ${EMPTY}`]);
     expect(written.acl).toEqual({ state: 'private' });
     expect(JSON.parse(readFileSync(p, 'utf8')).instances.pdi.maxRecords).toBe(250);
   });
@@ -151,7 +157,7 @@ describe('ARC-09-C272 — saveStore when a credential is being stored into what 
     const { dir, p } = existing();
     const { acl, calls } = fakeAcl({ ensure: () => ({ state: 'locked', was: OPEN }) });
     const written = saveStore(p, store(), { acl, lock: 'always' });
-    expect(calls).toEqual([`ensure file ${p}`, `ensure dir ${dir}`]);
+    expect(calls).toEqual([`ensure file ${EMPTY}`, `ensure dir ${dir}`]);
     expect(written.acl).toEqual({ state: 'locked', was: OPEN });
   });
 
@@ -168,7 +174,7 @@ describe('ARC-09-C272 — saveStore when a credential is being stored into what 
     writeFileSync(p, '{}');
     const { acl, calls } = fakeAcl({ ensure: () => ({ state: 'locked', was: OPEN }) });
     saveStore(p, store(), { acl, lock: 'always' });
-    expect(calls).toEqual([`ensure file ${p}`]);
+    expect(calls).toEqual([`ensure file ${EMPTY}`]);
   });
 
   it('owns a folder called snowarch as well (the per-user store under %APPDATA%)', () => {
@@ -177,7 +183,7 @@ describe('ARC-09-C272 — saveStore when a credential is being stored into what 
     saveStore(p, store(), { acl: fakeAcl({ platform: 'linux' }).acl });
     const { acl, calls } = fakeAcl();
     saveStore(p, store(), { acl, lock: 'always' });
-    expect(calls).toEqual([`ensure file ${p}`, `ensure dir ${dir}`]);
+    expect(calls).toEqual([`ensure file ${EMPTY}`, `ensure dir ${dir}`]);
   });
 
   it('reports a failure to lock once, from whichever of the two failed, and the store is still written', () => {

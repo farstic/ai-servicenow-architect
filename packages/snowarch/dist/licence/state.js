@@ -9,8 +9,9 @@
  * and `revocations.json`, the last list a fetch brought back and when it was checked. Enforcement is on
  * every build (ARC-11-C6, from 2.0.13), and no variable turns it off.
  */
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { makePrivateDir } from '../store/acl.js';
+import { errnoName, standsAt } from '../store/paths.js';
 import { join } from 'node:path';
 import { checkLicence, readList } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
@@ -24,15 +25,30 @@ export const projectRoot = () => {
 };
 export const licencePath = (root) => join(root, '.local', 'licence.json');
 export const revocationsPath = (root) => join(root, '.local', 'revocations.json');
-export function readLicenceText(root) {
+/**
+ * What is at the licence's place (ARC-09-C323): its text, or nothing, or something that cannot be read, with the system's code. The third used to be told as
+ * the second: with the whole `.local` on a drive that was not connected, every command said "licence missing" to somebody who has one.
+ *
+ * ONLY WORDS HANG ON IT. The verdict for all three but the first is `missing`, so what is refused, with which exit code, and what runs without a licence is as
+ * it was. The CLI's copy is `tools/snowarch/lib/licence/state.mjs`, and the parity test holds the two.
+ */
+export function readLicence(root) {
     const path = licencePath(root);
+    const at = standsAt(path);
+    if (at.state === 'missing')
+        return { text: null };
+    if (at.state === 'unreachable')
+        return { text: null, unreadable: at.errno };
     try {
-        return existsSync(path) ? readFileSync(path, 'utf8') : null;
+        return { text: readFileSync(path, 'utf8') };
     }
-    catch {
-        return null;
+    catch (e) {
+        return { text: null, unreadable: errnoName(e) };
     }
 }
+export const readLicenceText = (root) => readLicence(root).text;
+/** The state as a refusal says it: its own word, or, for a licence that cannot be read, that and the system's code. */
+export const stateWords = (s) => (s.unreadable === undefined ? s.state : `cannot be read (${s.unreadable})`);
 /** The cache, or `null`. A malformed file is an absent one. */
 export function readListCache(root) {
     try {
@@ -67,12 +83,19 @@ export function heldList(cache, keys = PRODUCT_KEYS) {
 export function licenceStatus(root, { keys = PRODUCT_KEYS, now = new Date() } = {}) {
     const cache = readListCache(root);
     const list = heldList(cache, keys);
-    const status = checkLicence(readLicenceText(root), { keys, list, now });
-    return { ...status, enforced: true, list: list && cache ? { version: list.version, checkedAt: cache.checkedAt } : null };
+    const { text, unreadable } = readLicence(root);
+    const status = checkLicence(text, { keys, list, now });
+    return { ...status, ...(unreadable === undefined ? {} : { unreadable, reason: `.local/licence.json cannot be read (${unreadable})` }),
+        enforced: true, list: list && cache ? { version: list.version, checkedAt: cache.checkedAt } : null };
 }
-/** The line: the same words as the CLI's banner (the parity test holds them). */
+/**
+ * The line: the same words as the CLI's banner (the parity test holds them). It begins with the state in every case, for a licence that cannot be read as
+ * well: the Architect's own instructions stop at the word `missing`.
+ */
 export function licenceLine(s) {
     const parts = [`Licence: ${s.state}`];
+    if (s.unreadable !== undefined)
+        parts.push(stateWords(s));
     if (s.state === 'ok' || s.state === 'expiring') {
         parts.push(String(s.id));
         if (s.scope === 'design-only')
