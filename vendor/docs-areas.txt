@@ -2,6 +2,7 @@ markdown/acct-lifecycle-events
 markdown/api-reference
 markdown/application-development
 markdown/build-workflows
+markdown/conversational-interfaces
 markdown/core-business-suite
 markdown/customer-relationship-management
 markdown/customer-service-management
