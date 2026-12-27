@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { release } from '../scripts/release.mjs';
+import { parseArgs, release } from '../scripts/release.mjs';
 import { allowedCloneTags, cloneTagsIn } from './lib/install-tag.mjs';
 import { buildTagMessage, parseTagMessage, tagIsComplete } from '../tools/snowarch/lib/release/tag.mjs';
 import { compareVersions, latestFinalTag, latestTag, preflight } from '../scripts/lib/release/preflight.mjs';
@@ -1508,4 +1508,9 @@ test('ARC-09-C192 — the release gate refuses a manifest signed with another co
   assert.equal(dist.code, 2, dist.out);
   assert.match(dist.err, said);
   assert.deepEqual([...pushed(rc.calls), ...pushed(dist.calls)], []);
+});
+
+test('ARC-09-C142 — --root is no flag of the release: it was taken and never read, so the release ran on this checkout and not on the one named', () => {
+  assert.deepEqual(parseArgs(['2.0.0', '--root', '/elsewhere']), { error: 'release: unknown flag --root' });
+  assert.deepEqual(parseArgs(['2.0.0', '--allow-branch', 'release/v2.0.0']), { version: '2.0.0', flags: { 'allow-branch': 'release/v2.0.0' } });
 });

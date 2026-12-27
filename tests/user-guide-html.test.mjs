@@ -868,3 +868,8 @@ test('ARC-09-C321 — the page shows the question of doctor --fix in the product
   const screen = data.terminals.fixplan.split('\n');
   assert.ok(screen.indexOf(APPLY_QUESTION) > screen.findIndex((l) => l.startsWith('FIX PLAN')), 'the example screen does not show the question under the plan');
 });
+
+test('no sentence of the page runs into a code element: a full stop, a comma or a colon in front of one is followed by a space', () => {
+  const glued = [...markup.matchAll(/[a-z][.,:;]<code\b[^>]*>[^<]{0,40}/g)].map((m) => m[0]);
+  assert.deepEqual(glued, []);
+});

@@ -274,3 +274,13 @@ test('stage refuses a tag whose message names the engineering repository, and wr
     /v9\.9\.11's message names the engineering repository/);
   assert.equal(existsSync(clone), false, 'stage wrote a clone before it refused');
 });
+
+test('stage of a ref without a tag carries the date of its commit, zone included', (t) => {
+  const root = releaseTree(t);
+  execFileSync('git', ['-c', 'user.email=f@example.com', '-c', 'user.name=f', 'commit', '-q', '--amend', '--no-edit'], { cwd: root, stdio: 'pipe',
+    env: { ...process.env, GIT_COMMITTER_DATE: '@1792243591 +0300' } });
+  const clone = join(tempDir('snowarch-stage-untagged-', t), 'clone');
+  stage(root, clone, 'main', { coverage: SCOV });
+  // `%cz` is no placeholder of git: it was printed as it stands, and git was given a date that ended in it.
+  assert.match(at(clone, ['cat-file', '-p', 'HEAD']), /^committer .* 1792243591 \+0300$/m);
+});

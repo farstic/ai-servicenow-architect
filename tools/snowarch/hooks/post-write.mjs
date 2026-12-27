@@ -22,7 +22,7 @@
 // The root comes from this file's own location, never from `cwd` and never from `CLAUDE_PROJECT_DIR`, for
 // session-start.mjs's reason: inside a session that variable is the SESSION's project.
 import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FINDING_PATH } from '../lib/finding-path.mjs';
 
@@ -51,7 +51,7 @@ export function clientsPath(root, filePath) {
 
 /**
  * What the hook says for one PostToolUse input: `{ code, stderr, stdout }`.
- * - A dead path: exit 2, the dead paths with their lines, then CORRECT; a page this install did not check out follows.
+ * - A dead path: exit 2, the dead paths with their lines and the page each stands for where that is known, then CORRECT; a page this install did not check out follows.
  * - Only pages this install did not check out: exit 0, and on stdout the line of JSON that carries them as context.
  * - Otherwise 0 and nothing: outside `clients/`, with no corpus to resolve against (the doctor reports that), or with
  *   every path alive.
@@ -71,9 +71,26 @@ export async function report(input, { root = ROOT } = {}) {
       stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: context } })}\n` };
   }
   const n = dead.length;
-  const paths = dead.map((d) => `${d.path} (line ${d.line})`).join('; ');
+  const meant = await pagesMeant(root, dead);
+  const paths = dead.map((d) => `${d.path} (line ${d.line})${meant.has(d.path) ? `, the page is ${meant.get(d.path)}` : ''}`).join('; ');
   const also = notes.length > 0 ? ` In the same file: ${notes.join('; ')}.` : '';
   return { code: 2, stderr: `${n} dead citation${n === 1 ? '' : 's'} in ${rel}: ${paths}. ${CORRECT}${also}\n`, stdout: '' };
+}
+
+/**
+ * The page each dead path stands for, where the resolver of the two other hooks knows it (ARC-09-C254); a path it would have to guess
+ * at is not in the map. The corpus tree is read only here, after a dead path was found.
+ */
+async function pagesMeant(root, dead) {
+  const { CORPUS_DIR } = await import('../lib/docs/sync.mjs');
+  const { loadIndex, resolve: resolvePage } = await import('../lib/docs/resolve.mjs');
+  const index = loadIndex(join(root, CORPUS_DIR));
+  const pages = new Map();
+  for (const { path } of index ? dead : []) {
+    const page = resolvePage(path, index);
+    if (page && page.path !== path) pages.set(path, page.path);
+  }
+  return pages;
 }
 
 /**
