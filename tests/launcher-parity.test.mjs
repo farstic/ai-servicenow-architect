@@ -925,3 +925,13 @@ test('ARC-09-C194 — snowarch.cmd returns node\'s exit code once, even when the
   assert.match(noNode.text, /Node\.js 20\+ is required/);
   assert.deepEqual(noNode.ran, [], 'the CLI ran with no node on PATH');
 });
+
+test('the launcher and the setup skill say the Windows remedy for Node.js in the words of remedies.json, the way without administrator rights included', () => {
+  const at = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  const { win32 } = JSON.parse(at('tools/snowarch/lib/remedies.json')).node;
+  assert.match(win32, /without administrator rights/);
+  // The launcher says it twice: for a Node.js that is missing, and for one that is too old.
+  assert.equal(at('snowarch').split(`Windows: ${win32} · Linux`).length - 1, 2);
+  const skill = at('.claude/skills/snowarch/SKILL.md').replace(/\r?\n\s*>\s*/g, ' ');
+  assert.ok(skill.includes(`Windows: ${win32} · Linux`), 'the skill says another way to get Node.js on Windows');
+});

@@ -95,8 +95,9 @@ because the wizard needs a real terminal to mask what you type.
    - `node.ok: false` → print, and stop:
 
      > Node.js 20+ is required for live mode — install it (macOS: brew install node@22 · Windows:
-     > winget install OpenJS.NodeJS.LTS · Linux: your distribution's package or nvm), then run
-     > /snowarch setup-instance again.
+     > winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org,
+     > in your user folder (docs/INSTALL-WINDOWS.md, step 2b) · Linux: your distribution's package or nvm),
+     > then run /snowarch setup-instance again.
 
    - `mode.toggle: disabled` — a design-only checkout → print, and stop. **Ask nothing**: the
      wizard asks these same questions in the terminal, and asking them twice is how somebody
