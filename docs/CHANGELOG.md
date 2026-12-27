@@ -9,6 +9,10 @@ All notable changes to this project are documented in this file. Everything hand
 
 ### Notes
 
+## 2.2.7 (on release/2.2.7, not released yet)
+
+### Notes
+
 **The corpus map no longer shows a release family at the start of a title.** The corpus is the Australia family's, and 45 of its
 area index titles open with "Brazil" (four delta areas with "australia", one with "Australia"), which made the map read as if the
 documentation were the Brazil family's. `vendor/docs-map.md` now leaves a family out of each part of a title, so "Brazil release

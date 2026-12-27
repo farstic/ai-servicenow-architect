@@ -1818,6 +1818,12 @@ The checklist, verbatim — paste it into the release pull request's description
 >    section may be unrecorded, so a cut passes; the post-release records pull request adds its hash, and the next cut fails on
 >    an older section that has none, with the line to add in the message. Lines a merge put in a released section go back to
 >    `## Unreleased`.
+>
+>    **A version that waits on its release branch is parked.** When `develop` opens the next version before the last one is
+>    released, the waiting notes stand under a heading of their own in both changelogs, `## 2.2.7 (on release/2.2.7, not released
+>    yet)`, and `## Unreleased` is empty for the new version. `tests/fixtures/changelog-parked-sections.json` holds the sha256 of
+>    each parked section, so a branch that wrote its notes before the split cannot merge them into it unseen. The pull request
+>    that brings the released changelog back replaces the parked section and removes its hash.
 
 **Step 2 is two-phase because it has to be.** `main` is protected by required status checks with
 `strict: true` — **54** of them after this milestone, generated into
