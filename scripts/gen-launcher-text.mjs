@@ -87,6 +87,8 @@ export function region({ shell = 'bash', remedies: r = remedies, text: t = text,
   const lines = [
     BEGIN,
     set('SERVER_KEY', serverKey),
+    // ARC-09-C389 — the wrong folder: this check stands before the hand-over to Node, so the launcher prints the line and fills {root} itself.
+    set('MSG_ROOT_WIN', remedy('root', 'win32')),
     set('MSG_NODE_DARWIN', remedy('node', 'darwin')),
     set('MSG_NODE_LINUX', remedy('node', 'linux')),
     set('MSG_NODE_WIN', remedy('node', 'win32')),

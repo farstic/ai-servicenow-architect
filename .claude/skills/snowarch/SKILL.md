@@ -59,7 +59,7 @@ Instances are the store's own records; nothing was probed.
    itself failing, usually one `error: status: …` line: relay it, and say the mode is unverified.
 4. **If it did not run at all** — no Node, or the launcher is not installed — say so and name the
    cause you actually observed, no other:
-   `Mode: unverified — ./snowarch status did not run (<cause>); run ./bootstrap.sh (Windows: bootstrap.cmd)`.
+   `Mode: unverified — ./snowarch status did not run (<cause>); run ./bootstrap.sh (Windows: .\bootstrap.cmd)`.
    Every other fallback is the command's own: it reads `.local/bootstrap-state.json` and prints the
    `from bootstrap state` line itself, because it is what observed the cause. Never state a cause
    you did not check. A remedy for the wrong problem costs the user the time they spend following

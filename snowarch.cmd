@@ -20,4 +20,5 @@ node "%~dp0tools\snowarch\bin\snowarch.mjs" %* & call exit /b %%ERRORLEVEL%%
 
 :no_node
 echo snowarch: Node.js 20+ is required for this command. Design-only works without it: .\bootstrap.cmd --mode design
+echo   winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b)
 exit /b 3

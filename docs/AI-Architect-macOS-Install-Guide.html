@@ -2678,7 +2678,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
       if (s === 'ok') {
         // The shell front of the installer prints "ok B00 node: note: Node.js not found" before it knows the mode: the line starts with ok and it is not ok.
         // The plan that follows has no live mode, and any answer but s or q starts a design-only install.
-        if (key === 'node' && /Node\.js not found/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — Type q at the plan screen: nothing has been changed. ' + (tips[key] || '') + ' Then run ./bootstrap.sh again.'));
+        if (key === 'node' && /Node\.js not found|, too old\b/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — Type q at the plan screen: nothing has been changed. ' + (tips[key] || '') + ' Then run ./bootstrap.sh again.'));
         // The installer's own ok line can say "login: not verified" (claude auth status unavailable): that is not a login problem.
         else if (key === 'claudeCode' && /login:\s*(?!ok\b|not verified\b)\S+/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — sign in as in Step 3, then run ./bootstrap.sh again.'));
         else items.push(ocItem(key, 'ok', rest));

@@ -413,12 +413,12 @@ launcher is not a missing Node — and says the mode is unverified rather than g
 
 ```
 Mode: <mode> — from bootstrap state (<updatedAt>); doctor unavailable, <cause>
-Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: bootstrap.cmd)
+Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: .\bootstrap.cmd)
 Mode: unknown — doctor output unreadable; run ./snowarch doctor
 ```
 
 `<cause>` is one of three, and only the one observed: `until Node 20+ is installed` · `the launcher
-is not installed — run ./bootstrap.sh (Windows: bootstrap.cmd)` · `the doctor exited <code>`.
+is not installed — run ./bootstrap.sh (Windows: .\bootstrap.cmd)` · `the doctor exited <code>`.
 
 ### Pass criteria
 

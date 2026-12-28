@@ -1646,12 +1646,28 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "git node npm now-sdk path command not found"
   },
   {
+   "id": "node-old",
+   "see": "node --version still shows an old version (v18, for example) after Step 2b",
+   "do": "Another Node.js is installed for all users of this computer, and Windows looks there first. Run the command under \"Reloading PATH in the current window\" below: it puts your own folders first. Then check with node --version. Until your IT team updates or removes the old one, run that command in every new window, before .\\bootstrap.cmd and before claude.",
+   "href": "#step-2",
+   "link": "Step 2b",
+   "k": "node old version v18 v16 path order program files"
+  },
+  {
    "id": "npm-ps1",
    "see": "npm.ps1 cannot be loaded because running scripts is disabled on this system",
    "do": "Windows blocks PowerShell scripts by default, and PowerShell took the script npm.ps1 for npm. Type npm.cmd in place of npm (for example npm.cmd --version), and now-sdk.cmd in place of now-sdk: no setting needs to change. If you want npm itself to run, type Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned and open a new window. If your company sets the policy with Group Policy, that command has no effect, and npm.cmd is the way.",
    "href": "#step-2",
    "link": "Step 2e",
    "k": "npm ps1 script scripts disabled blocked execution policy PSSecurityException UnauthorizedAccess cmd now-sdk"
+  },
+  {
+   "id": "boot-ps1",
+   "see": "bootstrap.ps1 cannot be loaded because running scripts is disabled on this system, or because it is not digitally signed",
+   "do": "Your company sets the script policy with Group Policy. With Node.js 20 or later the installer does not need PowerShell scripts: do Step 2b, open a new window, check that node --version answers v20 or later, and run .\\bootstrap.cmd again. Without Node.js, open Git Bash in your folder and run ./bootstrap.sh: it installs Design-only.",
+   "href": "#step-2",
+   "link": "Step 2b",
+   "k": "bootstrap ps1 script scripts disabled signed group policy company AllSigned Restricted"
   },
   {
    "id": "admin-prompt",
@@ -1802,6 +1818,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "step-2": [
    "claude-nr",
    "tools-nr",
+   "node-old",
    "npm-ps1",
    "admin-prompt",
    "winget",
@@ -2167,7 +2184,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
     m = T.match(/(?:^|\s)v(\d+)\.(\d+)\.(\d+)\b/m);
     var nodeMajor = parseInt(F.node, 10);
     if (m) {
-      items.push(+m[1] >= nodeMajor ? ocItem('Node.js', 'ok', 'v' + m[1] + '.' + m[2] + '.' + m[3] + ' — new enough.') : ocItem('Node.js', 'bad', 'v' + m[1] + ' is too old: you need v' + nodeMajor + ' or later. Repeat 2b.'));
+      items.push(+m[1] >= nodeMajor ? ocItem('Node.js', 'ok', 'v' + m[1] + '.' + m[2] + '.' + m[3] + ' — new enough.') : ocItem('Node.js', 'bad', 'v' + m[1] + ' is too old: you need v' + nodeMajor + ' or later. If you did 2b already, an older one comes first: see "node --version still shows an old version" under If something goes wrong. If not, do 2b.'));
     } else if (nr('node')) items.push(ocItem('Node.js', 'bad', 'Not found. Open a new window; if it persists, repeat 2b including its PATH command.'));
     else items.push(ocItem('Node.js', 'warn', 'Not in what you pasted. Run node --version.'));
     var lines = T.split(/\r?\n/).map(function (l) { return l.replace(/^PS [^>]*>\s*/, '').trim(); });
@@ -2206,6 +2223,9 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
       if (s === 'ok') {
         // The installer's own ok line can say "login: not verified" (claude auth status unavailable): that is not a login problem.
         if (key === 'claudeCode' && /login:\s*(?!ok\b|not verified\b)\S+/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — sign in as in Step 3, then run .\\bootstrap.cmd again.'));
+        // With no Node.js, or one that is too old, the line starts with ok and it is not ok: the plan that follows has no live mode (ARC-09-C389).
+        else if (key === 'node' && /Node\.js not found|, too old\b/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — Type q at the plan screen: nothing has been changed. '
+          + (/, too old\b/.test(rest) ? 'See "node --version still shows an old version" under If something goes wrong.' : tips[key]) + ' Then run .\\bootstrap.cmd again.'));
         else items.push(ocItem(key, 'ok', rest));
       } else {
         if (s.indexOf('warn') === 0 && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }

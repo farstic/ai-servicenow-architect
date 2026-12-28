@@ -592,8 +592,8 @@ The notes above are ServiceNow behaviour. These are about the machine the engine
 are here because a Windows reader looking for "why is it different on my machine" looks in one
 place. Each says how it is known, because two of them are known differently.
 
-**Git Bash is needed for the skills, not for the install.** `bootstrap.cmd` → `bootstrap.ps1` →
-`node` uses no POSIX shell at all, and CI proves it by rebuilding PATH without Git Bash before every
+**Git Bash is needed for the skills, not for the install.** `bootstrap.cmd` → `node`
+(or → `bootstrap.ps1` without Node 20) uses no POSIX shell at all, and CI proves it by rebuilding PATH without Git Bash before every
 Windows launcher run. But Claude Code's own Bash tool *is* Git Bash, and the in-session skills
 (`/snowarch status`, `/snowarch setup-instance`) run `./snowarch …` through it — so **Git for
 Windows is required for the skills** even though the installer never touches it. It also satisfies
@@ -609,7 +609,7 @@ BOM" and produces files `JSON.parse` refuses.
 
 **Every file `bootstrap.ps1` dot-sources needs the BOM too**, because 5.1 decodes each file on its own.
 `tools/snowarch/launcher/docs-recipe.ps1` had none. 5.1 read its em dash as `â€”`, took the last of those
-characters for a double quote and ended a string early, so `bootstrap.cmd --docs full` stopped at B02 with
+characters for a double quote and ended a string early, so `.\bootstrap.cmd --docs full` stopped at B02 with
 "The term 'Invoke-DocsRecipeFull' is not recognized" (ARC-09-C244, fixed in 2.2.5).
 A launcher-parity test checks the BOM of every file `bootstrap.ps1` dot-sources.
 

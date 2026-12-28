@@ -78,9 +78,11 @@ if [ "$RESET" = 1 ] ; then
 fi
 
 # The hand-over. Everything after this point runs only when Node cannot.
-NODE_MAJOR=''
+NODE_MAJOR='' ; NODE_V='' ; NODE_SEEN='Node.js not found'
 if command -v node >/dev/null 2>&1 ; then
-  NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)"
+  NODE_V="$(node -p 'process.versions.node' 2>/dev/null)" || NODE_V='' ; NODE_MAJOR="${NODE_V%%.*}"
+  # ARC-09-C389: an old Node.js that stands first on PATH is said with its version and its place, and not as one that is not there.
+  [ -z "$NODE_V" ] || NODE_SEEN="Node.js $NODE_V found at $(command -v node), too old"
 fi
 if [ -n "$NODE_MAJOR" ] && ge "$NODE_MAJOR.0.0" "$(floor node)" ; then
   # Our spawn, so the session variable is SET rather than inherited (ARC-06-S08).
@@ -94,8 +96,8 @@ case "$PLAT" in
   win32)  NODE_REMEDY="$MSG_NODE_WIN" ; GIT_REMEDY="$MSG_GIT_WIN" ; CLAUDE_PATH_REMEDY="$MSG_CLAUDE_PATH_WIN" ;;
   *)      NODE_REMEDY="$MSG_NODE_LINUX" ; GIT_REMEDY="$MSG_GIT_LINUX" ; CLAUDE_PATH_REMEDY="$MSG_CLAUDE_PATH_LINUX" ;;
 esac
-[ "$NODE_ONLY" = 1 ] && die B00 "that flag needs Node.js 20+" "$NODE_REMEDY" 3
-[ "$MODE" = live ] && die B00 "live mode needs Node.js 20+" "$NODE_REMEDY" 3
+[ "$NODE_ONLY" = 1 ] && die B00 "that flag needs Node.js 20+ ($NODE_SEEN)" "$NODE_REMEDY" 3
+[ "$MODE" = live ] && die B00 "live mode needs Node.js 20+ ($NODE_SEEN)" "$NODE_REMEDY" 3
 GIT_V="$(git --version 2>/dev/null | sed -n 's/^git version \([0-9][0-9.]*\).*/\1/p')"
 [ -n "$GIT_V" ] || die B00 "git not found" "$GIT_REMEDY" 3
 ge "$GIT_V" "$(floor git)" || die B00 "git $GIT_V found, >= $(floor git) required" "$GIT_REMEDY" 3
@@ -151,7 +153,8 @@ case "$UPSTREAM" in
   *://*) say "ok B00 network: $(printf "$MSG_UPSTREAM_SCHEME_FMT" "$UP_SCHEME")" ;;
   *) say "ok B00 network: $MSG_UPSTREAM_LOCAL" ;;
 esac
-say "ok B00 node: note: Node.js not found — design-only only; live mode needs Node 20+ ($NODE_REMEDY)"
+NODE_THEN="design-only only; live mode needs Node 20+ ($NODE_REMEDY)"
+if [ -z "$NODE_V" ] ; then say "ok B00 node: note: Node.js not found — $NODE_THEN" ; else say "ok B00 node: note: $NODE_SEEN — $NODE_THEN" ; fi
 step B00 preflight ok
 if [ "$YES" != 1 ] ; then
   DOCS_NOTE=''
