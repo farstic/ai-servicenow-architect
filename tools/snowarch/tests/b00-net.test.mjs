@@ -353,6 +353,7 @@ test('ARC-09-C371 — git before 2.46.1 reads a proxy address up to the first @,
     'Failed to connect to github.com port 443 via proxy.example:8080 after 3 ms: Could not connect to server');
   // The proxy of git's own configuration: nobody here knows its value, so the name is left out.
   for (const line of ['Could not resolve proxy: ss', 'Failed to connect to ss port 1080 after 3 ms']) assert.doesNotMatch(said(line, {}), /\bss\b/, line);
+  assert.equal(SENTENCE.gitSaid('Failed to connect to git.example port 443 after 3 ms', {}), 'Failed to connect to git.example port 443 after 3 ms');
   // A name that is no piece of a password stays.
   for (const [line, e] of [['Could not resolve proxy: proxy.example', env], ['Could not resolve proxy: proxy.example', { https_proxy: 'http://proxy.example:8080' }],
     ['Failed to connect to github.com port 443 after 75002 ms: Timeout was reached', {}], ['Failed to connect to github.com port 443 after 3 ms', env]]) {

@@ -194,6 +194,18 @@ fails, the wizard gives you the command with all your answers but the password.
 - A password piped from Windows PowerShell arrives unchanged with the documented line (ARC-09-C395).
 - A finding or a doctor report shows no account name when it has a space or stands in small letters (ARC-09-C397).
 - The commands that the product prints can be pasted into Windows PowerShell (ARC-09-C398).
+- When the signed files cannot all be put back, your edited copies stay and the message says where (ARC-09-C386).
+- When git does not trust the folder, one message gives the commands for the folder and for the documentation. A damaged repository is
+  not reported as an edited file (ARC-09-C393).
+- A company certificate that Windows itself does not trust, and a firewall that blocks Node.js, are named as what they are
+  (ARC-09-C387, ARC-09-C388).
+- `upgrade` waits up to 20 seconds for git and says why it got no answer (ARC-09-C390).
+- A settings file that Windows PowerShell saved is read correctly by the doctor, and a second disk mounted into a folder is not taken
+  for a cloud folder (ARC-09-C392, ARC-09-C386).
+- When the file with your passwords cannot be saved, the command says why, what was kept and what helps, also with `--json`
+  (ARC-09-C392).
+- The doctor finds Word on Windows again, and the Word and PDF commands run in Git Bash and in PowerShell (ARC-09-C399).
+- An installer file that is put back while it runs no longer starts the installation twice (ARC-09-C389).
 - The banner of a session and `./snowarch mode` name the same instance when the store is the one in your user folder (ARC-09-C309).
 - `instance list` says why an instance does not load, and an instance from variables is told the variable and no command (ARC-09-C376).
 - On Windows a Mermaid block no longer lands as code in a Word file, and the check of a PDF takes the pages that you name

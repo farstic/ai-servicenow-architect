@@ -51,6 +51,8 @@ function hostsSaid(line, values) {
   const bare = (host) => host.replace(/^\[|\]$/g, '').toLowerCase();
   const known = new Set([...values.map(proxyAddress), ...(line.match(/\bhttps?:\/\/[^\s'"]+/gi) ?? [])]
     .map((address) => { try { return bare(new URL(/^https?:/i.test(address) ? address : `http://${address}`).hostname); } catch { return ''; } }));
+  // With no variable, no address in the line and no word of a proxy, this is a reader without one: the name is the news.
+  if (values.length === 0 && !/https?:\/\/|proxy| via /i.test(line)) return line;
   const holder = values.find((value) => value.includes('@'));
   const instead = holder ? proxyAddress(holder) : '(its name is left out here, look at http.proxy of git)';
   const name = (host, rest = '') => (known.has(bare(host)) ? `${host}${rest}` : instead);

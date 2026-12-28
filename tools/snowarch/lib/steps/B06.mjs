@@ -450,8 +450,8 @@ export async function fromInstanceFile(ctx) {
   try {
     saved = saveOver(storePath(ctx.root), { version: file.store.version, defaultInstance: file.defaultInstance, instances });
   } catch (e) {
-    return { status: 'fail', detail: e.message, remedy: 'see that the folder .local can be written and has room, and close a program that holds the file '
-      + `(a virus scanner lets go of it after a moment), then run ${SPELL.bootstrap} again` };
+    const advice = e.advice?.(ctx.plat ?? process.platform) ?? 'See that the folder .local can be written and has room';
+    return { status: 'fail', detail: e.message, remedy: `${advice[0].toLowerCase()}${advice.slice(1)}, then run ${SPELL.bootstrap} again` };
   }
   // ARC-09-C405 — the file is the whole truth, and what it takes the place of is not lost without a word.
   if (saved.kept) {
