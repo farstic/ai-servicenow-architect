@@ -400,3 +400,16 @@ describe('the sweep', () => {
     }
   });
 });
+
+describe('ARC-09-C364 — a word that is not a yes imports nothing', () => {
+  for (const word of ['q', 'cancel', 'nope']) {
+    it(`"${word}" at Proceed? ends the import`, async () => {
+      const { terminal, result } = run({ path: legacy }, [word]);
+      const r = await result;
+      expect(terminal.asked().some((p) => p.includes('Proceed?'))).toBe(true);
+      expect(r.imported).toBe(0);
+      expect(terminal.written()).toContain('Nothing imported.');
+      expect(existsSync(store)).toBe(false);
+    });
+  }
+});
