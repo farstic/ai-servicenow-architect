@@ -338,6 +338,14 @@ export function securityToolManifest(): ToolDefinition[] {
   ];
 }
 
+/** The field `affected_cis` as it is stored, sys_ids with commas between them, from the sys_ids or the names of the caller. A text with commas is a list of sys_ids already. */
+async function cisByName(client: ServiceNowClient, given: unknown): Promise<string> {
+  const asked = Array.isArray(given) ? given : String(given).split(',').every((one) => SYS_ID.test(one.trim())) ? String(given).split(',') : [given];
+  const cis: string[] = [];
+  for (const ci of asked) cis.push(await idByName(client, ci, CI, 'Nothing was written.'));
+  return cis.join(',');
+}
+
 /** One vulnerability on one CI, and the entry of the library that the items refer to (`markdown/security-management/vulnerability-response/installed-with-vr.md:1960, 1644`). */
 const [ITEMS, LIBRARY] = ['sn_vul_vulnerable_item', 'sn_vul_entry'] as const;
 
@@ -361,11 +369,7 @@ export async function dispatchSecurityAction(
       requireWrite();
       if (!args.short_description || !args.category) throw new ServiceNowError('short_description and category are required', 'INVALID_REQUEST');
       const { data, said } = await withSysIds(client, args, REFERENCES);
-      if (Array.isArray(args.affected_cis)) {
-        const cis: string[] = [];
-        for (const ci of args.affected_cis) cis.push(await idByName(client, ci, CI, 'Nothing was written.'));
-        data.affected_cis = cis.join(',');
-      }
+      if (Array.isArray(args.affected_cis)) data.affected_cis = await cisByName(client, args.affected_cis);
       const result = await client.createRecord('sn_si_incident', data);
       return { ...result, ...said, summary: `Created security incident ${result.number || result.sys_id}` };
     }
@@ -377,6 +381,7 @@ export async function dispatchSecurityAction(
       requireWrite();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
       const { data, said } = await withSysIds(client, args.fields, REFERENCES);
+      if (data.affected_cis) data.affected_cis = await cisByName(client, data.affected_cis);
       const result = await client.updateRecord('sn_si_incident', args.sys_id, data);
       return { ...result, ...said, summary: `Updated security incident ${args.sys_id}` };
     }

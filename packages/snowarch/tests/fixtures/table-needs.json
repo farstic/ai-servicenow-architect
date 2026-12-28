@@ -60,7 +60,7 @@
 "snow_cat_catalog_query": {"sc_cat_item":{"filter":{"active":[],"name":[],"short_description":[]}}},
 "snow_cat_catalog_item_read": {"io_set_item":{},"item_option_new":{"filter":{"order":[]},"read":{"mandatory":[],"name":[],"order":[],"question_text":[],"type":[]}},"sc_cat_item":{"filter":{"name":[]},"read":{"active":[],"category":[],"name":[]}},"sys_dictionary":{"filter":{"internal_type":["reference"],"name":["io_set_item","item_option_new"]},"read":{"element":[],"reference":[]}}},
 "snow_cat_catalog_item_add": {"sc_cat_item":{"write":{"active":[],"category":[],"delivery_time":["1 08:00:00"],"description":[],"name":[],"price":["0","99.99"],"roles":[],"short_description":[]}},"sc_category":{"filter":{"title":[]},"read":{"active":[],"sc_catalog":[],"title":[]}}},
-"snow_cat_catalog_item_modify": {"sc_cat_item":{"write":{"active":[],"category":[],"name":[],"price":[],"short_description":[]}}},
+"snow_cat_catalog_item_modify": {"sc_cat_item":{"write":{"active":[],"category":[],"name":[],"price":[],"short_description":[]}},"sc_category":{"filter":{"title":[]},"read":{"active":[],"sc_catalog":[],"title":[]}}},
 "snow_cat_catalog_item_order": "only other endpoints: /api/sn_sc/servicecatalog/items/<id>/order_now",
 "snow_cat_approval_rule_add": {"sys_user":{"filter":{"email":[],"name":[],"user_name":[]},"read":{"active":[],"email":[],"name":[],"user_name":[]}},"sysapproval_rule":{"write":{"active":[],"approver":[],"approver_group":[],"approver_type":["group","user"],"condition":[],"name":[],"order":["100"],"table":[]}}},
 "snow_cat_my_approvals_read": {"sysapproval_approver":{"filter":{"approver":[],"state":["approved","rejected","requested"]},"read":{"approver":[],"comments":[],"state":[],"sys_updated_on":[],"sysapproval":[]}}},
