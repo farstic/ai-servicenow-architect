@@ -17,9 +17,9 @@ function Invoke-DocsRecipeSparse {
   }
   git -c core.longpaths=true -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/conversational-interfaces markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-washingtondc-australia markdown/delta-xanadu-australia markdown/delta-zurich-australia markdown/employee-service-management markdown/financial-services-operations markdown/glossary markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/security-management markdown/servicenow-platform
   if ($LASTEXITCODE -ne 0) { throw "corpus: sparse-checkout set failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000742aef09a1af
+  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin 91d41f3df03e1c1883a946f06a1847d1f675eb48
   if ($LASTEXITCODE -ne 0) { throw "corpus: fetch failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af
+  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach 91d41f3df03e1c1883a946f06a1847d1f675eb48
   if ($LASTEXITCODE -ne 0) { throw "corpus: checkout failed" }
   git -c core.longpaths=true submodule absorbgitdirs vendor/ServiceNowDocs
   git -c core.longpaths=true submodule init -- vendor/ServiceNowDocs
@@ -38,9 +38,9 @@ function Invoke-DocsRecipeFull {
   }
   git -c core.longpaths=true -C vendor/ServiceNowDocs sparse-checkout disable
   if ($LASTEXITCODE -ne 0) { throw "corpus: sparse-checkout disable failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000742aef09a1af
+  git -c core.longpaths=true -C vendor/ServiceNowDocs fetch --depth 1 origin 91d41f3df03e1c1883a946f06a1847d1f675eb48
   if ($LASTEXITCODE -ne 0) { throw "corpus: fetch failed" }
-  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af
+  git -c core.longpaths=true -C vendor/ServiceNowDocs checkout --detach 91d41f3df03e1c1883a946f06a1847d1f675eb48
   if ($LASTEXITCODE -ne 0) { throw "corpus: checkout failed" }
   git -c core.longpaths=true submodule absorbgitdirs vendor/ServiceNowDocs
   git -c core.longpaths=true submodule init -- vendor/ServiceNowDocs
