@@ -241,9 +241,8 @@ This folder is inside Dropbox — the saved password file would sync with it.
   [2] continue — write the store here anyway
 ```
 
-`Documents` redirected into OneDrive with the word OneDrive nowhere in the path is caught by the `%OneDrive%` variables, and a library
-synced from Teams or SharePoint by the list OneDrive keeps in the registry and by the mark Windows puts on such folders. Where only
-that mark speaks, the wizard warns and goes on without the question.
+`Documents` redirected into OneDrive without that word in the path is caught by the `%OneDrive%` variables, a library synced from Teams or
+SharePoint by OneDrive's list in the registry and by the mark Windows puts on it; where only the mark speaks, the wizard warns and does not ask.
 
 **What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed into a transcript.
 

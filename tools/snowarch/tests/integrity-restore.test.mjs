@@ -234,6 +234,7 @@ function hold(t, file) {
   const undo = (fn) => { t.after(fn); return fn; };
   if (isWindows) {
     const ready = `${file}.held`;
+    // unlicensed start: PowerShell holds a file open, and no product starts
     const child = spawn('powershell.exe', ['-NoProfile', '-Command',
       `$f=[IO.File]::Open('${file}','Open','Read','Read'); Set-Content -LiteralPath '${ready}' -Value x; Start-Sleep -Seconds 120`],
     { stdio: 'ignore', windowsHide: true });
@@ -272,6 +273,7 @@ test('ARC-09-C386 — one of two edited files is held: git puts the other back a
 });
 
 /** The real git for everything but the checkout, which `how` plays. */
+// unlicensed start: the program it is handed is git, in a made-up repository; no product starts
 const failing = (how) => (cmd, args, opts) => (args.includes('checkout') ? how(opts) : spawnSync(cmd, args, opts));
 
 for (const [name, how, moved] of [

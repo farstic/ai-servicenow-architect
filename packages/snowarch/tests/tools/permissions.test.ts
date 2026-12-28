@@ -415,6 +415,10 @@ describe('the refusal message names the instance and the remedy — criterion 5 
     asInstance({ label: 'acme', preset: 'custom', environment: 'prod', fromVariables: true, effectiveFlags: expandPreset('read-only') }, () => {
       expect(gateError({ ok: false, code: 'WRITE_NOT_ENABLED', missing: ['WRITE_ENABLED'] }).message).toContain('SN_INSTANCE_ACME_PROD_WRITE_ACK=true');
     });
+    // A refusal that does not say which switch is missing: still a sentence.
+    asInstance({ label: 'acme', preset: 'custom', fromVariables: true }, () => {
+      expect(gateError({ ok: false }).message).toContain('set the switch where this server gets them');
+    });
   });
 
   it('an unrecognised code still produces a usable sentence rather than "undefined"', () => {
