@@ -17,6 +17,7 @@ import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { evaluateGate, gateError, requireNowAssist, type FlagName, type GateResult } from '../utils/permissions.js';
 import { beginStep, type WriteWarning } from '../servicenow/stored-values.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { refuseUndeclared, typedArguments } from './arguments.js';
 import { listAnswer } from '../utils/list-page.js';
 import type { ToolDefinition } from './types.js';
@@ -575,6 +576,7 @@ export async function dispatchOrchestrationAction(
       const resp = await client.queryRecords({
         table: 'sys_hub_action_type_definition',
         query: 'active=true',
+        unasked: activeUnasked(),
         limit,
         fields: 'sys_id,name,description,active,sys_updated_on',
       });

@@ -38,6 +38,7 @@ const isRecord = (name: string, s: Schema): boolean => POINTS.test(name) || /\bs
 /** What a tool looks at before the argument that is tried. */
 const BESIDE: Record<string, Args> = {
   snow_hr_onboarding_case_add: { hr_service: ID }, snow_ntf_attachment_upload: { content_base64: 'eA==' }, snow_studio_scoped_app_add: { scope: 'x_a_b' },
+  snow_deploy_artifact_query: { type: 'widget' },
 };
 const valueOf = (name: string, s: Schema): unknown => s.enum?.[0] ?? (s.type === 'array' ? [valueOf(name, s.items ?? {})] : s.type === 'number' ? 1 : s.type === 'boolean' ? true : s.type === 'object' ? { short_description: 'x' }
   : isRecord(name, s) || /_id$/.test(name) ? ID : /table|_class$/.test(name) ? 'incident' : /date|_day$/.test(name) ? '2026-01-01' : 'x');

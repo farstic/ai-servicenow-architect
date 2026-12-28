@@ -23,6 +23,7 @@
  * An install is captured in NO update set. Nothing about it can be previewed, moved to another instance or reverted through
  * one, so the §2.2 capture of the always-loaded rule cannot apply, and the answer says that in words.
  */
+import type { ErrorCodeName } from '../errors/codes.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { CicdResult } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -82,6 +83,8 @@ export interface BatchInstall {
   budget_seconds: number;
   /** An install is in no update set. Always false, and said in `summary`. */
   captured_in_update_set: false;
+  /** Unless every package is installed. A playbook goes by the warnings of a step: without one, its next step ran on an instance without the application. */
+  warnings?: Array<{ code: ErrorCodeName; count: number; message: string }>;
   summary: string;
 }
 
@@ -228,6 +231,8 @@ function rollbackText(rollbackId: string | undefined, complete: boolean): string
     + (complete ? '' : ` It cannot be used yet: "The rollback capability is only available after the installation is complete" (${CICD_PAGE}).`);
 }
 
+const notDone = (count: number, message: string): Pick<BatchInstall, 'warnings'> => ({ warnings: [{ code: 'REQUEST_FAILED', count, message }] });
+
 const compact = <T extends object>(o: T): T =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
@@ -273,6 +278,7 @@ export async function installBatch(client: ServiceNowClient, input: BatchInstall
       outcome: label.toLowerCase(), status_label: label, packages: [], ...base,
       percent_complete: typeof progress.percent_complete === 'number' ? progress.percent_complete : undefined,
       captured_in_update_set: false,
+      ...notDone(input.packages.length, `The batch install "${name}" is still ${label} after ${budgetSeconds} s: its packages are not known to be installed.`),
       summary: `The batch install "${name}" was started and is still ${label} after ${budgetSeconds} s, the budget, so its outcome is not known yet. `
         + 'It was not cancelled: it continues on the instance, and '
         + (resultsId ? `its plan is the ${PLAN_TABLE} record ${resultsId}` : `its plan will be a new ${PLAN_TABLE} record named "${name}"`)
@@ -287,6 +293,7 @@ export async function installBatch(client: ServiceNowClient, input: BatchInstall
     }
     return {
       outcome: label.toLowerCase(), status_label: label, packages: [], ...base, captured_in_update_set: false,
+      ...notDone(input.packages.length, `The batch install "${name}" ended ${label} with no results to read: it is not known which of its packages are installed.`),
       summary: `The batch install "${name}" ended ${label} with no results link, so there are no packages to report (CI/CD progress id ${progressId}). `
         + `${NO_UPDATE_SET} ${rollbackText(rollbackId, true)}`,
     };
@@ -301,16 +308,21 @@ export async function installBatch(client: ServiceNowClient, input: BatchInstall
   const notInstalled = packages
     .filter((p) => p.state?.toLowerCase() !== 'installed')
     .map((p) => `${p.name ?? p.id ?? 'a package'} (${p.state ?? 'no state'}${p.status_message ? `: ${p.status_message}` : ''})`);
-  const sentences = [
+  const asked = input.packages.length;
+  const ended = [
     ...(String(progress.status) === '3' ? [`The install ended Failed: ${reasonOf(progress)}.`] : []),
     ...(String(progress.status) === '4' ? [`The install was Canceled on the instance before it finished: ${reasonOf(progress)}.`] : []),
     `Batch install "${plan.name ?? name}": ${outcome} — ${packages.length === 0 ? 'the plan lists no packages' : `${installed} of ${packages.length} packages installed`}`
       + `${notInstalled.length > 0 ? `; not installed: ${notInstalled.join('; ')}` : ''}.`,
-    NO_UPDATE_SET,
-    rollbackText(rollbackId, true),
+    ...(packages.length < asked ? [`The plan lists ${packages.length} of the ${asked} packages asked for: what became of the others is not known.`] : []),
   ];
+  // Fewer than were asked for: no page says what became of the others.
+  const open = notInstalled.length + Math.max(0, asked - packages.length);
+  const done = open === 0 && ended.length === 1 && (plan.state === undefined || outcome === 'installed');
   return {
-    outcome, status_label: label, plan, packages, ...base, captured_in_update_set: false, summary: sentences.join(' '),
+    outcome, status_label: label, plan, packages, ...base, captured_in_update_set: false,
+    ...(done ? {} : notDone(Math.max(open, 1), ended.join(' '))),
+    summary: [...ended, NO_UPDATE_SET, rollbackText(rollbackId, true)].join(' '),
   };
 }
 

@@ -27,6 +27,10 @@ export interface ListPage {
   read_from: { table: string; query: string | null };
   /** The parts of the caller's filter that could not be checked (ARC-09-C344). */
   filter_not_checked?: string[];
+  /** The conditions of the tool's own that were not sent (ARC-09-C349). */
+  condition_left_out?: string[];
+  /** The conditions with a word that was sent as it was given (ARC-09-C346). */
+  word_not_checked?: string[];
   /** All of this in one sentence. */
   summary: string;
 }
@@ -37,12 +41,21 @@ const HIDDEN = '. Fewer rows came than the instance counts: this account may not
 const notChecked = (parts: string[]): string => `. Not checked whether the instance could read this part of the filter: ${
   parts.map((part) => `"${part}"`).join(', ')}. It leaves out what it cannot read`;
 
-function sentence({ count, total, truncated, next_offset, rows_left_out, read_from, filter_not_checked }: Omit<ListPage, 'summary'>): string {
+/** Such a condition only ever says which records are active. */
+const leftOut = (conditions: string[]): string => `. ${conditions.join(', ')}, which this tool adds by itself, was left out: the table has no such column, or this `
+  + 'account may not filter by it. Inactive records may be among these';
+
+/** For a figure as well, which has no page. */
+export const wordNotChecked = (conditions: readonly string[]): string => `${conditions.join(', ')} was sent as it was given and not checked: the instance shows this `
+  + 'account no choices of that field. An empty answer may come from the word';
+
+function sentence({ count, total, truncated, next_offset, rows_left_out, read_from, filter_not_checked, condition_left_out, word_not_checked }: Omit<ListPage, 'summary'>): string {
   const more = total !== null && next_offset !== undefined ? `${total - next_offset} more match`
     : truncated ? 'more match' : 'the instance did not say how many there are; there may be more';
   const readOn = `: read on with offset ${next_offset} (snow_core_records_query, table and query as in read_from)`;
   return `Found ${count} record(s) in "${read_from.table}"${next_offset === undefined ? '' : `; ${more}${readOn}`}${rows_left_out ? HIDDEN : ''}${
-    filter_not_checked ? notChecked(filter_not_checked) : ''}`;
+    filter_not_checked ? notChecked(filter_not_checked) : ''}${condition_left_out ? leftOut(condition_left_out) : ''}${
+    word_not_checked ? `. ${wordNotChecked(word_not_checked)}` : ''}`;
 }
 
 /**
@@ -50,8 +63,8 @@ function sentence({ count, total, truncated, next_offset, rows_left_out, read_fr
  * (`markdown/api-reference/rest-apis/c_TableAPI.md:276, 305`), so the rows that came say nothing about where the next page begins,
  * and without a total nothing about the end: neither a short page nor an empty one is the last.
  */
-export function describePage({ count, total, limit, offset, table, query, filter_not_checked }:
-{ count: number; total: number | null; limit: number; offset: number; table: string; query: string | null; filter_not_checked?: string[] }): ListPage {
+export function describePage({ count, total, limit, offset, table, query, filter_not_checked, word_not_checked }:
+{ count: number; total: number | null; limit: number; offset: number; table: string; query: string | null; filter_not_checked?: string[]; word_not_checked?: string[] }): ListPage {
   const next = offset + limit;
   const truncated = total === null ? null : next < total;
   const page = {
@@ -60,8 +73,15 @@ export function describePage({ count, total, limit, offset, table, query, filter
     ...(total !== null && count < Math.min(limit, total - offset) ? { rows_left_out: true as const } : {}),
     read_from: { table, query },
     ...(filter_not_checked ? { filter_not_checked } : {}),
+    ...(word_not_checked?.length ? { word_not_checked } : {}),
   };
   return { ...page, summary: sentence(page) };
+}
+
+/** The same page of a query that was sent without these conditions of the tool's own. */
+export function withoutOwn<Page extends QueryRecordsResponse>(page: Page, conditions: string[]): Page {
+  const said = { ...page, condition_left_out: conditions };
+  return { ...said, summary: sentence(said as unknown as ListPage) };
 }
 
 /** The same page when only the first `kept` of its rows are passed on. It may show a row twice, and never leaves one out. */

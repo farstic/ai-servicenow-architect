@@ -144,7 +144,10 @@ export async function choiceByLabel(client: ServiceNowClient, tables: string[], 
   way: string, end = 'Nothing was changed.'): Promise<Choice> {
   const label = String(asked).trim();
   if (/^-?\d+$/.test(label)) return { value: label, label };
-  const { has, why } = await choicesOf(client, tables, field);
+  return choiceAmong(await choicesOf(client, tables, field), tables, field, label, way, end);
+}
+
+function choiceAmong({ has, why }: Awaited<ReturnType<typeof choicesOf>>, tables: string[], field: string, label: string, way: string, end: string): Choice {
   const byLabel = has.filter((c) => word(c.label) === word(label));
   const hits = byLabel.length > 0 ? byLabel : has.filter((c) => c.value === label);
   // A choice can stand there once for each value of another field that it depends on: one stored value is one match.
@@ -156,14 +159,21 @@ export async function choiceByLabel(client: ServiceNowClient, tables: string[], 
 
 /**
  * `choiceFilter` for a class whose numbers no page prints: a word is looked up in the choice list of this instance, by
- * its label or as the value that is stored (ARC-09-C346).
+ * its label or as the value that is stored (ARC-09-C346). When the instance shows no choice at all, there is nothing to pass instead and the word may be
+ * the stored value: it goes out as it was given, into `unsure` too, which the caller hands to its query or tells with its figure.
  */
-export async function filterByLabel(client: ServiceNowClient, table: string, field: string, asked: unknown,
+export async function filterByLabel(client: ServiceNowClient, table: string, field: string, asked: unknown, unsure: string[],
   way = 'Pass one of them.'): Promise<string> {
   const value = String(asked).trim();
   if (/^-?\d+$/.test(value)) return `${field}=${value}`;
   const { tables } = await tableChain(client, table);
-  return `${field}=${(await choiceByLabel(client, tables, field, value, way, NOTHING_READ)).value}`;
+  const choices = await choicesOf(client, tables, field);
+  if (choices.has.length === 0) {
+    const condition = `${field}=${inQuery(value)}`;
+    unsure.push(condition);
+    return condition;
+  }
+  return `${field}=${choiceAmong(choices, tables, field, value, way, NOTHING_READ).value}`;
 }
 
 export const NOTHING_READ = 'Nothing was read.';

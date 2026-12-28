@@ -288,6 +288,40 @@ describe('ARC-09-C312 — what the answer says', () => {
   });
 });
 
+describe('ARC-09-C340 — an install that is not done stops a playbook, so its answer carries a warning', () => {
+  const warned = (value: unknown) => (value as { warnings?: Array<{ code: string; count: number; message: string }> }).warnings;
+
+  it.each<[string, string, unknown, number, RegExp]>([
+    ['a partial install', '2', plan('Partial Install', [item({}), item({ name: PLUGIN, state: 'Failed', status_message: 'a dependency is missing' })]), 1, /1 of 2 packages installed.*a dependency is missing/],
+    ['a failed one', '3', plan('Failed', [item({ state: 'Failed' }), item({ state: 'Failed' })]), 2, /0 of 2 packages installed/],
+    ['a plan that lists none', '2', plan('Installed', []), 2, /not known/],
+    ['a plan that lists fewer than were asked for', '2', plan('Installed', [item({})]), 1, /1 of the 2 packages asked for/],
+    ['a failure although every package reads Installed', '3', plan('Failed', [item({}), item({})]), 1, /ended Failed/],
+  ])('%s', async (_what, status, results, count, message) => {
+    cicd.install = accepted;
+    cicd.progress.push(finished(status, status === '2' ? 'Successful' : 'Failed'));
+    cicd.batchResults = results as typeof cicd.batchResults;
+    expect(warned((await call(ARGS)).value)).toEqual([{ code: 'REQUEST_FAILED', count, message: expect.stringMatching(message) }]);
+  });
+
+  it('one that still runs when the budget ends, and one without results', async () => {
+    cicd.install = accepted;
+    cicd.progress.push(running(40));
+    expect(warned((await call({ ...ARGS, budget_seconds: 12 })).value)).toEqual([{ code: 'REQUEST_FAILED', count: 2, message: expect.stringMatching(/still Running/) }]);
+    resetCicd(cicd);
+    cicd.install = ok(state('0', 'Pending', 0, '', '', progressOnly));
+    cicd.progress.push(finished('2', 'Successful'));
+    expect(warned((await call(ARGS)).value)).toEqual([{ code: 'REQUEST_FAILED', count: 2, message: expect.stringMatching(/not known/) }]);
+  });
+
+  it('none when every package is installed', async () => {
+    cicd.install = accepted;
+    cicd.progress.push(finished('2', 'Successful'));
+    cicd.batchResults = plan('Installed', [item({}), item({ name: PLUGIN })]);
+    expect((await call(ARGS)).value).not.toHaveProperty('warnings');
+  });
+});
+
 describe('ARC-09-C312 — the refusals, as remedies', () => {
   it('403: the role the page names, and that nothing was installed', async () => {
     cicd.install = refused(403, 'User Not Authorized');

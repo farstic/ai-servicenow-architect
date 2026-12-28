@@ -7,6 +7,7 @@
  */
 import type { ErrorCodeName } from '../errors/codes.js';
 import { inEveryPart, validateQuery, type ServiceNowClient } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { numberOf, shownOf } from '../utils/record-values.js';
@@ -334,6 +335,7 @@ export async function dispatchPerformanceAction(
       return await client.queryRecords({
         table: 'pa_indicators',
         query: parts.join('^') || '',
+        unasked: activeUnasked(args),
         limit: args.limit ?? 50,
         fields: 'sys_id,name,description,unit,direction,active,category,sys_updated_on',
       });
@@ -419,6 +421,7 @@ export async function dispatchPerformanceAction(
         // `markdown/now-intelligence/performance-analytics/r_PADU-copyJob_String_String.md:21`
         table: 'sysauto_pa',
         query: parts.join('^') || '',
+        unasked: activeUnasked(args),
         limit: args.limit ?? 25,
         fields: 'sys_id,name,active,run_type,sys_updated_on',
       });

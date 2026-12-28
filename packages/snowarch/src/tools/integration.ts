@@ -404,11 +404,13 @@ export async function dispatchIntegrationAction(
         return await client.queryRecords({ table, query: inEveryPart(args.query, `stateIN${ends.join(',')}`), asked: args.query,
           limit: args.limit ?? 25, orderBy: '-sys_created_on' });
       }
-      const state = args.state ? await filterByLabel(client, 'sys_import_set', 'state', args.state, 'Pass one of them, or failed for the runs that did not go well.') : '';
+      const unsure: string[] = [];
+      const state = args.state ? await filterByLabel(client, 'sys_import_set', 'state', args.state, unsure, 'Pass one of them, or failed for the runs that did not go well.') : '';
       return await client.queryRecords({
         table: 'sys_import_set',
         query: inEveryPart(args.query, state),
         asked: args.query,
+        unsure,
         limit: args.limit ?? 25,
         fields: 'sys_id,label,state,table_name,import_count,error_count,sys_created_on',
       });
@@ -521,14 +523,16 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_credential_aliases_index': {
       const parts: string[] = [];
+      const unsure: string[] = [];
       if (args.type) {
-        parts.push(await filterByLabel(client, 'sys_alias', 'type', args.type,
+        parts.push(await filterByLabel(client, 'sys_alias', 'type', args.type, unsure,
           'The kind of sign-in (basic, OAuth 2.0, API key, certificate) stands on the credential record (discovery_credential), not on the alias.'));
       }
       if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_alias',
         query: parts.join('^') || undefined,
+        unsure,
         limit: args.limit ?? 25,
         fields: 'sys_id,name,type,description,sys_updated_on',
       });

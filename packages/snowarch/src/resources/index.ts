@@ -62,7 +62,7 @@ export function getResources(): McpResource[] {
     {
       uri: 'servicenow://kb:{title}',
       name: 'kb:<title>',
-      description: 'Knowledge articles with these words in the title or the text, each with its state (e.g. @kb:VPN-setup)',
+      description: 'Knowledge articles with this phrase in the title or the text, each with its state (e.g. @kb:VPN)',
       mimeType: 'application/json',
     },
     {

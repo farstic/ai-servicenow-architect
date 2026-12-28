@@ -15,6 +15,7 @@ const NOT_PRINTED: Readonly<Record<string, readonly string[]>> = {
   cmdb_ci_server: ['ip_address', 'serial_number'],
   discovery_schedule: ['active'],
   em_event: ['severity', 'time_of_event'],
+  kb_knowledge_base: ['title'],
   ml_solution: ['name', 'solution_type', 'table_name'],
   ml_solution_version: ['solution'],
   pa_dashboards: ['name'],
@@ -75,7 +76,7 @@ const NOT_PRINTED: Readonly<Record<string, readonly string[]>> = {
   sys_data_policy_rule: ['mandatory'],
   sys_data_source: ['name', 'type'],
   sys_email: ['recipients', 'subject'],
-  sys_flow_context: ['flow', 'status'],
+  sys_flow_context: ['flow', 'state'],
   sys_hub_action_instance: ['category', 'name'],
   sys_hub_action_type_definition: ['active'],
   sys_hub_flow: ['active', 'category', 'description'],
@@ -87,6 +88,7 @@ const NOT_PRINTED: Readonly<Record<string, readonly string[]>> = {
   sys_report: ['title'],
   sys_rest_message: ['description', 'name'],
   sys_rest_message_fn: ['rest_message'],
+  sys_scope: ['name', 'scope'],
   sys_script: ['active', 'collection'],
   sys_script_client: ['active', 'name', 'type'],
   sys_script_include: ['api_name'],
@@ -124,3 +126,6 @@ export function ownColumnsIn(table: string, query: string | null | undefined): s
 }
 
 export const notPrinted = NOT_PRINTED;
+
+/** `active=true` where it is the tool's own word, and not the caller's: he passed no `active` (ARC-09-C349, `unasked` of a query). */
+export const activeUnasked = (args: Record<string, unknown> = {}): string[] => (args.active === undefined ? ['active=true'] : []);
