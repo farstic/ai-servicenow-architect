@@ -688,8 +688,8 @@ release manifest: v2.2.5 fetched (473 files)
 [docs] checkout --detach 92a1e74 … 42.0 s
 [docs] 45.3 s · pin 92a1e74 · full · complete
 docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE
-[docs] names index … 28.8 s · 76,558 names · 52,041 pages · coverage full
-[docs] 52,048 files · 297 MB working tree
+[docs] names index … 28.8 s · 77,762 names · 52,597 pages · coverage full
+[docs] 52,604 files · 304 MB working tree
 citations: checked: 609 | dead: 0
 [B02/09] docs … ok (75 s)
 [B03/09] mode … ok (0.0 s)
@@ -700,7 +700,7 @@ citations: checked: 609 | dead: 0
 
 (The release numbers in these examples come from an earlier release; yours name the release you downloaded.)
 
-This downloads all 52,041 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. On the AI Architect's automatic macOS test this part took 75 seconds; in our Windows test it took two and a half minutes.
+This downloads all 52,597 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. On the AI Architect's automatic macOS test this part took 75 seconds; in our Windows test it took two and a half minutes.
 
 ### 6d · The instance wizard: seven questions
 
