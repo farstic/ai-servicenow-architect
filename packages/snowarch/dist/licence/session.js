@@ -21,7 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { remedyFor } from '../errors/codes.js';
-import { cliSpelling, bootstrapSpelling } from '../cli/tty.js';
+import { cliSpelling, bootstrapSpelling, npmSpelling } from '../cli/tty.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { PRODUCT_KEYS } from './keys.js';
 import { ensureIntegrity } from './integrity.js';
@@ -40,7 +40,7 @@ export function currentLicence() {
 }
 /** Test seam: forget the session. Never called by the server. */
 export function resetLicenceForTests() { session = null; }
-const spell = () => ({ cli: cliSpelling(), bootstrap: bootstrapSpelling() });
+const spell = () => ({ cli: cliSpelling(), bootstrap: bootstrapSpelling(), npm: npmSpelling() });
 /** Throws LICENCE_NOT_VALID when this licence does not cover a live call. */
 export function assertLicensed() {
     const s = currentLicence();

@@ -12,7 +12,7 @@
  */
 /** The six codes this classifier can produce, and the one that the client finds in an answer. Registered in `src/errors/codes.ts`. */
 import { ERROR_CODES, remedyFor } from '../errors/codes.js';
-import { bootstrapSpelling, cliSpelling } from '../cli/tty.js';
+import { bootstrapSpelling, cliSpelling, npmSpelling } from '../cli/tty.js';
 const DNS = new Set(['ENOTFOUND', 'EAI_AGAIN']);
 const TLS_UNTRUSTED = new Set([
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
@@ -56,6 +56,12 @@ export function maskProxyUrl(raw) {
         return '(unparseable)';
     }
 }
+/**
+ * `maskProxyUrl` for a text of another program (ARC-09-C330): the user part of an address becomes `***`, up to the LAST `@` before the first
+ * slash, as an address is read, so a password with an `@` in it goes whole. A name without a password goes too: it can be a token. The
+ * doctor has the same expression (tools/snowarch/lib/doctor/redact.mjs). The scheme has a bound, so that a long line costs no time.
+ */
+export const maskProxiesIn = (text) => text.replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^/\s]+@/gi, '$1***@');
 /** Walk `cause` to the deepest system code. undici nests the real reason two levels down. */
 /** A request that was aborted — by our own deadline, or by a caller's signal. */
 export function isAbort(err) {
@@ -121,11 +127,12 @@ export function fillRemedy(code, values = {}) {
     // ARC-07-C32 — this reads the table directly rather than through `remedyFor`, so it fills the
     // launcher placeholders itself. `<cli>` joins `<host>`, `<proxy>` and `<issuer>` as a token the CODE
     // substitutes, rather than `<label>` and `<preset>`, which survive for the reader to fill in.
-    // ARC-07-C32 — this file RESOLVES the shell and hands `remedyFor` the two strings, because the
+    // ARC-07-C32 — this file RESOLVES the shell and hands `remedyFor` the strings, because the
     // registry may not import anything (see its header: `probe-auth` loads it before B04 has run).
     const entry = remedyFor(code, {
         cli: cliSpelling(values.platform, values.env),
         bootstrap: bootstrapSpelling(values.platform, values.env),
+        npm: npmSpelling(values.platform, values.env),
     });
     let text = substitute(entry?.remedy ?? '', values);
     // A PARENTHETICAL whose subject is absent goes with it. `(a proxy is configured — …)` reads as

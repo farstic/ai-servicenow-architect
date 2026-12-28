@@ -128,6 +128,9 @@ const INIT_ANSWERS = [
   { argument: 'template', option: 'template', question: 'Select a template' },
 ];
 
+/** The templates that `now-sdk init` has. */
+const TEMPLATES = ['base', 'javascript.basic', 'javascript.react', 'typescript.basic', 'typescript.react'];
+
 /** The way on from `validate`, in its description and in its refusal: who wanted only a check learns that a build is more than that. */
 const INSTEAD_OF_VALIDATE = 'snow_fluent_build reports the errors; it writes into the project and needs WRITE_ENABLED.';
 
@@ -296,7 +299,7 @@ export function fluentToolManifest(): ToolDefinition[] {
           template: {
             type: 'string',
             description: 'Structure to start with: base (only what is necessary), or JavaScript or TypeScript, basic or with React',
-            enum: ['base', 'javascript.basic', 'javascript.react', 'typescript.basic', 'typescript.react'],
+            enum: TEMPLATES,
           },
           directory: { type: 'string', description: 'Full path of the empty folder (without it: the folder of the server, which is not empty)' },
         },
@@ -526,6 +529,9 @@ export async function dispatchFluentAction(
       if (missing.length > 0) {
         throw new ServiceNowError(`Missing: ${missing.map((a) => a.argument).join(', ')}. The SDK would ask for this in a terminal `
           + `(${missing.map((a) => `"${a.question}"`).join(', ')}), and a tool cannot answer. Nothing was started.`, 'INVALID_REQUEST');
+      }
+      if (!TEMPLATES.includes(String(args.template).trim())) {
+        throw new ServiceNowError(`template "${args.template}" is none of ${TEMPLATES.join(', ')}. Nothing was started.`, 'INVALID_REQUEST');
       }
       // `init` creates the application in the current directory. What it does with files that are there is not documented, so there are none.
       const folder = resolve(args.directory ?? '');

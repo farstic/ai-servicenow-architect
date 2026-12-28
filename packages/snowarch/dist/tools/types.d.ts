@@ -60,8 +60,8 @@ export interface ToolDefinition {
     /** The argument that holds the sys_id of a record which is only read: the one that was written stands in the answer. For the change record. */
     sourceArgument?: string;
     /**
-     * The tool is registered but no REST endpoint backs it: it always refuses with
-     * `UNSUPPORTED_ON_THIS_INSTANCE`, naming the UI route that does work.
+     * The tool is registered but nothing backs it — no REST endpoint, or no command of the ServiceNow
+     * SDK: it always refuses with `UNSUPPORTED_ON_THIS_INSTANCE`, naming the route that does work.
      *
      * Declared rather than inferred because a caller reaching for such a tool FINDS it and assumes
      * that it works — that is why they stay registered instead of being removed.

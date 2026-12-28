@@ -10038,7 +10038,7 @@
   },
   {
     "name": "snow_fluent_explain",
-    "description": "Run `npx @servicenow/sdk explain <topic>` to get SDK documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
+    "description": "Run `now-sdk explain <topic>` of the installed ServiceNow SDK to get its documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10057,25 +10057,43 @@
   },
   {
     "name": "snow_fluent_init",
-    "description": "Initialize a new ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk init`. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
+    "description": "Create a new ServiceNow fluent/now-sdk project for a scoped application, in an empty folder that exists (a `.git` in it does not count). Runs `now-sdk init` of the installed ServiceNow SDK. Ask the user for the names and the template. Before a build the folder needs `npm install`. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "name": {
           "type": "string",
-          "description": "Project name"
+          "description": "Name of the application"
+        },
+        "package_name": {
+          "type": "string",
+          "description": "npm package name of the project (e.g., \"example-app\")"
+        },
+        "scope_name": {
+          "type": "string",
+          "description": "Scope of the application: begins with x_<vendor prefix>, at most 18 characters, unique on the instance"
         },
         "template": {
           "type": "string",
-          "description": "Project template (optional)"
+          "description": "Structure to start with: base (only what is necessary), or JavaScript or TypeScript, basic or with React",
+          "enum": [
+            "base",
+            "javascript.basic",
+            "javascript.react",
+            "typescript.basic",
+            "typescript.react"
+          ]
         },
         "directory": {
           "type": "string",
-          "description": "Target directory (optional, defaults to cwd)"
+          "description": "Full path of the empty folder (without it: the folder of the server, which is not empty)"
         }
       },
       "required": [
-        "name"
+        "name",
+        "package_name",
+        "scope_name",
+        "template"
       ],
       "additionalProperties": false
     },
@@ -10085,7 +10103,7 @@
   },
   {
     "name": "snow_fluent_build",
-    "description": "Build a ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk build`. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
+    "description": "Build a ServiceNow fluent/now-sdk project. Runs `now-sdk build` of the ServiceNow SDK that the project has, or of the one installed for the user. Writes into the project: it empties and fills the output folder, and can change src/fluent/generated/keys.ts. REQUIRES FLUENT_ENABLED=true and WRITE_ENABLED=true.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10103,7 +10121,7 @@
   },
   {
     "name": "snow_fluent_validate",
-    "description": "Validate a ServiceNow fluent/now-sdk project. Runs `npx @servicenow/sdk validate`. REQUIRES FLUENT_ENABLED=true.",
+    "description": "[Unsupported] Validate a ServiceNow fluent/now-sdk project: the ServiceNow SDK has no such command. snow_fluent_build reports the errors; it writes into the project and needs WRITE_ENABLED.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10116,7 +10134,8 @@
       "additionalProperties": false
     },
     "gate": "fluent",
-    "mutates": false
+    "mutates": false,
+    "unsupported": true
   },
   {
     "name": "snow_nas_now_assist_skill_add",

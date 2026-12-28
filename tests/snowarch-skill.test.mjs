@@ -211,7 +211,8 @@ const CHECKS = {
     // choosing between them without that is choosing blind. So the number moves DELIBERATELY,
     // here, with the reason; what it is guarding against is a fifth line that softens the rule,
     // and that is still caught.
-    const sentences = t.split('\n').filter((l) => /password/i.test(l));
+    // A citation is no sentence of the skill: the path of a corpus page can carry the word, as the one of the OAuth option does.
+    const sentences = t.split('\n').filter((l) => /password/i.test(l.replace(/\*?\(citations?: [^)]*\)\*?/g, '')));
     assert.equal(sentences.length, 4, `${sentences.length} lines mention a password, expected 4:\n${sentences.join('\n')}`);
     assert.match(t, /never asks for a password, a client secret or any other credential/);
     // And not one of them ASKS for one. The four are: two option descriptions, the terminal
