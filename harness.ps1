@@ -54,6 +54,11 @@ try {
     else { Check ($t.Contains('Точка К8')) 'every question was asked' }
     Check (-not (Test-Path (Join-Path $env:TEMP 'snowarch-rc1-*'))) 'the private copy is gone from TEMP'
   }
+  if ($Case -eq 'yes') {
+    # The way back, as the script prints it.
+    cmd.exe /d /c '.\snowarch.cmd upgrade --to v2.2.6 --yes 2>&1 < nul' | Select-Object -Last 4 | Out-Host
+    Check (((cmd.exe /d /c 'git describe --tags --exact-match 2>nul') -join '') -eq 'v2.2.6') 'the way back ends on v2.2.6'
+  }
   Check ($script:asked -lt 60) "questions asked: $($script:asked)"
 } catch { Check $false "the harness stopped: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)" }
 Stop-Transcript | Out-Null

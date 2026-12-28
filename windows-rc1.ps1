@@ -79,7 +79,7 @@ function Start-Rc1Check {
 
   Write-Host 'Проверка на 2.2.7-rc.1 под Windows' -ForegroundColor Green
   Write-Host "Тази инсталация минава от $Old на $Rc. Затворете Claude Code в тази папка, преди да продължите."
-  Write-Host 'Първата част върви сама, около 10 минути. После има въпроси, около 12 минути. Администраторски права не са нужни.'
+  Write-Host 'Първата част върви сама, най-много 10 минути. После има въпроси, около 12 минути. Администраторски права не са нужни.'
   Write-Host 'Командата doctor се свързва веднъж с вашата инстанция, само за четене. Нищо не се записва в нея.'
   if (([string](Read-Host 'Да започвам ли? (да / не)')).Trim().ToLowerInvariant() -notin @('да', 'da', 'd', 'y', 'yes')) { Write-Host 'Нищо не е променено.'; return }
 
@@ -139,7 +139,8 @@ function Start-Rc1Check {
   # ---- point 7: an instance that was asleep ----
   $seen = @((($up + "`n" + $doc) -split "`r?`n") | Where-Object { $_ -match 'B08|SV-04' -and $_ -match '(?i)fail|warn|timed out|hibernat|asleep|unreachable|did not answer' })
   $row = @([IO.File]::ReadAllLines((Join-Path $Root 'docs\INSTALL-WINDOWS.md'), [Text.Encoding]::UTF8) | Where-Object { $_ -match '^\|' -and $_ -match 'B08' })
-  if ($seen.Count -eq 0) { Tell 'Точка 7: инстанцията отговори навреме, така че редът за B08 не е видян на екрана.' }
+  if ($doc -match 'Mode: design-only') { Tell 'Точка 7: тази инсталация няма свързана инстанция, така че няма какво да се провери.' }
+  elseif ($seen.Count -eq 0) { Tell 'Точка 7: инстанцията отговори навреме, така че редът за B08 не е видян на екрана.' }
   else {
     Tell 'Точка 7: инстанцията не отговори навреме. Екранът:'; foreach ($l in $seen) { Tell "  $l" }
     $match = $false
