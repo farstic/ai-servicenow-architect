@@ -18,6 +18,8 @@ import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 import { inQuery } from '../utils/query-value.js';
 import { NOTHING_READ } from './states.js';
+import { appBatchInstallDefinition, batchInstallArgs, installBatch } from './app-install.js';
+import { budgetArg } from './atf-cicd.js';
 import { plain } from './atf-author.js';
 import { importRows } from './cmdb-import.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -112,6 +114,8 @@ export function deploymentToolManifest() {
             gate: 'none',
             mutates: false,
         },
+        // ARC-09-C312: the one tool that installs an application, through the CI/CD API; its declaration and its logic are in app-install.ts.
+        appBatchInstallDefinition(),
     ];
 }
 export async function dispatchDeploymentAction(client, name, args) {
@@ -206,6 +210,10 @@ export async function dispatchDeploymentAction(client, name, args) {
             }
             const app = await client.getRecord('sys_app', args.app_sys_id);
             return { app: app.name, version: app.version, scope: app.scope, summary: 'This is the record of the app. Conflicts and missing dependencies were not checked.' };
+        }
+        case 'snow_deploy_app_batch_install': {
+            requireWrite();
+            return await installBatch(client, batchInstallArgs(args), budgetArg(args.budget_seconds));
         }
         case 'snow_deploy_deployment_rollback': {
             requireWrite();
