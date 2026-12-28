@@ -35,7 +35,7 @@ export declare const CLASSIFIED: readonly string[];
  * identify the user.
  *
  * Masked first and read afterwards (ARC-09-C371): everything up to the LAST `@` goes, with a scheme or without, so a password with a slash in
- * it goes whole. The engine has the same expression in tools/snowarch/lib/net-sentences.mjs.
+ * it goes whole. The engine uses the same function.
  */
 export declare function maskProxyUrl(raw: string | undefined): string;
 /**

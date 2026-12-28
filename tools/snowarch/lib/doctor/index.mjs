@@ -439,6 +439,7 @@ export async function fixCommand({ root, config, registry, options, env, home, n
 
   const fixCtx = {
     root,
+    home,                                       // the plan carries paths as the report writes them, with `~` for this folder (ARC-09-C403)
     config,
     env,
     platform: process.platform,
@@ -560,7 +561,9 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     noNetwork: options.noNetwork,
     fix: options.fix,
     section: options.section,
-    writeCache: flags['no-cache'] === true ? false : 'auto',
+    // ARC-09-C409 — `upgrade` sends both flags, in 2.2.6 and 2.2.7 too, and closes with the Mode line and the names out of the report that is kept.
+    // Repaired here and not there, because the old release starts the new release's doctor. A partial report is never kept.
+    writeCache: flags['no-cache'] === true && flags['write-cache'] !== true ? false : 'auto',
     started,
     // On stderr, with and without `--json`: stdout carries the report and nothing else.
     onWaiting: (label) => err.write(`${stillWaiting(label)}\n`),

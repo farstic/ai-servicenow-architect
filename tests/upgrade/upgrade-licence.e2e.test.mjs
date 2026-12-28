@@ -426,12 +426,9 @@ test('ARC-09-C191 — the previous final release upgrades to this one with its o
   assert.ok(up.text.includes('[U7/7]'), up.text);
   assert.equal(git(corpus, ['rev-parse', 'HEAD']), w.pins.to, up.text);
   assert.equal(existsSync(join(corpus, 'legal')), false, 'the legal/ folder of the old documentation is still there');
-  // E-32 from the record of the last run. That run is a quick one, which has no E-12: the whole doctor at U7 has it, and prints a check that is not ok.
-  const { 'E-32': files } = lastChecks(w.user);
-  assert.equal(files?.status, 'ok', `E-32: ${JSON.stringify(files)}\n${up.text}`);
-  assert.match(up.text, /\[docs\] .* · pin [0-9a-f]{7} · sparse · complete/, up.text);
-  assert.match(up.text.slice(up.text.indexOf('[U7/7]')), /DOCTOR: \d+ ok/, up.text);
-  assert.doesNotMatch(up.text, /E-12 (?:FAIL|WARN)/, up.text);
+  // The record is that of the whole doctor at U7 (ARC-09-C409), and not the quick one of the installer's last step, which has no E-12.
+  const checks = lastChecks(w.user);
+  for (const id of ['E-12', 'E-32']) assert.equal(checks[id]?.status, 'ok', `${id}: ${JSON.stringify(checks[id])}\n${up.text}`);
   assert.equal(git(w.user, ['status', '--porcelain']), '', up.text);
 }, MINUTES);
 

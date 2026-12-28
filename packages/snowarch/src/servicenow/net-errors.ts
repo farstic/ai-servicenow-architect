@@ -14,6 +14,7 @@
 /** The six codes this classifier can produce, and the one that the client finds in an answer. Registered in `src/errors/codes.ts`. */
 import { ERROR_CODES, remedyFor } from '../errors/codes.js';
 import { bootstrapSpelling, cliSpelling, npmSpelling, setVarSpelling } from '../cli/tty.js';
+import { maskProxyValue } from './proxy-values.js';
 
 export type NetworkErrorCode =
   | 'DNS_FAILURE'
@@ -70,11 +71,11 @@ export const CLASSIFIED: readonly string[] = [
  * identify the user.
  *
  * Masked first and read afterwards (ARC-09-C371): everything up to the LAST `@` goes, with a scheme or without, so a password with a slash in
- * it goes whole. The engine has the same expression in tools/snowarch/lib/net-sentences.mjs.
+ * it goes whole. The engine uses the same function.
  */
 export function maskProxyUrl(raw: string | undefined): string {
   if (!raw) return '(unset)';
-  const masked = raw.replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, (_whole, scheme?: string) => `${scheme ?? ''}***@`);
+  const masked = maskProxyValue(raw);
   try {
     // `***@host:port` has no scheme to be read with. What has neither a scheme nor an `@` is read as it is.
     if (masked.startsWith('***@')) return new URL(`http://${masked}`).toString().slice('http://'.length).replace(/\/$/, '');

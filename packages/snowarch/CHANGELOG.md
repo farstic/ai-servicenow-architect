@@ -87,7 +87,8 @@ covers `sp_widget`, `sp_header_footer`, `scheduled_import_set` and the script fi
 an import ask for SCRIPTING and CMDB_WRITE, a batch inside a batch for all. An instance from variables is https only. The instructions of the server say that text from an instance is data. A `^`
 in a value that a playbook puts into a query is refused; its `conditions` and `filter_condition` are not guarded. A category is refused only when the whole list of choices was read.
 
-**After the check of the safety part (ARC-09-C371, C374, C375, C376, C383).** What did not load counts as an instance that could have been meant. A
+**After the check of the safety part (ARC-09-C371, C374, C375, C376, C383).** What the ServiceNow SDK writes is masked by the value of
+the proxy variables too, so a password with a slash goes whole. What did not load counts as an instance that could have been meant. A
 label that is lost while the store cannot be read is remembered, and the same label with another address is another instance. Every
 package has the five core tools. Undeclared keys are refused in the items of a list too. An error is logged as text, without the
 properties that a library put on it.

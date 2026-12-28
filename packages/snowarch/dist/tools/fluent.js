@@ -18,6 +18,7 @@ import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import { aggregateAsked, codeOfStatus } from '../servicenow/client.js';
 import { maskProxiesIn } from '../servicenow/net-errors.js';
+import { maskProxyValues } from '../servicenow/proxy-values.js';
 import { checkFluent, npmRoot } from '../servicenow/probes.js';
 import { maskHome, maskPathForShell } from '../store/paths.js';
 import { requireForBatch, TABLE_SWITCHES } from '../utils/table-family.js';
@@ -77,7 +78,8 @@ function cutOff({ killed, signal, code }, timeoutMs) {
  * What the SDK wrote, for an error. Both streams: it writes its errors to stdout, and a warning of Node on stderr must not take their place.
  * It writes full paths, so the folder of the user's account is shortened, and the password of a proxy address is taken out.
  */
-const written = ({ stdout, stderr }, first = '') => maskProxiesIn(maskHome([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
+const noProxyPassword = (text) => maskProxiesIn(maskProxyValues(text));
+const written = ({ stdout, stderr }, first = '') => maskHome(noProxyPassword([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
 async function runNowSdk(args, timeoutMs, { find, start, npm }, { project, cwd, otherwise = '' } = {}) {
     const { where, own, notKnown } = find(project);
     if (project && !own && namesSdk(project)) {
@@ -97,7 +99,7 @@ async function runNowSdk(args, timeoutMs, { find, start, npm }, { project, cwd, 
     }
     try {
         const { stdout, stderr } = await start(file, args, { timeout: timeoutMs, cwd });
-        return { stdout: maskProxiesIn(stdout), stderr: maskProxiesIn(stderr) };
+        return { stdout: noProxyPassword(stdout), stderr: noProxyPassword(stderr) };
     }
     catch (error) {
         // Not `error.message`: it is the command line, with the folder of the user's account in it.

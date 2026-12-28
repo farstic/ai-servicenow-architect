@@ -87,12 +87,24 @@ test('AC 1 — a release that moves one declared input re-runs exactly that step
   // incomplete". The owner met exactly that at the S06 sitting on a bootstrap that had just
   // finished and said so.
   const report = JSON.parse(readFileSync(join(w.user, '.local/doctor-last.json'), 'utf8'));
-  const failing = (report.checks ?? []).filter((c) => c.status === 'fail').map((c) => c.id);
+  // E-16 is this world's own: its corpus has six pages, and the texts cite 900. It is seen since the record is that of the whole doctor (ARC-09-C409).
+  const failing = (report.checks ?? []).filter((c) => c.status === 'fail' && c.id !== 'E-16').map((c) => c.id);
   assert.deepEqual(failing, [],
     `the doctor FAILS after a clean upgrade: ${failing.join(', ')} — `
     + JSON.stringify((report.checks ?? []).filter((c) => c.status === 'fail')
       .map((c) => `${c.id}: ${c.detail}`)));
   assert.match(snowarch(w.user, ['version'], { bin: w.bin }).stdout, /tag:\s+v9\.1\.0 \(exact\)/);
+}, MINUTES);
+
+test('ARC-09-C409 — an upgrade closes with the Mode line of its own doctor, and with the name that the user gave the instance', async (t) => {
+  // The doctor of U7 was asked to keep its report and did not, so the upgrade had no line of this run to print.
+  const w = await buildWorld(t, { uncited: true });
+  bootstrapUser(w.user);
+  const r = snowarch(w.user, ['upgrade', '--to', 'v9.1.0', '--yes'], { bin: w.bin });
+  assert.equal(r.status, 0, r.text);
+  const closing = r.text.slice(r.text.indexOf('[U7/7]')).split('\n').filter((l) => l.startsWith('Mode: '));
+  assert.equal(closing.length, 1, r.text);
+  assert.match(closing[0], /although instance "pdi" is configured/, closing[0]);
 }, MINUTES);
 
 // ARC-09-C265 — clients/ is the user's. The bootstrap makes it, empty, so that a listing of it is not an error; an upgrade neither

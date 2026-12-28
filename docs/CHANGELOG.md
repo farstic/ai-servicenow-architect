@@ -177,6 +177,8 @@ fails, the wizard gives you the command with all your answers but the password.
 
 ### Fixed
 
+- An upgrade ends with the Mode line again, names your instances in its advice, and keeps the report of its whole health check for the
+  banner. An upgrade from 2.2.6 or 2.2.7 gains it too (ARC-09-C409).
 - An installer run with `--instance-file` that takes the place of saved instances keeps a copy of them and names the ones that are no
   longer saved; they went with their passwords, without a word. A corrected file is read again (ARC-09-C405, ARC-09-C406).
 - The table of remedies on the install page has no empty slots, and the sections of `docs/TROUBLESHOOTING.md` that messages name are
@@ -199,7 +201,8 @@ fails, the wizard gives you the command with all your answers but the password.
   to do (ARC-09-C403).
 - An instance from variables that is refused is told with its reason and the variable to correct. An address with a user name or a
   password in it is refused and not shown (ARC-09-C376, ARC-09-C371).
-- What git says of a proxy address shows no part of its password, and neither does the log of the server (ARC-09-C371).
+- What git and the ServiceNow SDK say of a proxy address shows no part of its password, and neither does the log of the server
+  (ARC-09-C371).
 - Every package of tools (`MCP_TOOL_PACKAGE`) has the five core tools (ARC-09-C375).
 - `--quiet` prints why the installer or a change of mode stopped (ARC-09-C366).
 - An instance file that Notepad or PowerShell saved with a byte order mark is read (ARC-09-C371).
