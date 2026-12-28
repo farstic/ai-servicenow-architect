@@ -401,9 +401,12 @@ test('on Windows (the platform stub) a store this account cannot read is told no
   const was = put(root, UNREADABLE);
   const file = instanceFile(t);
   try {
-    const viaFile = await fromInstanceFile({ root, instanceFile: file, contract, plat: 'win32', line: () => {}, probeAuth: async () => ({ ok: true }) });
+    const viaFile = await fromInstanceFile({ root, instanceFile: file, contract, plat: 'win32', env: {}, line: () => {}, probeAuth: async () => ({ ok: true }) });
     assert.equal(viaFile.status, 'fail');
     assert.equal(viaFile.remedy, WORDS.cannotReadWindows);
+    // ARC-09-C372 — started by Claude Code the sandbox is the likelier reason, and the way on is the user's own terminal.
+    const inClaude = await fromInstanceFile({ root, instanceFile: file, contract, plat: 'win32', env: { CLAUDECODE: '1' }, line: () => {}, probeAuth: async () => ({ ok: true }) });
+    assert.match(inClaude.remedy, /^run it in your own terminal/);
     assert.equal(viaFile.detail, WORDS.detailFile(UNREADABLE));
     const viaWizard = await runB06(ctxFor(root, { isTTY: true, plat: 'win32', spawn: refuseToSpawn }));
     assert.equal(viaWizard.status, 'fail');
