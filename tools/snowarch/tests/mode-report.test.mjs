@@ -100,9 +100,9 @@ test('ARC-09-C309 — with nothing to start on the line names no instance and sa
     steps: { B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } } });
   const line = async () => (await run(root)).log.lines[0];
   saveInstances(root, 'live1', { live1: entryOf('prod', 'full', { prodWriteAck: false }) });
-  assert.equal(await line(), modeLine({ mode: 'live', qualifier: MODE_VARIANTS.noSavedInstanceLoads(spellings({ env: {} })) }));
+  assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.noSavedInstanceLoads(spellings({ env: {} })) }));
   saveInstances(root, 'alpha', {});
-  assert.equal(await line(), modeLine({ mode: 'live', qualifier: MODE_VARIANTS.unconfigured(spellings({ env: {} })) }));
+  assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.unconfigured(spellings({ env: {} })) }));
   writeFileSync(join(root, '.local', 'instances.json'), '{ "version": 1, ');
   assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full');
 });

@@ -332,7 +332,8 @@ function report({ state, root, flags, log, readLabel, env, platform }) {
       environment: named?.environment ?? 'unknown',
       preset: named?.preset ?? 'unknown' }
     : null;
-  const line = modeLine({ mode: state.mode, instance,
+  // With no instance to start on the line says what the banner and the doctor say. The object below still has the mode that is configured.
+  const line = modeLine({ mode: live && variant ? 'design-only' : state.mode, instance,
     qualifier: live && variant ? MODE_VARIANTS[variant](spellings({ platform, env })) : null });
   if (flags.json) {
     log.json({
