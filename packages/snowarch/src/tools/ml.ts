@@ -73,7 +73,7 @@ export function mlToolManifest(): ToolDefinition[] {
         properties: {
           days_ahead: { type: 'number', description: 'Number of days to forecast (default 7)' },
           category: { type: 'string', description: 'Filter by category: its label on this instance, or the value that is stored' },
-          priority: { type: 'string', description: 'Filter by priority: its label on this instance (for example High), or the number that is stored' },
+          priority: { type: 'string', description: 'Filter by priority: its label on this instance (for example 2 - High), or the number that is stored' },
         },
         required: [],
       },
