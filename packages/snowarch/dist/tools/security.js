@@ -22,7 +22,7 @@ const REFERENCES = { assignment_group: GROUP, assigned_to: USER };
 const RUN_REFERENCES = { playbook: SYS_ID_ONLY, incident: { table: 'sn_si_incident', what: 'security incident', by: ['number'], apart: ['short_description', 'state'] } };
 const OWN_FILTER = 'Put a filter of your own in query: for the severity the documentation names the fields normalized_severity and source_severity.';
 /**
- * The types of observables that have the word in their name. A type is a record of its own (`markdown/security-management/c_GetStartedWithThreatIntel.md:341`),
+ * The types of observables that have the word in their name. A type is a record of its own (`markdown/security-management/c_GetStartedWithThreatIntel.md:329`),
  * so a word in the field finds nothing, which reads like "this address is not known" (ARC-09-C346).
  */
 async function observableTypes(client, asked) {
