@@ -235,3 +235,16 @@ test('ARC-09-C365 — git\'s own 407 has the same words, and an address that doe
     assert.equal(SENTENCE.proxyHasName(address), true, address);
   }
 });
+
+test('ARC-09-C371 — a slash in the password, or no scheme: the address is read after it is masked', () => {
+  // `joe:20/26pw@…` parses, with `joe` as the host and 20 as the port, so the masked text is what is read.
+  for (const word of ['20/26pw', 'pa/ss', 'pa#ss', 'pa?ss', 'p@ss']) {
+    for (const scheme of ['http://', '']) {
+      const address = `${scheme}${['joe', word].join(':')}@proxy:8080`;
+      assert.equal(SENTENCE.proxyAddress(address), 'proxy:8080', `${scheme}${word.length}`);
+      assert.equal(SENTENCE.proxyHasName(address), true);
+    }
+  }
+  assert.equal(SENTENCE.proxyAddress('http://proxy.example:8080'), 'proxy.example:8080');
+  assert.equal(SENTENCE.proxyHasName('http://proxy.example:8080'), false);
+});

@@ -347,6 +347,16 @@ test('E-26 masks the proxy credential and warns about a CA file that is not one'
   assert.match(r.detail, /see "Corporate networks" in docs\/MODES-AND-PRESETS\.md/);
 });
 
+test('ARC-09-C371 — E-26 masks a password with a slash in it, and an address with no scheme', async (t) => {
+  const root = greenTree(t);
+  const word = ['Win', '/ter', '-8821'].join('');
+  for (const scheme of ['http://', '']) {
+    const r = await run('E-26', root, { env: { HTTPS_PROXY: `${scheme}joe:${word}@proxy:8080` } });
+    assert.equal(r.data.vars.HTTPS_PROXY, `${scheme}***@proxy:8080`);
+    assert.ok(!JSON.stringify(r).includes(word.slice(4)), 'the password of the proxy is in the result');
+  }
+});
+
 test('E-26 warns about a variable set to an empty string', async (t) => {
   const root = greenTree(t);
   const r = await run('E-26', root, { env: { HTTPS_PROXY: '' } });
