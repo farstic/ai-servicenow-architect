@@ -46,7 +46,7 @@ export const inputs = INPUTS.B00.resolve;
  * (ARC-09-C259): both launchers hold the same floor as a number of bytes (`DISK_FLOOR_BYTES`, `$DiskFloorBytes`), and
  * tests/size-unit.test.mjs reads all three files.
  */
-export const DISK_SPARSE = 1 * GB;       // the floor: a sparse corpus ≈ 365 MB on disk + deps ≈ 72 MB + headroom
+export const DISK_SPARSE = 1 * GB;       // the floor: a sparse corpus ≈ 440 MB on disk + deps ≈ 72 MB + headroom
 export const DISK_FULL = 1.5 * GB;       // a fresh whole corpus ≈ 490 MB on disk (docs-real run 41063258542) + deps + headroom
 
 const mb = (bytes) => `${megabytes(bytes)} MB`;

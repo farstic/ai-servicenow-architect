@@ -94,12 +94,13 @@ export function tlsIntercepted({ tool = TOOL.git } = {}) {
  * ARC-09-C260 — what a full disk costs a docs sync, said as what the corpus takes: a failed sync may have left part of it on disk, and
  * a figure for "free space needed" is one nobody measured. The whole corpus is the default (ARC-09-C244) and a sparse checkout the other
  * answer; both are tree plus `.git` on disk, measured by docs-real on all three platforms (run 41063258542, develop ff2223dd, pin
- * c10276e, 2026-10-30: whole 484, 491 and 489 MB, sparse 362, 363 and 367), which is what the install page quotes, and
+ * c10276e, 2026-10-30: whole 484, 491 and 489 MB; the sparse one, 29 areas since ARC-09-C324, in run 52195815287, pin 92a1e74, 2026-12-28:
+ * 431, 448 and 437), which is what the install page quotes, and
  * tools/snowarch/tests/disk-sentences.test.mjs holds the two within 10 MB of the page's. It names no flag, so it is as true in
  * `docs sync` as in the bootstrap's B02. The npm sentence is npm-failures.mjs's own: that failure fills a different tree.
  */
 export const CORPUS_WHOLE = 490 * MB;
-export const CORPUS_SPARSE = 365 * MB;
+export const CORPUS_SPARSE = 440 * MB;
 export const noDiskSpaceDocs =
   `insufficient disk space: the whole documentation (the default) takes about ${megabytes(CORPUS_WHOLE)} MB on disk, `
   + `a sparse checkout about ${megabytes(CORPUS_SPARSE)} MB`;

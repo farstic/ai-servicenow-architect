@@ -12,8 +12,8 @@
  * is needed or tells the reader to re-run: a failed sync may have left part of the corpus on disk, and a figure for "free space needed"
  * is one nobody measured.
  *
- * The figures are measured, and each carries its source where it is written (net-sentences.mjs, npm-failures.mjs): 490 and 365 MB are
- * docs-real run 41063258542 (tree plus .git on disk, full and sparse), 16 MB is CI's footprint job of run 41123130560.
+ * The figures are measured, and each carries its source where it is written (net-sentences.mjs, npm-failures.mjs): 490 MB is
+ * docs-real run 41063258542 and 440 MB run 52195815287 (tree plus .git on disk, full and sparse), 16 MB is CI's footprint job of run 41123130560.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +27,7 @@ import { megabytes } from '../lib/size.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const PAGE = readFileSync(join(root, 'docs', 'INSTALL.md'), 'utf8');
 
-const DOCS_TEXT = 'insufficient disk space: the whole documentation (the default) takes about 490 MB on disk, a sparse checkout about 365 MB';
+const DOCS_TEXT = 'insufficient disk space: the whole documentation (the default) takes about 490 MB on disk, a sparse checkout about 440 MB';
 const NPM_TEXT = 'insufficient disk space: the dependencies take about 16 MB in node_modules, and npm\'s cache needs room too';
 
 test('ARC-09-C260 — a failed docs sync says what the documentation takes, and a failed npm install what the dependencies take', () => {

@@ -287,7 +287,7 @@ areas and 52,048 files, in a blobless checkout. Two measurements, because they c
 median of five runs measured 2026-11-15 by `docs-real.yml`). The first is what you read, the second is what
 the disk loses. An install made before 2.2.5, which fetched only the areas the specialists cite, moves to the
 whole corpus once, on its upgrade to 2.2.5: about 150 MB more on disk, measured from a default 2.2.4 install
-(20 areas). `--docs sparse` keeps only the cited areas (about 365 MB on disk) and exists for CI; the Architect
+(20 areas). `--docs sparse` keeps only the cited areas (about 440 MB on disk) and exists for CI; the Architect
 cannot read the other areas then. Every release re-measures all three platforms and attaches the same table as
 `install-metrics.md` — [releases](https://github.com/farstic/snowarch/releases). The bootstrap also builds a
 names index of the whole corpus, which records which pages print a name: about 12 MB under
