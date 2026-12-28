@@ -28,7 +28,8 @@ record then belonged to nobody.
 
 **A switch that is off holds for every tool.** With SCRIPTING off, the generic record tools and a batch could still write a business
 rule or an access rule. They now ask for the switch of the table that they write. With the preset `pdi-developer` they therefore no
-longer write the tables of AI agents and Now Assist skills; the preset `full` allows it.
+longer write the tables of AI agents and Now Assist skills; the preset `full` allows it. The switch covers the
+kinds of record that are known to hold a script; `docs/MODES-AND-PRESETS.md` names them.
 
 **The skills follow the Australia documentation.** Every statement of the skills and sub-agents was read against it: over 580 are
 corrected, about 100 missing mechanisms are added, and features that Australia calls deprecated, replaced or renamed are named as
@@ -230,7 +231,7 @@ they are switched on; what you already use stays on.
 - `snow_ntf_attachment_upload` stores the file or refuses; it stored a damaged file for some inputs and said "Uploaded"
   (ARC-09-C342).
 - `snow_fluent_query` refuses an operator that it does not know; NOT LIKE was sent as "=" (ARC-09-C350).
-- The tools of the ServiceNow SDK find an installed SDK on Windows, take the project's own one first, show the SDK's own error, and
+- The tools of the ServiceNow SDK find an installed SDK on Windows, show the SDK's own error (a build takes the project's own SDK first), and
   print no proxy password (ARC-09-C311, ARC-09-C330).
 - The documentation search reads the title of a page with a long header, and finds a name that a page prints run together with its
   label. For 81 such names it had said that the documentation does not have them (ARC-09-C319, ARC-09-C320).

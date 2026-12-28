@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { storePath } from '../local-paths.mjs';
 import { codeForStatus, probeAuth } from '../probe-auth.mjs';
-import { TIMED_OUT } from '../probe-net.mjs';
+import { TIMED_OUT, proxyFor } from '../probe-net.mjs';
 import { ERROR_CODES } from '../../../../packages/snowarch/dist/errors/codes.js';
 import { readInstanceFile, SENTENCE } from '../instance-file.mjs';
 import { productEnv } from '../spawn-env.mjs';
@@ -373,7 +373,7 @@ export async function wizardAvailable(root, opts = {}) {
  * This path always signs in with Basic, so the registry's note on Basic authentication fits each 401 and 403. The registry's own remedies for the two do not:
  * they speak to a session that has the store, and here nothing was saved.
  */
-function refusedRemedy({ code, status }) {
+function refusedRemedy({ code, status }, { label, proxied }) {
   const again = `then run ${SPELL.bootstrap} again`;
   const note = ERROR_CODES.find((e) => e.code === code)?.basicNote;
   if (note) {
@@ -381,6 +381,7 @@ function refusedRemedy({ code, status }) {
       + `${again}. ${note}`;
   }
   if (status === 429) return `wait a few minutes, ${again}`;   // the address is right: another try at once is one more sign-in
+  if (proxied && !status) return `save the instance with ${SPELL.cli} instance add ${label}, which uses the proxy, ${again}`;   // this check goes directly
   return !code || code === TIMED_OUT
     ? `wait until the instance is up, ${again}`
     : `check the address in the file, and the network, ${again}`;
@@ -416,7 +417,7 @@ export async function fromInstanceFile(ctx) {
     const result = await probe({ url: entry.url, username: entry.auth.username,
       password: entry.auth.password, ...(ctx.env ? { env: ctx.env } : {}) });
     if (!result.ok) {
-      return { status: 'fail', remedy: refusedRemedy(result),
+      return { status: 'fail', remedy: refusedRemedy(result, { label, proxied: Boolean(proxyFor(new URL(entry.url).hostname, ctx.env ?? process.env)) }),
         detail: result.code === codeForStatus(401)
           ? SENTENCE.authFailed(label)
           // ARC-09-C322 — a 503 has no code in the registry, and "null" is not one: the status it answered is the news.

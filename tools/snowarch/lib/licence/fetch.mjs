@@ -26,6 +26,7 @@
  * The server keeps its own copy, asynchronous and on a 3-second budget; the outcomes and the cache
  * rules are the same.
  */
+import { gitSaid } from '../net-sentences.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,7 +59,7 @@ export function listSource(config) {
   };
 }
 
-const firstLine = (r) => String(r.stderr || r.error?.message || 'git failed').trim().split('\n')[0];
+const firstLine = (r, env = process.env) => gitSaid(r.stderr || r.error?.message || 'git failed', env).trim().split('\n')[0];
 
 /** Fetch the list's text. Never throws; see the header for the three outcomes. */
 export function fetchList({ url, ref = 'main', path = 'revocations.json', timeoutMs = FETCH_BUDGET_MS,
@@ -74,7 +75,7 @@ export function fetchList({ url, ref = 'main', path = 'revocations.json', timeou
   };
 
   const heads = step(['ls-remote', url, `refs/heads/${ref}`]);
-  if (heads.status !== 0) return { status: 'unreachable', detail: firstLine(heads) };
+  if (heads.status !== 0) return { status: 'unreachable', detail: firstLine(heads, env) };
   if (String(heads.stdout ?? '').trim() === '') return { status: 'none', detail: `no ${ref} branch yet` };
 
   const tmp = mkdtempSync(join(tmpdir(), 'snowarch-licences-'));
@@ -82,11 +83,11 @@ export function fetchList({ url, ref = 'main', path = 'revocations.json', timeou
     const dest = join(tmp, 'list');
     const clone = step(['clone', '--quiet', '--depth', '1', '--branch', ref, '--single-branch', '--no-tags',
       '--no-checkout', url, dest]);
-    if (clone.status !== 0) return { status: 'unreachable', detail: firstLine(clone) };
+    if (clone.status !== 0) return { status: 'unreachable', detail: firstLine(clone, env) };
     const show = step(['-C', dest, 'show', `HEAD:${path}`]);
     // No exit status: the deadline killed it, or left it no time to run. The repository never answered, so
     // nothing was checked (ARC-11-C11). A status means git answered: the file is not on the branch.
-    if (show.status === null) return { status: 'unreachable', detail: firstLine(show) };
+    if (show.status === null) return { status: 'unreachable', detail: firstLine(show, env) };
     if (show.status !== 0) return { status: 'none', detail: `no ${path} on ${ref} yet` };
     return { status: 'fetched', text: String(show.stdout) };
   } finally {

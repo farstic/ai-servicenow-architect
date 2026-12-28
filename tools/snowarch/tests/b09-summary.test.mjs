@@ -408,6 +408,8 @@ test('ARC-09-C309 — a live run with no instance to start on: the last screen s
     assert.match(next.split('\n')[1], /^Mode: design-only — server enabled but /);
     assert.match(next.split('\n')[1], why);
     assert.doesNotMatch(next, /\/mcp should show|^Change later|alpha/m);
-    assert.match(next, /Add a live instance/);
+    // `mode live` starts no wizard where the store file is there: it has just run, and would do nothing a second time.
+    assert.match(next, /Add a live instance: run \S+ instance add <label>, or \/snowarch setup-instance inside Claude\./);
+    assert.doesNotMatch(next, /later: run/);
   }
 });

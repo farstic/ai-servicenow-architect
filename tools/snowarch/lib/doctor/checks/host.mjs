@@ -15,7 +15,7 @@ import { bootstrapOf, cliOf } from '../spell.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { cloudSyncProvider, icloudFoldersHit, icloudProviderLabel } from '../../cloud-sync.mjs';
-import { maskProxy } from '../../net-sentences.mjs';
+import { gitSaid, maskProxy } from '../../net-sentences.mjs';
 import { get as claudeGet, resolveClaude } from '../../registration-claude.mjs';
 import { loadStateOrReason } from '../../state.mjs';
 import { remedyFor } from '../../../../../packages/contract/lib/contract.mjs';
@@ -508,7 +508,7 @@ export function hostChecks() {
           // sentence without its framing, then git's own last line, which is what the reason was read from. Nothing is
           // written to the cache: nothing was measured, the rule AC 4 holds the upgrade to when its fetch fails.
           const { gitFetchReason } = await import('../../commands/upgrade.mjs');
-          const stderr = String(e?.stderr ?? '');
+          const stderr = gitSaid(e?.stderr, ctx.env ?? process.env);
           const reason = e?.code === TIMED_OUT
             ? `${remote} did not answer within ${budget / 1000} s`
             : gitFetchReason(stderr, { remote }).reason ?? `could not list ${remote}'s release tags`;

@@ -111,3 +111,12 @@ export function createLogger({ command, quiet = false, verbose = false, json = f
     get logFile() { return file || null; },
   };
 }
+
+/**
+ * Under `--quiet` the lines of the steps are hidden, and with them why a run stopped (ARC-09-C366). `lines` are those of the run: from its last `FAIL` on
+ * they are said as errors, which `--quiet` does not hide. Without `--quiet` the runner has printed them already.
+ */
+export function sayWhyStopped(log, flags, lines) {
+  const at = lines.findLastIndex((line) => /^FAIL /.test(line));
+  if (flags.quiet && at !== -1) for (const line of lines.slice(at)) log.fail(line);
+}

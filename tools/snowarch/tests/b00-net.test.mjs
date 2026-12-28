@@ -8,6 +8,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { bypassesProxy, classifyNetFailure, probeNetwork, proxyFor } from '../lib/probe-net.mjs';
+import { fetchFailLine } from '../lib/commands/upgrade.mjs';
 import { checkNetwork } from '../lib/steps/B00.mjs';
 import { classifyGitFailure } from '../lib/docs/sync.mjs';
 import * as SENTENCE from '../lib/net-sentences.mjs';
@@ -249,4 +250,20 @@ test('ARC-09-C371 — a slash in the password, or no scheme: the address is read
   }
   assert.equal(SENTENCE.proxyAddress('http://proxy.example:8080'), 'proxy.example:8080');
   assert.equal(SENTENCE.proxyHasName('http://proxy.example:8080'), false);
+});
+
+test('ARC-09-C371 — what git says of a proxy carries no part of its password, through every way that prints it', () => {
+  const word = ['Win', '/ter', '2026'].join('');
+  const env = { HTTPS_PROXY: `http://joe:${word}@proxy.example:8080` };
+  const said = [`fatal: Invalid proxy URL '${env.HTTPS_PROXY}': only SOCKS proxies support paths`,
+    `fatal: unable to access 'https://github.com/x/y/': Unsupported proxy syntax in 'joe:Win'`,
+    `fatal: something new about ${env.HTTPS_PROXY} that nobody foresaw`];
+  for (const line of said) {
+    for (const [way, out] of [['the function', SENTENCE.gitSaid(line, env)], ['upgrade', fetchFailLine(line, { env })],
+      ['docs sync', classifyGitFailure(line, { upstream: 'https://github.com/x/y', spell: SPELL, env })]]) {
+      assert.ok(!/joe:|Win|ter2026/.test(out), `${way} shows a part of the password`);
+    }
+  }
+  assert.match(SENTENCE.gitSaid(said[0], env), /%2F %40 %3A %23/);
+  assert.equal(SENTENCE.gitSaid('fatal: not our ref', env), 'fatal: not our ref', 'a line that names no proxy stays git\'s own');
 });

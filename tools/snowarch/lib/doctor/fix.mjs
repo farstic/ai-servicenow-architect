@@ -12,10 +12,11 @@
 // It is also why the fixers WIRE rather than implement: F1 is the bootstrap's dependency step, F2
 // its docs step, F6 its toggle writer, F4 the server store's own atomic write. A repair with its
 // own idea of how to install dependencies is a second installer.
-import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { chmodSync } from 'node:fs';
-import { join } from 'node:path';
-import { localPathFrom, logsDir, storePath as storePathOf } from '../local-paths.mjs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { localDir, localPathFrom, logsDir, storePath as storePathOf } from '../local-paths.mjs';
+import { globalStorePath } from '../../../../packages/snowarch/dist/store/paths.js';
 import { createLocker } from '../private-dir.mjs';
 import { pathToFileURL } from 'node:url';
 
@@ -190,13 +191,25 @@ async function fixFlags({ root, ctx, fix, storeModule }) {
   return result('applied', `${absent.join(', ')} = "false"`);
 }
 
+/** Is `path` this folder, or in it? By the real places, because a folder on the way can be a link. */
+function within(path, folder) {
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const rel = relative(real(folder), real(path));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
 /** F5 — the store directory's mode. POSIX only; Windows inherits an ACL and has nothing to set. */
 function fixStoreMode({ root, ctx, fix }) {
   if ((ctx.platform ?? process.platform) === 'win32') {
     return result('noop', 'file modes: ACL-inherited');
   }
   // The path arrives as DATA from the check that found it, so it is routed as data.
-  const target = localPathFrom(root, fix?.path ?? '.local');
+  // SV-02 gives the whole path of the store it read (ARC-09-C403): joined to the root it named nothing, and an open password file stayed open.
+  const given = fix?.path ?? '.local';
+  const target = isAbsolute(given) ? resolve(given) : localPathFrom(root, given);
+  if (isAbsolute(given) && ![localDir(root), dirname(globalStorePath())].some((home) => within(target, home))) {
+    return result('refused', 'the path is neither in .local/ nor in the store of the user');
+  }
   if (!existsSync(target)) return result('noop', 'nothing to chmod');
   const want = parseInt(fix?.to ?? '700', 8);
   if ((statSync(target).mode & 0o777) === want) return result('noop', 'already correct');

@@ -149,7 +149,7 @@ export function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptio
       return `${nothing}: ${kept} The system could not read it (${error.errno}), so it is not a permissions problem: `
         + `look at what is at that path, move it aside, which starts an empty store, and ${addAgain}.`;
     case 'invalid':
-      return `${nothing}: ${kept} The first line names the field that is wrong: correct it in the file yourself, in an editor, or ${restore}, or move the file aside and ${addAgain}.`;
+      return `${nothing}: ${kept} The first line names the field that is wrong: correct it in the file yourself, in an editor and not through Claude, or ${restore}, or move the file aside and ${addAgain}.`;
     case 'no-migration':
       return `${nothing}: ${kept} This build has no migration for it: ${restore}, or move the file aside and ${addAgain}.`;
     case 'too-open':
@@ -190,7 +190,7 @@ export function storeRefusalWords(code: string, cli: string, file: string, detai
         + `look at what is at that path, move it aside, which starts an empty store, and ${again}` };
     case 'invalid':
       return { code: 'STORE_SCHEMA_INVALID', what: 'is not a store this release understands',
-        remedy: `run ${cli} instance list, which names the field that is wrong, then correct it in the file yourself, in an editor, or ${restore}, or move the file aside, and ${again}` };
+        remedy: `run ${cli} instance list, which names the field that is wrong, then correct it in the file yourself, in an editor and not through Claude, or ${restore}, or move the file aside, and ${again}` };
     case 'too-open':
       return { code: 'STORE_PERMISSIONS_TOO_OPEN', what: 'can be read by other accounts', remedy: `run chmod 600 ${file} (from the checkout), then ${again}` };
     case 'newer':
