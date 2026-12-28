@@ -418,6 +418,18 @@ describe('ARC-09-C330 — a new project', () => {
     expect(made).toMatchObject({ output: masked, stderr: masked });
   });
 
+  it('nor one with a slash in the password, which is found by the value of the variable', async () => {
+    const word = ['Win', 'ter2026'].join('/');
+    vi.stubEnv('HTTPS_PROXY', `http://joe:${word}@proxy.example:8080`);
+    const said = `TypeError: Invalid URL\n  input: 'http://joe:${word}@proxy.example:8080'\n`;
+    const masked = said.replace(`joe:${word}`, '***');
+    const fails = async () => { throw Object.assign(new Error('failed'), { stdout: said, stderr: '', code: 1 }); };
+    const error = await refusal('snow_fluent_build', { directory: folder }, machine(installed(NAMES), { start: fails }));
+    expect(error.message).toBe(`now-sdk error: ${masked.trim()}`);
+    const works = async () => ({ stdout: said, stderr: said });
+    expect(await call('snow_fluent_build', {}, machine(installed(NAMES), { start: works }))).toMatchObject({ output: masked, stderr: masked });
+  });
+
   it('a warning of the SDK is no error, and reaches the answer', async () => {
     const stdout = "[now-sdk] WARN: The scope name 'x_snc_example' does not start with your instance's vendor prefix 'x_1'.\n";
     const result = await call('snow_fluent_init', { ...FOUR, directory: folder }, sdk({ stdout, stderr: '' }));

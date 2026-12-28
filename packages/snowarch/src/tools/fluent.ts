@@ -18,6 +18,7 @@ import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import { aggregateAsked, codeOfStatus, type ServiceNowClient } from '../servicenow/client.js';
 import { maskProxiesIn } from '../servicenow/net-errors.js';
+import { maskProxyValues } from '../servicenow/proxy-values.js';
 import { checkFluent, npmRoot, type FluentCheck } from '../servicenow/probes.js';
 import { maskHome, maskPathForShell } from '../store/paths.js';
 import { requireForBatch, TABLE_SWITCHES } from '../utils/table-family.js';
@@ -86,8 +87,9 @@ function cutOff({ killed, signal, code }: { killed?: boolean; signal?: string | 
  * What the SDK wrote, for an error. Both streams: it writes its errors to stdout, and a warning of Node on stderr must not take their place.
  * It writes full paths, so the folder of the user's account is shortened, and the password of a proxy address is taken out.
  */
+const noProxyPassword = (text: string): string => maskProxiesIn(maskProxyValues(text));
 const written = ({ stdout, stderr }: { stdout?: unknown; stderr?: unknown }, first = ''): string =>
-  maskProxiesIn(maskHome([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
+  maskHome(noProxyPassword([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
 
 async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine,
   { project, cwd, otherwise = '' }: { project?: string; cwd?: string; otherwise?: string } = {}): Promise<{ stdout: string; stderr: string }> {
@@ -110,7 +112,7 @@ async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }
   }
   try {
     const { stdout, stderr } = await start(file, args, { timeout: timeoutMs, cwd });
-    return { stdout: maskProxiesIn(stdout), stderr: maskProxiesIn(stderr) };
+    return { stdout: noProxyPassword(stdout), stderr: noProxyPassword(stderr) };
   } catch (error: any) {
     // Not `error.message`: it is the command line, with the folder of the user's account in it.
     throw new ServiceNowError(`now-sdk error: ${written(error, cutOff(error, timeoutMs)) || `it ended with exit code ${error.code}`}`, 'FLUENT_ERROR');

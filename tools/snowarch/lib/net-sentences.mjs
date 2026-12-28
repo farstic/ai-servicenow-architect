@@ -11,6 +11,7 @@
 // What legitimately differs is the KNOB. When git fails, the fix is git's CA setting; when Node
 // fails, it is Node's. So the TLS sentence is parameterised by which tool is speaking and names the
 // other one second — both knobs, in the order that helps. Everything else is byte-identical.
+import { maskProxyValue, maskProxyValues, proxyValues } from '../../../packages/snowarch/dist/servicenow/proxy-values.js';
 import { MB, megabytes } from './size.mjs';
 
 export const TOOL = Object.freeze({ git: 'git', node: 'node' });
@@ -22,11 +23,11 @@ export const TOOL = Object.freeze({ git: 'git', node: 'node' });
  *
  * One rule for a whole value (ARC-09-C371): everything up to the LAST `@` goes, with a scheme or without. A password with an `@`, a `/` or a
  * `#` in it goes whole, and so does an `@` in a path, because `joe:20/26pw@proxy` parses as a host and a path and nobody can tell the two apart.
- * The server has the same expression in packages/snowarch/src/servicenow/net-errors.ts.
+ * The server uses the same function.
  */
 export function maskProxy(url) {
   if (!url) return null;
-  return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, (whole, scheme) => `${scheme ?? ''}***@`);
+  return maskProxyValue(String(url));
 }
 
 /** `host:port` from a proxy URL, for the message: masked first and read afterwards. Falls back to the masked URL if it will not parse. */
@@ -38,20 +39,36 @@ export function proxyAddress(url) {
   } catch { return masked; }
 }
 
-/** Every variable that git and curl take a proxy from. */
-const PROXY_VARIABLES = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'];
-export const PROXY_NOT_READABLE = 'HTTPS_PROXY (or http.proxy of git) is no address that git can read: write the characters / @ : # of the name and the '
-  + 'password as %2F %40 %3A %23';
+export const PROXY_NOT_READABLE = 'HTTPS_PROXY (or http.proxy of git) is no address that git can read: write the characters / @ : # ? of the name and the '
+  + 'password as %2F %40 %3A %23 %3F';
+
+/**
+ * curl's two lines that name a host, with the proxy named as the variable has it. git before 2.46.1 takes a proxy address up to the FIRST `@`, so with an
+ * `@` and then a `/`, `#` or `?` in the password curl is given a piece of the password as the host. A name stays when an address of this line or a proxy
+ * variable has it as its host. Any other is a piece, or comes from git's own `http.proxy`, whose value is not known here.
+ */
+function hostsSaid(line, values) {
+  const bare = (host) => host.replace(/^\[|\]$/g, '').toLowerCase();
+  const known = new Set([...values.map(proxyAddress), ...(line.match(/\bhttps?:\/\/[^\s'"]+/gi) ?? [])]
+    .map((address) => { try { return bare(new URL(/^https?:/i.test(address) ? address : `http://${address}`).hostname); } catch { return ''; } }));
+  const holder = values.find((value) => value.includes('@'));
+  const instead = holder ? proxyAddress(holder) : '(its name is left out here, look at http.proxy of git)';
+  const name = (host, rest = '') => (known.has(bare(host)) ? `${host}${rest}` : instead);
+  return line
+    .replace(/(Could not resolve proxy:\s*)(\S.*)$/i, (_, lead, host) => `${lead}${name(host.trim())}`)
+    .replace(/(Failed to connect to )(.+?)( port \d+)/i, (_, lead, host, port) => `${lead}${name(host, port)}`)
+    .replace(/( port \d+ via )(.+?)( after \d)/i, (_, lead, host, after) => `${lead}${name(host)}${after}`);
+}
 
 /**
  * What git wrote, fit to be printed (ARC-09-C371). Git quotes a proxy address that it cannot read, whole, and curl the part before the first slash: such a line
  * is replaced. In every other line the value of each proxy variable is masked, wherever it stands.
  */
 export function gitSaid(text, env = process.env) {
-  const values = PROXY_VARIABLES.map((name) => env[name]).filter(Boolean);
+  const values = proxyValues(env);
   return String(text ?? '').split('\n').map((line) => {
     if (/Invalid proxy URL|Unsupported proxy/i.test(line)) return `${/^\s*fatal:/.test(line) ? 'fatal: ' : ''}${PROXY_NOT_READABLE}`;
-    return values.reduce((said, value) => said.split(value).join(maskProxy(value)), line);
+    return hostsSaid(maskProxyValues(line, env), values);
   }).join('\n');
 }
 

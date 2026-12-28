@@ -264,6 +264,24 @@ test('ARC-09-C371 — what git says of a proxy carries no part of its password, 
       assert.ok(!/joe:|Win|ter2026/.test(out), `${way} shows a part of the password`);
     }
   }
-  assert.match(SENTENCE.gitSaid(said[0], env), /%2F %40 %3A %23/);
+  assert.match(SENTENCE.gitSaid(said[0], env), /%2F %40 %3A %23 %3F/);
   assert.equal(SENTENCE.gitSaid('fatal: not our ref', env), 'fatal: not our ref', 'a line that names no proxy stays git\'s own');
+});
+
+test('ARC-09-C371 — git before 2.46.1 reads a proxy address up to the first @, and curl names a piece of the password as the proxy', () => {
+  const url = "fatal: unable to access 'https://github.com/x/y/': ";
+  const env = { HTTPS_PROXY: `http://joe:${['p@ss', 'w0rd'].join('/')}@proxy.example:8080` };
+  const said = (line, e) => SENTENCE.gitSaid(`${url}${line}`, e).slice(url.length);
+  assert.equal(said('Could not resolve proxy: ss', env), 'Could not resolve proxy: proxy.example:8080');
+  assert.equal(said("Failed to connect to ss port 1080 after 3 ms: Couldn't connect to server", env),
+    "Failed to connect to proxy.example:8080 after 3 ms: Couldn't connect to server");
+  assert.equal(said('Failed to connect to github.com port 443 via ss after 3 ms: Could not connect to server', env),
+    'Failed to connect to github.com port 443 via proxy.example:8080 after 3 ms: Could not connect to server');
+  // The proxy of git's own configuration: nobody here knows its value, so the name is left out.
+  for (const line of ['Could not resolve proxy: ss', 'Failed to connect to ss port 1080 after 3 ms']) assert.doesNotMatch(said(line, {}), /\bss\b/, line);
+  // A name that is no piece of a password stays.
+  for (const [line, e] of [['Could not resolve proxy: proxy.example', env], ['Could not resolve proxy: proxy.example', { https_proxy: 'http://proxy.example:8080' }],
+    ['Failed to connect to github.com port 443 after 75002 ms: Timeout was reached', {}], ['Failed to connect to github.com port 443 after 3 ms', env]]) {
+    assert.equal(said(line, e), line);
+  }
 });
