@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { modeCommand, NOT_BOOTSTRAPPED, userScopeRefusal, USER_SCOPE_REFUSAL } from '../lib/mode.mjs';
@@ -110,8 +110,14 @@ test('ARC-09-C309 — with nothing to start on the line names no instance and sa
   try {
     assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.unconfigured(spellings({ env: {} })) }));
     mkdirSync(join(own, 'snowarch'), { recursive: true });
-    writeFileSync(join(own, 'snowarch', 'instances.json'), '{ "version": 1, "instances": {} }');
-    assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full', 'a store in the folder of the user was called absent');
+    // With a store there the server starts on ITS default, which can be a client's instance: the record of this folder has no say.
+    writeFileSync(join(own, 'snowarch', 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'acme', instances: { acme: { environment: 'test', preset: 'read-only' } } }));
+    assert.equal(await line(), 'Mode: live — instance=acme (test) preset=read-only');
+    if (process.platform !== 'win32') {
+      symlinkSync(join(root, 'a drive that is not there', 'instances.json'), join(root, '.local', 'instances.json'));
+      assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full', 'a store on a drive that is not connected was called absent');
+      rmSync(join(root, '.local', 'instances.json'));
+    }
   } finally {
     for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
   }

@@ -510,6 +510,24 @@ test('F5 restores a too-open store, and is a noop the second time', async (t) =>
   assert.equal(second[0].result, 'noop');
 });
 
+test('ARC-09-C403 — F5 takes the path as SV-02 gives it, whole, and changes nothing outside the state folder and the store of the user', async (t) => {
+  if (process.platform === 'win32') return;
+  const root = greenTree(t, { mode: 'design' });
+  const p = join(root, '.local', 'instances.json');
+  writeFileSync(p, '{}\n');
+  chmodSync(p, 0o644);
+  const f5 = (path, to = '600') => applyPlan({ actions: [{ id: 'F5', check: 'SV-02', kind: 'store-mode', title: 't', target: '.local/', detail: 'd', fix: { path, to } }] }, { root, platform: 'linux' });
+  assert.equal((await f5(p))[0].result, 'applied');
+  assert.equal(statSync(p).mode & 0o777, 0o600, 'the password file that everybody can read stayed as it was');
+
+  const elsewhere = join(tempDir('snowarch-f5-', t), 'a file of somebody');
+  writeFileSync(elsewhere, 'x');
+  chmodSync(elsewhere, 0o644);
+  assert.equal((await f5(elsewhere))[0].result, 'refused');
+  assert.equal((await f5(join(root, '.local', '..', 'package.json')))[0].result, 'refused');
+  assert.equal(statSync(elsewhere).mode & 0o777, 0o644);
+});
+
 /**
  * The cache and a CONFIGURED store — the case that had never met each other.
  *

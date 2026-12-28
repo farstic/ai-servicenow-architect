@@ -214,6 +214,8 @@ test('ARC-09-C285 — the installer\'s check: the keys are B00\'s, and it reads 
       const items = kind({ id, status, detail });
       assert.equal(items.length, 1, `${id} ${status}`);
       assert.deepEqual([items[0].k, items[0].cls], [id, `oci ${cls}`], `${id} ${status}: ${B00.checkLine({ id, status, detail })}`);
+      // A FAIL stops the installer, so the reader runs it again; a WARN does not.
+      if (status === 'warn') { assert.match(items[0].t, /does not stop the installer: carry on/, id); assert.doesNotMatch(items[0].t, /Then run /, id); } else assert.match(items[0].t, /Then run \S+ again\.$/, id);
     }
   }
   // ARC-09-C365 — the one warning that asks for nothing. Its words name npm, and the page answered with "Install Node.js".
@@ -340,6 +342,7 @@ test('ARC-09-C285 — the page ships: it is covered by the signed manifest, and 
 // ── the words ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const SENTENCES = [
   'The screens in this guide are examples. Your version numbers, file counts, times, folders and free disk space differ.',
+  'A WARN line does not stop the installer: carry on, and do what it says, if it asks for anything, when the install has finished.',
   'The installer prints this same command if it ever finds Claude Code installed but its folder not on PATH.',
   'The AI Architect looks for draw.io in that folder by itself, so there is no PATH command to run and no window to reopen.',
   'The installer keeps your ServiceNow password in a file inside this folder (.local\\instances.json) and locks that file, and the folder .local around it, so that only your account and the system can read them.',

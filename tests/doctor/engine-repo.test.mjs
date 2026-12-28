@@ -269,7 +269,7 @@ test('E-11 turns an unparsable state file into one sentence, not a crash', async
 
 test('ARC-09-C371 — a settings file that is not valid JSON is named, and nothing of what it holds is said', async (t) => {
   const word = ['Win', 'ter', '-8821'].join('');
-  for (const [id, ...file] of [['E-07', '.mcp.json'], ['E-08', '.claude', 'settings.json'], ['E-10', '.claude', 'settings.local.json']]) {
+  for (const [id, ...file] of [['E-07', '.mcp.json'], ['E-19', '.mcp.json'], ['E-20', '.mcp.json'], ['E-22', '.mcp.json'], ['E-08', '.claude', 'settings.json'], ['E-10', '.claude', 'settings.local.json']]) {
     const root = copyTree(t, greenTree(t));
     writeFileSync(join(root, ...file), `{ "env": { "SNOW_PASSWORD": ${word} } }`);
     const r = await run(id, root);
