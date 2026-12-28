@@ -41,6 +41,9 @@ const NOT_OURS = new Set([
   // has redirected `Documents` or `Desktop` into a synced folder, which is the only way to detect
   // that at all. Both are the operating system's to set, and a project `.env` telling a reader to
   // set either would be this package reaching outside its own contract.
+  //
+  // `CLAUDECODE` is Claude Code's own mark on the shells it starts (ARC-09-C372): the words about a store that cannot be opened depend on it.
+  'CLAUDECODE',
   'HOME', 'USERPROFILE', 'APPDATA', 'PATH', 'Path', 'PATHEXT', 'NODE_ENV', 'NODE_EXTRA_CA_CERTS',
   'XDG_CONFIG_HOME', 'OneDrive', 'OneDriveCommercial', 'OneDriveConsumer',
   // `SHELL` and `MSYSTEM` are how a bash ON WINDOWS announces itself, and ARC-07-C1 (closed by W7)
@@ -166,7 +169,8 @@ describe('every key the code reads is documented', () => {
     // entries were added and why, and never to make a red test green. ARC-07-S07 added four —
     // `XDG_CONFIG_HOME` and the three `OneDrive*` roots — each an operating-system variable this
     // package reads and must not tell a reader to set in a project `.env`.
-    expect(NOT_OURS.size).toBeLessThan(24);
+    // ARC-09-C372 added one, `CLAUDECODE`, which Claude Code sets.
+    expect(NOT_OURS.size).toBeLessThan(25);
     for (const k of NOT_OURS) expect(k).toMatch(/^[A-Za-z][A-Za-z0-9_]*$/);
   });
 });
