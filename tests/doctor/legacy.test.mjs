@@ -110,6 +110,16 @@ test('E-23 warns — never fails — when ~/.claude.json is not valid JSON, and 
   assert.equal(r.data.parsed, false);
 });
 
+test('ARC-09-C371 — E-23 says nothing of what a broken ~/.claude.json holds: old registrations have passwords in it', async (t) => {
+  const root = greenTree(t);
+  const home = tempDir('snowarch-home-', t);
+  const word = ['Win', 'ter', '-8821'].join('');
+  writeFileSync(join(home, '.claude.json'), `{ "mcpServers": { "old": { "env": { "SNOW_PASSWORD": ${word} } } } }`);
+  const r = await run('E-23', root, home);
+  assert.equal(r.status, 'warn');
+  assert.ok(!JSON.stringify(r).includes(word.slice(0, 5)), 'the start of the password is in the result');
+});
+
 test('E-23 is ok when there is no ~/.claude.json at all', async (t) => {
   const root = greenTree(t);
   const r = await run('E-23', root, tempDir('snowarch-home-', t));

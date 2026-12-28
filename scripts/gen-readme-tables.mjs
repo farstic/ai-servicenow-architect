@@ -108,8 +108,9 @@ function presetsBlock() {
     '',
     header, sep, ...rows,
     '',
-    '`CMDB_WRITE`, `SCRIPTING`, `ATF` and `NOW_ASSIST` additionally require `WRITE`: a tool',
-    'gated on one of them is refused while `WRITE` is off, and the refusal names `WRITE` first.',
+    '`CMDB_WRITE` and `SCRIPTING` additionally require `WRITE`: a tool gated on one of them is',
+    'refused while `WRITE` is off, and the refusal names `WRITE` first. `ATF` and `NOW_ASSIST` do',
+    'not: with `WRITE` off a test run and an agentic playbook can still start.',
   ].join('\n');
 }
 

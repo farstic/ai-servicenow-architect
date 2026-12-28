@@ -256,7 +256,7 @@ PS C:\Users\you\AI-Arch>
 
 The `warning: ... is not a commit!` line is harmless. Your line should now end in `\AI-Arch>`.
 
-> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local\instances.json`) and locks that file, and the folder `.local` around it, so that only your account and the system can read them. It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now. Your user folder is private to you anyway, so it is the one this guide uses. If you prefer another folder, use its name in these commands and in "Every day". A folder name with a space in it has not been tested.
+> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local\instances.json`) and locks that file, and the folder `.local` around it, so that only your account and the system can read them. It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now. Your user folder is private to you anyway, so it is the one this guide uses. Choose a folder inside your user folder. In a folder made directly under `C:\` every account of this computer can change the program, and a changed program can read the password. If you prefer another folder, use its name in these commands and in "Every day". A folder name with a space in it has not been tested.
 
 If git says the folder *already exists*, you already have a copy. Either continue with Step 5 in that folder, or pick another name and use it in both of the last two commands.
 
@@ -529,7 +529,7 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 
 | Permission | What it allows |
 |---|---|
-| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, everything is read-only. |
+| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on. |
 | CMDB_WRITE | Also write configuration items and their relationships in the CMDB. Needs WRITE. |
 | SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |
@@ -883,7 +883,7 @@ Run:
 ## Your data and safety
 
 - Your ServiceNow password is stored only in `.local\instances.json` inside your AI Architect folder. It never goes into the chat. Nobody helping you needs it, so never send that file.
-- The installer locks that file, and the folder `.local` around it, so that only your account and the system can read them (the computer's administrators can always take a file over). `.\snowarch.cmd doctor` checks it (check SV-02) and names anyone else who could read the file; `.\snowarch.cmd doctor --fix` repairs it after showing what it will change.
+- The installer locks that file, and the folder `.local` around it, so that only your account and the system can read them (the computer's administrators can always take a file over). `.\snowarch.cmd doctor` checks it (check SV-02) and names anyone else who could read the file; `.\snowarch.cmd doctor --fix` repairs it after showing what it will change. Choose a folder inside your user folder. In a folder made directly under `C:\` every account of this computer can change the program, and a changed program can read the password.
 - The AI Architect asks *write approved?* before every change on your instance, and a prod instance is saved read-only.
 - Your licence file is issued to you. Do not share it.
 

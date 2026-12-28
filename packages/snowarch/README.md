@@ -32,6 +32,7 @@ To register it with a generic MCP client, add a server entry whose command runs 
       "args": ["-y", "@farstic/snowarch@2", "start"],
       "env": {
         "SERVICENOW_INSTANCE_URL": "https://dev12345.service-now.com",
+        "SN_INSTANCE_DEFAULT_ENVIRONMENT": "pdi",
         "SERVICENOW_AUTH_METHOD": "basic",
         "SERVICENOW_BASIC_USERNAME": "your.user",
         "SERVICENOW_BASIC_PASSWORD": "your-password"
@@ -114,7 +115,14 @@ than one instance. See `.env.example` for the full set.
 
 The server reads a `.env` file only when `SNOW_ENV_FILE` names one — never the current directory's.
 For an MCP server that directory is your project, and an unrelated `WRITE_ENABLED=true` sitting in
-it would arm writes nobody chose.
+it would arm writes nobody chose. Keep that file at 0600: it holds a password, and the server warns
+when other accounts can read it.
+
+Say what the instance is with `SN_INSTANCE_DEFAULT_ENVIRONMENT` (`pdi`, `dev`, `test` or `prod`; for an
+instance named by `SN_INSTANCE_<NAME>_URL`, `SN_INSTANCE_<NAME>_ENVIRONMENT`). Unset means `dev`, which
+has no production lock; any other word counts as `prod`. A `prod` instance with a switch on is loaded
+only with `SN_INSTANCE_DEFAULT_PROD_WRITE_ACK=true` (or the `<NAME>` form). An address that is not
+`https` is not loaded.
 
 ### Authentication
 
@@ -157,8 +165,9 @@ anything else — `TRUE`, `1`, `yes`, unset — is off.
 | `pdi-developer` | on | on | on | on | off | off |
 | `full` | on | on | on | on | on | on |
 
-`CMDB_WRITE`, `SCRIPTING`, `ATF` and `NOW_ASSIST` additionally require `WRITE`: a tool
-gated on one of them is refused while `WRITE` is off, and the refusal names `WRITE` first.
+`CMDB_WRITE` and `SCRIPTING` additionally require `WRITE`: a tool gated on one of them is
+refused while `WRITE` is off, and the refusal names `WRITE` first. `ATF` and `NOW_ASSIST` do
+not: with `WRITE` off a test run and an agentic playbook can still start.
 
 <!-- /generated:presets -->
 

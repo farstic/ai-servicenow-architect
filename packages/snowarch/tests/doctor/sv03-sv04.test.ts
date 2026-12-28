@@ -196,6 +196,15 @@ describe('SV-03 — the flag matrix', () => {
       expect.objectContaining({ kind: 'flag-dependency' }));
   });
 
+  it('ARC-09-C381 — ATF and NOW_ASSIST with write off are no contradiction: the server starts what they start', async () => {
+    const on = FLAG_NAMES.filter((f) => /^(ATF|NOW_ASSIST)/.test(f));
+    expect(on).toHaveLength(2);
+    writeStore({ pdi: entry({ preset: 'custom', flags: { ...allFlags('false'), ...Object.fromEntries(on.map((f) => [f, 'true'])) } }) });
+    const sv03 = await runCheck('SV-03');
+    expect(sv03.detail).not.toContain('FLAG_DEPENDENCY_VIOLATION');
+    expect(sv03.status).toBe('ok');
+  });
+
   // AC 4, third part.
   it('fails a production entry whose write preset was never acknowledged, with the label', async () => {
     writeStore({ prod: entry({ environment: 'prod', preset: 'full',

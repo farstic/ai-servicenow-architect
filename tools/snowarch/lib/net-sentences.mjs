@@ -18,28 +18,24 @@ export const TOOL = Object.freeze({ git: 'git', node: 'node' });
 /**
  * A proxy URL is printed back at the operator — that is the whole point of the message — and their
  * `HTTPS_PROXY` may carry `user:password@`. The password is removed before the sentence exists,
- * not on the way to the terminal, so no later caller can print the unmasked form. Up to the LAST `@`
- * before the first slash, as an address is read: a password with an `@` in it goes whole.
+ * not on the way to the terminal, so no later caller can print the unmasked form.
+ *
+ * One rule for a whole value (ARC-09-C371): everything up to the LAST `@` goes, with a scheme or without. A password with an `@`, a `/` or a
+ * `#` in it goes whole, and so does an `@` in a path, because `joe:20/26pw@proxy` parses as a host and a path and nobody can tell the two apart.
+ * The server has the same expression in packages/snowarch/src/servicenow/net-errors.ts.
  */
 export function maskProxy(url) {
   if (!url) return null;
-  const text = String(url);
-  const mask = (pattern) => text.replace(pattern, (whole, scheme) => `${scheme ?? ''}***@`);
-  try {
-    const { username, password } = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
-    return username || password ? mask(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/i) : text;   // an `@` further on is part of the path
-  } catch {
-    // It does not parse, as with a `/` or a `#` in the password: everything up to the last `@` goes (ARC-09-C365).
-    return mask(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is);
-  }
+  return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, (whole, scheme) => `${scheme ?? ''}***@`);
 }
 
-/** `host:port` from a proxy URL, for the message. Falls back to the masked URL if it will not parse. */
+/** `host:port` from a proxy URL, for the message: masked first and read afterwards. Falls back to the masked URL if it will not parse. */
 export function proxyAddress(url) {
+  const masked = maskProxy(url);
   try {
-    const u = new URL(/^[a-z]+:\/\//i.test(url) ? url : `http://${url}`);
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(masked) ? masked : `http://${masked}`);
     return u.port ? `${u.hostname}:${u.port}` : u.hostname;
-  } catch { return maskProxy(url); }
+  } catch { return masked; }
 }
 
 /** The host a URL points at, for the DNS message. `file://` fixtures have none. */
@@ -62,9 +58,7 @@ export const PROXY_AUTH_MISSING = 'the proxy demanded authentication (407) — p
   + 'for this host (docs/TROUBLESHOOTING.md#proxy_auth_required)';
 
 /** Whether a proxy address carries a name to sign in with. The answer is a yes or a no; nothing of the address leaves here. */
-export function proxyHasName(url) {
-  try { return new URL(/^[a-z]+:\/\//i.test(url) ? url : `http://${url}`).username !== ''; } catch { return String(url).includes('@'); }
-}
+export const proxyHasName = (url) => /[^/]@/.test(String(url));
 
 export const dnsFailure = (host) =>
   `cannot reach ${host} (DNS) — check your network and re-run`;

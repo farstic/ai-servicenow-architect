@@ -267,6 +267,18 @@ test('E-11 turns an unparsable state file into one sentence, not a crash', async
   assert.match(r.detail, /not valid JSON/);
 });
 
+test('ARC-09-C371 — a settings file that is not valid JSON is named, and nothing of what it holds is said', async (t) => {
+  const word = ['Win', 'ter', '-8821'].join('');
+  for (const [id, ...file] of [['E-07', '.mcp.json'], ['E-08', '.claude', 'settings.json'], ['E-10', '.claude', 'settings.local.json']]) {
+    const root = copyTree(t, greenTree(t));
+    writeFileSync(join(root, ...file), `{ "env": { "SNOW_PASSWORD": ${word} } }`);
+    const r = await run(id, root);
+    assert.equal(r.status, 'fail', id);
+    assert.ok(r.detail.includes(`${file.join('/')} is not valid JSON`), id);
+    assert.ok(!JSON.stringify(r).includes(word.slice(0, 5)), `${id}: the start of the password is in the result`);
+  }
+});
+
 test('a bootstrapped live tree passes E-10 with the enabled toggle', async (t) => {
   const root = greenTree(t, { mode: 'live' });
   const r = await run('E-10', root);

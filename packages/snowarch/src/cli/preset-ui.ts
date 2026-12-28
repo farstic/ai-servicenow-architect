@@ -38,7 +38,8 @@ const LABEL_WIDTH = Math.max(...FLAG_NAMES.map((f) => labelOf(f).length));
  */
 export const FLAG_MEANINGS: Readonly<Record<FlagName, string>> = Object.freeze({
   WRITE_ENABLED: 'create, update and delete records (incidents, catalog items, users, agile work, '
-    + 'update sets). Without it everything is read-only.',
+    + 'update sets). Without it no record is changed directly, but ATF '
+    + 'still runs tests and NOW_ASSIST still starts agents when they are on.',
   CMDB_WRITE_ENABLED: 'additionally, CI and relationship reconciliation writes into the CMDB.',
   SCRIPTING_ENABLED: 'unlocks writing Script Includes, Business Rules, Client Scripts, ACLs, UI '
     + 'Actions and update-set changes. Reading them is always allowed.',

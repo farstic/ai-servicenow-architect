@@ -438,3 +438,15 @@ test('the Node.js that step 2b installs is above the floor of engine.config.json
   assert.ok((a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) >= 0, `the guide installs ${version}, below the floor ${floor}`);
   assert.ok(JSON.stringify(JSON.parse(read('tests/fixtures/required-contexts.json'))).includes(`test (windows-latest, node ${a[0]})`), `no CI cell tests Node.js ${a[0]} on Windows`);
 });
+
+test('ARC-09-C384 — where the lock on the password file is described, the page says where the folder belongs', () => {
+  // The installer locks `.local`, not the folder with the program: directly under the drive any account may change what the user starts there.
+  const said = 'Choose a folder inside your user folder. In a folder made directly under C:\\ every account of this computer can change the program, '
+    + 'and a changed program can read the password.';
+  for (const file of ['INSTALL-WINDOWS.md', 'AI-Architect-Windows-Install-Guide.html']) {
+    const text = readFileSync(join(root, 'docs', file), 'utf8').replace(/<[^>]+>|`/g, '');
+    const locks = text.split('\n').filter((line) => line.includes('so that only your account and the system can read them'));
+    assert.equal(locks.length, 2, `${file} describes the lock in ${locks.length} places`);
+    for (const line of locks) assert.ok(line.includes(said), `${file}: ${line.slice(0, 80)}`);
+  }
+});

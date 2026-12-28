@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
@@ -255,6 +255,18 @@ describe('probeCapability — criterion 4', () => {
       JSON.stringify({ name: '@servicenow/sdk', version: '0.0.0-fixture', exports: { './api': './dist/api/index.js' } }));
     const found = checkFluent({ from: pathToFileURL(join(dir, 'consumer.js')).href, runNpm: () => null });
     expect(found).toEqual({ installed: true, where: join(sdk, 'package.json'), version: '0.0.0-fixture' });
+  });
+
+  it('ARC-09-C378 — an SDK in the root of the drive is not taken: on Windows any account may put one there', () => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'fluent-')));
+    const planted = join(parse(dir).root, 'node_modules', '@servicenow', 'sdk', 'package.json');
+    const asked: string[] = [];
+    const exists = (p: string) => { asked.push(p); return p === planted; };
+    const from = pathToFileURL(join(dir, 'consumer.js')).href;
+    expect(checkFluent({ from, runNpm: () => null, exists })).toEqual({ installed: false });
+    // The folders between are still looked in, so the case is about the root and nothing else.
+    expect(asked).toContain(join(dir, 'node_modules', '@servicenow', 'sdk', 'package.json'));
+    expect(asked).not.toContain(planted);
   });
 
   it('ARC-09-C311 — on Windows the program behind npm.cmd is started by Node: cmd cuts a path with a parenthesis or an `&`', () => {

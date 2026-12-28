@@ -146,6 +146,16 @@ describe('proxy URLs are masked wherever they are printed', () => {
     expect(d.remedy).toContain('proxy.corp:8080');
   });
 
+  it('ARC-09-C371: a password with a slash in it, and an address with no scheme, are masked up to the last @', () => {
+    for (const word of ['20/26pw', 'pa/ss', 'pa#ss', 'p@ss', 'plain']) {
+      const user = ['joe', word].join(':');
+      expect(maskProxyUrl(`http://${user}@proxy.corp:8080`)).toBe('http://***@proxy.corp:8080');
+      expect(maskProxyUrl(`${user}@proxy.corp:8080`)).toBe('***@proxy.corp:8080');
+    }
+    // What is no address and has no @ is still not repeated: it can be a pasted credential.
+    expect(maskProxyUrl('a-token')).toBe('(unparseable)');
+  });
+
   it('a proxy with no credentials is unchanged', () => {
     expect(maskProxyUrl('http://proxy.corp:8080')).toBe('http://proxy.corp:8080');
   });
