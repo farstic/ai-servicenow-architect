@@ -173,13 +173,14 @@ test('the launcher is short — it is a launcher, not a second implementation', 
   // see: a Claude Code the native installer put in ~/.local/bin and PATH does not name was told to "install Claude Code", which the
   // reader had just done. The hand-written lines are two of comment, the file's name (`.exe` on Git Bash), and the `if` that looks for
   // it only when there is no `claude` on PATH at all; the generated ones are the fix for each of the three platforms and the sentence.
-  assert.ok(lines - generated <= 220,
+  // Raised 220 → 223 by ARC-09-C389: a Node.js that is too old is said with its version and its place, not as one that is not there.
+  assert.ok(lines - generated <= 223,
     `${lines - generated} hand-written lines (${lines} total, ${generated} generated)`);
   // Raised 231 → 233 (total only; the hand-written count is unchanged) by ARC-09-C157: two GENERATED lines, the
   // folder slot MSG_ROOT_SLOT and the Next block's second line, because the line now names the folder `claude`
   // has to start in. The one hand-written line that prints it changed in place.
-  // Raised 233 → 238 by ARC-09-C259: the five hand-written lines above. Raised 238 → 248 by ARC-09-C270: its six and four.
-  assert.ok(lines <= 248, `${lines} total lines`);
+  // Raised 233 → 238 by ARC-09-C259: the five hand-written lines above. Raised 238 → 248 by ARC-09-C270: its six and four. Raised 248 → 251 by ARC-09-C389.
+  assert.ok(lines <= 251, `${lines} total lines`);
 });
 
 test('the state and the cache bash writes are the ones Node reads', async () => {
@@ -207,6 +208,9 @@ test('the Windows launcher carries the same sentences, in PowerShell syntax', as
     pathToFileURL(join(root, 'tools/snowarch/lib/net-sentences.mjs')).href);
 
   assert.equal(psVar('SERVER_KEY'), config.mcp.serverKey);
+  // ARC-09-C389 — the wrong folder is said before the hand-over to Node, so the launcher's own words are the ones a Windows user reads.
+  assert.equal(psVar('MSG_ROOT_WIN'), remedies.root.win32);
+  assert.match(ps1, /Die 'B00' 'not at the repository root' \$MSG_ROOT_WIN\.Replace\(\$MSG_ROOT_SLOT, \$Root\) 3/);
   assert.equal(psVar('MSG_NODE_WIN'), remedies.node.win32);
   assert.equal(psVar('MSG_GIT_WIN'), remedies.git.win32);
   assert.equal(psVar('MSG_CLAUDE'), remedies.claudeCode.default);
@@ -280,6 +284,17 @@ test('the cmd wrappers are exactly the story\'s, and they call powershell not pw
   assert.match(cmd, /echo %CMDCMDLINE% \| find \/i "%~nx0" >nul && if "%~1"=="" pause/);
   assert.match(cmd, /endlocal & exit \/b %RC%/);
 
+  // ARC-09-C389 — with Node.js 20 or later no PowerShell is started, so a script policy of the company does not stop the installer; everything
+  // else falls to the PowerShell line, and both ways meet before the exit code is read. The number is the floor of engine.config.json.
+  const floor = Number(config.floors.node.split('.')[0]);
+  const lines = cmd.split(/\r?\n/);
+  const at = (start) => { const i = lines.findIndex((l) => l.startsWith(start)); assert.ok(i >= 0, `bootstrap.cmd has no line "${start}"`); return i; };
+  assert.equal(lines[at('node.exe -e')], `node.exe -e "process.exit(+process.versions.node.split('.')[0]>=${floor}?0:1)" >nul 2>nul || goto :powershell`);
+  assert.equal(lines[at('where node.exe')], 'where node.exe >nul 2>nul || goto :powershell');
+  assert.equal(lines[at('node.exe "')], 'node.exe "%~dp0tools\\snowarch\\bin\\snowarch.mjs" bootstrap %*');
+  assert.deepEqual(['where node.exe', 'node.exe -e', 'node.exe "', 'goto :done', ':powershell', 'powershell -NoProfile', ':done', 'set "RC='].map(at),
+    [...['where node.exe', 'node.exe -e', 'node.exe "', 'goto :done', ':powershell', 'powershell -NoProfile', ':done', 'set "RC='].map(at)].sort((a, b) => a - b));
+
   assert.match(sn, /where node >nul 2>nul \|\|/);
   // ARC-09-C194 — node and the exit on ONE line: cmd has read the exit before node runs, so an upgrade that replaces
   // this file cannot leave cmd reading a second line from the new file at the old offset. The exit is the one form the
@@ -301,6 +316,8 @@ test('the cmd wrappers are exactly the story\'s, and they call powershell not pw
   assert.match(sn, /^:no_node$/m);
   const label = sn.slice(sn.indexOf('\n:no_node'));
   assert.match(label, /^exit \/b 3$/m, 'the no-Node path does not exit 3');
+  // ARC-09-C389 — and it says how to get Node.js, in the words of the table, as the POSIX launcher does.
+  assert.ok(label.split(/\r?\n/).includes(`echo   ${remedies.node.win32}`), 'no way to get Node.js on Windows');
   // ...and the code is not inside the message, which is the mistake that hid for three ARCs.
   const echoed = /^echo snowarch: .*$/m.exec(label)?.[0] ?? '';
   assert.equal(/exit \/b/.test(echoed), false, 'the exit code is part of the printed sentence again');
@@ -549,7 +566,7 @@ test('no argument to a native command carries an embedded double quote', () => {
   // one does not survive: `node -p 'process.versions.node.split(".")[0]'` reached node as
   // `split(.)[0]`, so the launcher decided Node was unusable on a machine that had it. Found by
   // CI on the run WITH Node — the Node-free cells could never have shown it.
-  const calls = [...ps1.matchAll(/^\s*(?:\$\w+ = \()?& (node|git|claude)\b([^\r\n]*)/gm)];
+  const calls = [...ps1.matchAll(/^\s*(?:\$\w+ = )?(?:\(|Native \{ )?& (node|git|claude)\b([^\r\n]*)/gm)];
   assert.ok(calls.length >= 3, `only ${calls.length} native calls found — is the regex right?`);
   for (const [line, cmd, args] of calls) {
     assert.ok(!/'[^']*"[^']*'/.test(args), `${cmd}: an argument embeds a double quote — ${line.trim()}`);
@@ -622,7 +639,9 @@ test('the Windows launcher is a launcher too — the budget, with the region rep
   // Raised 302 → 307 by ARC-09-C270, for bootstrap.sh's 214 → 220: two lines of comment, the one that names the file (`$env:USERPROFILE` may
   // be unset, so the path is made only when it is), the `if` that looks for it only when there is no `claude` on PATH at all, and the
   // line that used to be one `if` and is now two because the command it finds is kept for the second look.
-  assert.ok(lines - generated <= 307,
+  // Raised 307 → 320 by ARC-09-C389: the function that runs a program whose error output is read (four lines and their four of comment; 5.1 ended
+  // the script at the first such line, so the network sentences could not come), and the version and place of a Node.js that is too old.
+  assert.ok(lines - generated <= 320,
     `${lines - generated} hand-written lines (${lines} total, ${generated} generated)`);
 });
 
@@ -934,4 +953,85 @@ test('the launcher and the setup skill say the macOS and Windows remedies for No
   assert.equal(at('snowarch').split(`macOS: ${darwin} · Windows: ${win32} · Linux`).length - 1, 2);
   const skill = at('.claude/skills/snowarch/SKILL.md').replace(/\r?\n\s*>\s*/g, ' ');
   assert.ok(skill.includes(`macOS: ${darwin} · Windows: ${win32} · Linux`), 'the skill says another way to get Node.js');
+});
+
+// ── ARC-09-C389 — the two Windows launchers say what is wrong ─────────────────────────────────────────────────────────
+
+test('ARC-09-C389 — bootstrap.ps1 reads the error output of a program only inside the function that lets it go on', () => {
+  // Windows PowerShell 5.1 turns a line on a redirected stderr into an error record, and under 'Stop' the first one ends the script.
+  const code = ps1.split(/\r?\n/).filter((l) => !l.trim().startsWith('#'));
+  const redirected = (lines) => lines.filter((l) => /& (?:node|git|claude)\b.*2>/.test(l));
+  assert.ok(redirected(code).length >= 4, 'the redirected calls are not found: is the reading right?');
+  assert.deepEqual(redirected(code).filter((l) => !/Native \{ & (?:node|git|claude)\b[^}]*2>[^}]*\}/.test(l)), []);
+  const native = ps1.slice(ps1.indexOf('function Native('), ps1.indexOf('function Floor('));
+  assert.match(native, /\$ErrorActionPreference = 'Continue'/);
+  assert.match(native, /ForEach-Object \{ "\$_" \}\) -join "`n"/, 'the lines are joined as they are');
+  assert.equal(code.some((l) => /Out-String/.test(l)), false, 'Out-String breaks a sentence at the width of the window');
+});
+
+test('ARC-09-C389 — bootstrap.ps1 under the Windows PowerShell every Windows has: no network, an old Node.js, the wrong folder', {
+  skip: process.platform === 'win32' ? false : 'bootstrap.ps1 needs Windows PowerShell 5.1; the Windows cells run it',
+}, (t) => {
+  // The twin of the bash case above, with a `git.cmd` and a `node.cmd` in the place of the real ones. The folder has a space, as an account's can.
+  const dir = join(tempDir('launcher ps1 ', t), 'my folder');
+  const bin = join(dir, 'bin');
+  mkdirSync(join(dir, 'tools', 'snowarch', 'launcher'), { recursive: true });
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  for (const f of ['bootstrap.ps1', 'bootstrap.cmd', 'engine.config.json', 'tools/snowarch/launcher/docs-recipe.ps1']) copyFileSync(join(root, f), join(dir, f));
+  const system = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PATH|HTTPS?_PROXY)$/i.test(k)));
+  env.Path = [bin, system, join(system, 'WindowsPowerShell', 'v1.0')].join(';');
+  const run = ({ git = 0, says = '', node = null, cwd = dir, args = [] }) => {
+    writeFileSync(join(bin, 'git.cmd'), ['@echo off', 'if "%~1"=="--version" (', '  echo git version 2.44.0', '  exit /b 0', ')',
+      ...(says ? [`echo ${says} 1>&2`] : []), `exit /b ${git}`].join('\r\n'));
+    rmSync(join(bin, 'node.cmd'), { force: true });
+    if (node) writeFileSync(join(bin, 'node.cmd'), ['@echo off', `echo ${node}`].join('\r\n'));
+    const r = spawnSync('cmd.exe', ['/d', '/c', cwd === dir ? '.\\bootstrap.cmd' : '..\\bootstrap.cmd', '--mode', 'design', '--yes', '--docs', 'skip', '--skip-claude-check', ...args],
+      { cwd, encoding: 'utf8', env });
+    return { status: r.status, text: `${r.stdout}${r.stderr}` };
+  };
+  const stopped = (r, words) => {
+    assert.equal(r.status, 3, r.text);
+    assert.match(r.text, words);
+    assert.doesNotMatch(r.text, /NativeCommandError|At .*bootstrap\.ps1:/, 'a raw PowerShell error');
+  };
+  stopped(run({ git: 128, says: "fatal: unable to access 'https://github.com/x.git/': Could not resolve host: github.com" }), /FAIL B00: cannot reach github\.com \(DNS\)/);
+  stopped(run({ git: 128, says: "fatal: unable to access 'https://github.com/x.git/': SSL certificate problem: self signed certificate" }), /FAIL B00: TLS interception detected/);
+  stopped(run({ git: 128, says: 'fatal: Failed to connect to 127.0.0.1 port 9' }), /FAIL B00: cannot reach github\.com\r?\n/);
+  stopped(run({ git: 2 }), /FAIL B00: cannot reach github\.com\r?\n/);
+  // A git that only warns, and answers: the install goes on past the network.
+  const warned = run({ git: 0, says: 'warning: certificate checks are switched off' });
+  assert.match(warned.text, /ok B00 network: github\.com reachable/, warned.text);
+  assert.match(warned.text, /ok B00 node: note: Node\.js not found/, warned.text);
+  // An old Node.js is said with its version and its place.
+  assert.match(run({ node: '18.12.1' }).text, /ok B00 node: note: Node\.js 18\.12\.1 found at .*node\.cmd, too old/);
+  const live = run({ node: '18.12.1', args: ['--mode', 'live'] });
+  stopped(live, /FAIL B00: live mode needs Node\.js 20\+ \(Node\.js 18\.12\.1 found at .*node\.cmd, too old\)/);
+  // The wrong folder: the two lines of the table, which PowerShell and cmd.exe both read.
+  const elsewhere = run({ cwd: join(dir, 'docs') });
+  stopped(elsewhere, /FAIL B00: not at the repository root/);
+  const said = elsewhere.text.split(/\r?\n/);
+  const first = said.findIndex((l) => /^Remedy: pushd ".*my folder"$/.test(l));
+  assert.ok(first >= 0, elsewhere.text);
+  assert.equal(said[first + 1], remedies.root.win32.split('\n')[1]);
+  assert.doesNotMatch(elsewhere.text, /&&|cd \/d/);
+});
+
+test('ARC-09-C389 — bootstrap.sh says the version and the place of a Node.js that is too old', {
+  skip: process.platform === 'win32' ? 'POSIX launcher; the case above runs the .ps1' : false,
+}, (t) => {
+  const dir = tempDir('launcher-old-node-', t);
+  const bin = join(dir, 'bin');
+  mkdirSync(join(dir, 'tools/snowarch/launcher'), { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  for (const f of ['bootstrap.sh', 'engine.config.json', 'tools/snowarch/launcher/docs-recipe.sh']) copyFileSync(join(root, f), join(dir, f));
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\necho 18.12.1\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'git'), '#!/bin/sh\n[ "$1" = --version ] && echo "git version 2.44.0"\nexit 0\n', { mode: 0o755 });
+  const run = (...args) => spawnSync('bash', [join(dir, 'bootstrap.sh'), '--yes', '--docs', 'skip', '--skip-claude-check', ...args],
+    { cwd: dir, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, TERM: 'dumb' } });
+  assert.ok(run('--mode', 'design').stdout.includes(`ok B00 node: note: Node.js 18.12.1 found at ${join(bin, 'node')}, too old — design-only only`));
+  const live = run('--mode', 'live');
+  assert.equal(live.status, 3);
+  assert.ok(live.stdout.includes(`FAIL B00: live mode needs Node.js 20+ (Node.js 18.12.1 found at ${join(bin, 'node')}, too old)`), live.stdout);
 });

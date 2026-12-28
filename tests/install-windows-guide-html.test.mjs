@@ -225,6 +225,18 @@ test('ARC-09-C285 — the installer\'s check: the keys are B00\'s, and it reads 
   // "login: not verified" is an ok line of the installer's (claude auth status unavailable), not a login to fix; a login the page does not know is one.
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: not verified (claude auth status unavailable)' })[0].cls, 'oci ok');
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: none' })[0].cls, 'oci bad');
+  // ARC-09-C389 — without a Node.js that is new enough the line starts with ok and the plan has no live mode; an older one in Program Files has a row of its own.
+  const node = (detail) => kind({ id: 'node', status: 'ok', detail })[0];
+  assert.equal(node('26.13.0 · npm 11.20.0').cls, 'oci ok');
+  const none = node('note: Node.js not found — design-only only; live mode needs Node 20+ (install it)');
+  assert.deepEqual([none.cls, none.t.includes(data.preflight.tips.node)], ['oci bad', true]);
+  const see = data.trouble.find((r) => r.id === 'node-old').see;
+  const old = node('note: Node.js 18.12.1 found at C:\\Program Files\\nodejs\\node.exe, too old — design-only only; live mode needs Node 20+ (install it)');
+  assert.equal(old.cls, 'oci bad');
+  for (const text of [old.t, P.checkVersions('v18.12.1\n').items.find((i) => i.k === 'Node.js').t]) {
+    const named = /"(node --version [^"]+)"/.exec(text)?.[1];
+    assert.ok(named && see.startsWith(named), `the reader is not sent to the row: ${text}`);
+  }
 });
 
 test('ARC-09-C285 — Reset checkmarks, pressed from Step 3: no tick in Contents, % passed of the first section, no mark, Next at 0 of 25, a label that says so, and what the reader typed kept', () => {
