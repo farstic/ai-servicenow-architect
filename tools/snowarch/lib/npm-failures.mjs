@@ -70,7 +70,7 @@ export function classifyNpmFailure(log, { logPath = null, tail = 20, platform = 
   const text = String(log ?? '');
   const code = ownCode(text) ?? codeAnywhere(text);
   const { bootstrap } = spellings({ platform, env });
-  const again = `then run ${bootstrap} again`;
+  const again = `and run ${bootstrap} again`;
   const proxyCommand = setVariable('HTTPS_PROXY', 'http://proxy.example.com:8080', { platform, env });
 
   // The resolver codes come from Node's own table, not from quoted copies: one of these is also a

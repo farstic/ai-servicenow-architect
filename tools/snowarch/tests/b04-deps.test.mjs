@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NPM_ARGS, directorySize, npmCommand, resolutionCheck, run as runB04 } from '../lib/steps/B04.mjs';
+import { spellings } from '../lib/launcher-spelling.mjs';
 import { NPM_SENTENCE, classifyNpmFailure } from '../lib/npm-failures.mjs';
 import { TLS_UNTRUSTED } from '../../../packages/snowarch/dist/servicenow/net-errors.js';
 import { makeCheckout } from './helpers/workspace.mjs';
@@ -77,7 +78,7 @@ test('every npm failure this project has seen maps to a remedy that fits it', ()
   for (const [log, expected] of cases) {
     const r = classifyNpmFailure(log, { platform: 'darwin', env: {} });
     assert.equal(r.detail, expected, log.split('\n')[0]);
-    assert.ok(r.remedy.includes('./bootstrap.sh'), `${log.split('\n')[0]}: ${r.remedy}`);
+    assert.ok(r.remedy.includes(spellings({ platform: 'darwin', env: {} }).bootstrap), `${log.split('\n')[0]}: ${r.remedy}`);
   }
   assert.match(NPM_SENTENCE.dns, /registry\.npmjs\.org/, 'npm reaches the registry, not github.com');
   assert.match(classifyNpmFailure('npm error code CERT_HAS_EXPIRED').remedy, /npm honours it/);
@@ -111,7 +112,7 @@ test('ARC-09-C388 — no remedy of a failed npm step is a command that the reade
     const { detail, remedy } = classifyNpmFailure(`npm error code ${code}\n`, { platform: 'win32', env: {} });
     assert.ok(remedy, `${code}: a known failure asks for a report`);
     assert.doesNotMatch(`${detail} ${remedy}`, /\bexport |rm -rf|&&|sudo|\.sh\b|\bnpm config/, code);
-    assert.ok(remedy.includes('.\\bootstrap.cmd'), `${code}: ${remedy}`);
+    assert.ok(remedy.includes(spellings({ platform: 'win32', env: {} }).bootstrap), `${code}: ${remedy}`);
   }
 });
 
