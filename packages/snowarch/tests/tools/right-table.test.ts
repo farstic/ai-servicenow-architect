@@ -270,13 +270,26 @@ describe('ARC-09-C347 — one table instead of another', () => {
     expect(await tool('snow_deploy_deployment_history_index')).toMatchObject({ what: expect.stringContaining('app installs are not included'), read_from: { query: expect.stringContaining('ORDERBYDESCsys_updated_on') } });
   });
 
-  it('flow runs: the answer says how long they are kept, and a status that the table does not have is refused', async () => {
-    instance.tables = { sys_flow_context: [{ sys_id: id(1), flow: ref('sys_hub_flow', id(2)), state: 'COMPLETE', sys_created_on: NOW }] };
+  it('flow runs: by the state that the record stores, as the instance calls it', async () => {
+    const run = (n: number, state: string) => ({ sys_id: id(n), flow: ref('sys_hub_flow', id(2)), state, sys_created_on: NOW });
+    instance.capitals = true;
+    instance.tables = { sys_flow_context: [run(1, 'COMPLETE'), run(3, 'ERROR')], sys_db_object: [],
+      sys_choice: ['Complete', 'Error', 'Cancelled'].map((label) => ({ name: 'sys_flow_context', element: 'state', label, value: label.toUpperCase(), language: 'en', inactive: 'false' })) };
+    const found = async (name: string, args: Args) => (await tool(name, { flow_sys_id: id(2), ...args })).records.map((r: Answer) => r.sys_id);
+    expect([await found('snow_flow_flow_executions_index', { status: 'error' }), await found('snow_flow_flow_executions_index', { status: 'complete' }), await found('snow_flow_flow_error_log_read', {})])
+      .toEqual([[id(3)], [id(1)], [id(3)]]);
+    expect((await refusal('snow_flow_flow_executions_index', { flow_sys_id: id(2), status: 'failed' })).message).toMatch(/It has COMPLETE \(Complete\), ERROR/);
+    instance.capitals = undefined;
+  });
+
+  it('flow runs: the answer says how long they are kept, and a state that the table does not have is refused', async () => {
+    instance.tables = { sys_flow_context: [{ sys_id: id(1), flow: ref('sys_hub_flow', id(2)), u_status: 'COMPLETE', sys_created_on: NOW }], sys_db_object: [],
+      sys_choice: [{ name: 'sys_flow_context', element: 'state', label: 'Error', value: 'ERROR', language: 'en', inactive: 'false' }] };
     expect((await tool('snow_flow_flow_executions_index', { flow_sys_id: id(2) })).kept).toMatch(/two weeks/);
     for (const strict of [false, true]) for (const [name, args] of [['snow_flow_flow_executions_index', { status: 'error' }], ['snow_flow_flow_error_log_read', {}]] as const) {
       instance.strict = strict;
       resetColumnLimits();
-      expect((await refusal(name, { flow_sys_id: id(2), ...args })).message).toContain('"status"');
+      expect((await refusal(name, { flow_sys_id: id(2), ...args })).message).toContain('"state"');
     }
   });
 });
