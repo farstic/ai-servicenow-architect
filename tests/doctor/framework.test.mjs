@@ -119,9 +119,9 @@ test('AC 2 — a run from a sub-directory is exit 3 and names the directory to c
   assert.equal(r.status, 3, r.stdout + r.stderr);
   // The exact sentence, with the root it found — a remedy naming the wrong directory sends the
   // reader somewhere they cannot fix it.
-  assert.ok(`${r.stdout}${r.stderr}`.includes('DOCTOR: not at the repository root — run: cd '),
+  assert.ok(`${r.stdout}${r.stderr}`.includes('DOCTOR: not at the repository root — run: cd "'),
     `${r.stdout}${r.stderr}`);
-  assert.equal(notAtRoot('/x/y'), 'DOCTOR: not at the repository root — run: cd /x/y');
+  assert.equal(notAtRoot('/x/y'), 'DOCTOR: not at the repository root — run: cd "/x/y"');
   assert.equal(findRoot(join(dir, 'clients', 'acme')), dir);
 });
 

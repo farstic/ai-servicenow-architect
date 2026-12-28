@@ -402,7 +402,7 @@ test('a cloud-synced checkout WARNs and carries on — it is the user\'s call, n
 // ARC-09-C305 — iCloud's "Desktop & Documents Folders". The cases are the rows of `icloudFolders[]` in the shared fixture, through each row's stand-in machine
 // (tools/snowarch/tests/helpers/icloud-machine.mjs); none of them reads this machine or starts `defaults`.
 const ICLOUD_WARNING = (folder) => `this checkout is inside a cloud-synced folder (iCloud Drive, which copies ${folder} while Desktop & Documents Folders is on) — `
-  + '.local/instances.json will be synced even at mode 0600; prefer a local path such as ~/work/ (D-04)';
+  + '.local/instances.json will be synced even at mode 0600; prefer a local path such as ~/work/';
 
 test('ARC-09-C305 — the warning names iCloud Drive and the folder for a checkout in Documents or Desktop with the setting on, and nothing else does', () => {
   const rows = icloudRows();

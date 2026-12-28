@@ -84,9 +84,9 @@ test('ARC-09-C157 — from outside any checkout, doctor and status name the inst
   const outside = tempDir('snowarch-c157-outside-', t);
   for (const who of ['DOCTOR', 'STATUS']) {
     const r = resolveCheckout({ cwd: outside, who });
-    assert.equal(r.problem?.message, `${who}: not at the repository root — run: cd ${installRoot}`);
+    assert.equal(r.problem?.message, `${who}: not at the repository root — run: cd "${installRoot}"`);
   }
   // Control: a launcher that is not in a checkout has no folder to name, and says what it does not know.
   const nowhere = resolveCheckout({ cwd: outside, who: 'STATUS', install: tempDir('snowarch-c157-noinstall-', t) });
-  assert.equal(nowhere.problem?.message, 'STATUS: not at the repository root — run: cd <the checkout>');
+  assert.equal(nowhere.problem?.message, 'STATUS: not at the repository root — run: cd "<the checkout>"');
 });

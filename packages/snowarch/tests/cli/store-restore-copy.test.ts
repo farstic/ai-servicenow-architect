@@ -100,7 +100,7 @@ const copies = (path = store): string[] => readdirSync(dirname(path)).filter((f)
 /** The names that `store backups` printed: the last column, as it stands there. */
 const listed = (): string[] => said().split('\n').map((l) => /^\S+Z {2,}\d+ B {2}(.+)$/.exec(l)?.[1]).filter((n): n is string => n !== undefined);
 /** How a backup in the checkout is named: from the checkout, where `<checkout>` would be no path that a shell can take. */
-const here = (path: string): string => join('.local', basename(path));
+const here = (path: string): string => `.local/${basename(path)}`;
 const modeOf = (path: string): number => statSync(path).mode & 0o777;
 
 // ── the copy ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -122,7 +122,7 @@ describe('ARC-09-C323 — store restore keeps the store that it replaces', () =>
 
     const text = said();
     const size = Buffer.byteLength(storeText('second'));
-    expect(text).toContain(`Restore ${maskPath(file)} (${size} B) over ${maskPath(store)}.\n  the current store is kept beside it, as instances.json.bak-<time>\n`);
+    expect(text).toContain(`Restore ${pathToGiveBack(file)} (${size} B) over ${maskPath(store)}.\n  the current store is kept beside it, as instances.json.bak-<time>\n`);
     expect(text).toContain(`store: the store that was there is kept as ${here(kept)}; it holds its passwords, delete it when you no longer need it\n`);
     expect(text).not.toMatch(/REPLACED|take a copy first/);
     expect(asked).toHaveLength(1);
@@ -308,7 +308,7 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     const a = mine();
     const b = everybody();
     expect(runStoreBackups(io())).toBe(EXIT_OK);
-    expect(listed().sort()).toEqual([here(a), maskPath(b)].sort());
+    expect(listed().sort()).toEqual([here(a), pathToGiveBack(b)].sort());
     expect(said()).toContain(`\n2 backups — no store that can be read stands beside them; ${CLI} store restore with a file name puts one back\n`);
     expect(said(), 'the last copies of a store that is gone are not something to delete').not.toContain('delete the ones');
   });
@@ -384,7 +384,7 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     const a = mine();
     const b = put(join(dirname(globalStorePath()), basename(a)), storeText('everybody'));
     expect(await runStoreRestore([basename(a), '--yes'], io())).toBe(EXIT_FAILED);
-    expect(complained()).toBe(`store restore: ${basename(a)} lies in more than one place, so name the one you mean: ${here(a)} or ${maskPath(b)}\n`);
+    expect(complained()).toBe(`store restore: ${basename(a)} lies in more than one place, so name the one you mean: ${here(a)} or ${pathToGiveBack(b)}\n`);
     expect(existsSync(store)).toBe(false);
     expect(existsSync(globalStorePath())).toBe(false);
   });
@@ -453,7 +453,7 @@ describe('ARC-09-C323 — the rescue works when the store is gone', () => {
     mine();
     process.env.SNOW_STORE = named;
     expect(runStoreBackups(io())).toBe(EXIT_OK);
-    expect(said()).toContain(maskPath(file));
+    expect(said()).toContain(pathToGiveBack(file));
     expect(said()).not.toContain('20261001T000000Z');
     expect(said()).toContain('1 backup — no store that can be read stands beside it;');
     expect(await runStoreRestore([file, '--yes'], io())).toBe(EXIT_OK);
@@ -584,7 +584,7 @@ describe.skipIf(IS_WINDOWS)('ARC-09-C323 — the file that the store is a link t
       link();
       const copy = put(at('volume', 'acme.json.bak-20261001T000000Z'), storeText('acme'));
       expect(runStoreBackups(io())).toBe(EXIT_OK);
-      expect(listed()).toEqual([maskPath(copy)]);
+      expect(listed()).toEqual([pathToGiveBack(copy)]);
       expect(said()).toContain('\n1 backup — no store that can be read stands beside it;');
 
       out = [];

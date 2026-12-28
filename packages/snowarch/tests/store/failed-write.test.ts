@@ -70,7 +70,7 @@ const textOf = (label: string): string => {
 };
 const folder = (): string[] => readdirSync(join(base, 'checkout', '.local')).sort();
 /** What is said of a file that could not be removed. */
-const stays = (file: string): string => `A file that may hold the saved passwords could not be removed: delete ${join('.local', file)}`;
+const stays = (file: string): string => `A file that may hold the saved passwords could not be removed: delete .local/${file}`;
 
 beforeEach(() => {
   Object.assign(fails, NOTHING);
@@ -184,7 +184,7 @@ describe('ARC-09-C323 — store restore meets a store that cannot be replaced', 
     Object.assign(fails, { rename: 'EPERM', file: '.bak-', held: 100 });
     expect(await restore('linux')).toBe(EXIT_FAILED);
     const [kept] = folder().filter((f) => f.includes('.bak-'));
-    expect(complained).toBe(`store restore: the store could not be written (EPERM); the store that was there is kept as ${join('.local', kept!)}\n`);
+    expect(complained).toBe(`store restore: the store could not be written (EPERM); the store that was there is kept as .local/${kept!}\n`);
   });
 
   it('the store is not as it was: the copy stays, and is named', async () => {
@@ -192,7 +192,7 @@ describe('ARC-09-C323 — store restore meets a store that cannot be replaced', 
     expect(await restore('linux')).toBe(EXIT_FAILED);
     expect(folder()).toHaveLength(2);
     const [kept] = folder().filter((f) => f.startsWith('instances.json.bak-'));
-    expect(complained).toBe(`store restore: the store could not be written (EIO); the store that was there is kept as ${join('.local', kept!)}\n`);
+    expect(complained).toBe(`store restore: the store could not be written (EIO); the store that was there is kept as .local/${kept!}\n`);
     expect(readFileSync(join(base, 'checkout', '.local', kept!), 'utf8')).toBe(textOf('first'));
   });
 

@@ -72,16 +72,17 @@ test('the launcher is spelled the way Windows can run it, in both packages', asy
   const { cliSpelling, npmSpelling } = await import('../packages/snowarch/dist/cli/tty.js');
   for (const [where, expected, npm] of [
     [WIN, '.\\snowarch.cmd', 'npm.cmd'],
-    [{ platform: 'win32', env: { SHELL: '/bin/bash' } }, './snowarch', 'npm'],   // Git Bash on Windows
-    [{ platform: 'win32', env: { MSYSTEM: 'MINGW64' } }, './snowarch', 'npm'],   // …and MSYS
+    [{ platform: 'win32', env: { SHELL: '/bin/bash' } }, './snowarch', 'npm.cmd'],   // Git Bash on Windows
+    [{ platform: 'win32', env: { MSYSTEM: 'MINGW64' } }, './snowarch', 'npm.cmd'],   // …and MSYS
     [{ platform: 'darwin', env: {} }, './snowarch', 'npm'],
   ]) {
     assert.equal(spellings(where).cli, expected, `engine: ${JSON.stringify(where.env)}`);
     assert.equal(cliSpelling(where.platform, where.env), expected,
       `server: ${JSON.stringify(where.env)}`);
-    // ARC-09-C311 — the one other command that a Windows shell wants spelled its own way.
+    // ARC-09-C311 — the one other command that a Windows shell wants spelled its own way; by the system alone since ARC-09-C398, because `npm.cmd` runs in
+    // Git Bash too, and a line that Claude shows from there is typed into PowerShell.
     assert.equal(spellings(where).npm, npm, `engine, npm: ${JSON.stringify(where.env)}`);
-    assert.equal(npmSpelling(where.platform, where.env), npm, `server, npm: ${JSON.stringify(where.env)}`);
+    assert.equal(npmSpelling(where.platform), npm, `server, npm: ${JSON.stringify(where.env)}`);
   }
 });
 
