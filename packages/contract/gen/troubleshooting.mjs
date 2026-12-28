@@ -9,6 +9,7 @@ import { fillLauncher } from '../lib/contract.mjs';
  * carries the one-line Windows note that tells a PowerShell reader what to substitute.
  */
 const PAGE_SPELL = spellings({ platform: 'linux', env: {} });
+const WINDOWS_SPELL = spellings({ platform: 'win32', env: {} });
 const fill = (t) => fillLauncher(t, PAGE_SPELL);
 
 /**
@@ -119,6 +120,8 @@ export function render(ctx) {
     out.push(`**Meaning.** ${e.meaning}${e.httpStatus ? ` The instance returned HTTP ${e.httpStatus}.` : ''}`, '');
     out.push(`**Remedy.** ${fill(e.remedy)}`);
     if (e.command) out.push('', '```', fill(e.command), '```');
+    // The page is one for every reader, and PowerShell sets a variable in its own way (ARC-09-C387).
+    if (e.command?.includes('<set> ')) out.push('', 'In Windows PowerShell:', '', '```', fillLauncher(e.command, WINDOWS_SPELL), '```');
     // ARC-09-C313 — a paragraph of its own: it holds for one way of signing in, and the remedy above holds for both.
     if (e.basicNote) out.push('', `**When a Basic sign-in is refused.** ${e.basicNote}`);
     out.push('', `**Also reported by:** ${reportedBy(e)}`);

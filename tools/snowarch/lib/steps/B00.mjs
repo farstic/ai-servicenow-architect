@@ -337,7 +337,7 @@ export async function checkNetwork({ env, plat, probe = probeNetwork, target, up
   // waits (3 s + 9 s) plus its own probe timeouts.
   let r;
   for (let attempt = 1; ; attempt += 1) {
-    r = await probe({ env, target: plan.target });
+    r = await probe({ env, target: plan.target, platform: plat });
     if (r.ok) {
       return ok('network', `${plan.host} reachable (HTTP ${r.status})`
         + (r.proxy ? ` via proxy ${r.proxy}` : '')
@@ -351,7 +351,8 @@ export async function checkNetwork({ env, plat, probe = probeNetwork, target, up
       // schedule ran out, `stopped after N` when the class turned settled partway through, and
       // nothing at all after a single attempt, because a count of one is noise.
       return fail('network', `${r.detail}${attemptSuffix(attempt, reason !== null)}`,
-        remedyFor('network', { platform: plat }));
+        // ARC-09-C387: with "check your network" under a certificate the reader looks in the wrong place.
+        remedyFor('network', { platform: plat, variant: r.tls ? 'certificate' : null }));
     }
     await sleep(waitMs);
   }

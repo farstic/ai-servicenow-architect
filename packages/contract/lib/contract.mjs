@@ -127,7 +127,7 @@ export const errorCodes = (c) => c.errorCodes;
  *
  * `codes.ts` is read by three audiences and cannot hold a literal for all of them: the generated rules
  * page is COMMITTED and must be one spelling on every machine, while the server and the engine's doctor
- * print to whoever is reading. So the table holds `<cli>`, `<bootstrap>` and `<npm>` (ARC-09-C311) and every
+ * print to whoever is reading. So the table holds `<cli>`, `<bootstrap>`, `<npm>` (ARC-09-C311) and `<set> NAME=value` (ARC-09-C387) and every
  * reader fills them in — the generators with a PINNED POSIX spelling, the runtime with the shell in front of it.
  *
  * `spell` IS REQUIRED. ARC-07-W17's first attempt at this defaulted, and the engine's reader substituted
@@ -140,7 +140,12 @@ export function fillLauncher(text, spell) {
     throw new TypeError('fillLauncher needs a spellings object — a placeholder printed verbatim is '
       + 'the defect ARC-07-C32 exists to close, so there is no default here');
   }
-  return text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm);
+  const filled = text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm);
+  // `<set> NAME=value`, to the end of the line: a variable set as the reader's shell sets one.
+  return filled.replace(/<set> ([A-Z_]+)=(.*)$/gm, (_line, name, value) => {
+    if (typeof spell.setVar !== 'string') throw new TypeError('fillLauncher needs a spellings object with setVar for a text that sets a variable');
+    return spell.setVar.replace('NAME', () => name).replace('VALUE', () => value);
+  });
 }
 
 /**

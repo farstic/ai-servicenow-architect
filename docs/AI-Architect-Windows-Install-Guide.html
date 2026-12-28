@@ -1728,6 +1728,12 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "proxy network https_proxy unreachable timeout github"
   },
   {
+   "id": "tls",
+   "see": "SSL certificate problem, unable to get local issuer certificate, TLS interception detected or TLS_CA_UNTRUSTED",
+   "do": "Usually your company inspects internet traffic, and Git or Node.js does not trust the company's certificate yet, although Windows does. Let both trust what Windows trusts. For Git, run git config --global http.sslBackend schannel. For the AI Architect, run [Environment]::SetEnvironmentVariable(\"NODE_USE_SYSTEM_CA\", \"1\", \"User\"), then close PowerShell and open a new window; Node.js 22.19, 24.6 and every later version know this setting. Then run the command that failed again. If Git now says that it could not check whether the certificate was revoked, ask your IT team whether you may run git config --global http.schannelCheckRevoke false. If nothing of this helps, ask your IT team for the company's root certificate as a PEM file, and show them the message; the file docs/TROUBLESHOOTING.md in the AI-Arch folder (TLS_CA_UNTRUSTED) shows where the certificate goes. Never switch certificate checks off.",
+   "k": "ssl tls certificate issuer interception ca pem proxy schannel revocation node_use_system_ca tls_ca_untrusted"
+  },
+  {
    "id": "login-check",
    "see": "The login check (question 6) fails",
    "do": "Check the address, user name and password. Press Ctrl+C and run .\\bootstrap.cmd again.",

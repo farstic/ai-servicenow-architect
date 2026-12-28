@@ -144,7 +144,9 @@ export function classifyGitFailure(stderr, { upstream, pin, env = process.env, s
   }
   // ARC-09-C365 — the proxy was reached, and refused the sign-in or was given none.
   if (/\b407\b|proxy authentication required/.test(low)) return SENTENCE.proxyAuthReason(proxy);
-  if (low.includes('ssl certificate problem')) {
+  const certificate = SENTENCE.gitCertificateTrouble(text);
+  if (certificate === 'revocation') return SENTENCE.REVOCATION_UNCHECKED;
+  if (certificate) {
     return SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.git });
   }
   if (low.includes('not our ref') || low.includes("couldn't find remote ref")

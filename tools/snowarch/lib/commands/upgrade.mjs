@@ -36,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { localDir, storePath } from '../local-paths.mjs';
 
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../exit.mjs';
-import { proxyAuthReason } from '../net-sentences.mjs';
+import { gitCertificateTrouble, proxyAuthReason, REVOCATION_UNCHECKED } from '../net-sentences.mjs';
 import { branchState, describe, git, isShallow, versionTag } from '../git.mjs';
 import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
@@ -368,7 +368,9 @@ export function gitFetchReason(stderr = '', { remote = 'origin', env = process.e
       + 'behind a corporate proxy, git reads HTTPS_PROXY / http.proxy '
       + '(docs/TROUBLESHOOTING.md#proxy_unreachable)' };
   }
-  if (/SSL certificate problem|unable to get local issuer|self[- ]signed certificate/i.test(text)) {
+  const certificate = gitCertificateTrouble(text);
+  if (certificate === 'revocation') return { kind: 'tls', reason: REVOCATION_UNCHECKED };
+  if (certificate) {
     return { kind: 'tls', reason: 'TLS certificate not trusted — a TLS-intercepting proxy '
       + 'needs its CA in git (http.sslCAInfo) and in Node (NODE_EXTRA_CA_CERTS); see '
       + 'docs/TROUBLESHOOTING.md#tls_ca_untrusted' };

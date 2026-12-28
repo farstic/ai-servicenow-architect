@@ -19,7 +19,7 @@
 // Nothing imports this file's dependencies because it has none, so `spellings` is initialised before
 // any cycle can be entered, and a module-load call on it is safe from anywhere.
 //
-// WHAT MAY BE ADDED HERE: a command that a Windows shell wants spelled its own way (`npm`, ARC-09-C311), and nothing else. A sentence
+// WHAT MAY BE ADDED HERE: a command that a Windows shell wants spelled its own way (`npm`, ARC-09-C311; how a variable is set, ARC-09-C387), and nothing else. A sentence
 // that needs a spelling takes it as an argument.
 
 /**
@@ -44,9 +44,15 @@ export function spellings(where = {}) {
     // PowerShell does not resolve a command from the current directory, and nothing in the bootstrap
     // puts the checkout on PATH, so a bare `snowarch.cmd` is the one spelling PowerShell refuses.
     // `npm.cmd` because PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
-    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm: 'npm.cmd' }
-    : { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm' };
+    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm: 'npm.cmd',
+      setVar: '$env:NAME = "VALUE"' }
+    : { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm',
+      setVar: 'export NAME=VALUE' };
 }
+
+/** The command that sets `name` for the programs started from this shell (ARC-09-C387): PowerShell has no `export`. */
+export const setVariable = (name, value, where = {}) =>
+  spellings(where).setVar.replace('NAME', () => name).replace('VALUE', () => value);
 
 /**
  * The POSIX rendering, named — ARC-07-C31.

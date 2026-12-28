@@ -28,6 +28,8 @@ MSG_DNS_FMT='cannot reach %s (DNS) — check your network and re-run'
 MSG_UPSTREAM_LOCAL='corpus upstream is local — no probe'
 MSG_UPSTREAM_SCHEME_FMT='corpus upstream is %s — not probed (this check speaks HTTPS)'
 MSG_TLS='TLS interception detected — set GIT_SSL_CAINFO (or git config http.sslCAInfo) to your corporate CA bundle and re-run; the MCP server needs the same bundle via NODE_EXTRA_CA_CERTS (docs/TROUBLESHOOTING.md)'
+MSG_REVOKED='Windows could not check whether the certificate was withdrawn; some company networks block that check — ask your IT team; the switch for it in git is: git config --global http.schannelCheckRevoke false'
+MSG_CERT='ask your IT team for the company root certificate as a .pem file, set it as the line above says, and re-run; on Windows git can trust what Windows trusts instead: git config --global http.sslBackend schannel'
 MSG_DOCTOR='DOCTOR: unavailable until Node 20+ is installed (design-only is complete)'
 MSG_MODE='Mode: design-only'
 MSG_NEXT='Next: run `claude` in this folder: {root}
@@ -139,7 +141,8 @@ case "$UPSTREAM" in
     if [ -n "${NET_RC:-}" ] ; then
       case "$NET" in
         *"ould not resolve host"*) die B00 "$(printf "$MSG_DNS_FMT" "$UP_HOST")" "$MSG_NET" 3 ;;
-        *"SSL certificate problem"*) die B00 "$MSG_TLS" "$MSG_NET" 3 ;;
+        *CRYPT_E_NO_REVOCATION_CHECK*|*CRYPT_E_REVOCATION_OFFLINE*) die B00 "$MSG_REVOKED" "$MSG_CERT" 3 ;;
+        *"SSL certificate problem"*|*SEC_E_UNTRUSTED_ROOT*|*SEC_E_CERT_*|*SEC_E_WRONG_PRINCIPAL*|*CERT_E_*|*CRYPT_E_*) die B00 "$MSG_TLS" "$MSG_CERT" 3 ;;
         *) die B00 "cannot reach $UP_HOST" "$MSG_NET" 3 ;;
       esac
     fi

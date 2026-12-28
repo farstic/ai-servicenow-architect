@@ -84,16 +84,40 @@ export const noRoute = (host) =>
 /**
  * The CA sentence. `tool` is who just failed, and its knob comes first; the other is named too,
  * because a corporate bundle is always needed by both and finding that out twice is a bad day.
+ *
+ * `setVar(name, value)` spells the command for the reader's shell (ARC-09-C387): PowerShell has no `export`. It is
+ * handed in, and Node's half has no default, for the reason `unfetchablePin` gives below.
  */
-export function tlsIntercepted({ tool = TOOL.git } = {}) {
+export function tlsIntercepted({ tool = TOOL.git, setVar } = {}) {
+  if (tool === TOOL.node && typeof setVar !== 'function') throw new TypeError('tlsIntercepted needs setVar, the way the shell sets a variable');
   return tool === TOOL.node
-    ? 'TLS interception detected — export NODE_EXTRA_CA_CERTS=<your corporate CA bundle .pem> '
+    ? `TLS interception detected — ${setVar('NODE_EXTRA_CA_CERTS', '<your corporate CA bundle .pem>')} `
       + 'and re-run; git needs the same bundle via git config --global http.sslCAInfo '
       + '(docs/TROUBLESHOOTING.md)'
     : 'TLS interception detected — set GIT_SSL_CAINFO (or git config http.sslCAInfo) to your '
       + 'corporate CA bundle and re-run; the MCP server needs the same bundle via '
       + 'NODE_EXTRA_CA_CERTS (docs/TROUBLESHOOTING.md)';
 }
+
+/**
+ * ARC-09-C387 — what git's stderr says about a certificate: `'untrusted'`, `'revocation'`, or `null`. Git for Windows can check certificates with
+ * Windows itself (http.sslBackend=schannel), and then the words are Windows', not OpenSSL's: `schannel: … SEC_E_UNTRUSTED_ROOT`. Not every line of
+ * schannel's is about a certificate (a handshake that was cut is not), so its codes are named. Windows also asks whether the certificate was
+ * withdrawn, and a company network can block that question.
+ */
+export function gitCertificateTrouble(stderr) {
+  const text = String(stderr ?? '');
+  if (/CRYPT_E_(?:NO_REVOCATION_CHECK|REVOCATION_OFFLINE)|0x800920(?:12|13)\b/i.test(text)) return 'revocation';
+  return /SSL certificate problem|unable to get local issuer|self[- ]signed certificate|SEC_E_(?:UNTRUSTED_ROOT|CERT_|WRONG_PRINCIPAL)|(?:CERT|CRYPT|TRUST)_E_/i
+    .test(text) ? 'untrusted' : null;
+}
+
+export const REVOCATION_UNCHECKED = 'Windows could not check whether the certificate was withdrawn; some company networks block that check — '
+  + 'ask your IT team; the switch for it in git is: git config --global http.schannelCheckRevoke false';
+
+/** The Remedy line under git's certificate sentence, for the launchers that run without Node. */
+export const CERTIFICATE_FOR_GIT = 'ask your IT team for the company root certificate as a .pem file, set it as the line above says, and re-run; '
+  + 'on Windows git can trust what Windows trusts instead: git config --global http.sslBackend schannel';
 
 /**
  * ARC-09-C260 — what a full disk costs a docs sync, said as what the corpus takes: a failed sync may have left part of it on disk, and
