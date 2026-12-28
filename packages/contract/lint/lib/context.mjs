@@ -16,6 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { scanFiles } from './scan.mjs';
+import { whyNotJson } from '../../../../tools/snowarch/lib/redact.mjs';
 import { isEngineeringCheckout } from '../../../../tools/snowarch/lib/engineering-checkout.mjs';
 
 /** Raised by the default `cannotRun` — a caller that wants an exit code passes its own. */
@@ -27,6 +28,8 @@ export class LintInputError extends Error {
 }
 
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
+/** `.mcp.json` can hold a password that somebody typed there, and the parser quotes the file (ARC-09-C371). */
+const readMcpJson = (p, cannotRun) => { try { return readJson(p); } catch (e) { return cannotRun(`.mcp.json ${whyNotJson(e)}`); } };
 
 /**
  * @param {object} options
@@ -78,7 +81,7 @@ export function buildLintContext({ root, selfRoot = root, requireClaude = false,
       // A check that could not run adds its id here; `statusOf` already has the vocabulary
       // for it, and a skip rendered as a pass is the one outcome a reader must not see.
       skipped: new Set(),
-      mcpJson: existsSync(mcpPath) ? readJson(mcpPath) : null,
+      mcpJson: existsSync(mcpPath) ? readMcpJson(mcpPath, cannotRun) : null,
       skipNotes: [],
       // What a check MEASURED, keyed by id, for its status line. A note is not a finding: it says
       // how much was looked at, which is the difference between "nothing is wrong" and "nothing

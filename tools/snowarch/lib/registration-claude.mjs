@@ -18,6 +18,7 @@
 // That last one is the reason this module exists rather than three `spawnSync` calls spread
 // through `mode.mjs`: a `remove` that forgot `-s local` would happily delete the PROJECT entry,
 // which is committed and belongs to everyone who cloned the repository.
+import { whyNotJson } from './redact.mjs';
 import { spawnSync } from 'node:child_process';
 import { batchCommand } from './spawn-batch.mjs';
 import { existsSync, readFileSync } from 'node:fs';
@@ -169,7 +170,8 @@ export function claudeVersion({ claudePath, exec = spawnClaude } = {}) {
  * different one. Criterion 4 reads the value back out of `claude mcp get` and checks exactly this.
  */
 export function serverEntry(root, serverKey) {
-  const mcp = JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8'));
+  let mcp;
+  try { mcp = JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8')); } catch (e) { throw new Error(`.mcp.json ${whyNotJson(e)}`); }   // ARC-09-C371
   const entry = mcp?.mcpServers?.[serverKey];
   if (!entry) throw new Error(`.mcp.json has no "${serverKey}" server to register`);
   return entry;

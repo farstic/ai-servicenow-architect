@@ -531,7 +531,7 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 |---|---|
 | WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on. |
 | CMDB_WRITE | Also write configuration items and their relationships in the CMDB. Needs WRITE. |
-| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
+| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |
 | NOW_ASSIST | The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance. |
 | FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off. |
@@ -827,7 +827,7 @@ It shows a plan first and changes nothing until you accept it. Your instances an
 | An unexpected question such as Path[0]: | Press Ctrl+C, never Enter. Then paste one command at a time. |
 | Cannot load PSReadline module | Harmless. Continue. |
 | warning: refs/tags/... is not a commit! | Harmless. Continue. |
-| A line in the installer's check (Step 6a) is not ok | The line says what to do. Do it, then run .\bootstrap.cmd again; it continues where it stopped. |
+| A line in the installer's check (Step 6a) is not ok | A FAIL line says what to do: do it, then run .\bootstrap.cmd again; it continues where it stopped. A WARN line does not stop the installer; see 6a. |
 | github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window with the proxy command below, and run the installer again. |
 | The login check (question 6) fails | Check the address, user name and password. Press Ctrl+C and run .\bootstrap.cmd again. |
 | The login check (question 6) says `AUTHENTICATION_FAILED — The instance rejected the credentials — wrong, expired, or the account is locked`, or `.\snowarch.cmd instance test pdi` says `auth: auth failed`, although you can log in to the instance in the browser with the same user name and password (Basic authentication restriction) | Do not retype the password; it is right. The instance blocks Basic authentication for API calls unless the account is allowed (ServiceNow's Basic authentication restriction). Ask the instance's administrator to allow your account: **All › Basic Auth Restriction › Properties**, table **Identified Users**, decision **Maintain current login — Basic Auth API and UI login allowed**. This gives your account the role `snc_basic_auth_api_access`; the administrator needs the `security_admin` role to change it. Do not ask for **Convert to web service access only account**: it blocks your own login in the browser. Then, in the wizard, press Ctrl+C and run `.\bootstrap.cmd` again; if it was `instance test` that failed, run it again. The other way: the administrator gives you an OAuth client ID and secret, and you choose `2` at question 4. |
