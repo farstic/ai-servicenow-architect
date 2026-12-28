@@ -105,6 +105,17 @@ after any answer but no; Enter, `y` and `yes` go on now, and any other word chan
 **A company proxy that asks for a sign-in no longer stops the installer.** Its network check said that it could not reach the proxy.
 With a name in the proxy address it now warns and goes on; without one it says to put the name and password into `HTTPS_PROXY`.
 
+**A change goes to the instance that you approved it for.** With several instances saved, a restart of the connection could put the
+session back on the default one, and an approved change went there. Now nothing is changed until Claude has read which instance the
+session is on, and the first answer names it. A permission that you take back in the terminal holds for the very next change.
+
+**Passwords stay where they are saved.** A slip in an instance file showed the beginning of the password on the screen and in the log, and
+a failed sign-in check could show the password of a company proxy. Neither is shown now. The guides and the messages say to correct
+the file with the saved instances yourself, in an editor, and not through Claude.
+
+**The switch for scripts covers more of what is a script:** portal widgets and the scripts of scheduled imports. A batch that uses GraphQL or
+the Import Set API does not say which table it writes, so it needs SCRIPTING and CMDB_WRITE.
+
 ### Added
 
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
@@ -148,6 +159,23 @@ With a name in the proxy address it now warns and goes on; without one it says t
 
 ### Fixed
 
+- Switching a permission off never acknowledges a production instance, and with your own set of switches a refusal names only the
+  missing one (ARC-09-C374).
+- An instance set by variables must have an https address; an unknown word for its environment counts as production, and a file of
+  variables that other accounts can read is told (ARC-09-C376).
+- On a shared Windows computer no program is started that another account put into the root of the drive. `snow_fluent_explain` uses
+  the SDK installed for you (ARC-09-C378).
+- A picture with a network address in a Markdown file is not opened when a Word file is made (ARC-09-C380).
+- The doctor and the guides say that test runs and AI agents can still start with WRITE off (ARC-09-C381).
+- The text of a record can add no conditions to a playbook's search, and an odd category name breaks nothing (ARC-09-C382).
+- Tools refuse arguments that they would not send, and a standard change is not made without its template (ARC-09-C383).
+- The Windows guides say that the folder belongs inside your user folder (ARC-09-C384).
+- When the sandbox of Claude Code keeps the saved instances closed, the message says to run the command in your own terminal
+  (ARC-09-C372).
+- With no instance left, the installer's last screen and `./snowarch mode` say so. The command to resume the wizard with keeps
+  `--global` and `--replace` (ARC-09-C309, ARC-09-C322).
+- A proxy that refuses your name and password is told as that, and `upgrade --quiet --yes` prints why it stopped (ARC-09-C365,
+  ARC-09-C366).
 - `instance set-credentials` in a checkout inside a synced folder warns and saves the new password, also through a pipe (ARC-09-C305).
 - Stopping at the wizard's question about a synced folder is not reported as a fault: the installer says to move the folder and to
   start there (ARC-09-C305).

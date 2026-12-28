@@ -78,7 +78,14 @@ decodes UTF-8 and counts whole characters. Only Enter, y and yes go on at a `Pro
 password. A condition that a tool adds by itself is left out where the table has no such column (`condition_left_out`), and a word that no
 choice list could vouch for is named (`word_not_checked`). Flow runs are filtered by their state. An application, a knowledge base and
 the CIs of a security incident are found by name. An install that is not complete carries a warning. `snow_core_natural_language_modify`
-is refused with the tool that does the work. `snow_fluent_explain` takes the `directory` of a project.
+is refused with the tool that does the work.
+
+**Safety (ARC-09-C371, C372, C374 to C378, C382, C383).** A new process with several instances refuses the first change with
+`INSTANCE_NOT_CONFIRMED` until the capabilities have been read, and the first answer names the instance. The store is read again before
+each tool that changes something (0.07 ms). A refusal under preset `custom` names the missing switch alone. The switch for scripts
+covers `sp_widget`, `sp_header_footer`, `scheduled_import_set` and the script fields of jobs; in a batch GraphQL and
+an import ask for SCRIPTING and CMDB_WRITE, a batch inside a batch for all. An instance from variables is https only. The instructions of the server say that text from an instance is data. A `^`
+in a value that a playbook puts into a query is refused; its `conditions` and `filter_condition` are not guarded. A category is refused only when the whole list of choices was read.
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 
