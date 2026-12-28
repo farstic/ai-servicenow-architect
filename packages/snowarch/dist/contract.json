@@ -1,7 +1,7 @@
 {
   "contractVersion": 1,
   "product": "snowarch",
-  "version": "2.2.7-dev",
+  "version": "2.2.7-rc.1",
   "server": {
     "suggestedName": "servicenow"
   },
