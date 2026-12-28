@@ -806,7 +806,7 @@ const OVERWRITE_OF_2_2_7 = [
   'do not add an instance first: that would save only the new one.',
 ];
 
-test('ARC-09-C307 — the page does not say that a store the product cannot use is saved over, and says what 2.2.8 does in the places that did', () => {
+test('ARC-09-C307 — the page does not say that a store the product cannot use is saved over, and says what this release does in the places that did', () => {
   for (const claim of OVERWRITE_CLAIMS) assert.doesNotMatch(pageText, claim, `a sentence that says a store the product cannot use is saved over is back: ${claim}`);
   const says = (re, where) => assert.match(pageText, re, `the page does not say, ${where}`);
   says(/When the store cannot be used, adding an instance refuses and saves nothing, and its second line says what to do in that case, for example: restore a backup if .*store backups.* lists one, or give your account read access to the file\. Otherwise, ask for help\./, 'in the box "First list, and stop on any error", that adding an instance refuses and what its second line says, as examples');
