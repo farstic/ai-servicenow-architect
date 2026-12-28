@@ -73,6 +73,13 @@ anywhere else starts nothing. Measured on macOS 26.5.2 with the setting on; what
 then failed with `AUTHENTICATION_FAILED` still reads the dictionary to confirm the cut: a second request
 with credentials the instance has just refused.
 
+**After the second reading of the release (ARC-09-C305, C311, C313, C316, C322, C333, C340, C342, C346, C349, C363, C364).** The hidden prompt
+decodes UTF-8 and counts whole characters. Only Enter, y and yes go on at a `Proceed?`. A 503 or a 404 at the sign-in is no refusal of the
+password. A condition that a tool adds by itself is left out where the table has no such column (`condition_left_out`), and a word that no
+choice list could vouch for is named (`word_not_checked`). Flow runs are filtered by their state. An application, a knowledge base and
+the CIs of a security incident are found by name. An install that is not complete carries a warning. `snow_core_natural_language_modify`
+is refused with the tool that does the work. `snow_fluent_explain` takes the `directory` of a project.
+
 ## 2.2.7 (on release/2.2.7, not released yet)
 
 **The shipped list names the interactive Windows install guide (ARC-09-C285).** `docs/AI-Architect-Windows-Install-Guide.html` joins the user's

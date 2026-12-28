@@ -96,6 +96,15 @@ writes (stop is still the default, and `--yes` continues with the warning), the 
 check, E-34 in the full doctor, names it with the remedy E-25 gives, to move the checkout to a local path such as `~/work/`. The quick doctor, `status` and the banner say nothing of
 it, because a quick check may not start a process. The keys were measured on macOS 26 with the setting on; what a Mac prints with it off, or before 26, was not measured.
 
+**A password with any letter signs in.** At the hidden prompt every byte became a letter of its own, so an accent, a pound sign or a
+Cyrillic letter never signed in, and three refused sign-ins in one run can lock the account. The prompt reads whole letters now.
+
+**A question before something is replaced takes only a yes.** `store migrate`, `store restore` and the import of the old store went on
+after any answer but no; Enter, `y` and `yes` go on now, and any other word changes nothing.
+
+**A company proxy that asks for a sign-in no longer stops the installer.** Its network check said that it could not reach the proxy.
+With a name in the proxy address it now warns and goes on; without one it says to put the name and password into `HTTPS_PROXY`.
+
 ### Added
 
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
@@ -139,6 +148,21 @@ it, because a quick check may not start a process. The keys were measured on mac
 
 ### Fixed
 
+- `instance set-credentials` in a checkout inside a synced folder warns and saves the new password, also through a pipe (ARC-09-C305).
+- Stopping at the wizard's question about a synced folder is not reported as a fault: the installer says to move the folder and to
+  start there (ARC-09-C305).
+- An instance that answers 503 or 404 at the sign-in is named as that, and the password is not asked for again (ARC-09-C322). An
+  install from an instance file says what to do when the sign-in is refused (ARC-09-C313).
+- `./snowarch mode` and the installer's last screen name the instance that a new session starts on (ARC-09-C309).
+- The doctor says what to do for each way in which a store fails to load, and names the install command when the ServiceNow SDK is
+  missing (ARC-09-C316, ARC-09-C311).
+- `upgrade --quiet` asks for `--yes`, because it hides the plan and the question, and an error is printed under `--quiet` too
+  (ARC-09-C366).
+- An installation of applications that is not complete carries a warning, so a playbook stops there (ARC-09-C340).
+- Lists that show only active records work on a table without that column too, and say so (ARC-09-C349).
+- The incident forecast and the lists of security incidents and risks take the label of a priority or a category. When your account
+  sees no choices of a field, your word is sent as you gave it and the answer says that it was not checked (ARC-09-C346).
+- `docs verify` names one more way to settle a name that a page prints run together with its label (ARC-09-C361).
 - `instance add`, `instance add --replace`, the wizard that the installer starts, `instance import --from-legacy` (a dry run too, whose plan was made against nothing) and `mode live --instance-file` no longer save over a store that is there and did not load. Each starts from one function, `openStoreForWrite`, which answers a new store only for a path with nothing at it (a link that points nowhere, a folder that cannot be searched and a path through a file are refused), and otherwise the store or the loader's own error. `tests/cli/store-overwrite.test.ts`, `tests/store/open-for-write.test.ts` and `tools/snowarch/tests/b06-unreadable-store.test.mjs` plant six kinds of broken store on every path and hold the refusal, the exit code, the words, the file byte for byte, and that nothing was asked or probed, with a spy on the Windows permission calls; `tests/store/writers.test.ts` lists every call to `saveStore` with the reason it may write (ARC-09-C307).
 - The installer's instance step (B06) names the cause of every store error it cannot put right, with the error's own code and its remedy, before it starts the wizard or says that it has no terminal. A store that is too open, of the wrong shape, or from another schema, with no default instance to keep, used to reach the wizard, whose refusal the step reported as "the answer it got was refused", with a remedy about credentials: nothing had been asked. A schema ahead of a built checkout is still a warning, and now carries its code and puts its detail on the step's line, where a warning's detail was not shown (ARC-09-C307).
 - `./snowarch store migrate` over a store its account cannot read printed the system's own sentence, `EACCES: EACCES: permission denied, open '<absolute path>'`, which carries the account's folder, and nothing to do. It prints the loader's error, `STORE_UNREADABLE — <path> cannot be read (EACCES)`, and the line for that case, with exit 1 as before; over a store of a version it cannot migrate (a version 0) it says what to do, where it said `run store migrate` again (ARC-09-C316).
