@@ -339,6 +339,7 @@ const SENTENCES = [
   'The installer keeps your ServiceNow password in a file inside this folder (.local\\instances.json) and locks that file, and the folder .local around it, so that only your account and the system can read them.',
   'It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now.',
   'Your user folder is private to you anyway, so it is the one this guide uses.',
+  'Choose a folder inside your user folder. In a folder made directly under C:\\ every account of this computer can change the program, and a changed program can read the password.',
   'If you prefer another folder, use its name in these commands and in Every day. A folder name with a space in it has not been tested.',
   'v20. Step 2b installs v26.13.0, the version this guide was tested with. The AI Architect is tested with Node.js 20, 22, 24 and 26 on Windows, macOS and Linux.',
   'A warn or a fail names the check it comes from. E-31 the licence warns in the last days before the licence ends. With a licence that runs for longer, this line shows no warning.',
