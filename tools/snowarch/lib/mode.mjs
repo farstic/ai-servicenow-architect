@@ -28,8 +28,9 @@ import { CREATED_BY_US, SCOPES, resolveClaude, register as registerServer, serve
   from './registration-claude.mjs';
 import { LAST, STEPS, interrupt, runSteps } from './steps/index.mjs';
 import { readDefaultLabel } from '../../../packages/snowarch/dist/store/label.js';
-import { StateError, loadState, recordedInstance, saveState } from './state.mjs';
-import { MODE_DESIGN_NOTE, instanceKeptNote, modeLine, needSpell, registrationLine, restartSentence,
+import { reportedInstance } from './doctor/mode.mjs';
+import { StateError, loadState, saveState } from './state.mjs';
+import { MODE_DESIGN_NOTE, MODE_VARIANTS, instanceKeptNote, modeLine, needSpell, registrationLine, restartSentence,
   spellings } from './text.mjs';
 
 /**
@@ -146,7 +147,7 @@ export async function modeCommand({ flags = {}, positional = [], log, root = def
   }
   if (!state) return refuse(NOT_BOOTSTRAPPED(spellings({ platform, env })), EXIT_PREREQ);
 
-  if (target === undefined) return report({ state, root, flags, log, readLabel });
+  if (target === undefined) return report({ state, root, flags, log, readLabel, env, platform });
 
   const wantsLive = target === 'live';
   const hasStore = existsSync(storePath(root));
@@ -317,20 +318,22 @@ export function closingBlock({ outcome, state, root, serverKey, wantsLive, env,
   return parts.join('\n');
 }
 
-/** `mode` with no argument: two lines, or the object. Reads the state; writes nothing. */
-function report({ state, root, flags, log, readLabel }) {
+/** `mode` with no argument: two lines, or the object. Reads the state, and the store for the instance; writes nothing. */
+function report({ state, root, flags, log, readLabel, env, platform }) {
   const label = defaultLabel(root, readLabel);
   // ARC-06-C15 — one resolver, shared with B09. This used to fall back to the string `unknown`
   // for environment and preset, and those fallbacks fired on EVERY live checkout because nothing
-  // in the tree wrote the two places it read. `mode` still does not open the store: it reports
-  // what the install recorded.
-  const recorded = recordedInstance(state);
-  const instance = state.mode === 'live' && (recorded || label)
-    ? { label: recorded?.label ?? label,
-      environment: recorded?.environment ?? 'unknown',
-      preset: recorded?.preset ?? 'unknown' }
+  // in the tree wrote the two places it read.
+  // ARC-09-C309 — the store answers, as it does for the banner, and the install's record only when the store cannot be read.
+  const { instance: named, variant } = reportedInstance({ root, state, env });
+  const live = state.mode === 'live';
+  const instance = live && !variant && (named || label)
+    ? { label: named?.label ?? label,
+      environment: named?.environment ?? 'unknown',
+      preset: named?.preset ?? 'unknown' }
     : null;
-  const line = modeLine({ mode: state.mode, instance });
+  const line = modeLine({ mode: state.mode, instance,
+    qualifier: live && variant ? MODE_VARIANTS[variant](spellings({ platform, env })) : null });
   if (flags.json) {
     log.json({
       mode: state.mode,

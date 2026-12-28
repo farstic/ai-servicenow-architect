@@ -397,7 +397,8 @@ export function explainStale(stale) {
  * from `state.instance` and `state.steps.B08.data.instance`, and B09's `instanceFrom` read the same
  * two. NOTHING ever wrote either, so both answered `unknown` (mode) or `null` (B09) on every live
  * checkout. B06 now records it; this is the one place that knows where to look, so the next reader
- * does not invent a third path to the same fact.
+ * does not invent a third path to the same fact. Since ARC-09-C309 both ask the store first, through
+ * `reportedInstance` in `doctor/mode.mjs`, and this record only when the store cannot be read.
  */
 export function recordedInstance(state) {
   const i = state?.steps?.B06?.data?.instance

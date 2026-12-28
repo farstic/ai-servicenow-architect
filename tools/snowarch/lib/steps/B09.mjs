@@ -11,7 +11,6 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { doctorCachePath } from '../local-paths.mjs';
 import { contractSha, version as engineVersion } from '../config.mjs';
-import { recordedInstance } from '../state.mjs';
 import { writeDoctorCache } from '../doctor-cache.mjs';
 import { RUNNING_STEP_ENV, childEnv } from '../spawn-env.mjs';
 import { EXPECTED_DIALOGS, summaryBlock } from '../text.mjs';
@@ -21,6 +20,8 @@ import { packageCliRefused } from '../licence/state.mjs';
 // install summary, the upgrade report and `./snowarch status` must print a failing check the
 // same way, and three surfaces sharing one function is how that stays true.
 import { failureLines } from '../doctor/panel.mjs';
+// ARC-09-C309 — the instance of the Mode line, by the banner's own rule; shared with `mode.mjs`, so there is no second answer.
+import { reportedInstance } from '../doctor/mode.mjs';
 
 export const id = 'B09';
 export const title = 'summary';
@@ -103,7 +104,7 @@ export const run = async (ctx) => {
     ...(ctx.runDoctor ? { run: ctx.runDoctor } : {}),
     ...(ctx.hasDoctor === undefined ? {} : { hasDoctor: ctx.hasDoctor }) });
 
-  const instance = instanceFrom(state);
+  const { instance } = reportedInstance({ root: ctx.root, state, env: ctx.env });
   const block = summaryBlock({
     mode: ctx.mode,
     instance,
@@ -144,15 +145,6 @@ export const run = async (ctx) => {
       source: counts.source, dialogs: EXPECTED_DIALOGS },
     next: block };
 };
-
-/**
- * The label, environment and preset — the three fields that are not secrets.
- *
- * ARC-06-C15: this used to read `state.steps.B08.data.instance ?? state.instance`, and nothing in
- * the tree wrote either, so it returned `null` for every live install. `recordedInstance` is the
- * one place that knows where B06 puts it, shared with `mode.mjs` so there is no second answer.
- */
-const instanceFrom = (state) => recordedInstance(state);
 
 /** The cache's vocabulary is ok/warn/fail; the state also uses `failed` for an interrupt. */
 const normalise = (status) => (status === 'failed' ? 'fail' : status);
