@@ -1302,3 +1302,18 @@ test('ARC-09-C201 — an origin URL that carries a credential prints neither it 
     assert.equal(r.text.includes(leak), false, `the origin URL reached the output (${leak}):\n${r.text}`);
   }
 });
+
+test('ARC-09-C366 — `upgrade --quiet` without --yes is refused before anything is read from the network', async () => {
+  const lines = []; const ran = [];
+  const log = { step: (l) => lines.push(l), fail: (l) => lines.push(`FAIL ${l}`), warn: (l) => lines.push(l), ok: (l) => lines.push(String(l)) };
+  const run = (cmd, args) => { ran.push([cmd, ...args].join(' ')); return { status: 1, stdout: '', stderr: '' }; };
+  const ask = async () => { throw new Error('it asked a question that nobody could see'); };
+  assert.equal(await upgradeCommand({ flags: { quiet: true }, log, run, ask }), 2);
+  assert.deepEqual(lines, ['FAIL --quiet hides the plan and the question: use it together with --yes']);
+  assert.deepEqual(ran, []);
+  // With --yes, and with --check, which asks nothing, it goes on.
+  for (const flags of [{ quiet: true, yes: true }, { quiet: true, check: true }]) {
+    lines.length = 0; await upgradeCommand({ flags, log, run, ask });
+    assert.ok(!lines.some((l) => l.includes('--quiet hides')), lines.join('\n'));
+  }
+});

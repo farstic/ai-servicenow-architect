@@ -80,6 +80,9 @@ test('--quiet silences the console and still writes the file', (t) => {
     log.step('a step'); log.warn('a warning');
     assert.deepEqual(out.lines, []);
     assert.deepEqual(err.lines, []);
+    // ARC-09-C366 — why a command stopped is not progress: it reaches the screen all the same.
+    log.fail('why it stopped');
+    assert.deepEqual(err.lines.join('').trim(), 'error: why it stopped');
     // The file is the record: quiet is about the terminal, not about forgetting what happened.
     assert.match(readFileSync(log.logFile, 'utf8'), /a step[\s\S]*a warning/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
