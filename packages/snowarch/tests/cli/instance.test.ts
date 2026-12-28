@@ -299,6 +299,9 @@ describe('ARC-07-W11 — the command that resumes the wizard', () => {
     expect(full).toBe(`${cliSpelling()} instance add x --url https://h --env dev --auth oauth_ropc --username u`);
     // ARC-09-C322 — where it would be saved, and that it replaces one, are a part of the command too.
     expect(resumeCommand({ label: 'x', url: 'https://h', global: true, replace: true })).toBe(`${resumeCommand({ label: 'x', url: 'https://h' })} --global --replace`);
+    // ARC-09-C322 — and what was chosen: without it the wizard proposes everything on, and Enter takes that.
+    expect(resumeCommand({ label: 'x', preset: 'read-only', makeDefault: true })).toBe(`${resumeCommand({ label: 'x' })} --preset read-only --default`);
+    expect(resumeCommand({ label: 'x', flags: 'WRITE=on,ATF=off' })).toBe(`${resumeCommand({ label: 'x' })} --flags WRITE=on,ATF=off`);
     // The shape that would leak: a caller passing a secret-looking key must not be able to.
     expect(Object.keys({ label: '', url: '', environment: '', auth: '', username: '' }))
       .not.toContain('password');
@@ -1179,7 +1182,7 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
     } finally { w.cleanup(); }
   });
 
-  it('ARC-09-C322 — the command to resume with keeps --global and --replace, at every end that prints it', async () => {
+  it('ARC-09-C322 — the command to resume with keeps where it is saved and what was chosen, at every end that prints it', async () => {
     const w = workspace();
     const silent = (async () => ({ at: '2026-12-28T08:00:00.000Z', auth: { status: 'unreachable' as const, detail: 'x' }, capabilities: [] })) as unknown as typeof probeAll;
     const ends: Array<[Partial<Parameters<typeof runAdd>[0]>, string[], string[], object]> = [
@@ -1191,10 +1194,10 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
     try {
       for (const [more, answers, secrets, deps] of ends) {
         const terminal = io(answers, secrets);
-        const result = await runAdd({ ...baseOptions, ...more, global: true, replace: true }, terminal,
+        const result = await runAdd({ ...baseOptions, ...more, preset: 'read-only', flags: undefined, makeDefault: true, global: true, replace: true }, terminal,
           { storePath: w.store, makeClient: client([401, 401, 401]).make, env: {}, ...deps });
         expect(result.exitCode).toBe(EXIT_FAILED);
-        expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi .*--global --replace\n/);
+        expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi .*--preset read-only --default --global --replace\n/);
       }
     } finally { w.cleanup(); }
   });

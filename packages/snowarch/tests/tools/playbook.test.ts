@@ -118,6 +118,18 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
   });
 });
 
+describe('ARC-09-C374 — with preset custom only the switches that are off are named', () => {
+  it('NOW_ASSIST is on, or this tool had refused, so it is not in the command', async () => {
+    const own: Flags = { ...expandPreset('full'), SCRIPTING_ENABLED: 'false' };
+    const playbook = { steps: [{ tool_name: 'snow_scr_script_include_add', args_template: { name: 'X', script: 'var X;' } }] };
+    let said = '';
+    try {
+      await runWithInstance({ ...runtime(own), preset: 'custom' }, () => routeToolInvocation(new FakeRestClient().asClient(), 'snow_orch_playbook_exec', { playbook, dry_run: false }));
+    } catch (e) { said = (e as ServiceNowError).message; }
+    expect(said).toMatch(/instance set-flags pdi SCRIPTING=on$/);
+  });
+});
+
 describe('ARC-09-C333 — references', () => {
   it('one that is the whole value keeps its type; [0] and .0 are the same; one in a text becomes text', async () => {
     const { written, error } = await run([find, add({

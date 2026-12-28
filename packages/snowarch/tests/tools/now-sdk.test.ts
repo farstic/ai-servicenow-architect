@@ -128,7 +128,7 @@ describe('ARC-09-C311 — a build takes the SDK that the project itself has', ()
     // An argument that is sent all the same changes nothing, and the answer says how to ask the project's own.
     const error = await refusal('snow_fluent_explain', { topic: 'tables', directory: project }, undefined);
     expect(error.code).toBe('FLUENT_NOT_INSTALLED');
-    expect(error.message).toContain('exec now-sdk explain <topic>');
+    expect(error.message).toContain('exec --package=@servicenow/sdk -- now-sdk explain <topic>');
     install(globalRoot(), NAMES, says('the user'));
     expect((await call('snow_fluent_explain', { topic: 'tables', directory: project })).output).toBe('the user');
   });
@@ -184,7 +184,7 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
     expect(error.code).toBe('FLUENT_NOT_INSTALLED');
     expect(error.message).toBe('The ServiceNow SDK was not found. Install it for your user: npm.cmd i -g @servicenow/sdk'
       // `explain` takes no folder, so it says how to ask the SDK of a project (ARC-09-C378).
-      + (tool === 'snow_fluent_explain' ? '. To ask the one that a project has, run this yourself in the folder of the project: npm.cmd exec now-sdk explain <topic>' : ''));
+      + (tool === 'snow_fluent_explain' ? '. To ask the one that a project has, run this yourself in the folder of the project: npm.cmd exec --package=@servicenow/sdk -- now-sdk explain <topic>' : ''));
     expect(started).toEqual([]);
   });
 

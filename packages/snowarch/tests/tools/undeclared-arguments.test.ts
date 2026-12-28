@@ -32,7 +32,7 @@ withPreset('pdi-developer');
  * another instance would land on this one.
  */
 
-type Schema = { type?: string; properties?: Record<string, Schema>; additionalProperties?: unknown };
+type Schema = { type?: string; items?: Schema; properties?: Record<string, Schema>; additionalProperties?: unknown };
 
 const SYS = 'a'.repeat(32);
 
@@ -62,7 +62,9 @@ function reachedBy(): Map<string, string> {
       for (let i = 0; i < tools.length; i += 2) cases.set(tools[i]!, tools[i + 1]!.trim() === '' ? `case_${tools[i + 2]}` : tools[i + 1]!);
     }
   }
-  const all = (text: string, seen: Set<string>): string => [text, ...[...new Set(text.match(/\b\w+\b/g) ?? [])].map((name) => {
+  // A name that is a key of an answer, or a word in a text, calls nothing: `topics:` stood for the function topics() of another file.
+  const names = (text: string): string[] => text.replace(/'[^'\n]*'/g, "''").replace(/([{,]\s*)\w+(?=:)/g, '$1').match(/\b\w+\b/g) ?? [];
+  const all = (text: string, seen: Set<string>): string => [text, ...[...new Set(names(text))].map((name) => {
     const body = functions.get(name) ?? (name.startsWith('case_') ? cases.get(name.slice(5)) : undefined);
     if (body === undefined || seen.has(name)) return '';
     seen.add(name);
@@ -104,6 +106,9 @@ describe('ARC-09-C121 — every schema says it takes nothing else', () => {
       if (schema.additionalProperties !== false) open.push(t.name);
       for (const [key, prop] of Object.entries(schema.properties ?? {})) {
         if (prop.type === 'object' && prop.properties && prop.additionalProperties !== false) open.push(`${t.name}.${key}`);
+        for (const [at, list] of [[key, prop], ...Object.entries(prop.properties ?? {}).map(([k, p]) => [`${key}.${k}`, p] as const)] as const) {
+          if (list.type === 'array' && list.items?.properties && list.items.additionalProperties !== false) open.push(`${t.name}.${at}[]`);
+        }
       }
     }
     expect(open).toEqual([]);
@@ -175,6 +180,18 @@ describe('ARC-09-C121 — the router refuses an undeclared argument before any r
 
     expect(error?.code).toBe('INVALID_REQUEST');
     expect(error?.message).toContain('takes no `playbook.owner`');
+  });
+
+  it.each([
+    ['snow_cfg_set_properties_bulk', { properties: [{ name: 'x.a', value: '1' }, { name: 'x.b', value: '2', type: 'password2' }] }, 'properties[1].type', 'name, value, description'],
+    ['snow_fluent_request_batch', { operations: [{ id: '1', method: 'GET', url: '/api/now/table/incident', headers: { a: 'b' } }] }, 'operations[0].headers', 'id, method, url, body'],
+  ])('ARC-09-C383 — an item of a list that declares its properties is checked too: %s', async (name, args, word, takes) => {
+    const { error, client } = await attempt(name, args);
+    expect(error).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(error!.message).toContain(`takes no \`${word}\``);
+    expect(error!.message).toContain(`takes ${takes}`);
+    expect(error!.message).toMatch(/Nothing was sent\.$/);
+    expect(client.calls).toEqual([]);
   });
 
   it('a map is not checked: any column goes through `fields`', async () => {
