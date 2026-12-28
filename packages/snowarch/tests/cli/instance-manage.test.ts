@@ -19,7 +19,7 @@ import type { Store } from '../../src/store/schema.js';
 import { ServiceNowError } from '../../src/utils/errors.js';
 import { fakeRest } from '../helpers/fake-rest.js';
 import { scriptedTty } from '../helpers/scripted-tty.js';
-import { cliSpelling } from '../../src/cli/tty.js';
+import { cliSpelling, noTtyMessage } from '../../src/cli/tty.js';
 import { trackTempDir } from '../helpers/server-child.js';
 
 /**
@@ -349,6 +349,31 @@ describe('AC 10 — test --all --json', () => {
 });
 
 describe('AC 3 — set-credentials', () => {
+  it('ARC-09-C394: a window that cannot hide a password is told before the user name is asked, with exit 2; a pipe goes on', async () => {
+    const ws = workspace({ pdi: entry() });
+    try {
+      const before = bytes(ws);
+      const terminal = { ...io([USERNAME]), isTty: false };
+      expect(await runSetCredentials({ label: 'pdi' }, terminal, { ...deps(ws), platform: 'win32', env: { MSYSTEM: 'MINGW64' } })).toBe(EXIT_USAGE);
+      expect(terminal.asked()).toEqual([]);
+      expect(terminal.written()).toBe(`${noTtyMessage('win32', { MSYSTEM: 'MINGW64' })}\n`);
+      expect(bytes(ws)).toBe(before);
+    } finally { ws.cleanup(); }
+  });
+
+  it('ARC-09-C394: an empty password is asked for again, with the reason, and three of them end the run', async () => {
+    const ws = workspace({ pdi: entry() });
+    try {
+      const once = io([''], ['', NEW_PASSWORD]);
+      expect(await runSetCredentials({ label: 'pdi' }, once, deps(ws))).toBe(EXIT_OK);
+      expect(once.written().split('Password is required').length - 1).toBe(1);
+      const never = io([''], ['']);
+      expect(await runSetCredentials({ label: 'pdi' }, never, deps(ws))).toBe(EXIT_FAILED);
+      expect(never.written().split('Password is required').length - 1).toBe(3);
+      expect(never.written().endsWith(`${NOTHING_SAVED}\n`)).toBe(true);
+    } finally { ws.cleanup(); }
+  });
+
   it('three wrong passwords leave the OLD credentials in place and exit 1', async () => {
     const ws = workspace({ pdi: entry() });
     try {

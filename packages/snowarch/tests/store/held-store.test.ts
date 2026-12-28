@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { EXIT_FAILED, EXIT_OK, runAdd, runTest, type AddIo, type ManageDeps } from '../../src/cli/instance.js';
+import { EXIT_FAILED, EXIT_OK, resumeLines, runAdd, runTest, type AddIo, type ManageDeps } from '../../src/cli/instance.js';
 import { runInstance } from '../../src/cli/instance-command.js';
 import { cliSpelling } from '../../src/cli/tty.js';
 import type { AclTools } from '../../src/store/acl.js';
@@ -163,7 +163,8 @@ describe('ARC-09-C392 — a save that fails for good: the command says it, and t
     const text = said.join('');
     expect(text).toContain('the store could not be written (EBUSY). Most likely another program has it open');
     expect(text).toContain('Nothing saved.');
-    expect(text).toContain(`When it works, run: ${cliSpelling()} instance add pdi --url ${URL_NEW} --env pdi --auth basic --username svc.snowarch --preset pdi-developer --default\n`);
+    expect(text).toContain(resumeLines({ label: 'pdi', url: URL_NEW, environment: 'pdi', auth: 'basic', username: 'svc.snowarch', preset: 'pdi-developer', makeDefault: true }));
+    expect(text).toContain(' --username svc.snowarch --preset pdi-developer --default\n');
     expect(text).not.toContain(PASSWORD);
     expect(text).not.toContain(base);
     expect(readFileSync(store, 'utf8')).toBe(textOf('first'));

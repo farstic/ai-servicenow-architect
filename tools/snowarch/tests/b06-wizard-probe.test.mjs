@@ -200,7 +200,9 @@ test('ARC-07-C10 — exit 1 is the operator\'s answer, and it carries a remedy',
   // non-secret answer already given, so B06 points at that and guesses nothing.
   assert.doesNotMatch(refused.remedy, /instance add/,
     'B06 is naming a resume command again — the wizard prints the one that carries the answers');
-  assert.match(refused.remedy, /printed the command to resume with/);
+  // ARC-09-C394 — IF it printed one: q at the user name, [3] abort and a store that is not there to be saved in print none, and the sentence said it stood there.
+  assert.match(refused.remedy, /If it printed a command to resume with/);
+  assert.ok(refused.remedy.includes(`else ${spellings().bootstrap} again`), refused.remedy);
 
   // The EXIT-2 branch keeps its own command, and that is the distinction: exit 2 means the wizard
   // refused the argv B06 built and never asked anything, so there is no line of its own to point at.
@@ -223,11 +225,20 @@ test('ARC-09-C305 — exit 3 is a stop, by the reader or by a rule: nothing is b
   assert.doesNotMatch(stopped.remedy, /report/);
 });
 
+test('ARC-09-C394 — exit 130 is the way out that the guides name: nothing is broken, nothing to report, and the way on', () => {
+  // Ctrl+C at the hidden password, or q at the permissions. It read "none recorded — please report this with the log".
+  const left = wizardExitFailure(130);
+  assert.equal(left.klass, WIZARD.STOPPED);
+  assert.match(left.detail, /you stopped the wizard \(exit 130\).*nothing was saved by B06/);
+  assert.equal(left.remedy, `nothing here is broken: run ${spellings().bootstrap} again when you are ready, and it goes on at B06`);
+});
+
 test('ARC-07-C2 — every other non-zero exit keeps the sentence it had', () => {
   // Both directions: the new classes must not swallow the failures they were not written for. A
   // crash nobody anticipated still reads "none recorded", which is honest for a cause nobody has
-  // named. 1 left this list at ARC-07-C10 and 3 at ARC-09-C305; both have a case above.
-  for (const status of [4, 130, null]) {
+  // named. 1 left this list at ARC-07-C10, 3 at ARC-09-C305 and 130 at
+  // ARC-09-C394; each has a case above.
+  for (const status of [4, null]) {
     const r = wizardExitFailure(status);
     assert.equal(r.status, 'fail');
     assert.equal(r.klass, undefined, `exit ${status} was classified as something it is not`);

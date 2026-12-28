@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { ARGV_SECRET, CANCELLED, EXIT_INTERRUPTED, EXIT_USAGE, WINDOWS_KNOWN_BAD, argvCarriesSecret, cliSpelling, knownBadConsole, noTtyMessage, promptChoice, promptLine, promptSecret, readSecretFromStdin, type Io } from '../../src/cli/tty.js';
+import { ARGV_SECRET, CANCELLED, EXIT_INTERRUPTED, EXIT_USAGE, WINDOWS_KNOWN_BAD, argvCarriesSecret, cliSpelling, knownBadConsole, noTtyMessage, pasteHint, promptChoice, promptLine, promptSecret, readSecretFromStdin, type Io } from '../../src/cli/tty.js';
 import { trackTempDir } from '../helpers/server-child.js';
 
 /**
@@ -235,6 +235,29 @@ describe('promptSecret', () => {
     stdin.type('\r');
     await pending;
     expect(stdout.written).toContain('[1mPassword:[0m');
+  });
+});
+
+describe('ARC-09-C394 — a window that cannot take a password, and a paste that does not arrive', () => {
+  it('Git Bash: the message names PowerShell and spells the launcher the way Windows shells take it; every other window keeps its words', () => {
+    const gitBash = noTtyMessage('win32', { MSYSTEM: 'MINGW64', SHELL: '/usr/bin/bash' });
+    const windows = cliSpelling('win32', {});
+    expect(gitBash).toContain('This Git Bash window does not hand its keyboard to Node.js. Open PowerShell in this folder and run ');
+    // Twice: in the line for PowerShell and cmd, which had the spelling of the window in front of the reader, and in the new one.
+    expect(gitBash.split(windows).length - 1).toBe(2);
+    expect(noTtyMessage('win32', {})).not.toContain('Git Bash');
+    expect(noTtyMessage('darwin', { MSYSTEM: 'MINGW64' })).not.toContain('Git Bash');
+  });
+
+  it('Ctrl+V at the hidden prompt says once that nothing was pasted, and is no part of the password', async () => {
+    for (const [platform, way] of [['win32', 'use a right-click'], ['darwin', 'use Command+V'], ['linux', 'use Ctrl+Shift+V']] as const) {
+      const { io, stdin, stdout } = fakeIo();
+      const pending = promptSecret('Password:', { io, env: {}, platform });
+      stdin.type('\x16', '\x16', PASSWORD, '\r');
+      await expect(pending).resolves.toBe(PASSWORD);
+      expect(pasteHint(platform)).toContain(way);
+      expect(stdout.written).toBe(`Password: \n${pasteHint(platform)}\nPassword: \n`);
+    }
   });
 });
 
