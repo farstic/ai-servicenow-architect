@@ -93,6 +93,11 @@ test('AC 1 — a release that moves one declared input re-runs exactly that step
     + JSON.stringify((report.checks ?? []).filter((c) => c.status === 'fail')
       .map((c) => `${c.id}: ${c.detail}`)));
   assert.match(snowarch(w.user, ['version'], { bin: w.bin }).stdout, /tag:\s+v9\.1\.0 \(exact\)/);
+  // ARC-09-C409 — the closing Mode line, with the name that the user gave the instance. The doctor of U7 was asked to keep its report, did not, and the
+  // upgrade then had no line of this run to print.
+  const closing = r.text.slice(r.text.indexOf('[U7/7]')).split('\n').filter((l) => l.startsWith('Mode: '));
+  assert.equal(closing.length, 1, r.text);
+  assert.match(closing[0], /although instance "pdi" is configured/, closing[0]);
 }, MINUTES);
 
 // ARC-09-C265 — clients/ is the user's. The bootstrap makes it, empty, so that a listing of it is not an error; an upgrade neither

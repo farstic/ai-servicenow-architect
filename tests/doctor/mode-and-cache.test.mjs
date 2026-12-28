@@ -275,6 +275,14 @@ test('a full run writes both cache files; --section writes neither', async (t) =
     '--section overwrote the cache with a partial report');
 });
 
+test('ARC-09-C409 — --write-cache wins over --no-cache: the upgrade of every release sends both, and reads the report that is kept', async (t) => {
+  const root = greenTree(t, { mode: 'design' });
+  await doctorAt(root, { json: true, 'no-cache': true, 'write-cache': true });
+  assert.equal(existsSync(cachePath(root)), true);
+  await doctorAt(root, { section: 'docs', 'no-cache': true, 'write-cache': true });
+  assert.notEqual(JSON.parse(readFileSync(cachePath(root), 'utf8')).options?.section, 'docs', 'a partial report was kept as the whole one');
+});
+
 test('--no-cache on a fresh checkout leaves neither file behind', async (t) => {
   const root = greenTree(t, { mode: 'design' });
   await doctorAt(root, { 'no-cache': true });
