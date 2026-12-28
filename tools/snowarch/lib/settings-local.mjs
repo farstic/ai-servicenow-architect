@@ -31,8 +31,11 @@ export const NOT_IGNORED =
  * and every other failure of its own: an import that rejects, a script absent, half-written or broken, exits 0 with
  * nothing printed, post-write.mjs's first promise. `process.argv[1]` is set to the script, so its isMain guard holds.
  * ARC-09-C254 — the same text for each hook script of ours, but for its name.
+ * ARC-09-C401 — on Windows the project path may come as Git Bash writes it, `/c/Users/you/AI-Arch`, and Node takes that for a folder `c` on the current
+ * drive: no script would start, and nothing would say so. It is made `c:/Users/…` first; `C:\Users\…` stays as it is.
  */
-const loaderOf = (script) => "try{const f=require('path').join(process.env.CLAUDE_PROJECT_DIR||'',"
+const loaderOf = (script) => "try{let d=process.env.CLAUDE_PROJECT_DIR||'';if(process.platform==='win32')d=d.replace(/^\\/([a-z])(?=\\/)/i,'$1:');"
+  + "const f=require('path').join(d,"
   + `'tools/snowarch/hooks/${script}');process.argv[1]=f;`
   + "import(require('url').pathToFileURL(f).href).catch(()=>{process.exitCode=0})}catch{}";
 
