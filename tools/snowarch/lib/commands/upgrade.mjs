@@ -1030,6 +1030,8 @@ export const targetRefusalLines = ({ licence, target, cli }) => [
 /** `[U3/7] resolve target` — the step line, in the bootstrap's own shape. */
 const stepLine = (n, title) => `[U${n}/7] ${title}`;
 
+export const QUIET_NEEDS_YES = '--quiet hides the plan and the question: use it together with --yes';
+
 export async function upgradeCommand({ flags = {}, positional = [], log, root = defaultRoot,
   // ARC-07-C31 — `platform` for `loadState`'s spelling, and the ARGUMENT is all that changes here:
   // this file's own four launcher sites stay with the e2e-trigger slice.
@@ -1039,6 +1041,11 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   if (positional.length > 0) {
     log.fail(`upgrade takes no positional arguments; did you mean --to ${positional[0]}?`);
     log.step(USAGE({ platform, env }));
+    return EXIT_USAGE;
+  }
+  // ARC-09-C366 — Enter accepted a plan that nobody had seen. Before anything is read from the network.
+  if (flags.quiet && !flags.yes && !flags.check) {
+    log.fail(QUIET_NEEDS_YES);
     return EXIT_USAGE;
   }
   const opts = { env };

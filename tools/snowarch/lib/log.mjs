@@ -79,11 +79,12 @@ export function createLogger({ command, quiet = false, verbose = false, json = f
   };
 
   // EVERY line, console and file alike, goes through `redact` here. There is no second path.
-  const write = (stream, prefix, message) => {
+  // `--quiet` is about progress. Why a command stopped is said all the same (ARC-09-C366).
+  const write = (stream, prefix, message, { always = false } = {}) => {
     const line = redact(`${prefix}${message}`);
     toFile(line);
     // `--json` keeps stdout parseable: prose goes to stderr so a caller can read the object.
-    if (!quiet) (json ? err : stream).write(`${line}\n`);
+    if (!quiet || always) (json ? err : stream).write(`${line}\n`);
   };
 
   return {
@@ -102,7 +103,7 @@ export function createLogger({ command, quiet = false, verbose = false, json = f
     step: (m) => write(out, '', m),
     ok: (m) => write(out, '', m),
     warn: (m) => write(err, 'warning: ', m),
-    fail: (m) => write(err, 'error: ', m),
+    fail: (m) => write(err, 'error: ', m, { always: true }),
     note: (m) => write(err, '', m),
     debug: (m) => { if (verbose) write(err, 'debug: ', m); },
     /** The object a `--json` command prints. Never redacted-into: it is data, not prose. */
