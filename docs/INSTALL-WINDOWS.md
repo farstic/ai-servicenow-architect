@@ -722,7 +722,7 @@ Run:
 claude
 ```
 
-Start `claude` only from this folder. Started anywhere else, the AI Architect is not loaded and `/mcp` shows no servicenow line.
+Behind a company proxy, set the proxy again first, in this window (see "If something goes wrong"). Start `claude` only from this folder. Started anywhere else, the AI Architect is not loaded and `/mcp` shows no servicenow line.
 
 ## Change settings later
 
@@ -828,7 +828,7 @@ It shows a plan first and changes nothing until you accept it. Your instances an
 | Cannot load PSReadline module | Harmless. Continue. |
 | warning: refs/tags/... is not a commit! | Harmless. Continue. |
 | A line in the installer's check (Step 6a) is not ok | The line says what to do. Do it, then run .\bootstrap.cmd again; it continues where it stopped. |
-| github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window with the proxy command below, and run the installer again. |
+| github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window as shown below, then run the command that failed again. The setting lasts only for that PowerShell window: set it again in each new window, before git clone, .\bootstrap.cmd or claude. |
 | SSL certificate problem, unable to get local issuer certificate, TLS interception detected or TLS_CA_UNTRUSTED | Usually your company inspects internet traffic, and Git or Node.js does not trust the company's certificate yet, although Windows does. Let both trust what Windows trusts. For Git, run git config --global http.sslBackend schannel. For the AI Architect, run [Environment]::SetEnvironmentVariable("NODE_USE_SYSTEM_CA", "1", "User"), then close PowerShell and open a new window; Node.js 22.19, 24.6 and every later version know this setting. Then run the command that failed again. If Git now says that it could not check whether the certificate was revoked, ask your IT team whether you may run git config --global http.schannelCheckRevoke false. If nothing of this helps, ask your IT team for the company's root certificate as a PEM file, and show them the message; the file docs/TROUBLESHOOTING.md in the AI-Arch folder (TLS_CA_UNTRUSTED) shows where the certificate goes. Never switch certificate checks off. |
 | The login check (question 6) fails | Check the address, user name and password. Press Ctrl+C and run .\bootstrap.cmd again. |
 | The login check (question 6) says `AUTHENTICATION_FAILED — The instance rejected the credentials — wrong, expired, or the account is locked`, or `.\snowarch.cmd instance test pdi` says `auth: auth failed`, although you can log in to the instance in the browser with the same user name and password (Basic authentication restriction) | Do not retype the password; it is right. The instance blocks Basic authentication for API calls unless the account is allowed (ServiceNow's Basic authentication restriction). Ask the instance's administrator to allow your account: **All › Basic Auth Restriction › Properties**, table **Identified Users**, decision **Maintain current login — Basic Auth API and UI login allowed**. This gives your account the role `snc_basic_auth_api_access`; the administrator needs the `security_admin` role to change it. Do not ask for **Convert to web service access only account**: it blocks your own login in the browser. Then, in the wizard, press Ctrl+C and run `.\bootstrap.cmd` again; if it was `instance test` that failed, run it again. The other way: the administrator gives you an OAuth client ID and secret, and you choose `2` at question 4. |
@@ -844,6 +844,8 @@ Setting a company proxy for the current window (replace the address with the one
 ```
 $env:HTTPS_PROXY = "http://proxy.example.com:8080"
 ```
+
+Write `http://` in front of the address, also when Windows shows it without. This lasts only as long as this window: in every new PowerShell window, set it again before you run the commands of this guide, the installer and `claude` included. If the address has no user name and password in it, `[Environment]::SetEnvironmentVariable("HTTPS_PROXY", "http://proxy.example.com:8080", "User")` keeps it for every new window; it then holds for every other program too, also outside the company network. Never keep an address with a password in it this way: Windows stores it as readable text.
 
 Reloading PATH in the current window instead of opening a new one:
 
