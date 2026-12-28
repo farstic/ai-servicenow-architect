@@ -108,7 +108,10 @@ export function remediesTable(remedies) {
   // (`pushd "{root}"`, then `.\bootstrap.cmd`). Each line of a sentence is a code span of its own, the spans are joined with `<br>` so they read one under the
   // other, and a blank line is dropped. The sentence itself is not changed: the launcher prints it as it is.
   const cell = (sentence) => String(sentence).split(/\r?\n/).filter((line) => line !== '').map((line) => `\`${line}\``).join('<br>');
-  const cells = (r) => ['darwin', 'linux', 'win32'].map((platform) => cell(r[platform] ?? r.default)).join(' | ');
+  // ARC-09-C407 — the program fills the slots of a sentence from what it measured; on a page they say what stands there.
+  const ON_THE_PAGE = { root: '<the folder of the AI Architect>', needed: 'the space that the message names', mount: 'the disk that it names' };
+  const filled = (sentence) => String(sentence).replace(/\{(\w+)\}/g, (whole, slot) => ON_THE_PAGE[slot] ?? whole);
+  const cells = (r) => ['darwin', 'linux', 'win32'].map((platform) => cell(filled(r[platform] ?? r.default))).join(' | ');
   const rows = Object.entries(remedies)
     .filter(([id]) => !id.startsWith('$'))
     .flatMap(([id, r]) => [

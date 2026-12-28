@@ -717,7 +717,7 @@ anything), and the table below, which is generated from it.
 |  | `packages/contract/required-tools.json` | file | the pin it is checked against |
 | `B06` the instance store | `.local/instances.json#version` | json-path | the schema, which decides whether a migration is due |
 |  | `store present` | literal | absent and empty are different states |
-|  | `instance file given` | literal | an `--instance-file` run writes an entry |
+|  | `instance file: path, size and time of change` | literal | an `--instance-file` run writes the entries, and a corrected file is another one; never its content, which holds a password |
 |  | `mode` | literal | design-only never touches the store |
 |  | `packages/snowarch/dist/contract.json#storeSchemaVersion` | json-path | the schema this build reads — a release that changes it makes exactly this step stale |
 | `B07` the local toggles | `mode` | literal | which server list the toggle goes in |

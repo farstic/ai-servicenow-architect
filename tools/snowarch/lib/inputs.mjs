@@ -31,7 +31,7 @@
  * be false in a way nobody would notice until a resume misbehaved on one platform.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { contractSha } from './config.mjs';
 import { gitlink as headGitlink } from './git.mjs';
@@ -110,6 +110,11 @@ export function storeVersion(root, local = join(root, '.local')) {
  * table. `resolve(ctx)` turns it into the tagged strings `hashInputs` understands, which is the one
  * hashing implementation in the product.
  */
+/** An instance file as an input (ARC-09-C406): a corrected one is read again. Not its content: a fingerprint of a password has no place in the state. */
+function fileMark(path) {
+  try { const { size, mtimeMs } = statSync(path); return `${resolve(path)} ${size} ${mtimeMs}`; } catch { return `${resolve(path)} cannot be read`; }
+}
+
 export const INPUTS = Object.freeze({
   B00: {
     step: 'B00',
@@ -188,7 +193,7 @@ export const INPUTS = Object.freeze({
     inputs: [
       { kind: 'json-path', ref: '.local/instances.json#version', why: 'the schema, which decides whether a migration is due' },
       { kind: 'literal', ref: 'store present', why: 'absent and empty are different states' },
-      { kind: 'literal', ref: 'instance file given', why: 'an `--instance-file` run writes an entry' },
+      { kind: 'literal', ref: 'instance file: path, size and time of change', why: 'an `--instance-file` run writes the entries, and a corrected file is another one; never its content, which holds a password' },
       { kind: 'literal', ref: 'mode', why: 'design-only never touches the store' },
       { kind: 'json-path', ref: 'packages/snowarch/dist/contract.json#storeSchemaVersion', why: 'the schema this build reads — a release that changes it makes exactly this step stale' },
     ],
@@ -198,7 +203,7 @@ export const INPUTS = Object.freeze({
     resolve: (ctx) => [
       TEXT(`storeVersion=${storeVersion(ctx.root, localOf(ctx))}`),
       TEXT(`storePresent=${existsSync(join(localOf(ctx), STORE)) ? 'yes' : 'no'}`),
-      TEXT(`instanceFile=${ctx.instanceFile ? 'yes' : 'no'}`),
+      TEXT(`instanceFile=${ctx.instanceFile ? fileMark(ctx.instanceFile) : 'no'}`),
       TEXT(`mode=${ctx.mode}`),
       // ARC-09-S06: the real number, from the contract. A release that changes the store's shape
       // moves this one value, which makes exactly B06 stale — and B06's answer to being stale is

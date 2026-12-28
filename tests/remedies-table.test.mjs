@@ -40,7 +40,9 @@ function cellsOf(table) {
 }
 
 /** What a remedy sentence is in a cell: each of its lines a code span of its own, the spans joined with a break, so the cell is one line of the page. */
-const cellOf = (sentence) => String(sentence).split(/\r?\n/).map((line) => `\`${line}\``).join('<br>');
+/** ARC-09-C407 — and a slot of the sentence says on the page what the program puts there. */
+const ON_THE_PAGE = { '{root}': '<the folder of the AI Architect>', '{needed}': 'the space that the message names', '{mount}': 'the disk that it names' };
+const cellOf = (sentence) => String(sentence).replace(/\{\w+\}/g, (slot) => ON_THE_PAGE[slot]).split(/\r?\n/).map((line) => `\`${line}\``).join('<br>');
 
 /** The generated region of a page: what a reader sees under "What to do if". */
 function regionOf(rel) {
@@ -139,7 +141,7 @@ test('ARC-09-C302 — every row of the table is one line, in the generator and o
 
 test('ARC-09-C302 — the Windows remedy for "not at the checkout root" shows both of its lines, one under the other', () => {
   // `pushd "{root}"` and then `.\bootstrap.cmd` are typed one after the other, so the cell breaks the line between them.
-  const SHOWN = '`pushd "{root}"`<br>`.\\bootstrap.cmd`';
+  const SHOWN = '`pushd "<the folder of the AI Architect>"`<br>`.\\bootstrap.cmd`';
   assert.equal(cellOf(remedies.root.win32), SHOWN, 'the Windows remedy for the checkout root is not the two lines this case reads');
   for (const [where, get] of TABLES) {
     const [header, , ...body] = cellsOf(get());

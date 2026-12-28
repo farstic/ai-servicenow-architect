@@ -54,6 +54,14 @@ the fourteen lines about "detached HEAD", which the clone
 command on the install page already quiets with `-c advice.detachedHead=false`. Neither needs anything
 done about it; `./snowarch doctor` is what tells you whether the install is actually wrong.
 
+**MCP_TIMEOUT.** Claude Code waits this many milliseconds for the connection to start; `.claude/settings.json` sets 120000. The first start after an
+install or an upgrade is the slow one, and a virus scanner makes it slower. When the doctor's SV-05 goes on saying that a start takes most of that
+time, set a larger number under `env` in `.claude/settings.local.json`, for example `"MCP_TIMEOUT": "240000"`, and restart Claude Code.
+
+**registration: local/user.** The connection is normally registered by `.mcp.json` in the folder (`project`), and nothing has to be done for it. The two
+other ways go through `claude mcp add-json`, and a release of Claude Code can change how that command is spelled. Then `./snowarch mode live --register project`
+goes back to the file; the design-only and the live mode both work that way.
+
 **Three messages from installing on Windows without administrator rights.** On a computer where you are a standard user,
 `0x8a15000f : Data required by the source is missing` from `winget` means its package list is broken, and only an
 administrator can repair it; `The operation was canceled by the user` from an installer means it asked for an administrator

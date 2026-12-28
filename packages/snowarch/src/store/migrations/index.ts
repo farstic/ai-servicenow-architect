@@ -460,3 +460,29 @@ export function restoreBackup(storePath: string, backupPath: string,
   const written = replaceStore(storePath, raw, acl, current, copy);
   return { ...result, acl: written, ...(copy ? { kept: copy.path, ...(copy.open === undefined ? {} : { keptOpen: copy.open }) } : {}) };
 }
+
+export interface SaveOverResult {
+  acl: StoreAclOutcome;
+  /** The labels that the new store does not have. */
+  gone: string[];
+  /** Where the store that stood there is kept; absent when nothing in it was lost. */
+  kept?: string;
+  keptOpen?: string;
+}
+
+/**
+ * Save a store over the one that is there (ARC-09-C405), for a writer that has the whole of the new one: `--instance-file`.
+ *
+ * Every saved instance that the file did not name went with its password, without a word. The new store stays the whole truth; what it takes the place of
+ * is kept beside it, as `store restore` keeps it. A run that loses nothing, the same file a second time, makes no copy: each one holds the passwords.
+ */
+export function saveOver(storePath: string, store: Store, { now = () => new Date(), acl = realAclTools() }: { now?: () => Date; acl?: AclTools } = {}): SaveOverResult {
+  const current = nothingAt(storePath) ? null : readStore(storePath);
+  const before = current === null ? {} : (parseJson(current.toString('utf8')) as Store).instances;
+  const signIn = (entry: Store['instances'][string] | undefined): string => JSON.stringify([entry?.url, entry?.auth]);
+  const gone = Object.keys(before).filter((label) => !Object.hasOwn(store.instances, label));
+  const lost = gone.length > 0 || Object.keys(before).some((label) => signIn(before[label]) !== signIn(store.instances[label]));
+  const copy = current !== null && lost ? keepCopy(storePath, current, now, acl) : null;
+  const written = replaceStore(storePath, store, acl, current, copy);
+  return { acl: written, gone, ...(copy ? { kept: copy.path, ...(copy.open === undefined ? {} : { keptOpen: copy.open }) } : {}) };
+}
