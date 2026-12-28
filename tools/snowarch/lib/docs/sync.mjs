@@ -142,7 +142,7 @@ export function classifyGitFailure(stderr, { upstream, pin, env = process.env, s
     return SENTENCE.dnsFailure(host);
   }
   // ARC-09-C365 — the proxy was reached, and refused the sign-in or was given none.
-  if (/\b407\b|proxy authentication required/.test(low)) return SENTENCE.PROXY_AUTH_MISSING;
+  if (/\b407\b|proxy authentication required/.test(low)) return SENTENCE.proxyAuthReason(proxy);
   if (low.includes('ssl certificate problem')) {
     return SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.git });
   }

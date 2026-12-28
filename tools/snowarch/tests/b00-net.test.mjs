@@ -230,6 +230,8 @@ test('ARC-09-C365 — a proxy that asks for a sign-in was reached: a warning wit
 test('ARC-09-C365 — git\'s own 407 has the same words, and an address that does not parse shows no password', () => {
   assert.equal(classifyGitFailure('fatal: unable to access: Received HTTP code 407 from proxy after CONNECT',
     { upstream: 'https://github.com/x/y', spell: SPELL, env: { HTTPS_PROXY: 'http://proxy.example:8080' } }), SENTENCE.PROXY_AUTH_MISSING);
+  assert.equal(classifyGitFailure('fatal: unable to access: Received HTTP code 407 from proxy after CONNECT',
+    { upstream: 'https://github.com/x/y', spell: SPELL, env: { HTTPS_PROXY: 'http://user:pw@proxy.example:8080' } }), SENTENCE.PROXY_AUTH_REFUSED);
   for (const address of ['http://user:pa/ss@proxy.example:8080', 'user:pa#ss@proxy.example:8080', 'http://user:p@ss@proxy.example:8080']) {
     assert.doesNotMatch(SENTENCE.proxyUnreachable(address), /pa\/ss|pa#ss|p@ss|user/, address);
     assert.equal(SENTENCE.proxyHasName(address), true, address);

@@ -12,12 +12,13 @@
 // (`00` P-05/P-21), and it is wrong three ways: it belongs to Claude Code, it describes the
 // registration rather than the configuration, and a stale entry there outlived the install it
 // described. The toggle file and the store are the two things that decide, and both are ours.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { flagNames } from '../../../../packages/contract/lib/contract.mjs';
 import { modeLine as renderModeLine, MODE_VARIANTS } from '../text.mjs';
 import { projectEntryCarries } from '../settings-local.mjs';
 import { startInstance } from '../../../../packages/snowarch/dist/store/start.js';
 import { readDefaultLabel, readStoreSummaries } from '../../../../packages/snowarch/dist/store/label.js';
+import { globalStorePath } from '../../../../packages/snowarch/dist/store/paths.js';
 import { recordedInstance } from '../state.mjs';
 import { storePath } from '../local-paths.mjs';
 
@@ -65,10 +66,13 @@ function holdsInstances(path) {
  */
 export function reportedInstance({ root, state, env = process.env }) {
   const path = env.SNOW_STORE || storePath(root);
+  // Not there is an answer of its own, and not a store that cannot be read: moved aside, it holds no instance. The server then looks into the user's own
+  // folder (`--global`), which this does not read: with a store there, the record goes on answering.
+  if (!existsSync(path) && (env.SNOW_STORE || !existsSync(globalStorePath()))) return { instance: null, variant: 'unconfigured' };
   if (!holdsInstances(path)) return { instance: recordedInstance(state), variant: null };
   const entries = readStoreSummaries(path);
   const first = startedOn(entries, readDefaultLabel(path)?.label ?? null);
-  if (!first) return { instance: null, variant: entries.length > 0 ? 'noSavedInstanceLoads' : 'unconfigured' };
+  if (!first) return { instance: null, variant: entries.length > 0 ? 'noSavedInstanceLoads' : 'noInstanceLoaded' };
   return { instance: { label: first.label, environment: first.environment, preset: first.preset }, variant: null };
 }
 

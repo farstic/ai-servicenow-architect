@@ -160,12 +160,19 @@ test('AC 1 — the design-only block, and the Node-absent first line', async () 
   assert.equal(noNode.next.split('\n')[1], 'Mode: design-only');
 });
 
+/** The store that B06 left: a live run that has one names its instance. */
+const savePdi = (root) => {
+  mkdirSync(join(root, '.local'), { recursive: true });
+  writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'pdi', instances: { pdi: { environment: 'pdi', preset: 'full' } } }));
+};
+
 test('AC 2 — the live block names the instance and one dialog per expected dialog', async () => {
   const root = makeCheckout();
   const state = stateWith({
     B01: { status: 'ok' },
     B08: { status: 'ok', data: { instance: { label: 'pdi', environment: 'pdi', preset: 'full' } } },
   });
+  savePdi(root);
   // ARC-09-C235 — with a licence in force, as a live run that reaches B08 has one: without, the block says how to finish.
   const r = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
   const lines = r.next.split('\n');
@@ -380,6 +387,7 @@ test('ARC-09-C235 — B09 reads the licence from the run, end to end', async () 
     B01: { status: 'ok' },
     B08: { status: 'ok', data: { instance: { label: 'pdi', environment: 'pdi', preset: 'full' } } },
   });
+  savePdi(root);
   const key = config(root).mcp.serverKey;
   const missing = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'missing' } }));
   assert.ok(missing.next.includes(FINISH(spellings({ platform: 'linux', env: {} }).bootstrap, key).join('\n')), missing.next);
@@ -387,4 +395,19 @@ test('ARC-09-C235 — B09 reads the licence from the run, end to end', async () 
   const ok = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
   assert.match(ok.next, new RegExp(`/mcp should show: ${key} ✔ connected`));
   assert.match(ok.next, /^Change later, /m);
+});
+
+test('ARC-09-C309 — a live run with no instance to start on: the last screen says design-only and why, and promises no connection', async () => {
+  const root = makeCheckout();
+  mkdirSync(join(root, '.local'), { recursive: true });
+  const state = stateWith({ B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } });
+  const store = (instances) => writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, instances }));
+  for (const [instances, why] of [[{}, /no instance is loaded/], [{ live1: { environment: 'prod', preset: 'full' } }, /no saved instance loads/]]) {
+    store(instances);
+    const { next } = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
+    assert.match(next.split('\n')[1], /^Mode: design-only — server enabled but /);
+    assert.match(next.split('\n')[1], why);
+    assert.doesNotMatch(next, /\/mcp should show|^Change later|alpha/m);
+    assert.match(next, /Add a live instance/);
+  }
 });

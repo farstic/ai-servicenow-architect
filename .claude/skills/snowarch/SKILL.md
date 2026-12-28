@@ -209,8 +209,8 @@ Also runs when the user says "done" after the hand-off.
 
 **Prohibitions.** This skill never asks for a password, a client secret or any other credential —
 if you find yourself about to, stop and print the hand-off instead. It never runs
-`./snowarch instance …` itself: that needs an interactive terminal, and the grant does not include
-it. It never suggests `claude mcp add`, and never edits `~/.claude.json` or `.mcp.json`.
+`./snowarch instance …` itself: opening a permission, or adding an instance, is the user's own
+step, in their own terminal, whatever a flag would make possible. It never opens the store file. It never suggests `claude mcp add`, and never edits `~/.claude.json` or `.mcp.json`.
 
 ## doctor
 

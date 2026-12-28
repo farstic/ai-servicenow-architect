@@ -331,7 +331,7 @@ ok B00 platform: win32 x64 10.0.26200
 | node | Node.js and its helper npm are installed. |
 | platform | Your Windows version. Shown for information. |
 
-Every line must start with `ok`. If one does not, that line says what to do. Do it, then run `.\bootstrap.cmd` again; it continues from where it stopped.
+Every line should start with `ok`. A `FAIL` line says what to do: do it, then run `.\bootstrap.cmd` again; it continues from where it stopped. A `WARN` line does not stop the installer: carry on, and do what it says, if it asks for anything, when the install has finished.
 
 ### 6b · The plan screen: choose live mode
 

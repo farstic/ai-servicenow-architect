@@ -407,6 +407,12 @@ test('ARC-09-C300 — the installer\'s check: the keys are B00\'s, it reads the 
       else { assert.match(items[0].t, /does not stop the installer: carry on/, `${id}: a warning that stops the reader`); assert.doesNotMatch(items[0].t, /Then run /, `${id}: a warning that sends the reader back to the installer`); }
     }
   }
+  // ARC-09-C365 — the one warning that asks for nothing. Its words name npm, and the page answered with "Install Node.js".
+  const { proxyWantsSignIn } = await import(href('tools/snowarch/lib/net-sentences.mjs'));
+  const proxy = kind({ id: 'network', status: 'warn', detail: proxyWantsSignIn('http://user:pw@proxy.example:8080') });
+  assert.deepEqual([proxy.length, proxy[0].k, proxy[0].cls], [1, 'network', 'oci warn']);
+  assert.match(proxy[0].t, /There is nothing to do: carry on\.$/);
+  assert.doesNotMatch(proxy[0].t, /Node\.js|bootstrap/);
   // "login: not verified" is an ok line of the installer's (claude auth status unavailable), not a login to fix; a login the page does not know is one.
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: not verified (claude auth status unavailable)' })[0].cls, 'oci ok');
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: none' })[0].cls, 'oci bad');

@@ -174,7 +174,8 @@ export async function storeRefused(error, consequence, platform = process.platfo
   const { storeRefusalWords } = await import('../../../../packages/snowarch/dist/store/refusal.js');
   // ARC-09-C316 — the remedy is the one for the class: the loader's error says WHY a store could not be read (`reason`, and the system's `errno`), and a
   // Windows run is told no POSIX command.
-  const w = storeRefusalWords(error.code, SPELL.cli, STORE_FILE, { reason: error.reason, errno: error.errno, platform });
+  const w = storeRefusalWords(error.code, SPELL.cli, STORE_FILE, { reason: error.reason, errno: error.errno, platform,
+    inClaude: Boolean(process.env.CLAUDECODE) });
   return { status: 'fail', detail: `${w.code} — ${STORE_FILE} ${w.what}, so ${consequence} and nothing was changed`, remedy: w.remedy };
 }
 
@@ -379,6 +380,7 @@ function refusedRemedy({ code, status }) {
     return `${status === 403 ? 'give the account a role that can read sys_user, or name another account in the file' : 'correct the user name or the password in the file'}, `
       + `${again}. ${note}`;
   }
+  if (status === 429) return `wait a few minutes, ${again}`;   // the address is right: another try at once is one more sign-in
   return !code || code === TIMED_OUT
     ? `wait until the instance is up, ${again}`
     : `check the address in the file, and the network, ${again}`;
@@ -397,7 +399,7 @@ export async function fromInstanceFile(ctx) {
 
   const file = await readInstanceFile(ctx.instanceFile, { root: ctx.root, contract,
     ...(ctx.plat ? { plat: ctx.plat } : {}), ...(ctx.gitRun ? { gitRun: ctx.gitRun } : {}) });
-  if (!file.ok) return { status: 'fail', detail: file.reason, remedy: null };
+  if (!file.ok) return { status: 'fail', detail: file.reason, remedy: `correct the instance file as the line above says, then run ${SPELL.bootstrap} again` };
 
   for (const note of file.notes) ctx.line?.(note);
   if (file.modeNote) ctx.line?.(`note: ${file.modeNote}`);

@@ -21,7 +21,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { bootstrapSpelling, CANCELLED, cliSpelling, EXIT_INTERRUPTED, EXIT_USAGE,
-  readSecretFromStdin, type Io } from './tty.js';
+  readSecretFromStdin, type Io, startedByClaude,
+} from './tty.js';
 
 // Re-exported so the exit-code table has ONE home: `instance-command.ts` and the tests read the
 // same constants the behaviour uses, rather than importing 2 from one file and 0 from another.
@@ -122,7 +123,7 @@ export function storeRefusalLines(error: StoreError, path: string, nothing: Stor
   platform: NodeJS.Platform = process.platform): string[] {
   return [
     `${error.code} — ${error.message}`,
-    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path) }),
+    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path), inClaude: startedByClaude() }),
   ];
 }
 

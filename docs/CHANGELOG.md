@@ -179,8 +179,9 @@ With a name in the proxy address it now warns and goes on; without one it says t
   records (ARC-09-C186).
 - Completing, submitting, resolving, closing and retiring use the state of that class of record and say what the instance stored.
   Completing an incident as a task put it On Hold, and submitting a change for approval set it to New (ARC-09-C337).
-- Lists filter a state, a type or a category by its label on your instance, and a word that is no choice is refused with the choices
-  there are (ARC-09-C346).
+- Lists of assets, epics, import sets, credential aliases, risks, controls, policies, audit results and flow runs filter a state or a
+  type by its label on your instance, and lists of security incidents and risks a category; a word that is no choice is refused with
+  the choices there are (ARC-09-C346).
 - A query of several parts (^NQ) keeps the tool's own condition in each part, and a ^ in a search word is searched for (ARC-09-C352,
   ARC-09-C354).
 - My approvals and my tasks are those of the account that signs in, and retiring an article takes its published version

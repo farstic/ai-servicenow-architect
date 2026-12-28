@@ -205,7 +205,7 @@ export const ERROR_CODES = [
   {
     code: 'STORE_SCHEMA_INVALID',
     meaning: "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.",
-    remedy: "the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one "
+    remedy: "the message names the field path: correct it in the file yourself, in an editor and not through Claude, or restore a backup if the `store backups` command lists one "
       + "(`store restore` with its file name), or move the file aside and add the instances again",
     showInRule: false,
   },

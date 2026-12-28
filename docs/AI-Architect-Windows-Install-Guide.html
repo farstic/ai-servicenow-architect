@@ -2181,6 +2181,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   // What the installer prints for a failing check has no key (checkLine in tools/snowarch/lib/steps/B00.mjs: "FAIL B00: <detail>"),
   // so the key is read from the words of the detail, in the order a detail names them.
   function guessKey(d) {
+    if (/^proxy\b/i.test(d)) return 'network';   // its words name git and npm
     if (/repository root/i.test(d)) return 'root';
     if (/^git\b/i.test(d)) return 'git';
     if (/claude code|logged in|login/i.test(d)) return 'claudeCode';
@@ -2207,6 +2208,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         if (key === 'claudeCode' && /login:\s*(?!ok\b|not verified\b)\S+/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — sign in as in Step 3, then run .\\bootstrap.cmd again.'));
         else items.push(ocItem(key, 'ok', rest));
       } else {
+        if (s.indexOf('warn') === 0 && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }
         items.push(ocItem(key, s.indexOf('warn') === 0 ? 'warn' : 'bad', rest + ' — ' + (tips[key] || 'Do what the line says.') + ' Then run .\\bootstrap.cmd again.'));
       }
     });
