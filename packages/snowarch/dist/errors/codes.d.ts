@@ -152,8 +152,8 @@ export declare const ERROR_CODES: readonly [{
     readonly showInRule: false;
 }, {
     readonly code: "PROD_WRITE_NOT_ACKNOWLEDGED";
-    readonly meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`. An instance from variables is raised by the variable that the message names, and by no command.";
-    readonly remedy: "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal";
+    readonly meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`.";
+    readonly remedy: "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal; one from variables is raised by the variable that the message names";
     readonly showInRule: true;
 }, {
     readonly code: "STORE_NOT_FOUND";
