@@ -30,6 +30,7 @@ const SERVER_CLI = cliSpelling();
 const KEYS = [
   'SNOW_STORE', 'CLAUDE_PROJECT_DIR', 'SERVICENOW_INSTANCE_URL', 'SERVICENOW_BASIC_USERNAME',
   'SERVICENOW_BASIC_PASSWORD', 'SN_INSTANCE_ALPHA_URL', 'WRITE_ENABLED', 'SNOW_ENV_FILE',
+  'SN_INSTANCE_ALPHA_ENVIRONMENT', 'SN_INSTANCE_ALPHA_PROD_WRITE_ACK', 'SN_INSTANCE_DEFAULT_ENVIRONMENT',
 ] as const;
 
 let saved: Record<string, string | undefined>;
@@ -146,6 +147,91 @@ describe('criterion 2 - env-defined instances win and say so', () => {
     process.env.WRITE_ENABLED = 'true';
     instanceManager.reload();
     expect(instanceManager.getEntry('default')?.flags.WRITE_ENABLED).toBe('true');
+  });
+});
+
+describe('ARC-09-C376 - an instance from variables', () => {
+  it('an address that is not https is not loaded: every call would carry the password in clear', () => {
+    writeStore(join(tmp, '.local', 'instances.json'));
+    for (const url of ['http://dev12345.service-now.com', 'HTTP://dev12345.service-now.com/', 'dev12345.service-now.com']) {
+      process.env.SERVICENOW_INSTANCE_URL = url;
+      const r = instanceManager.reload();
+      expect(r.loaded).toEqual([]);
+      expect(r.notLoaded.map((n) => [n.label, n.code])).toEqual([['default', 'URL_NOT_HTTPS']]);
+      expect(r.notLoaded[0].message).toContain('SERVICENOW_INSTANCE_URL');
+      // The store is not read in its place: the session would stand on another instance.
+      expect(instanceManager.loadedCount()).toBe(0);
+    }
+    delete process.env.SERVICENOW_INSTANCE_URL;
+    process.env.SN_INSTANCE_ALPHA_URL = 'http://alpha.service-now.com';
+    expect(instanceManager.reload().notLoaded[0].message).toContain('SN_INSTANCE_ALPHA_URL');
+  });
+
+  it('an https address loads as it did, with a slash at the end or a path too', () => {
+    for (const url of ['https://dev12345.service-now.com/', 'HTTPS://dev12345.service-now.com', 'https://dev12345.service-now.com/x']) {
+      process.env.SERVICENOW_INSTANCE_URL = url;
+      expect(instanceManager.reload().loaded).toEqual(['default']);
+    }
+  });
+
+  it('a word for the environment that nobody knows counts as production, and one warning names the variable', () => {
+    process.env.SN_INSTANCE_ALPHA_URL = 'https://alpha.service-now.com';
+    for (const word of ['production', 'live', 'prd']) {
+      process.env.SN_INSTANCE_ALPHA_ENVIRONMENT = word;
+      delete process.env.WRITE_ENABLED;
+      let r = instanceManager.reload();
+      expect(instanceManager.getEntry('alpha')?.environment).toBe('prod');
+      expect(r.warnings.filter((w) => w.includes('SN_INSTANCE_ALPHA_ENVIRONMENT'))).toHaveLength(1);
+
+      process.env.WRITE_ENABLED = 'true';
+      r = instanceManager.reload();
+      expect(r.notLoaded.map((n) => n.code)).toEqual(['PROD_WRITE_NOT_ACKNOWLEDGED']);
+      expect(r.warnings.join(' ')).toContain('SN_INSTANCE_ALPHA_PROD_WRITE_ACK');
+      process.env.SN_INSTANCE_ALPHA_PROD_WRITE_ACK = 'true';
+      expect(instanceManager.reload().loaded).toEqual(['alpha']);
+      delete process.env.SN_INSTANCE_ALPHA_PROD_WRITE_ACK;
+    }
+  });
+
+  it('a known word counts in any case, and nothing is said', () => {
+    process.env.SN_INSTANCE_ALPHA_URL = 'https://alpha.service-now.com';
+    for (const [word, is] of [['PROD', 'prod'], [' Prod ', 'prod'], ['Test', 'test'], ['pdi', 'pdi'], ['dev', 'dev']]) {
+      process.env.SN_INSTANCE_ALPHA_ENVIRONMENT = word;
+      expect(instanceManager.reload().warnings).toEqual([]);
+      expect(instanceManager.getEntry('alpha')?.environment).toBe(is);
+    }
+  });
+
+  it('no word stays dev, with one warning when a switch is on and the host is not a personal developer instance', () => {
+    process.env.WRITE_ENABLED = 'true';
+    process.env.SERVICENOW_INSTANCE_URL = 'https://acme.service-now.com';
+    const r = instanceManager.reload();
+    expect(instanceManager.getEntry('default')?.environment).toBe('dev');
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toContain('SN_INSTANCE_DEFAULT_ENVIRONMENT');
+
+    process.env.SERVICENOW_INSTANCE_URL = 'https://dev12345.service-now.com';
+    expect(instanceManager.reload().warnings).toEqual([]);
+    process.env.SERVICENOW_INSTANCE_URL = 'https://acme.service-now.com';
+    delete process.env.WRITE_ENABLED;
+    expect(instanceManager.reload().warnings).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('a file of variables that others can read is told, and is read all the same (skipped on Windows: modes are ACL-inherited)', () => {
+    const file = join(tmp, 'my.env');
+    writeFileSync(file, '');
+    process.env.SNOW_ENV_FILE = file;
+    process.env.SERVICENOW_INSTANCE_URL = 'https://dev12345.service-now.com';
+    chmodSync(file, 0o644);
+    const r = instanceManager.reload();
+    expect(r.loaded).toEqual(['default']);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toMatch(/SNOW_ENV_FILE.*0644.*chmod 600 my\.env/);
+    expect(r.warnings[0]).not.toContain(tmp);
+    chmodSync(file, 0o600);
+    expect(instanceManager.reload().warnings).toEqual([]);
+    process.env.SNOW_ENV_FILE = join(tmp, 'absent.env');
+    expect(instanceManager.reload().warnings).toEqual([]);
   });
 });
 
