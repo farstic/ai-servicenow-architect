@@ -164,6 +164,7 @@ describe('ARC-09-C340 — snow_cmdb_reconcile, merge_duplicates', () => {
     instance.rule = (table, record) => { if (table === 'cmdb_rel_ci' && record.sys_id === id(11)) record.parent = ref('cmdb_ci', DOUBLE); };
     const answer = await tool(RECONCILE, merge([KEPT, DOUBLE]));
     expect(answer.results[1]).toMatchObject({ status: 'not retired', moved: 1, not_moved: [{ sys_id: id(11), code: 'VALUE_NOT_AS_SENT' }] });
+    expect(answer.warnings).toMatchObject([{ code: 'VALUE_NOT_AS_SENT', count: 1, table: 'cmdb_rel_ci', field: 'parent' }]);
     expect(stateOf(DOUBLE)).toBe('1');
   });
 
@@ -211,6 +212,8 @@ describe('ARC-09-C340 — snow_cmdb_reconcile, the CIs one by one', () => {
     expect(answer.results[1]).toMatchObject({ sys_id: DOUBLE, status: 'failed', code: 'VALUE_NOT_AS_SENT' });
     expect(answer.results[1].error).toContain('kept operational_status=1');
     expect(answer.done).toBe(2);
+    // Told once: the check behind every write finds the same field.
+    expect(answer.warnings).toEqual([{ code: 'VALUE_NOT_AS_SENT', count: 1, table: 'cmdb_ci', field: 'operational_status', message: expect.stringContaining('is not retired') }]);
   });
 
   it('a target that is no sys_id, and one that nobody has, are refused before the first write', async () => {
