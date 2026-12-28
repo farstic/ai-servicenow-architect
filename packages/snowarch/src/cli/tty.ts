@@ -300,6 +300,10 @@ export async function promptSecret(text: string, {
   }
 }
 
+/** The answer to a `[Y/n]` before something is replaced: Enter, `y` or `yes`. No answer at all, and any other word, is not one (ARC-09-C364). */
+export const isYesOrEnter = (answer: string | null | undefined): boolean =>
+  answer != null && ['', 'y', 'yes'].includes(answer.trim().toLowerCase());
+
 /** What a prompt says when stdin ran out before it was answered. */
 export const INPUT_ENDED = 'no more input — nothing answered:';
 

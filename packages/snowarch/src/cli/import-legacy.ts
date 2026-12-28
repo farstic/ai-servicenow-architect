@@ -43,7 +43,7 @@ import { completeFlags, type Store, type StoreInstance } from '../store/schema.j
 import { maskPath, projectStorePath } from '../store/paths.js';
 import { applyDependencyRule, matchPreset, FLAG_NAMES, type Flags } from '../utils/permissions.js';
 import { remedyFor } from '../errors/codes.js';
-import { cliSpelling } from './tty.js';
+import { cliSpelling, isYesOrEnter } from './tty.js';
 
 /**
  * Where snow-mcp 1.x kept its store, ON EVERY OPERATING SYSTEM.
@@ -476,8 +476,7 @@ Promise<ImportResult> {
     return { exitCode: EXIT_OK, imported: 0, total: entries.length, plan };
   }
   if (!options.yes) {
-    const answer = ((await io.ask('Proceed? [Y/n] ')) ?? '').trim().toLowerCase();
-    if (answer === 'n' || answer === 'no') {
+    if (!isYesOrEnter(await io.ask('Proceed? [Y/n] '))) {
       io.write('Nothing imported.\n');
       return { exitCode: EXIT_OK, imported: 0, total: entries.length, plan };
     }
