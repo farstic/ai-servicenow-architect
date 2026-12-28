@@ -47,6 +47,18 @@ beforeEach(() => {
 });
 
 describe('ARC-09-C350 — plain English', () => {
+  it('a change in plain English is refused too, the tool is marked for it, and a playbook with it does not begin', async () => {
+    const { code, message } = await refusal('snow_core_natural_language_modify', { instruction: 'set the priority to 2', table: 'incident' });
+    expect([code, message]).toEqual(['UNSUPPORTED_ON_THIS_INSTANCE', expect.stringContaining('snow_core_record_modify')]);
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    expect(collectToolCatalog().find((t) => t.name === 'snow_core_natural_language_modify')).toMatchObject({ unsupported: true, description: expect.stringMatching(/^\[Unsupported\]/) });
+    instance.tables = { incident: [] };
+    await refusal('snow_orch_playbook_exec', { name: 'x', dry_run: false, steps: [
+      { tool_name: 'snow_core_record_add', args_template: { table: 'incident', fields: { short_description: 'a' } } },
+      { tool_name: 'snow_core_natural_language_modify', args_template: { instruction: 'x', table: 'incident' } }] });
+    expect(instance.written).toEqual([]);
+  });
+
   it('is refused before anything is asked, and the way that works is named', async () => {
     const { code, message } = await refusal('snow_core_natural_language_query', { query: 'all my incidents' });
     expect(code).toBe('UNSUPPORTED_ON_THIS_INSTANCE');
@@ -116,6 +128,16 @@ describe('ARC-09-C350 — a search finds every word, in any order', () => {
     expect(await tool('snow_kb_knowledge_query', { query: 'vpn' })).toMatchObject({ articles: [], in_other_states: 1, shown: expect.stringContaining('published articles only') });
   });
 
+  it('a knowledge base that nobody has is said, and not that it has no such article', async () => {
+    instance.tables = { kb_knowledge_base: [{ sys_id: id(7), title: 'IT', active: 'true' }],
+      kb_knowledge: [{ sys_id: id(1), short_description: 'VPN', text: 'setup', workflow_state: 'published', 'kb_knowledge_base.title': 'IT' }] };
+    expect((await tool('snow_kb_knowledge_query', { query: 'vpn', knowledge_base: 'IT' })).articles).toHaveLength(1);
+    const { code, message } = await refusal('snow_kb_knowledge_query', { query: 'vpn', knowledge_base: 'IT knowledge base' });
+    expect([code, message]).toEqual(['NOT_FOUND', expect.stringMatching(/no knowledge base called "IT knowledge base"/)]);
+    // One that is there and has no such article is still an empty list.
+    expect(await tool('snow_kb_knowledge_query', { query: 'printer', knowledge_base: 'IT' })).toMatchObject({ articles: [], in_other_states: 0 });
+  });
+
   it('the empty list comes also when the others cannot be counted', async () => {
     instance.tables = { kb_knowledge: [{ sys_id: id(1), short_description: 'x', text: 'x', workflow_state: 'draft' }] };
     instance.refuses = { '/api/now/stats/kb_knowledge': 403 };
@@ -128,16 +150,6 @@ describe('ARC-09-C350 — a search finds every word, in any order', () => {
     expect(await tool('snow_cat_catalog_query', { query: 'phone' })).toMatchObject({ catalog_items: [], inactive: 1 });
   });
 });
-  it('a knowledge base that nobody has is said, and not that it has no such article', async () => {
-    instance.tables = { kb_knowledge_base: [{ sys_id: id(7), title: 'IT', active: 'true' }],
-      kb_knowledge: [{ sys_id: id(1), short_description: 'VPN', text: 'setup', workflow_state: 'published', 'kb_knowledge_base.title': 'IT' }] };
-    expect((await tool('snow_kb_knowledge_query', { query: 'vpn', knowledge_base: 'IT' })).articles).toHaveLength(1);
-    const { code, message } = await refusal('snow_kb_knowledge_query', { query: 'vpn', knowledge_base: 'IT knowledge base' });
-    expect([code, message]).toEqual(['NOT_FOUND', expect.stringMatching(/no knowledge base called "IT knowledge base"/)]);
-    // One that is there and has no such article is still an empty list.
-    expect(await tool('snow_kb_knowledge_query', { query: 'printer', knowledge_base: 'IT' })).toMatchObject({ articles: [], in_other_states: 0 });
-  });
-
 
 describe('ARC-09-C350 — what a description promises beside the record', () => {
   it('a catalog item has its variables and those of its sets', async () => {
