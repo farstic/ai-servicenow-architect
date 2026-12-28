@@ -13,42 +13,40 @@ custom table or scoped application needs your approval, never the model's own.
 
 ## Install
 
-Two ways in. **Path A** starts in a terminal and is shorter; **Path B** starts inside Claude Code,
-for people who would rather ask than type. Both end in the same place: a checkout running
-design-only, with live mode one command away.
+**On Windows, if you are not an administrator or if you want every step explained,** follow [Install on Windows](docs/INSTALL-WINDOWS.md) instead of this page. It installs Git, Node.js, Claude Code and draw.io for your user only, one command at a time, and explains the plan screen, the seven wizard questions and how to change an answer later.
+
+**On a Mac with Apple silicon, if you want every step explained,** follow [Install on macOS](docs/INSTALL-MACOS.md) in the same way. It installs LibreOffice as well, and only Apple's Command Line Tools may ask for a password.
+
+Otherwise there are two ways in. **Path A** starts in a terminal and is shorter; **Path B** starts inside Claude Code,
+for people who would rather ask than type. Both end in the same place: a folder with
+the product in it, called the *checkout* here, which runs design-only: no connection to ServiceNow, no password. Live mode connects it to your instance, and is one command away.
 
 Coming from `claude-servicenow-live` / `snow-mcp`? Follow [MIGRATION.md](docs/MIGRATION.md).
 
 ### Prerequisites
 
-Checked by the bootstrap, never installed by it.
+The installer, called the *bootstrap*, checks the programs and never installs them. [What to do if](#what-to-do-if) says how you get each one.
 
-| For | Requirement | Why this floor |
+| For | Requirement | Why |
 |---|---|---|
-| Everything | Claude **Sonnet** or a more capable model | the roster is validated on Sonnet; smaller models are not supported |
-| Everything | Claude Code ≥ **2.1.214**, logged in | 2.1.196 settled the `.mcp.json` approval semantics, 2.1.198 the hook placeholders, and 2.1.214 keeps the previous tool list when a refresh fails |
-| Everything | git ≥ **2.34.1** | the oldest git the install was run on, which is the one Ubuntu 22.04 LTS ships; nothing older was tried |
-| Live mode only | Node.js ≥ **20** (22 LTS recommended; 20, 22, 24 and 26 tested on Linux, macOS and Windows) with npm on PATH | the MCP server's own floor |
-| Windows | PowerShell 5.1 (built in) and **Git for Windows** | the launchers need no Git Bash — but Claude Code's Bash tool does, and the in-session skills (`/snowarch status`, `/snowarch setup-instance`) run through it |
-
-**Node.js is needed only for live mode.** Without it the install completes design-only and says so —
-the doctor, the live wizard and the MCP server are what wait for Node.
+| Everything | A **licence file** from the author | without it the product does not work ([The licence](#the-licence)). To ask for one, use the contact in [NOTICE](NOTICE) |
+| Everything | Claude **Sonnet** or a more capable model | the specialists are tested on Sonnet; smaller models are not supported |
+| Everything | Claude Code ≥ **2.1.214**, signed in with a paid Claude plan or a Claude Console account | older versions can lose the list of ServiceNow tools when it is refreshed |
+| Everything | git ≥ **2.34.1** | the oldest git the install was tried with |
+| Live mode, and every `./snowarch` command | Node.js ≥ **20** (22 LTS recommended; 20, 22, 24 and 26 tested on Linux, macOS and Windows) with npm on PATH | without it you get design-only, [with some parts missing](#design-only-without-node) |
+| Windows | PowerShell 5.1 (built in) and **Git for Windows** | the launchers need no Git Bash, but inside Claude Code `/snowarch status` and `/snowarch setup-instance` run through it |
 
 ### Path A — terminal first
+
+**Choose the folder first.** Run the commands in your home folder, where a new terminal opens (`cd ~` takes you there). They make the folder `snowarch`, and live mode keeps your ServiceNow password in a file inside it. So do not run them in Desktop or Documents, which a Mac can keep in iCloud Drive and Windows in OneDrive, or in another synced or shared folder. On Windows do not run them directly under `C:\` either, where other accounts of the computer can change the program.
 
 ```sh
 git -c advice.detachedHead=false clone --branch v2.2.6 https://github.com/farstic/snowarch.git && cd snowarch && ./bootstrap.sh
 ```
 
-**The `--branch` is not optional, and it names a release.** A plain `git clone` checks out this repository's default branch, which is not a release line and is a long way behind — cloning it installs a development tree with none of the released fixes. The tag above is the current release, and it is written by the release itself, so this page never names a version that has not shipped. The `-c advice.detachedHead=false` is there because a release tag is a *tag*: without it
-git answers a correct command with fourteen lines about "detached HEAD", which means nothing is wrong.
+**Keep the `--branch` part: it names the release.** Without it git takes the repository's default branch instead. Without `-c advice.detachedHead=false` it prints fourteen lines about "detached HEAD", which mean nothing is wrong. For another version, put its tag in the same place. To move a checkout you already have, use `./snowarch upgrade` ([Upgrading](#upgrading)).
 
-To install a **different** version — pinning an older rollout, or testing a candidate — put its tag in the same place; `./snowarch upgrade` is the better tool for moving a checkout you already have.
-
-An existing checkout moves between versions with `./snowarch upgrade`, which is the better tool once
-you have one.
-
-On Windows, three lines instead — or double-click `bootstrap.cmd` in the folder:
+On Windows, run these three lines instead, one at a time (in place of the third you can double-click `bootstrap.cmd` in the folder `snowarch`):
 
 ```bat
 git -c advice.detachedHead=false clone --branch v2.2.6 https://github.com/farstic/snowarch.git
@@ -56,23 +54,15 @@ cd snowarch
 .\bootstrap.cmd
 ```
 
-**On a Windows computer where you are not an administrator, or if you want every step explained** — the programs to install, the plan screen, the seven wizard questions and how to change an answer later — follow [Install on Windows](docs/INSTALL-WINDOWS.md). It installs Git, Node.js, Claude Code and draw.io for your user only, one command at a time.
+On Windows, type `.\bootstrap.cmd` for `./bootstrap.sh` and `.\snowarch.cmd` for `./snowarch` everywhere on this page. Git for Windows 2.54 and 2.55 may also print `warning: refs/tags/<tag> <sha> is not a commit!`: it is harmless ([Troubleshooting](docs/TROUBLESHOOTING.md#two-things-that-are-true-of-several-codes-at-once)).
 
-Git for Windows 2.54 and 2.55 may also print `warning: refs/tags/<tag> <sha> is not a commit!` while the tag is
-checked out. It is harmless: a release tag is a tag object that points at the commit, and the checkout is at the
-release all the same, as `git describe --tags` shows.
-[Troubleshooting](docs/TROUBLESHOOTING.md#two-things-that-are-true-of-several-codes-at-once) has the detail.
-
-**On a Mac with Apple silicon, or if you want every step explained** — the programs to install, the plan screen, the seven wizard questions and how to change an answer later — follow [Install on macOS](docs/INSTALL-MACOS.md). It installs Git, Node.js, Claude Code, draw.io and LibreOffice one command at a time, into your home folder and without a password, except for Apple's Command Line Tools.
-
-Then run `claude` in that same folder, `snowarch` — the bootstrap's Next line prints its full path, such as `C:\Users\you\snowarch`. Started from any other folder, the one above it included, Claude Code loads none of this product, and `/mcp` shows nothing.
+When the bootstrap has ended, put [the licence](#the-licence) in place. Then run `claude` in the folder `snowarch` itself, [not above it and not inside one of its folders](#start-claude-at-the-checkout-root): the bootstrap's Next line prints its full path, such as `C:\Users\you\snowarch`. How you work with the product is in `docs/AI-Architect-User-Guide.html`: open it from that folder in your browser.
 
 ### What you will see
 
-The bootstrap shows its plan before it does anything, and every step prints one line; from 2.1, B01 adds the signed
-manifest it fetched (your release's tag and file count; this one on 2.1.0-rc.1). A real design-only run:
+The bootstrap checks your computer, shows its plan and waits: press Enter to run it as shown. Then every step ends with one line, and some print a few more before it.
 
-Five preflight checks print a line each on every path — git, Claude Code, disk, network, Node. The Node path adds two more lines, the checkout root and the platform, so a Node install prints seven and a Node-free one prints five. *(The root is checked on both; the Node-free launcher only speaks when it fails.)* Then:
+Five preflight checks print a line each: git, Claude Code, disk, network, Node. With Node.js the checkout root and the platform print one too, so a Node install prints seven and a Node-free one prints five. *(The root is checked on both.)* After them a real design-only run looks like this; your tag, counts and times differ:
 
 ```
 [B00/09] preflight … ok (0.7 s)
@@ -84,7 +74,7 @@ Plan — Enter runs it as shown · type a number to choose that line's value · 
   Steps  B01 workspace · B02 docs · B05 tool list · B07 Claude settings · B09 summary
 release manifest: v2.1.0-rc.1 fetched (372 files)
 [B01/09] workspace … ok (2 s)
-[docs] 29.8 s · pin 92a1e74 · full · complete
+[docs] 29.8 s · pin 91d41f3 · full · complete
 [docs] 52,604 files · 304 MB working tree
 citations: checked: 609 | dead: 0
 [B02/09] docs … ok (40 s)
@@ -97,7 +87,7 @@ citations: checked: 609 | dead: 0
 [B09/09] summary … ok (0.0 s)
 ```
 
-It ends with the block below — the tool's own text, inserted here from its source:
+With Node.js the run then ends with `Health check (quick): … 0 fail …` and the lines of the block below from `Mode:` on. If it says `1 fail (E-31 the licence)`, with a line `E-31 FAIL …` under it, the install is complete and only the licence is missing (next section). Without Node.js the run ends with exactly this block:
 
 <!-- generated:closing-block -->
 ```
@@ -110,19 +100,25 @@ Next: run `claude` in this folder: /Users/you/snowarch
 ```
 <!-- /generated:closing-block -->
 
-`--yes` skips the plan screen. Interrupting with Ctrl-C is safe: the run records where it stopped,
-and re-running resumes from that step rather than starting again.
+`--yes` skips the plan screen. You can stop the run with Ctrl-C: run `./bootstrap.sh` again and it goes on from the step where it stopped (without Node.js, from the top). After Ctrl-C it can say `FAIL` and ask for a report: there is nothing to report. For `FAIL B02`, now or at the next run, see [What to do if](#what-to-do-if).
 
 ### The licence
 
-From 2.0.13 the product checks for a licence from the author. Copy the file you were given to `.local/licence.json` in the checkout, under that name — a copy under its own name is not read — before or after the install, which runs without one, and restart Claude Code. From the checkout folder, with the file in Downloads (`LIC-2026-0000.json` stands for your file's name):
+The product reads the licence only from `.local/licence.json` in the checkout: a copy under its own name is not read. With the file in Downloads, run this in the checkout folder, with your file's name in place of `LIC-2026-0000.json`. On macOS or Linux:
 
-```
-cp ~/Downloads/LIC-2026-0000.json .local/licence.json                  # macOS or Linux
-Copy-Item "$HOME\Downloads\LIC-2026-0000.json" .local\licence.json     # Windows PowerShell
+```sh
+mkdir -p .local && cp ~/Downloads/LIC-2026-0000.json .local/licence.json
 ```
 
-`./snowarch licence check` shows its state, and names a licence it finds in `.local/` under another name with the command that renames it. Without a licence in force no tool runs, and no command but `licence`, `doctor`, `status`, `version`, `upgrade`, `bootstrap` and `mode design`.
+In Windows PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force .local | Out-Null; Copy-Item "$HOME\Downloads\LIC-2026-0000.json" .local\licence.json
+```
+
+If Claude Code is already running in this folder, restart it. `./snowarch licence check` shows the licence's state, and names a licence it finds in `.local/` under another name, with the command that renames it. Without a licence in force no tool runs, and no command but `licence`, `doctor`, `status`, `version`, `upgrade`, `bootstrap` and `mode design`.
+
+**Live mode needs the licence first, and one for live:** a licence for design-only does not open it. Without a licence a live install leaves out the instance wizard (B06) and the verify step (B08), and its last lines say so. Copy the licence then, and run `./bootstrap.sh` again.
 
 ### The dialogs
 
@@ -134,8 +130,12 @@ That is what Claude Code 2.1.258 shows. An older one (2.1.214 is the oldest that
 
 ### Path B — Claude first
 
+Start in your home folder, for the reason Path A gives. Run one line at a time:
+
 ```sh
-mkdir my-engagement; cd my-engagement; claude
+mkdir my-engagement
+cd my-engagement
+claude
 ```
 
 Accept the workspace-trust dialog, then paste exactly this:
@@ -143,46 +143,30 @@ Accept the workspace-trust dialog, then paste exactly this:
 > Install the AI ServiceNow Architect from https://github.com/farstic/snowarch into
 > this folder, from release tag v2.2.6.
 
-Claude runs two commands — `git -c advice.detachedHead=false clone --branch v2.2.6 https://github.com/farstic/snowarch.git .` and
-`./bootstrap.sh --mode design --yes --skip-claude-check` (`.\bootstrap.cmd` with the same options in PowerShell) — asking your permission for each unless the
-session already allows them. They are written out here for a reason: if Claude proposes anything else
-— cloning into a *subfolder* is the common variation — paste them yourself and you are back on the
-path.
+Claude asks your permission for two commands — `git -c advice.detachedHead=false clone --branch v2.2.6 https://github.com/farstic/snowarch.git .` and
+`./bootstrap.sh --mode design --yes --skip-claude-check` (`.\bootstrap.cmd` with the same options in PowerShell). Answer with the plain Yes: the answer that also remembers the command makes a file in this folder, and `git clone` needs it empty. If Claude proposes anything else, such as cloning into a *subfolder*, answer No and give it these two commands.
 
-**A folder that already has files in it.** `git clone` refuses a non-empty directory, so the same
-result is reached the long way:
+`git clone` refuses a folder that already has files in it. Use a new one, and copy your files into its folder `clients/` after the install.
 
-```sh
-git init
-git remote add origin https://github.com/farstic/snowarch.git
-git fetch --depth 1 origin main
-git checkout -b main --track origin/main
-```
-
-This fails safely: if one of your files collides with one of the repository's, git refuses to
-overwrite it. Move that file and run the checkout again.
-
-**Then exit Claude and start it again.** `CLAUDE.md`, `.mcp.json` and `.claude/settings.json` are
-read at session start, so the session that installed them has not read them — and it has not been
-asked to trust the folder either, which is why it may say it is *ignoring* the settings it just
-cloned. The restart is what fixes both.
+**Then put [the licence](#the-licence) in place, exit Claude and start it again** in the same folder. The session that installed the product has not loaded it, and may say that it is *ignoring* its settings. The restart fixes both.
 
 ### Team variant
 
-One person runs Path A and commits nothing extra — the checkout is the repository everyone else
-clones. `.local/` (state, credentials, logs) and `.claude/settings.local.json` (the per-machine
-toggles) are gitignored. Everyone runs their own `./bootstrap.sh`, and live mode is per-person.
+Everyone runs Path A on their own computer and puts the licence into their own checkout. Live mode is per person too: `.local/` (passwords, licence, logs), `clients/` and `.claude/settings.local.json` stay on that computer, because git ignores them.
 
 ### Adding live mode later
 
+With [the licence](#the-licence) in place, run this in the checkout folder (Windows: `.\snowarch.cmd mode live`):
+
 ```sh
-./snowarch mode live            # Windows: .\snowarch.cmd mode live
+./snowarch mode live
 ```
 
-That turns a design-only checkout into a live one — no re-clone, no re-registration — and
-`./snowarch mode design` turns it back, keeping the instance; `./snowarch mode` says which you are
-in. From inside Claude, `/snowarch setup-instance` walks you there and hands off to your own
-terminal, because a credential must never pass through a chat transcript:
+It installs what live mode needs and starts a wizard, which asks for your instance's address, a user name and its password, among other things. That user must be allowed to read users (role `itil` or `admin`).
+
+`./snowarch mode design` turns live mode off and keeps the instance; `./snowarch mode` says which mode you are in. Restart `claude` after each change.
+
+In a design-only checkout `/snowarch setup-instance` inside Claude only names `./snowarch mode live`. In a live one it collects the choices for a further instance and hands off to your own terminal, because a password must never pass through the chat. The hand-off looks like this:
 
 <!-- generated:terminal-handoff -->
 ```
@@ -199,10 +183,9 @@ I will wait. Nothing is written until you confirm in the terminal.
 
 ### Operators and CI — a live install with no keyboard
 
-`./snowarch bootstrap --mode live --yes --instance-file <path>` reads its connection details from a
-file instead of prompting, so a credential never passes through a command line, a transcript, an
-environment dump or a shared config file. It is a **store document** — the same shape as
-`.local/instances.json`, so `cp` from another checkout works:
+**Use this for a new checkout, with the licence already in place.** Without a licence the run leaves the instance out and still ends without an error. The instances in the file take the place of every instance the checkout has, without a question. If that drops an instance or changes a login, the run keeps the old file as `.local/instances.json.bak-<time>` and names the instances that are no longer saved; it also names what it set back (permissions, the default instance). The old file holds passwords: bring it back with `./snowarch store restore <file>`, or delete it when you no longer need it. `./snowarch mode live --instance-file <path>` does the same.
+
+`./snowarch bootstrap --mode live --yes --instance-file <path>` reads the connection from a file instead of asking you, so that no password stands in a command line or a shared configuration file. The file has the same form as `.local/instances.json`, so a copy from another checkout works:
 
 ```json
 { "version": 1,
@@ -211,42 +194,33 @@ environment dump or a shared config file. It is a **store document** — the sam
              "auth": { "method": "basic", "username": "<user>", "password": "<password>" } } } }
 ```
 
-It must be **mode 0600 or stricter** (checked before it is read) and somewhere git could not commit
-it — outside the checkout, or gitignored inside it. `environment` and `preset` may be omitted: a
-`dev*.service-now.com` URL proposes `pdi`, a sandbox the most permissive preset and production the
-most restrictive, and every proposal is printed with `accepted: --yes` so nothing is decided
-silently. Production above the read-only preset additionally needs `"prodWriteAck": true`. The
-credential is authenticated **once** — a retry is the same wrong password sent again — and nothing
-is saved unless it succeeds. The file is never copied, moved or deleted, and the run reminds you it
-still holds your credentials; on Windows the mode cannot be checked and the run says so.
+- **A mistake in the file stops the run**, and nothing is saved. The message shows none of the content. Correct the file in an editor, not through Claude, and run the same command again: a changed file is read again.
+- Only your own account may read the file: **mode 0600 or stricter**, `chmod 600 <path>`. On Windows the run cannot check that. Keep the file in `.local/` or outside the checkout, where git cannot commit it.
+- `environment` is `pdi`, `dev`, `test` or `prod`. You may leave it out only for a personal developer instance, an address of `dev` and digits as above. Without `preset`, production gets the most restrictive one and every other environment the most permissive. The run prints each choice it made for you. Production above the read-only preset also needs `"prodWriteAck": true`.
+- The login is tried **once**, and nothing is saved unless it succeeds.
+- The run leaves the file where it is, with the password in it: delete it when you no longer need it.
 
 ### Design-only without Node
 
-When Node is absent the launcher finishes the whole design-only install in `sh` — on Windows under
-`bootstrap.cmd`, with no Git Bash involved — and says what is waiting: `DOCTOR: unavailable until
-Node 20+ is installed (design-only is complete)`. Nothing is half-done, and installing Node later
-needs no re-clone. If `disableAllHooks` is set in your `.claude/settings.local.json` the session
-banner and the citation check will not run; the bootstrap neither sets nor removes that key, it says so and leaves it.
+Without Node.js the bootstrap still completes a design-only install. Missing then are every `./snowarch` command, the lines about mode, licence and documentation at the start of a session, the check of cited pages and the index of names in the documentation. Install Node.js later and run the bootstrap again: it adds them.
+
+**If the run stops with `FAIL B07: .claude/settings.local.json exists and cannot be merged without Node.js`,** open that file in an editor and put `"disabledMcpjsonServers": ["servicenow"],` on a line of its own directly after the first `{` (without the comma if nothing else is in the file). Save it and run the bootstrap again. Or install Node.js first: the run then merges the file itself.
 
 ### Start `claude` at the checkout root
 
-Claude Code reads `.claude/settings.json` and `.mcp.json` from the session's primary working
-directory, so a session started inside `clients/<name>/` loads neither and the specialists are simply
-absent. Engagement folders are `clients/<name>/` within the checkout, and each
-engagement is its own clone: Claude Code's auto memory is per repository, so two in one clone share notes.
+Claude Code reads the product's settings from the folder you start it in. Started outside the checkout, the folder above it included, it loads none of this product, and `/mcp` shows no `servicenow`. Started in a folder inside it, such as `clients/<name>/`, it loads only a part: there is no ServiceNow server, although the specialists can still appear. After a right start you see a line that begins with `Mode:` (it needs Node.js).
+
+Give each client a checkout of its own: Claude Code keeps its own notes (auto memory) per checkout, so two clients in one would share them.
 
 ### If your organisation blocks project MCP servers
 
-Some managed machines reject servers declared in a repository's `.mcp.json`. The same secret-free
-entry can be registered for this checkout alone:
+Some companies block the servers that a repository's `.mcp.json` names. The same entry, which holds no password, can be registered for this checkout alone:
 
 ```sh
 ./snowarch mode live --register local
 ```
 
-`--register user` is the last resort: it attaches the server to every project on the machine, which
-the engagement boundary argues against, and refuses to run without `--ack-user-scope`. Both go
-through the `claude mcp` CLI — this project never edits Claude Code's own configuration file.
+**Do not use `--register user`.** In any other folder you open, Claude Code would then start that folder's own `packages/snowarch/dist/server.js`, whoever wrote it. If you have used it, run `./snowarch mode design` in the checkout that registered it, or from anywhere else the command under [Uninstall](#uninstall).
 
 ### What to do if
 
@@ -267,72 +241,61 @@ Every preflight failure prints its own remedy. These are those sentences:
 | A 32-bit Node.js build | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` |
 <!-- /generated:remedies -->
 
-The full catalogue is `docs/TROUBLESHOOTING.md`. Whatever went wrong, re-run the bootstrap — it
-resumes at the step that failed rather than starting over.
+When the bootstrap stops, do what it says. Then run `./bootstrap.sh` again in the checkout, not the `git` line, because the folder is there already: it goes on at the step that failed. When another command stops, such as `./snowarch mode live --register local` or `./snowarch instance add`, run that command again, not the bootstrap. Most error codes in capital letters are in `docs/TROUBLESHOOTING.md`, the checks such as `E-31` in `docs/AI-Architect-User-Guide.html`. Five messages need more:
+
+| If the screen says | Do this |
+|---|---|
+| `AUTHENTICATION_FAILED` | Correct the user name or password before you run anything again: the bootstrap, `upgrade` and `./snowarch doctor` sign in each time, and repeated failed logins can lock the account. For a saved instance use `./snowarch instance set-credentials <label>`; in an instance file, correct the line. |
+| `WARN B08: "<label>" did not answer in time` | The installation is complete. Most often a personal developer instance was asleep: it wakes when you sign in at developer.servicenow.com. Then open it in your browser, sign in and wait for its home page, and run `./snowarch instance test <label>`. |
+| `FAIL B02: git failed` or `FAIL B02: the corpus checkout failed`, after you pressed Ctrl-C | There is nothing to report. Run the bootstrap again. If it stops at B02 once more, delete the folder `vendor/ServiceNowDocs` and run it again: the download starts afresh. |
+| `SSL certificate problem`, from `git` | Your company inspects the traffic, and git has a setting of its own. On Windows run `git config --global http.sslBackend schannel`; on macOS and Linux `git config --global http.sslCAInfo <path>`, with your company's root certificate as a .pem file. Then run the command again. |
+| `bootstrap.ps1 cannot be loaded`, on Windows | Your company blocks PowerShell scripts. With Node.js 20 or later the bootstrap needs none: install it, open a new window and run `.\bootstrap.cmd` again. |
 
 ### What to paste in a bug report
 
 ```sh
-./snowarch version      # engine version, contract sha, docs pin, the floors
-./snowarch doctor       # every check, and the Mode line at the end
+./snowarch version
+./snowarch doctor --json
 ```
 
-Those two answer almost every first question. Neither prints a credential: `version` reports what
-was built, the doctor reports what was configured — never a password, never an instance address.
+These two answer almost every first question. Neither prints a password or an instance address. Keep the `--json`: it masks the names of your instances and your home folder. Without it the report is for your own screen, because it names your instances and can name the folders of your other projects. After `AUTHENTICATION_FAILED` add `--no-network`, so that the doctor does not sign in again.
 
 ### What the corpus costs
 
 **The documentation costs about 490 MB on disk and about 30–45 seconds to fetch** — the whole corpus, all 56
-areas and 52,604 files, in a blobless checkout. Two measurements, because they count different things: the
-**working tree** is 304 MB on Linux and macOS and 303 MB on Windows, and **tree plus `.git`** is 490 MB Ubuntu
+areas and 52,604 files. The **working tree** is 304 MB on Linux and macOS and 303 MB on Windows, and **tree plus `.git`** is 490 MB Ubuntu
 / 497 MB macOS / 497 MB Windows (run 50513720974 of 2026-12-19; times in that order, 29.8 / 44.3 / 44.5 s, the
 median of five runs measured 2026-11-15 by `docs-real.yml`). The first is what you read, the second is what
-the disk loses. An install made before 2.2.5, which fetched only the areas the specialists cite, moves to the
-whole corpus once, on its upgrade to 2.2.5: about 150 MB more on disk, measured from a default 2.2.4 install
-(20 areas). `--docs sparse` keeps only the cited areas (about 440 MB on disk) and exists for CI; the Architect
-cannot read the other areas then. Every release re-measures all three platforms and attaches the same table as
-`install-metrics.md` — [releases](https://github.com/farstic/snowarch/releases). The bootstrap also builds a
-names index of the whole corpus, which records which pages print a name: about 12 MB under
-`.local/corpus-names/`, about 20 seconds once for each docs pin, rebuilt by `docs sync` and `doctor --fix`.
+the disk loses. `--docs sparse` keeps only the areas that the specialists cite (about 440 MB on disk) and exists for CI: the Architect cannot read the others then. Each release attaches its own figures as `install-metrics.md` ([releases](https://github.com/farstic/snowarch/releases)). The bootstrap also builds the index of names, in about 20 seconds: about 12 MB under `.local/corpus-names/`.
 
 ### Upgrading
 
 ```sh
-./snowarch upgrade --check      # is a newer release out? (exit 4 = yes; nothing changed)
-./snowarch upgrade              # plan first, then move: only the steps whose inputs changed re-run
+./snowarch upgrade --check
+./snowarch upgrade
 ```
 
-Nothing is touched before the plan is printed and accepted: it names the release, the steps that
-will re-run, whether the store's schema moves (a migration, with a 0600 backup, announced first),
-and your instances: apart from that migration, the only field it writes is each one's `lastProbe`.
-Restart `claude` afterwards; the server binary changed. `--to vX.Y.Z` takes a specific release and
-prints how to return to your branch; a diverged branch is reported, and a file in the release's way is named; a failed
-fetch prints git's error and a [proxy](docs/TROUBLESHOOTING.md#proxy_unreachable) or [TLS](docs/TROUBLESHOOTING.md#tls_ca_untrusted)
-remedy. The banner mentions a newer release only from a check you already ran — it never fetches.
+The first only says whether a newer release is out (exit code 4 means yes). The second prints its plan and changes nothing until you accept it. If you already have the newest release, it may run steps of the install once more without asking (`already at …, with steps still to run`). The plan names the release and the steps that will run again. Your instances stay as they are: if their file needs a new format, it is converted after a backup; apart from that migration, the only field it writes is each one's `lastProbe`. At its end stand the `DOCTOR:` line, each warning and failure with its remedy and, when nothing failed, the `Mode:` line. Restart `claude` afterwards.
+
+`--to vX.Y.Z` takes a specific release and prints how to return to the one you came from. If the download fails, see [proxy](docs/TROUBLESHOOTING.md#proxy_unreachable) or [TLS](docs/TROUBLESHOOTING.md#tls_ca_untrusted). Claude is told of a newer release only after a check that you ran: nothing looks by itself.
 
 ### Uninstall
 
-**Deregister before you delete anything** — `./snowarch mode design`, always safe: with the default
-registration it does nothing. That default goes through the `.mcp.json` committed here, so it lives
-**inside the checkout** and dies with it — nothing of ours was written to Claude Code's own
-configuration. With `--register local` or `--register user` the entry is instead in Claude Code's
-`~/.claude.json`, **keyed by this folder's path**: deleting the folder leaves it there and `claude`
-keeps trying to start a server from a directory that is gone. `mode design` removes it, and must run
-while the checkout still exists.
+1. **Deregister before you delete anything:** run `./snowarch mode design` (without Node.js, leave this out). It is always safe: it switches this checkout to design-only, and `./snowarch mode live` turns it back. With the default registration, the `.mcp.json` inside the checkout, nothing was written to Claude Code's own configuration. With `--register local` or `--register user` there is an entry in Claude Code's `~/.claude.json`. This command removes it; deleting the folder does not, and `claude` would go on trying to start a server that is gone.
 
-Then delete the checkout: it holds the only copy of anything you configured, in `.local/` —
-credentials included. If you used the CLI's own config directory (`~/.config/snowarch/`,
-`%APPDATA%\snowarch\` on Windows), delete that too.
+2. **Copy out what is yours:** the folder `clients/` (your designs, stories and documents: git keeps no copy), your licence file, and the audit files (`.local/audit.jsonl`, and `audit.jsonl.1` to `audit.jsonl.3` if they are there) if you need the record of what was written to an instance.
 
-Already deleted the folder, or made the entry yourself rather than with `--register`? Remove it by
-hand, from anywhere:
+3. Then delete the checkout. It also holds the only copy of your instances and their passwords, in `.local/`. Empty the Trash or the Recycle Bin: until then the passwords are still on this computer.
+
+4. If you used the per-user store (`~/.config/snowarch/`, `%APPDATA%\snowarch\` on Windows) and no other checkout on this computer does, delete that too: every checkout without a `.local/instances.json` of its own reads it.
+
+Already deleted the folder, or made the entry yourself rather than with `--register`? Remove it by hand. A `local` entry belongs to the folder's path, so run this in that folder; if you have deleted it, make an empty folder at the same path for this one command. A `user` entry goes from any folder, with `-s user` in place of `-s local`:
 
 ```sh
-claude mcp remove servicenow -s local     # or -s user, whichever you used
+claude mcp remove servicenow -s local
 ```
 
-Claude Code also keeps its own record that you trusted the folder. That one is harmless and refers to
-a path that no longer exists.
+Claude Code also keeps its own record that you trusted the folder. That is harmless.
 
 ## What is here
 
