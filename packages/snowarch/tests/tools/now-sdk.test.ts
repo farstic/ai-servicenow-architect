@@ -182,7 +182,9 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
   ])('%s without the package says how to install it, and nothing is started', async (tool, args) => {
     const error = await refusal(tool, args, machine({ installed: false }));
     expect(error.code).toBe('FLUENT_NOT_INSTALLED');
-    expect(error.message).toBe('The ServiceNow SDK was not found. Install it for your user: npm.cmd i -g @servicenow/sdk');
+    expect(error.message).toBe('The ServiceNow SDK was not found. Install it for your user: npm.cmd i -g @servicenow/sdk'
+      // `explain` takes no folder, so it says how to ask the SDK of a project (ARC-09-C378).
+      + (tool === 'snow_fluent_explain' ? '. To ask the one that a project has, run this yourself in the folder of the project: npm.cmd exec now-sdk explain <topic>' : ''));
     expect(started).toEqual([]);
   });
 
