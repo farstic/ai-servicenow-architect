@@ -6,6 +6,7 @@
  * ServiceNow API: GET /api/now/reporting, /api/now/stats/{table}, /api/now/pa/widget/{sys_id}
  */
 import { aggregateAsked, inEveryPart } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import { oneByName, onlySysId, SYS_ID } from './one-record.js';
@@ -407,7 +408,7 @@ export async function dispatchReportingAction(client, name, args) {
         }
         case 'snow_rpt_scheduled_jobs_index': {
             const query = inEveryPart(args.query, args.active !== false ? 'active=true' : '');
-            const resp = await client.queryRecords({ table: 'sysauto', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
+            const resp = await client.queryRecords({ table: 'sysauto', query, asked: args.query, unasked: activeUnasked(args), limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
             return listAnswer(resp, 'jobs');
         }
         case 'snow_rpt_scheduled_job_read': {

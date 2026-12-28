@@ -11,6 +11,7 @@
  *                    sn_devops_change_request
  */
 import { onlySysId } from './one-record.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -138,6 +139,7 @@ export async function dispatchDevopsAction(client, name, args) {
             const resp = await client.queryRecords({
                 table: 'sn_devops_pipeline',
                 query: query || undefined,
+                unasked: activeUnasked(args),
                 limit: args.limit || 25,
                 fields: 'sys_id,name,active,type,description,sys_updated_on',
             });
@@ -223,6 +225,8 @@ export async function dispatchDevopsAction(client, name, args) {
                 query += `^pipeline=${onlySysId(args.pipeline_sys_id, 'pipeline_sys_id')}`;
             const table = 'sn_devops_deploy_task';
             await client.checkField(table, 'status', 'So there is no share of successful deployments to tell.');
+            if (args.pipeline_sys_id)
+                await client.checkField(table, 'pipeline', 'So the figures of one pipeline cannot be told from those of all.');
             const total = await client.countRecords(table, query);
             const success = await client.countRecords(table, `${query}^status=success`);
             const failed = await client.countRecords(table, `${query}^status=failed`);

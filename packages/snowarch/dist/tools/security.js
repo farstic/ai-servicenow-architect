@@ -5,6 +5,7 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
 import { inEveryPart } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { SYS_ID, oneByName, oneByNumber, onlySysId, idByName, idByNumber } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -91,7 +92,7 @@ export function securityToolManifest() {
                 properties: {
                     state: { type: 'string', description: 'Filter by state: open (every active record), closed (every other), or the number that the instance stores for a state' },
                     severity: { type: 'number', description: 'Filter by severity (1=High, 2=Medium, 3=Low)' },
-                    category: { type: 'string', description: 'Filter by incident category' },
+                    category: { type: 'string', description: 'Filter by category: its label on this instance (for example Phishing), or the value that is stored' },
                     limit: { type: 'number', description: 'Max records to return (default 25)' },
                     query: { type: 'string', description: 'Additional encoded query string' },
                 },
@@ -151,7 +152,7 @@ export function securityToolManifest() {
                 type: 'object',
                 properties: {
                     state: { type: 'string', description: 'Filter by state: its label on this instance, or the number that is stored' },
-                    category: { type: 'string', description: 'Filter by risk category' },
+                    category: { type: 'string', description: 'Filter by category: its label on this instance, or the value that is stored' },
                     limit: { type: 'number', description: 'Max records to return (default 25)' },
                 },
                 required: [],
@@ -332,6 +333,14 @@ export function securityToolManifest() {
         },
     ];
 }
+/** The field `affected_cis` as it is stored, sys_ids with commas between them, from the sys_ids or the names of the caller. A text with commas is a list of sys_ids already. */
+async function cisByName(client, given) {
+    const asked = Array.isArray(given) ? given : String(given).split(',').every((one) => SYS_ID.test(one.trim())) ? String(given).split(',') : [given];
+    const cis = [];
+    for (const ci of asked)
+        cis.push(await idByName(client, ci, CI, 'Nothing was written.'));
+    return cis.join(',');
+}
 /** One vulnerability on one CI, and the entry of the library that the items refer to (`markdown/security-management/vulnerability-response/installed-with-vr.md:1960, 1644`). */
 const [ITEMS, LIBRARY] = ['sn_vul_vulnerable_item', 'sn_vul_entry'];
 /** The item or the library entry with this sys_id (ARC-09-C339): a change meant for one finding went to the entry that all of them share. */
@@ -352,12 +361,8 @@ export async function dispatchSecurityAction(client, name, args) {
             if (!args.short_description || !args.category)
                 throw new ServiceNowError('short_description and category are required', 'INVALID_REQUEST');
             const { data, said } = await withSysIds(client, args, REFERENCES);
-            if (Array.isArray(args.affected_cis)) {
-                const cis = [];
-                for (const ci of args.affected_cis)
-                    cis.push(await idByName(client, ci, CI, 'Nothing was written.'));
-                data.affected_cis = cis.join(',');
-            }
+            if (Array.isArray(args.affected_cis))
+                data.affected_cis = await cisByName(client, args.affected_cis);
             const result = await client.createRecord('sn_si_incident', data);
             return { ...result, ...said, summary: `Created security incident ${result.number || result.sys_id}` };
         }
@@ -371,6 +376,8 @@ export async function dispatchSecurityAction(client, name, args) {
             if (!args.sys_id || !args.fields)
                 throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
             const { data, said } = await withSysIds(client, args.fields, REFERENCES);
+            if (data.affected_cis)
+                data.affected_cis = await cisByName(client, data.affected_cis);
             const result = await client.updateRecord('sn_si_incident', args.sys_id, data);
             return { ...result, ...said, summary: `Updated security incident ${args.sys_id}` };
         }
@@ -380,9 +387,10 @@ export async function dispatchSecurityAction(client, name, args) {
                 parts.push(choiceFilter('state', args.state, OPEN_OR_CLOSED));
             if (args.severity)
                 parts.push(`severity=${inQuery(args.severity)}`);
+            const unsure = [];
             if (args.category)
-                parts.push(`category=${inQuery(args.category)}`);
-            return await client.queryRecords({ table: 'sn_si_incident', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
+                parts.push(await filterByLabel(client, 'sn_si_incident', 'category', args.category, unsure));
+            return await client.queryRecords({ table: 'sn_si_incident', query: inEveryPart(args.query, parts), asked: args.query, unsure, limit: args.limit ?? 25 });
         }
         case 'snow_sec_vulnerabilities_index': {
             // No page names either field on this table, so the instance is asked before the list is filtered by one (ARC-09-C186).
@@ -395,11 +403,11 @@ export async function dispatchSecurityAction(client, name, args) {
             const query = inEveryPart(args.query, parts);
             for (const field of args.ci_sysid ? ['cmdb_ci', ...fields] : fields)
                 await client.checkField(table, field, OWN_FILTER);
-            const resp = await client.queryRecords({ table, query, asked: args.query, limit: args.limit ?? 25 });
+            const resp = await client.queryRecords({ table, query, asked: args.query, unasked: activeUnasked(), limit: args.limit ?? 25 });
             if (resp.count === 0)
                 for (const field of fields)
                     await client.confirmNothing(table, field, OWN_FILTER);
-            return { what: args.ci_sysid ? `active vulnerable items of the CI ${args.ci_sysid}` : 'the library of known vulnerabilities, not findings on CIs', ...resp };
+            return { what: args.ci_sysid ? `${resp.condition_left_out ? '' : 'active '}vulnerable items of the CI ${args.ci_sysid}` : 'the library of known vulnerabilities, not findings on CIs', ...resp };
         }
         case 'snow_sec_vulnerability_read': {
             if (!args.number_or_sysid)
@@ -423,11 +431,12 @@ export async function dispatchSecurityAction(client, name, args) {
         }
         case 'snow_sec_grc_risks_index': {
             const parts = [];
+            const unsure = [];
             if (args.state)
-                parts.push(await filterByLabel(client, 'sn_risk_risk', 'state', args.state));
+                parts.push(await filterByLabel(client, 'sn_risk_risk', 'state', args.state, unsure));
             if (args.category)
-                parts.push(`category=${inQuery(args.category)}`);
-            return await client.queryRecords({ table: 'sn_risk_risk', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+                parts.push(await filterByLabel(client, 'sn_risk_risk', 'category', args.category, unsure));
+            return await client.queryRecords({ table: 'sn_risk_risk', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
         }
         case 'snow_sec_grc_risk_read': {
             if (!args.number_or_sysid)
@@ -446,11 +455,12 @@ export async function dispatchSecurityAction(client, name, args) {
                 parts.push(`sys_idIN${ids.join(',')}`);
             }
             // Two fields (markdown/governance-risk-compliance/policy-and-compliance-management/t_CreateAControl.md:109-140): a control in Monitor can be non-compliant.
+            const unsure = [];
             if (args.state)
-                parts.push(await filterByLabel(client, 'sn_compliance_control', 'state', args.state, 'Compliant and Non-compliant are values of status.'));
+                parts.push(await filterByLabel(client, 'sn_compliance_control', 'state', args.state, unsure, 'Compliant and Non-compliant are values of status.'));
             if (args.status)
-                parts.push(await filterByLabel(client, 'sn_compliance_control', 'status', args.status));
-            return await client.queryRecords({ table: 'sn_compliance_control', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+                parts.push(await filterByLabel(client, 'sn_compliance_control', 'status', args.status, unsure));
+            return await client.queryRecords({ table: 'sn_compliance_control', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
         }
         case 'snow_sec_threat_intelligence_read': {
             if (!args.query)
@@ -472,7 +482,7 @@ export async function dispatchSecurityAction(client, name, args) {
                 parts.push('active=true');
             if (args.category)
                 parts.push(`category=${inQuery(args.category)}`);
-            return await client.queryRecords({ table: 'sn_si_playbook', query: parts.join('^') || '', limit: args.limit ?? 25 });
+            return await client.queryRecords({ table: 'sn_si_playbook', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 25 });
         }
         case 'snow_sec_security_playbook_exec': {
             requireWrite();
@@ -520,9 +530,10 @@ export async function dispatchSecurityAction(client, name, args) {
         }
         case 'snow_sec_compliance_policies_index': {
             const parts = [];
+            const unsure = [];
             if (args.state)
-                parts.push(await filterByLabel(client, 'sn_compliance_policy', 'state', args.state));
-            return await client.queryRecords({ table: 'sn_compliance_policy', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+                parts.push(await filterByLabel(client, 'sn_compliance_policy', 'state', args.state, unsure));
+            return await client.queryRecords({ table: 'sn_compliance_policy', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
         }
         case 'snow_sec_compliance_assessment_read': {
             if (!args.policy_sys_id && !args.control_sys_id)
@@ -532,11 +543,12 @@ export async function dispatchSecurityAction(client, name, args) {
         }
         case 'snow_sec_audit_results_index': {
             const parts = [];
+            const unsure = [];
             if (args.state)
-                parts.push(await filterByLabel(client, 'sn_audit_result', 'state', args.state));
+                parts.push(await filterByLabel(client, 'sn_audit_result', 'state', args.state, unsure));
             if (args.severity)
-                parts.push(await filterByLabel(client, 'sn_audit_result', 'severity', args.severity));
-            return await client.queryRecords({ table: 'sn_audit_result', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+                parts.push(await filterByLabel(client, 'sn_audit_result', 'severity', args.severity, unsure));
+            return await client.queryRecords({ table: 'sn_audit_result', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
         }
         default:
             return null;

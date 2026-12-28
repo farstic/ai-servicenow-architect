@@ -47,6 +47,8 @@ export interface StoreRefusalDetail {
     errno?: string | undefined;
     /** `process.platform`, or what a test says it is: Windows is told no POSIX command. */
     platform?: string | undefined;
+    /** What to run when it is repaired, as a clause. The installer's step when absent; the doctor names itself. */
+    again?: string | undefined;
 }
 /** The part of an error that decides the second line. */
 export interface StoreRefusalInput {
@@ -85,7 +87,7 @@ export interface StoreRefusalWords {
  */
 export declare function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptions): string;
 /**
- * The words for one of the store's errors, for the installer. `cli` is the launcher as this platform spells it and `file` the store as the step
+ * The words for one of the store's errors, for the installer and for the doctor's SV-02. `cli` is the launcher as this platform spells it and `file` the store as the step
  * shows it (`.local/instances.json`, relative: an absolute path names the account). A code this does not know is spoken of as a file that cannot
  * be read. Each remedy ends in how to run the step again, and has no full stop.
  */

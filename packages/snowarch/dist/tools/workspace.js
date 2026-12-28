@@ -12,7 +12,8 @@
  *   sys_ux_data_broker, sys_ux_client_script, sys_ux_client_state_parameter,
  *   sys_aw_workspace, sys_aw_list, sys_aw_form, aw_agent_workspace
  */
-import { onlySysId, SYS_ID } from './one-record.js';
+import { APPLICATION, inApplication, nameOrNone, onlySysId } from './one-record.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
@@ -193,7 +194,8 @@ export async function dispatchWorkspaceAction(client, name, args) {
             return { action: 'deleted', sys_id: args.sys_id };
         }
         case 'snow_ws_uib_components_index': {
-            const resp = await client.queryRecords({ table: 'sys_ux_macroponent', query: args.scope ? (SYS_ID.test(args.scope) ? `sys_scope=${args.scope}` : `sys_scope.scope=${inQuery(args.scope)}^ORsys_scope.name=${inQuery(args.scope)}`) : undefined, limit: args.limit || 50, fields: 'sys_id,name,label,category,sys_scope,sys_updated_on' });
+            const resp = await client.queryRecords({ table: 'sys_ux_macroponent', query: args.scope ? inApplication(args.scope) : undefined, limit: args.limit || 50, fields: 'sys_id,name,label,category,sys_scope,sys_updated_on' });
+            await nameOrNone(client, resp, args.scope, APPLICATION);
             return listAnswer(resp, 'components');
         }
         case 'snow_ws_uib_component_add': {
@@ -224,7 +226,7 @@ export async function dispatchWorkspaceAction(client, name, args) {
             return { action: 'created', ...result };
         }
         case 'snow_ws_workspaces_index': {
-            const resp = await client.queryRecords({ table: 'sys_aw_workspace', query: args.active !== false ? 'active=true' : undefined, limit: args.limit || 25, fields: 'sys_id,name,description,table,active,icon,sys_updated_on' });
+            const resp = await client.queryRecords({ table: 'sys_aw_workspace', query: args.active !== false ? 'active=true' : undefined, unasked: activeUnasked(args), limit: args.limit || 25, fields: 'sys_id,name,description,table,active,icon,sys_updated_on' });
             return listAnswer(resp, 'workspaces');
         }
         case 'snow_ws_workspace_read': {

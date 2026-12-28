@@ -30,6 +30,12 @@ const PARTS = {
     snow_orch_playbook_exec: ({ executed, skipped, errors, not_tried: notTried, total_steps: all }) => (count(errors) + count(notTried) === 0 ? undefined
         : `${count(executed)} done, ${count(skipped) > 0 ? `${count(skipped)} skipped, ` : ''}${count(errors)} error${count(errors) === 1 ? '' : 's'}, `
             + `${count(notTried)} not tried of ${count(all)}`),
+    snow_deploy_app_batch_install: ({ packages, warnings }) => {
+        if (count(warnings) === 0)
+            return undefined;
+        const installed = Array.isArray(packages) ? packages.filter((p) => String(p?.state).toLowerCase() === 'installed').length : 0;
+        return count(packages) === 0 ? 'not known whether the packages are installed' : `${installed} of ${count(packages)} packages installed`;
+    },
     snow_fluent_request_batch: ({ results, unserviced }) => {
         const refused = Array.isArray(results) ? results.filter((r) => !(Number(r?.status_code) >= 200 && Number(r?.status_code) < 300)).length : 0;
         const said = [...(refused > 0 ? [`${refused} refused`] : []), ...(count(unserviced) > 0 ? [`${count(unserviced)} not processed`] : [])];

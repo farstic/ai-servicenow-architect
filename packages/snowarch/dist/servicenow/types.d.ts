@@ -61,6 +61,13 @@ export interface QueryRecordsParams {
      * held against the instance (`checkFilter`), which would leave out one that it does not have and answer with the rest.
      */
     asked?: string | true;
+    /**
+     * ARC-09-C349 — the conditions in `query` that the tool added by itself, with no argument that asks for them, such as `active=true`. When the
+     * table does not have the column, they are left out and the answer says so; a refusal would be about something that the caller never wrote.
+     */
+    unasked?: readonly string[];
+    /** ARC-09-C346 — the conditions in `query` with a word that no choice list could vouch for (`filterByLabel`). The answer says so. */
+    unsure?: readonly string[];
 }
 export interface QueryRecordsResponse {
     /** The page's length, not the query's: a list cut at the limit has `count` equal to `limit`. */
@@ -85,6 +92,10 @@ export interface QueryRecordsResponse {
     };
     /** ARC-09-C344: the parts of the caller's filter of which nobody knows whether the instance could read them. */
     filter_not_checked?: string[];
+    /** ARC-09-C349: the tool's own conditions that were not sent, because the instance does not filter the table by their columns. */
+    condition_left_out?: string[];
+    /** ARC-09-C346: the conditions that hold a word as the caller gave it, because the instance showed no choices to look it up in. */
+    word_not_checked?: string[];
     /** ARC-09-C329: all of this in one sentence. */
     summary?: string;
 }

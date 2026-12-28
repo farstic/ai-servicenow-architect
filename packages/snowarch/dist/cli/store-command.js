@@ -17,7 +17,7 @@
  */
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { cliSpelling, needCli, promptLine } from './tty.js';
+import { cliSpelling, isYesOrEnter, needCli, promptLine } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
 import { loadStore } from '../store/index.js';
 import { accessClause, errnoName, maskPath, pathToGiveBack, projectStorePath, realStorePath, resolveStorePath, standsAt, } from '../store/paths.js';
@@ -64,10 +64,9 @@ function storePath(io, cli) {
     }
     return res.path;
 }
-/** `[Y/n]`, defaulting to yes, with anything but a no meaning yes. */
+/** `[Y/n]`: Enter, `y` and `yes` go on, and anything else is a no (ARC-09-C364): a typed `q` or `cancel` replaced the store with its passwords. */
 async function confirm(io, question) {
-    const answer = (await io.ask(`${question} [Y/n]`)).trim().toLowerCase();
-    return answer !== 'n' && answer !== 'no';
+    return isYesOrEnter(await io.ask(`${question} [Y/n]`));
 }
 /**
  * What `store migrate` and `store restore` print when they cannot go on (ARC-09-C316): the error's own first line, as it was (a file that cannot be

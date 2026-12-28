@@ -17,13 +17,15 @@ import { spawn } from 'node:child_process';
 import { instanceManager } from '../servicenow/instances.js';
 import { findCloudSync } from '../store/index.js';
 import { exposureSentence, isProductFolder, realAclTools } from '../store/acl.js';
-import { maskPath, resolveStorePath, standsAt, underPrefix } from '../store/paths.js';
+import { maskPath, pathToGiveBack, resolveStorePath, standsAt, underPrefix } from '../store/paths.js';
+import { storeRefusalWords } from '../store/refusal.js';
 import { CURRENT_SCHEMA_VERSION } from '../store/migrations/index.js';
 import { FLAG_NAMES, checkProdPosture } from '../utils/permissions.js';
 import { checkFluent } from '../servicenow/probes.js';
 import { resolveAuditPath } from '../audit/writer.js';
 import { storeEntry } from './store-entry.js';
-import { cliSpelling } from '../cli/tty.js';
+import { bootstrapSpelling, cliSpelling, npmSpelling } from '../cli/tty.js';
+import { remedyFor } from '../errors/codes.js';
 /**
  * The flag names this check reasons ABOUT, taken from the contract's own list rather than typed.
  *
@@ -34,6 +36,8 @@ import { cliSpelling } from '../cli/tty.js';
  */
 const WRITE_FLAG = FLAG_NAMES.find((f) => f.startsWith('WRITE'));
 const FLUENT_FLAG = FLAG_NAMES.find((f) => f.startsWith('FLUENT'));
+/** The end of the warning about an npm that did not answer in time, which is also how its remedy is told from the one for a missing SDK. */
+const DOCTOR_ONCE_MORE = 'Run the doctor once more';
 const REQUIRES_WRITE = FLAG_NAMES.filter((f) => f !== WRITE_FLAG && f !== FLUENT_FLAG);
 /**
  * Where `dist/` is, relative to this module once built.
@@ -164,7 +168,12 @@ export const svStore = {
         if (status !== 'fail') {
             const errors = instanceManager.getReport().configErrors;
             if (errors.length > 0) {
-                return fail('SV-02', 'store', `${notes.join('; ')}; ${errors[0].code}: ${errors[0].message}`, `correct the store file; ${cli} instance list shows what loaded`);
+                // ARC-09-C316 — the remedy of ITS case, from the module that has the words: a drive that is not connected, a file this account may not read and
+                // a store of a newer release are three things to do, and "correct the store file" was none of them.
+                const { code, message, reason, errno } = errors[0];
+                return fail('SV-02', 'store', `${notes.join('; ')}; ${code}: ${message}`, code === 'STORE_NOT_FOUND'
+                    ? `correct the path in SNOW_STORE, or add an instance: ${cli} instance add`
+                    : storeRefusalWords(code, cli, pathToGiveBack(res.path), { reason, errno, platform: ctx.platform, again: `run ${cli} doctor again` }).remedy);
             }
         }
         return { id: 'SV-02', title: 'store', status, detail: notes.join('; '),
@@ -287,7 +296,7 @@ export const svInstances = {
                 notes.push(sdk.installed
                     ? `${i.name}: ${FLUENT_FLAG} on, SDK present${sdk.version ? ` ${sdk.version}` : ''}${sdk.where ? ` (${maskPath(sdk.where)})` : ''}`
                     : sdk.notKnown
-                        ? `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on; ${sdk.notKnown}. Run the doctor once more`
+                        ? `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on; ${sdk.notKnown}. ${DOCTOR_ONCE_MORE}`
                         : `${i.name}: FLUENT_NOT_INSTALLED — ${FLUENT_FLAG} is on and the ServiceNow SDK is not installed for your user; `
                             + 'a project that has its own can still be built');
             }
@@ -316,7 +325,15 @@ export const svInstances = {
         const warnings = notes.filter((n) => /FLAGS_INCOMPLETE|FLAG_DEPENDENCY_VIOLATION|toolPackage|FLUENT_NOT_INSTALLED/.test(n));
         if (warnings.length === 0)
             return ok('SV-03', 'instances', notes.join('; '));
-        const result = warn('SV-03', 'instances', notes.join('; '), `set every flag explicitly: ${cli} instance set-preset <label> <preset>`);
+        // ARC-09-C311 — by the kind of the warning, and each kind once: the preset sentence stood under a missing SDK too, where every flag is stated and
+        // rewriting them leaves the warning.
+        const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform, ctx.env) });
+        const remedies = warnings.map((n) => {
+            if (n.includes('FLUENT_NOT_INSTALLED'))
+                return n.endsWith(DOCTOR_ONCE_MORE) ? `run ${cli} doctor once more` : `${sdk.remedy}: ${sdk.command}`;
+            return `set every flag explicitly: ${cli} instance set-preset <label> <preset>`;
+        });
+        const result = warn('SV-03', 'instances', notes.join('; '), [...new Set(remedies)].join('; '));
         // `fixable` is a FLAG here (ARC-08-S06 owns the repair); the hint says which entry and which
         // flags, so the fixer never has to re-derive what this check already knew.
         return fixable

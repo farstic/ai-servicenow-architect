@@ -16,6 +16,7 @@ import { mustShow } from '../utils/record-values.js';
 import { USER, refersTo } from './references.js';
 import { onlySysId, nameOrNone, idByName } from './one-record.js';
 import { inEveryPart } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -140,7 +141,7 @@ export async function topics(client, args, limit) {
                 const [category] = await pointsTo(client, table, ['sys_cb_topic_category'], `A topic can have several categories, and a column that holds a list is not found this way. Leave category out for all topics. ${NOTHING_READ}`);
                 own.push(`${category}=${await idByName(client, args.category, CATEGORY, NOTHING_READ)}`);
             }
-            return { query: inEveryPart(args.query, own), asked: args.query, fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on' };
+            return { query: inEveryPart(args.query, own), asked: args.query, unasked: activeUnasked(args), fields: 'sys_id,name,active,category,description,fulfillment_type,sys_updated_on' };
         } });
     return await fromEach(client, 'topics', [source(TOPICS[0], 'designed'), source(TOPICS[1], 'live copy')], limit);
 }

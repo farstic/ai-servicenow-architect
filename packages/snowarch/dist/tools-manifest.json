@@ -391,7 +391,7 @@
   },
   {
     "name": "snow_core_natural_language_modify",
-    "description": "Update a record using natural language (experimental, requires WRITE_ENABLED=true)",
+    "description": "[Unsupported] This tool does not understand plain English and changes no record. Name the record and the fields: snow_core_record_modify, for example { table: \"incident\", sys_id: \"...\", fields: { priority: \"2\" } }.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -411,7 +411,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_core_status_read",
@@ -1447,7 +1448,7 @@
         },
         "category": {
           "type": "string",
-          "description": "sys_id of the catalog category (sc_category)"
+          "description": "Name or sys_id of the catalog category"
         },
         "price": {
           "type": "string",
@@ -1488,7 +1489,7 @@
         },
         "fields": {
           "type": "object",
-          "description": "Fields to update (name, short_description, price, active, category, etc.)"
+          "description": "Fields to update (name, short_description, price, active, category, etc.). The category is a name or a sys_id"
         }
       },
       "required": [
@@ -4870,7 +4871,7 @@
         },
         "category": {
           "type": "string",
-          "description": "Filter by incident category"
+          "description": "Filter by category: its label on this instance (for example Phishing), or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -4975,7 +4976,7 @@
         },
         "category": {
           "type": "string",
-          "description": "Filter by risk category"
+          "description": "Filter by category: its label on this instance, or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -5374,7 +5375,7 @@
         },
         "status": {
           "type": "string",
-          "description": "Filter by status: running, complete, error, cancelled"
+          "description": "Filter by the state of the run: its label on this instance (for example Running, Complete, Error, Cancelled), or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -8647,11 +8648,11 @@
         },
         "category": {
           "type": "string",
-          "description": "Filter by category (optional)"
+          "description": "Filter by category: its label on this instance, or the value that is stored"
         },
         "priority": {
           "type": "string",
-          "description": "Filter by priority (optional)"
+          "description": "Filter by priority: its label on this instance (for example High), or the number that is stored"
         }
       },
       "required": [],
@@ -9550,7 +9551,7 @@
         },
         "scope": {
           "type": "string",
-          "description": "Application scope name"
+          "description": "Scope, name or sys_id of the application"
         },
         "limit": {
           "type": "number"
@@ -9748,7 +9749,7 @@
   },
   {
     "name": "snow_deploy_cmdb_data_import",
-    "description": "Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true). Rows of a class of configuration items go through identification and reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created one by one. The answer says of each row what became of it. **[Write]**",
+    "description": "Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true for a table of the CMDB, else WRITE_ENABLED=true and the switch of that table). Rows of a class of configuration items go through identification and reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created one by one. The answer says of each row what became of it. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10038,13 +10039,17 @@
   },
   {
     "name": "snow_fluent_explain",
-    "description": "Run `now-sdk explain <topic>` of the installed ServiceNow SDK to get its documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
+    "description": "Run `now-sdk explain <topic>` of the ServiceNow SDK that a project has, or of the one installed for the user, to get its documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "topic": {
           "type": "string",
           "description": "Topic to explain (e.g., \"GlideQuery\", \"table API\", \"scoped app\")"
+        },
+        "directory": {
+          "type": "string",
+          "description": "Project directory, to ask the SDK that the project has (optional; without it, the one installed for the user)"
         }
       },
       "required": [

@@ -25,6 +25,8 @@ const none = (what) => `Not available over REST: ${what}`;
 const NOT_OVER_REST = {
     snow_core_natural_language_query: ['This tool does not understand plain English: it looked for the whole sentence in the texts of incidents, and nowhere else',
         'Name the table and the filter: snow_core_records_query, for example { table: "incident", query: "active=true^priority=1" }.'],
+    snow_core_natural_language_modify: ['This tool does not understand plain English and changes no record',
+        'Name the record and the fields: snow_core_record_modify, for example { table: "incident", sys_id: "...", fields: { priority: "2" } }.'],
     snow_deploy_solution_package_add: [none('a package of update sets'),
         'Give the update sets a common parent, which keeps them together as a batch, then open each complete set and select Export to XML.'],
     // The platform does have a call for this one (`api-reference/rest-apis/cicd-update-set-api.md:869-879`); this server does not make it.

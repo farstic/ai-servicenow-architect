@@ -21,6 +21,7 @@
  * An install is captured in NO update set. Nothing about it can be previewed, moved to another instance or reverted through
  * one, so the §2.2 capture of the always-loaded rule cannot apply, and the answer says that in words.
  */
+import type { ErrorCodeName } from '../errors/codes.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { ToolDefinition } from './types.js';
 export declare const TOOL_NAME = "snow_deploy_app_batch_install";
@@ -69,6 +70,12 @@ export interface BatchInstall {
     budget_seconds: number;
     /** An install is in no update set. Always false, and said in `summary`. */
     captured_in_update_set: false;
+    /** Unless every package is installed. A playbook goes by the warnings of a step: without one, its next step ran on an instance without the application. */
+    warnings?: Array<{
+        code: ErrorCodeName;
+        count: number;
+        message: string;
+    }>;
     summary: string;
 }
 /** `budget_seconds` for the tool's schema: the ATF tools' wording, for an install. */

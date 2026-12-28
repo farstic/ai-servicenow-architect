@@ -16,6 +16,7 @@ import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { evaluateGate, gateError, requireNowAssist } from '../utils/permissions.js';
 import { beginStep } from '../servicenow/stored-values.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { refuseUndeclared, typedArguments } from './arguments.js';
 import { listAnswer } from '../utils/list-page.js';
 const STEP_KEYS = ['tool_name', 'args_template', 'condition', 'on_error'];
@@ -540,6 +541,7 @@ export async function dispatchOrchestrationAction(client, name, args) {
             const resp = await client.queryRecords({
                 table: 'sys_hub_action_type_definition',
                 query: 'active=true',
+                unasked: activeUnasked(),
                 limit,
                 fields: 'sys_id,name,description,active,sys_updated_on',
             });

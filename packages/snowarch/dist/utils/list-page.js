@@ -2,18 +2,24 @@ import { ServiceNowError } from './errors.js';
 const HIDDEN = '. Fewer rows came than the instance counts: this account may not read some of them. '
     + 'An empty page does not mean that there are none.';
 const notChecked = (parts) => `. Not checked whether the instance could read this part of the filter: ${parts.map((part) => `"${part}"`).join(', ')}. It leaves out what it cannot read`;
-function sentence({ count, total, truncated, next_offset, rows_left_out, read_from, filter_not_checked }) {
+/** Such a condition only ever says which records are active. */
+const leftOut = (conditions) => `. ${conditions.join(', ')}, which this tool adds by itself, was left out: the table has no such column, or this `
+    + 'account may not filter by it. Inactive records may be among these';
+/** For a figure as well, which has no page. */
+export const wordNotChecked = (conditions) => `${conditions.join(', ')} was sent as it was given and not checked: the instance shows this `
+    + 'account no choices of that field. An empty answer may come from the word';
+function sentence({ count, total, truncated, next_offset, rows_left_out, read_from, filter_not_checked, condition_left_out, word_not_checked }) {
     const more = total !== null && next_offset !== undefined ? `${total - next_offset} more match`
         : truncated ? 'more match' : 'the instance did not say how many there are; there may be more';
     const readOn = `: read on with offset ${next_offset} (snow_core_records_query, table and query as in read_from)`;
-    return `Found ${count} record(s) in "${read_from.table}"${next_offset === undefined ? '' : `; ${more}${readOn}`}${rows_left_out ? HIDDEN : ''}${filter_not_checked ? notChecked(filter_not_checked) : ''}`;
+    return `Found ${count} record(s) in "${read_from.table}"${next_offset === undefined ? '' : `; ${more}${readOn}`}${rows_left_out ? HIDDEN : ''}${filter_not_checked ? notChecked(filter_not_checked) : ''}${condition_left_out ? leftOut(condition_left_out) : ''}${word_not_checked ? `. ${wordNotChecked(word_not_checked)}` : ''}`;
 }
 /**
  * The description of one page. The instance applies the limit before its access rules and says to go on at offset + limit
  * (`markdown/api-reference/rest-apis/c_TableAPI.md:276, 305`), so the rows that came say nothing about where the next page begins,
  * and without a total nothing about the end: neither a short page nor an empty one is the last.
  */
-export function describePage({ count, total, limit, offset, table, query, filter_not_checked }) {
+export function describePage({ count, total, limit, offset, table, query, filter_not_checked, word_not_checked }) {
     const next = offset + limit;
     const truncated = total === null ? null : next < total;
     const page = {
@@ -22,8 +28,14 @@ export function describePage({ count, total, limit, offset, table, query, filter
         ...(total !== null && count < Math.min(limit, total - offset) ? { rows_left_out: true } : {}),
         read_from: { table, query },
         ...(filter_not_checked ? { filter_not_checked } : {}),
+        ...(word_not_checked?.length ? { word_not_checked } : {}),
     };
     return { ...page, summary: sentence(page) };
+}
+/** The same page of a query that was sent without these conditions of the tool's own. */
+export function withoutOwn(page, conditions) {
+    const said = { ...page, condition_left_out: conditions };
+    return { ...said, summary: sentence(said) };
 }
 /** The same page when only the first `kept` of its rows are passed on. It may show a row twice, and never leaves one out. */
 export function cutPage(page, kept) {

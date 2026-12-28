@@ -97,12 +97,12 @@ export function storeRefusalLine2(error, o) {
     }
 }
 /**
- * The words for one of the store's errors, for the installer. `cli` is the launcher as this platform spells it and `file` the store as the step
+ * The words for one of the store's errors, for the installer and for the doctor's SV-02. `cli` is the launcher as this platform spells it and `file` the store as the step
  * shows it (`.local/instances.json`, relative: an absolute path names the account). A code this does not know is spoken of as a file that cannot
  * be read. Each remedy ends in how to run the step again, and has no full stop.
  */
 export function storeRefusalWords(code, cli, file, detail = {}) {
-    const again = `run ${cli} mode live again`;
+    const again = detail.again ?? `run ${cli} mode live again`;
     const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
     const notJson = `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate and store restore write backups, so there may be none) and ${again}; `
         + `if it lists none, move the file aside, which starts an empty store, and ${again}`;

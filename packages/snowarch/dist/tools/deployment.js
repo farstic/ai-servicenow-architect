@@ -11,7 +11,7 @@
  * ServiceNow tables: sys_update_xml, sys_remote_update_set, sys_app,
  *   sys_store_app, sn_devops_artifact
  */
-import { onlySysId } from './one-record.js';
+import { APPLICATION, inApplication, nameOrNone, onlySysId } from './one-record.js';
 import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
@@ -30,7 +30,7 @@ export function deploymentToolManifest() {
         {
             name: 'snow_deploy_artifact_query',
             description: 'Search for platform artifacts by name, type, or scope (business rules, scripts, widgets, etc.)',
-            inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Artifact name or pattern' }, type: { type: 'string', description: 'Artifact type: business_rule, script_include, client_script, ui_policy, ui_action, widget, flow, sys_properties' }, scope: { type: 'string', description: 'Application scope name' }, limit: { type: 'number' } }, required: ['name'] },
+            inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Artifact name or pattern' }, type: { type: 'string', description: 'Artifact type: business_rule, script_include, client_script, ui_policy, ui_action, widget, flow, sys_properties' }, scope: { type: 'string', description: 'Scope, name or sys_id of the application' }, limit: { type: 'number' } }, required: ['name'] },
             gate: 'none',
             mutates: false,
         },
@@ -91,7 +91,7 @@ export function deploymentToolManifest() {
         },
         {
             name: 'snow_deploy_cmdb_data_import',
-            description: 'Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true). Rows of a class of configuration items go through identification and '
+            description: 'Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true for a table of the CMDB, else WRITE_ENABLED=true and the switch of that table). Rows of a class of configuration items go through identification and '
                 + 'reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created '
                 + 'one by one. The answer says of each row what became of it. **[Write]**',
             inputSchema: {
@@ -133,10 +133,11 @@ export async function dispatchDeploymentAction(client, name, args) {
             await client.checkField(table, named, args.type ? undefined : 'Pass a type.');
             let query = `${named}LIKE${inQuery(args.name)}`;
             if (args.scope)
-                query += `^sys_scope.name=${inQuery(args.scope)}`;
+                query += `^${inApplication(args.scope)}`;
             const resp = await client.queryRecords({ table, query, limit: args.limit || 25, fields: `sys_id,${named},sys_class_name,sys_scope,active,sys_updated_on` });
             if (resp.count === 0 && !resp.rows_left_out)
                 await client.confirmNothing(table, named);
+            await nameOrNone(client, resp, args.scope, APPLICATION);
             return listAnswer(resp, 'artifacts');
         }
         case 'snow_deploy_artifact_validate': {

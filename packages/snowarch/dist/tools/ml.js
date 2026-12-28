@@ -13,9 +13,9 @@
 import { onlySysId } from './one-record.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
-import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
+import { listAnswer, nothingCame, pageOf, wordNotChecked } from '../utils/list-page.js';
 import { mustShow, numberOf, textOf } from '../utils/record-values.js';
-import { STATES, choiceOf, shown } from './states.js';
+import { STATES, choiceOf, filterByLabel, shown } from './states.js';
 import { columnName, inQuery } from '../utils/query-value.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 /**
@@ -66,8 +66,8 @@ export function mlToolManifest() {
                 type: 'object',
                 properties: {
                     days_ahead: { type: 'number', description: 'Number of days to forecast (default 7)' },
-                    category: { type: 'string', description: 'Filter by category (optional)' },
-                    priority: { type: 'string', description: 'Filter by priority (optional)' },
+                    category: { type: 'string', description: 'Filter by category: its label on this instance, or the value that is stored' },
+                    priority: { type: 'string', description: 'Filter by priority: its label on this instance (for example High), or the number that is stored' },
                 },
                 required: [],
             },
@@ -281,13 +281,16 @@ export async function dispatchMlAction(client, name, args) {
             const daysAhead = args.days_ahead || 7;
             const since = new Date(Date.now() - lookback * 86400000).toISOString().slice(0, 19).replace('T', ' ');
             let query = `sys_created_on>=${since}`;
+            // As stored, or refused: `priority=High` counted none, and the forecast was 0 (ARC-09-C346).
+            const unsure = [];
             if (args.category)
-                query += `^category=${inQuery(args.category)}`;
+                query += `^${await filterByLabel(client, 'incident', 'category', args.category, unsure)}`;
             if (args.priority)
-                query += `^priority=${inQuery(args.priority)}`;
+                query += `^${await filterByLabel(client, 'incident', 'priority', args.priority, unsure)}`;
             const total = await client.countRecords('incident', query);
             const dailyRate = total / lookback;
-            return { historical_period_days: lookback, total_incidents: total, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) } };
+            return { historical_period_days: lookback, total_incidents: total, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) },
+                ...(unsure.length > 0 ? { word_not_checked: unsure, note: `${wordNotChecked(unsure)}.` } : {}) };
         }
         case 'snow_ml_incident_classifier_train': {
             requireWrite();

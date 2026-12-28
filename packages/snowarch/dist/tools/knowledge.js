@@ -9,7 +9,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, nothingCame } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
-import { SYS_ID, onlySysId } from './one-record.js';
+import { SYS_ID, nameOrNone, onlySysId } from './one-record.js';
 import { inQuery, wordsIn } from '../utils/query-value.js';
 /** What tells one version of an article from another. Version is a field of its form (`article-versioning-changes.md:43`, in the same folder as below). */
 const versionOf = (article) => ({
@@ -52,6 +52,7 @@ async function publishedArticle(client, number) {
         ...await client.getRecord('kb_knowledge', sysId),
     };
 }
+const KNOWLEDGE_BASE = { table: 'kb_knowledge_base', what: 'knowledge base', by: ['title'], apart: [] };
 /** What an open version is not: `knowledge-article-states.md`, in the folder above. Draft, Review and Scheduled for publish are left. */
 const CLOSED = ['published', 'pending_retirement', 'retired', 'outdated'];
 /** `2.01 (draft, <sys_id>)`. */
@@ -224,6 +225,8 @@ export async function dispatchKnowledgeAction(client, name, args) {
             const words = wordsIn(args.query, ['short_description', 'text'])
                 + (args.knowledge_base ? `^${SYS_ID.test(args.knowledge_base) ? `kb_knowledge_base=${args.knowledge_base}` : `kb_knowledge_base.title=${inQuery(args.knowledge_base)}`}` : '');
             const resp = await client.queryRecords({ table: 'kb_knowledge', query: `${words}^workflow_state=published`, limit: args.limit || 10, fields: 'sys_id,number,short_description,workflow_state,kb_knowledge_base,view_count' });
+            // Before the others are counted: in a knowledge base that nobody has, "0 in other states" read as "not even a draft".
+            await nameOrNone(client, resp, args.knowledge_base, KNOWLEDGE_BASE);
             // An article that is a draft or retired is no "there is none".
             const others = resp.count === 0 && !resp.rows_left_out ? await countBeside(client, 'kb_knowledge', `${words}^workflow_state!=published`) : undefined;
             return listAnswer(resp, 'articles', { shown: 'published articles only, with every word of the search', ...(others === undefined ? {} : { in_other_states: others }) });

@@ -21,6 +21,7 @@
  */
 // `node:readline/promises`: the callback form would put the one place a user answers a
 // question behind a callback that cannot be awaited in a validation loop.
+import { StringDecoder } from 'node:string_decoder';
 import { createInterface } from 'node:readline/promises';
 import { windowsShell } from '../utils/shell.js';
 export { npmSpelling } from '../utils/shell.js';
@@ -134,6 +135,18 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
     io.stdin.setRawMode(true);
     io.stdin.resume();
     let buffer = '';
+    // ARC-09-C363 — the bytes are UTF-8, and a character can take several of them, or arrive in two events: the decoder keeps what is not whole yet.
+    // What the user calls one character can be several code points (an accent of its own), so it is counted and taken away as a segment.
+    const decoder = new StringDecoder('utf8');
+    const characters = (text2) => [...new Intl.Segmenter().segment(text2)].map((x) => x.segment);
+    const add = (text2) => {
+        if (text2 === '')
+            return;
+        const before = asterisk ? characters(buffer).length : 0;
+        buffer += text2;
+        if (asterisk)
+            io.stdout.write('*'.repeat(Math.max(0, characters(buffer).length - before)));
+    };
     try {
         return await new Promise((resolve, reject) => {
             const done = (value) => { io.stdin.off('data', onData); io.stdin.off('error', onError); resolve(value); };
@@ -155,6 +168,8 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
                 const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
                 for (let i = 0; i < bytes.length; i += 1) {
                     const byte = bytes[i];
+                    if (byte < 0x20 || byte === 0x7f)
+                        add(decoder.end()); // a control byte ends a character that never became whole
                     // An arrow key is `\x1b[A`; a function key is longer. Skipping to the end of the
                     // sequence keeps its letters out of the password — without this, pressing Left adds
                     // `[D` to the value and the user cannot see that it happened.
@@ -174,7 +189,7 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
                     }
                     if (byte === 0x7f || byte === 0x08) { // both spellings of Backspace
                         if (buffer.length > 0) {
-                            buffer = buffer.slice(0, -1);
+                            buffer = characters(buffer).slice(0, -1).join('');
                             if (asterisk)
                                 io.stdout.write('\b \b');
                         }
@@ -182,7 +197,7 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
                     }
                     if (byte === 0x15) { // Ctrl-U
                         if (asterisk)
-                            io.stdout.write('\b \b'.repeat(buffer.length));
+                            io.stdout.write('\b \b'.repeat(characters(buffer).length));
                         buffer = '';
                         continue;
                     }
@@ -202,9 +217,7 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
                         continue; // Ctrl-D with a buffer: ignore
                     if (byte < 0x20)
                         continue; // any other control byte
-                    buffer += String.fromCharCode(byte);
-                    if (asterisk)
-                        io.stdout.write('*');
+                    add(decoder.write(Buffer.from([byte])));
                 }
             };
             io.stdin.on('data', onData);
@@ -224,6 +237,8 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
         catch { /* a stream that cannot be restored is already gone */ }
     }
 }
+/** The answer to a `[Y/n]` before something is replaced: Enter, `y` or `yes`. No answer at all, and any other word, is not one (ARC-09-C364). */
+export const isYesOrEnter = (answer) => answer != null && ['', 'y', 'yes'].includes(answer.trim().toLowerCase());
 /** What a prompt says when stdin ran out before it was answered. */
 export const INPUT_ENDED = 'no more input — nothing answered:';
 /**

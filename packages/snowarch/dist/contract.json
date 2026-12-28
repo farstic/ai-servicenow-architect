@@ -986,7 +986,8 @@
     {
       "name": "snow_core_natural_language_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_core_natural_language_query",

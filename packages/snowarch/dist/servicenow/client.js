@@ -4,7 +4,7 @@ import { ownColumnsIn } from './own-columns.js';
 import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import { logger } from '../utils/logging.js';
 import { columnName, inQuery } from '../utils/query-value.js';
-import { describePage, listAnswer } from '../utils/list-page.js';
+import { describePage, listAnswer, withoutOwn } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
 import { namesIn, nearest, refusal } from './filter-names.js';
@@ -207,6 +207,19 @@ export function inEveryPart(query, own) {
     }
     return parts.map((part) => (part ? `${conditions}^${part}` : conditions)).join('^NQ');
 }
+/** The query without these conditions, in each of its parts (ARC-09-C349); nothing when none is left. `^^` is a caret in a value and separates nothing. */
+export function withoutConditions(query, conditions) {
+    const parts = [[]];
+    for (const term of query?.match(/(?:\^\^|[^^])+/g) ?? []) {
+        const next = term.startsWith('NQ');
+        if (next)
+            parts.push([]);
+        const condition = next ? term.slice(2) : term;
+        if (!conditions.includes(condition))
+            parts.at(-1).push(condition);
+    }
+    return parts.map((part) => part.join('^')).join('^NQ') || undefined;
+}
 /** Validate and sanitize ServiceNow encoded query strings */
 export function validateQuery(query) {
     if (!query)
@@ -269,7 +282,7 @@ function journalNote(table, name) {
         return undefined;
     // A journal_list shows the entries of other fields (`markdown/platform-administration/c_JournalFields.md`).
     const element = last === 'comments_and_work_notes' ? 'elementINcomments,work_notes^' : type === 'journal_list' ? '' : `element=${last}^`;
-    return `${name} (a journal: its entries are records of sys_journal_field, to be searched there with ${element}valueLIKE...)`;
+    return `${name} (${type ? 'a journal: its' : 'if this column is a journal, its'} entries are records of sys_journal_field, to be searched there with ${element}valueLIKE...)`;
 }
 export class ServiceNowClient {
     baseUrl;
@@ -691,10 +704,13 @@ export class ServiceNowClient {
             const total = totalHeader !== null && /^\d+$/.test(String(totalHeader).trim()) ? Number(totalHeader) : null;
             const query = queryParams.get('sysparm_query');
             const count = response.result.length;
-            const checked = await this.checkFilter(params.table, params.asked === true ? query : params.asked, { nothing: count === 0 && !total, rows: response.result, more: ownColumnsIn(params.table, params.query) });
+            const { unasked, ...checked } = await this.checkFilter(params.table, params.asked === true ? query : params.asked, { nothing: count === 0 && !total, rows: response.result, more: ownColumnsIn(params.table, params.query), unasked: params.unasked });
+            // Asked again without them: `read_from` holds what was sent, and an instance that answers an unknown column with nothing has shown no record.
+            if (unasked)
+                return withoutOwn(await this.queryRecords({ ...params, query: withoutConditions(params.query, unasked), unasked: undefined }), unasked);
             // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
             return {
-                ...describePage({ count, total, limit, offset: params.offset ?? 0, table: params.table, query, ...checked }),
+                ...describePage({ count, total, limit, offset: params.offset ?? 0, table: params.table, query, ...checked, word_not_checked: [...params.unsure ?? []] }),
                 records: response.result,
             };
         }
@@ -1150,9 +1166,12 @@ export class ServiceNowClient {
      * `rows`: what the answer shows. A name with a value in one of them needs no count; one that is empty in all of them may be a column that is
      * shown and not filtered by. `more`: lists of names beside the filter.
      *
-     * A name that is proven absent is refused. Whatever else happens to a count, the call goes on, and the part is named as not checked.
+     * `unasked`: conditions that the tool added by itself.
+     *
+     * A name that is proven absent is refused, but for one that stands only in `unasked`: then those conditions are given back, to be left out.
+     * Whatever else happens to a count, the call goes on, and the part is named as not checked.
      */
-    async checkFilter(table, asked, { nothing = false, rows = [], more = [] } = {}) {
+    async checkFilter(table, asked, { nothing = false, rows = [], more = [], unasked = [] } = {}) {
         const { names, unread } = namesIn(asked ?? '', more);
         const key = (name) => `${table} ${name}`;
         const unseen = names.filter((name) => this.filterNames.get(key(name)) !== 'there' && !rows.some((row) => textOf(row[name]) !== ''));
@@ -1203,8 +1222,13 @@ export class ServiceNowClient {
             if (!nothing || noRows || !zero.includes(name))
                 this.filterNames.set(key(name), 'there');
         if (wrong.length > 0) {
+            const theirs = namesIn(asked ?? '').names;
+            const own = unasked.filter((condition) => namesIn(condition).names.every((name) => wrong.includes(name) && !theirs.includes(name)));
+            const refused = wrong.filter((name) => !own.some((condition) => namesIn(condition).names.includes(name)));
+            if (refused.length === 0)
+                return { unasked: own };
             const named = [];
-            for (const name of wrong)
+            for (const name of refused)
                 named.push({ name, ...await this.nearName(table, name, limit) });
             throw new ServiceNowError(refusal(table, named, noRows), 'INVALID_REQUEST');
         }

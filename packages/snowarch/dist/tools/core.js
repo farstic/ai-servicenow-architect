@@ -307,7 +307,7 @@ export function coreToolManifest() {
         },
         {
             name: 'snow_core_natural_language_modify',
-            description: 'Update a record using natural language (experimental, requires WRITE_ENABLED=true)',
+            description: notOverRestText('snow_core_natural_language_modify'),
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -318,6 +318,7 @@ export function coreToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            unsupported: true,
         },
         {
             // The three tools below need NO instance: they describe the server's own state, and
@@ -616,7 +617,7 @@ export async function dispatchCoreAction(client, name, args) {
             throw notOverRest('snow_core_natural_language_query');
         case 'snow_core_natural_language_modify':
             requireWrite();
-            return await client.naturalLanguageUpdate(args.instruction, args.table);
+            throw notOverRest('snow_core_natural_language_modify');
         case 'snow_core_status_read':
             return serverStatus();
         case 'snow_core_capabilities_read':

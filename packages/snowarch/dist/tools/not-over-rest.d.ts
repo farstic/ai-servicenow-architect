@@ -21,6 +21,7 @@ import { ServiceNowError } from '../utils/errors.js';
 /** What the tool cannot do, and the way that works. */
 declare const NOT_OVER_REST: {
     readonly snow_core_natural_language_query: readonly ["This tool does not understand plain English: it looked for the whole sentence in the texts of incidents, and nowhere else", "Name the table and the filter: snow_core_records_query, for example { table: \"incident\", query: \"active=true^priority=1\" }."];
+    readonly snow_core_natural_language_modify: readonly ["This tool does not understand plain English and changes no record", "Name the record and the fields: snow_core_record_modify, for example { table: \"incident\", sys_id: \"...\", fields: { priority: \"2\" } }."];
     readonly snow_deploy_solution_package_add: readonly [string, "Give the update sets a common parent, which keeps them together as a batch, then open each complete set and select Export to XML."];
     readonly snow_deploy_deployment_rollback: readonly ["This tool does not back out an update set", string];
     readonly snow_ml_anomaly_detector_train: readonly [string, string];
