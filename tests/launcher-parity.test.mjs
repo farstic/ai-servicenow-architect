@@ -465,6 +465,7 @@ test('ARC-09-C389 — bootstrap.cmd that is replaced while it runs ends once, wi
       writeFileSync(join(dir, 'bootstrap.ps1'), "Write-Output 'POWERSHELL RAN'\r\nexit 0\r\n");
       for (const own of ['chcp 65001\r\n', 'set HTTPS_PROXY=http://proxy.corp.example:8080\r\n']) {
         writeFileSync(join(dir, 'bootstrap.cmd'), own + shipped);
+        // unlicensed start: a stand-in for the installer in a folder of its own; only the batch file is the product's
         const r = spawnSync('cmd.exe', ['/d', '/c', '.\\bootstrap.cmd', '--mode', 'design'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
         assert.match(r.stdout, /NODE RAN/, own);
         assert.doesNotMatch(r.stdout, /POWERSHELL RAN/, own);
