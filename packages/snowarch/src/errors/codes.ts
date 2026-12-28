@@ -173,8 +173,8 @@ export const ERROR_CODES = [
   {
     code: 'FLAG_DEPENDENCY_VIOLATION',
     meaning: "A flag that requires `WRITE_ENABLED` is on while `WRITE_ENABLED` is off. The tools gated on it are refused at run time and the refusal names WRITE first, so the entry promises a capability it cannot deliver.",
-    remedy: "decide which one was meant: turn WRITE on, or turn the dependent flag off. Neither is guessable from the store, so this is never repaired automatically",
-    command: "<cli> instance set-preset <label> <preset>",
+    remedy: "decide which one was meant: turn the dependent flag off with `instance set-flags <label> SCRIPTING=off` (or `CMDB_WRITE=off`, or both), or turn WRITE on with `WRITE=on` in its place, which puts the dependent flag in force as well. The other flags stay as they are. Neither is guessable from the store, so this is never repaired automatically",
+    command: "<cli> instance set-flags <label> SCRIPTING=off",
     showInRule: false,
   },
   {
@@ -199,7 +199,7 @@ export const ERROR_CODES = [
       + "The message says which: `<path> is not valid JSON`, or `<path> cannot be read (<error code>)` with the operating system's own "
       + "error code, for example `EACCES`. It never quotes what the file held.",
     // ARC-09-C316: two problems, two remedies, and the second line of every command that refuses the store says the one for the case.
-    remedy: "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` and `store restore` write them; "
+    remedy: "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (`store migrate`, `store restore` and an installer run with `--instance-file` write them; "
       + "`store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says "
       + "`cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns "
       + "it; on Windows ask the owner or an administrator), and a backup is not the fix. `ENOENT` means that the store, or a folder on the way to it, is a "
@@ -241,9 +241,10 @@ export const ERROR_CODES = [
   },
   {
     code: 'STORE_PERMISSIONS_TOO_OPEN',
-    meaning: "The store holds a password and is group/world-readable, or sits in a group/world-writable directory (D-04).",
-    remedy: "tighten the mode; on Windows the check is skipped and the doctor notes it instead",
-    command: "chmod 600 .local/instances.json",
+    meaning: "Other accounts of this computer can read the file with your saved passwords, or can change the folder that it lies in. The server does not load it until that is closed.",
+    remedy: "`doctor --fix` closes the file or the folder, whichever is open. By hand on macOS and Linux it is the command at the end of the message: `chmod 600 .local/instances.json` when the message names a file mode, `chmod 700 .local` when it names a directory mode. "
+      + "On Windows the server does not check this; the doctor does (SV-02): it names who else can read the file, and gives the command that locks it",
+    command: "<cli> doctor --fix",
     showInRule: false,
   },
   {
@@ -268,7 +269,7 @@ export const ERROR_CODES = [
   {
     code: 'INSUFFICIENT_PRIVILEGES',
     meaning: "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.",
-    remedy: "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it",
+    remedy: "The credentials are valid but the account lacks a role for this table. Report the tool and the table; the administrator of the instance can say which role opens it. Do not switch instances or retry with another tool to work around it",
     basicNote: `Or the instance blocks Basic authentication for this account: ask its administrator to ${BASIC_WAY_OUT}`,
     showInRule: true,
     httpStatus: 403,
@@ -639,7 +640,9 @@ export const ERROR_CODES = [
     // `Integrity: cannot restore — …` line, which names the reason and carries the remedy.
     code: 'INTEGRITY_NOT_VERIFIED',
     meaning: "This checkout's own files are not the signed release's, and they could not be restored: no signed manifest is held, it does not verify, it is another release's, there is no tag to restore from, or the restore failed. Every tool is refused, as for a refused licence. A change the product could restore was restored, and is not this.",
-    remedy: "Run <cli> doctor: its Integrity line names the reason. <cli> licence check --refresh fetches a missing manifest; a checkout that cannot be restored is reinstalled from a signed release tag. A running Claude Code session keeps what its server read at start, so restart it afterwards",
+    remedy: "Run <cli> doctor: its Integrity line names the reason. <cli> licence check --refresh fetches a missing manifest; a checkout that cannot be restored is reinstalled from a signed release tag. "
+      + "Do not delete the old folder for that: your `clients/` folder, your licence, your saved instances and your own settings are in it, and git has no copy of them. Rename it, clone the release under the old name and carry them over, as "
+      + "`docs/AI-Architect-User-Guide.html` shows under \"Reinstall in place\". A running Claude Code session keeps what its server read at start, so restart it afterwards",
     command: "<cli> doctor",
     showInRule: false,
   },

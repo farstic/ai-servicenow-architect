@@ -4,7 +4,7 @@
  * A command that will not go on over such a store prints two lines. The FIRST is the loader's own sentence and its code. The SECOND says what to
  * do for THAT class, and this module is where its words are, for the commands (`storeRefusalLine2`) and for the installer (`storeRefusalWords`):
  *
- *   a file that is not JSON         restore a backup if one is listed (only `store migrate` and `store restore` write them), else move the file aside and add the instances again
+ *   a file that is not JSON         restore a backup if one is listed (`store migrate`, `store restore` and an installer run with `--instance-file` write them), else move the file aside and add the instances again
  *   a file this account cannot read  give this account read access; a backup is not the fix, and Windows is told no POSIX command
  *   a link to a place that is gone   connect the drive or repair the link; nobody is told to start an empty store in its place (ARC-09-C323)
  *   a read that failed otherwise     look at what is at the path (a folder): a chmod there would do harm

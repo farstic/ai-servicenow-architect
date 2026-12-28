@@ -121,7 +121,7 @@ Copy-Item "$HOME\Downloads\LIC-2026-0000.json" .local\licence.json     # Windows
 <!-- generated:dialogs -->
 Starting `claude` in the checkout shows **one dialog**: workspace trust. Answer Yes.
 
-Measured on Claude Code 2.1.258. The engine's floor is 2.1.214, where a second approval for the MCP server may still appear — the bootstrap prints how many to expect before you start, so the summary is the authority and this page is the expectation.
+That is what Claude Code 2.1.258 shows. An older one (2.1.214 is the oldest that the installer accepts) may also say `New MCP server found in this project: servicenow`. For live mode choose **Use this MCP server**: Enter alone leaves it switched off.
 <!-- /generated:dialogs -->
 
 ### Path B — Claude first
@@ -255,7 +255,7 @@ Every preflight failure prints its own remedy. These are those sentences:
 | Not enough disk space | `free up the space that the message names on the disk that it names` | `free up the space that the message names on the disk that it names` | `free up the space that the message names on the disk that it names` |
 | github.com is unreachable | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` |
 | A company certificate is not trusted (TLS interception) | `ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts` | `ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts` | `ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts` |
-| Node.js is missing or too old (live mode only) | `brew install node@22, or without administrator rights the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b)` | `install Node.js from your distribution's package manager, or use nvm` | `winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b)` |
+| Node.js is missing or too old (a design-only install goes on without it) | `brew install node@22, or without administrator rights the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b)` | `install Node.js from your distribution's package manager, or use nvm` | `winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b)` |
 | A 32-bit Node.js build | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` |
 <!-- /generated:remedies -->
 

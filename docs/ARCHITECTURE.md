@@ -289,7 +289,7 @@ on its own, so ARC-08's `--fix` can invoke one without the runner.
 | B03 | mode | no | always | the accepted mode |
 | B04 | deps | yes | mode = live | `package-lock.json`, Node **major** |
 | B05 | contract | yes | Node present | `dist/contract.json`, `required-tools.json` |
-| B06 | instance | yes | mode = live **or** a store exists | store schema version, store presence, whether `--instance-file` was given |
+| B06 | instance | yes | mode = live **or** a store exists | store schema version, store presence, path, size and time of change of the `--instance-file` (never its content) |
 | B07 | toggles | no | always | mode, Node present, the hook branch, registration kind |
 | B08 | verify | yes | mode = live | contract sha, store mtime |
 | B09 | summary | no | always (never cached) | — |

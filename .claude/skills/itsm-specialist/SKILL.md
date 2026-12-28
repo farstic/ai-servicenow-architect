@@ -298,6 +298,7 @@ Cite each when invoking in a Part 5 list; the five hot spots below belong to the
 | Custom MIM table | Baseline MIM fields on `incident` + MIM Workbench | `markdown/it-service-management/incident-management/major-incident-workbench.md` |
 | Duplicated baseline notification in custom BR | Extend the baseline notification record | `markdown/platform-administration/c_EmailNotifications.md` |
 | Hardcoded sys_id of an assignment group | System property containing the sys_id, OR resolution by group name + caching | `markdown/platform-administration/r_AvailableSystemProperties.md` |
+| Planning on the Vendor Management Workspace for ITSM (`sn_itsm_vendor`) | Deprecated as of Australia and closed to new customers; no ITSM successor is named. The GRC one (`sn_vrm_ws`, Third-party Risk Management) is another application and is not affected | `markdown/governance-risk-compliance/third-party-risk-management/third-party-risk-mgt-landing-page.md` |
 
 ## §1.1 Hot Spots — Where Build Specialists Routinely Propose Custom Objects
 

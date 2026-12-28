@@ -51,7 +51,7 @@ SPM ships a deep baseline. The default answer to "do we need a custom demand/pro
 
 ### Ideation & demand
 - **Ideas** (`idea`) captured/voted → promoted to **Demands** (`dmn_demand`).
-- **Assessment & scoring** via assessment metric sets (size/alignment/risk/ROI/cost) → prioritise.
+- **Assessment & scoring** via assessment metric sets (size/alignment/risk/ROI/cost) → prioritise. In the base system the demand's **Score** itself is calculated from risk, value and size, not from alignment or cost; high risk and large size make it low *(citation: `markdown/it-business-management/demand-management/demand-form.md`)*.
 - **Stakeholder review/approval** → **Category** and **Type** decide the artifact: project, enhancement, change, defect, epic, feature, story, or none.
 *(citations: `markdown/it-business-management/demand-management/r_UsingDemandManagement.md`, `markdown/it-business-management/demand-management/demand-form.md`)*
 

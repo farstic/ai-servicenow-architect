@@ -190,8 +190,8 @@ You do not design the custom object until the proposal is explicitly approved in
 - **Correlation ID** — propagate via `X-Correlation-ID` header end-to-end. Generate at the edge if missing.
 - **Idempotency keys** — required on POST/PUT operations that have side effects. Header `Idempotency-Key` is the convention.
 - **Retry strategy** — fixed, exponential (x2, no jitter) or honour `Retry-After` (only this one caps elapsed time); max attempts 3–5.
-- **Retryable vs non-retryable** — 5xx, network timeout, 429 → retryable. 4xx (except 429) → non-retryable, straight to DLQ.
-- **MID Server capability** must match the operation: REST for outbound HTTP, JDBC for database, PowerShell for Windows-targeted, etc.; a name that the instance does not have throws an exception *(citation: `markdown/servicenow-platform/orchestration/mid-server-capabilities.md`)*.
+- **Retryable vs non-retryable** — 5xx, network timeout, 429 → retryable. 4xx (except 429) → non-retryable, straight to DLQ. **A write whose answer is missing may have arrived:** repeat it only when the other side recognises the repeat (idempotency key); otherwise hold it as unclear until somebody or a job has checked (integration practice; no page of the documentation).
+- **MID Server capability** must match the operation: REST for outbound HTTP, JDBC for database, PowerShell for Windows-targeted, etc.; a name that the instance does not have throws an exception *(citation: `markdown/servicenow-platform/orchestration/mid-server-capabilities.md`)*. The SQL Server driver (`mssql-jdbc`) no longer ships with the MID Server: a JDBC connection to SQL Server needs it installed by hand (KB0862383) *(citation: `markdown/release-notes/import-export-rn.md`)*.
 - **Fixed egress IP** (counterparty's allowlist): name a specific MID Server or cluster.
 - **Spoke versioning** — semantic; retest consuming flows on each upgrade.
 - **Scripted REST API versioning** — via path (`/v1/`, `/v2/`), never query param.

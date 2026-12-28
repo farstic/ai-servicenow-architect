@@ -70,6 +70,7 @@ Flag App Engine licensing/offering specifics (Maker/App Engine SKUs) as "verify 
 | Anti-pattern | Better | Citation |
 |---|---|---|
 | Designing a custom app with no §1.1 approval | Halt; evaluate baseline module/extension first | `governance/governance-rules.md` §1.1 |
+| Building an app for a team's own tasks and boards | **Collaborative Work Management** (`sn_cwm`; ServiceNow Store application, needs an entitlement) | `markdown/it-business-management/collaborative-work-management/create-boards-in-cwm.md`, `markdown/it-business-management/collaborative-work-management/install-cwm.md` |
 | New top-level table where extending `task` fits | Extend baseline (`task`) | `markdown/platform-administration/table-administration-and-data-management/table-extension-and-classes.md` |
 | Scripted state machine | Flow Designer | `markdown/build-workflows/workflow-studio/exploring-flows.md` |
 | Nested-if routing in a BR | **Decision table** | `markdown/application-development/decision-tables/decision-table.md` |

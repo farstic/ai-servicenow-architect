@@ -83,9 +83,8 @@ export function dialogsParagraph(text, floor) {
   return [
     first,
     '',
-    `Measured on Claude Code 2.1.258. The engine's floor is ${floor}, where a second approval for `
-    + 'the MCP server may still appear — the bootstrap prints how many to expect before you start, '
-    + 'so the summary is the authority and this page is the expectation.',
+    `That is what Claude Code 2.1.258 shows. An older one (${floor} is the oldest that the installer accepts) may also say `
+    + '`New MCP server found in this project: servicenow`. For live mode choose **Use this MCP server**: Enter alone leaves it switched off.',
   ].join('\n');
 }
 
@@ -97,7 +96,7 @@ export function remediesTable(remedies) {
     claudeCode: 'Claude Code is missing or too old',
     disk: 'Not enough disk space',
     network: 'github.com is unreachable',
-    node: 'Node.js is missing or too old (live mode only)',
+    node: 'Node.js is missing or too old (a design-only install goes on without it)',
     platform: 'A 32-bit Node.js build',
   };
   // ARC-09-C270 — a second cause of the same check is a row of its own, right after the check's (`claudeCode.offPath`: installed, and

@@ -163,11 +163,12 @@ export const svStore: Check = {
       if ((fileMode & 0o077) !== 0) {
         status = 'fail';
         notes.push(`mode ${fileMode.toString(8).padStart(4, '0')} is group/world-readable`);
-        remedy = `chmod 600 ${maskPath(res.path)}`;
+        // A line to paste: `maskPath` writes `<checkout>/…`, which a shell takes for a redirection.
+        remedy = `chmod 600 ${pathToGiveBack(res.path)}`;
       } else if ((dirMode & 0o022) !== 0) {
         status = 'fail';
         notes.push(`directory mode ${dirMode.toString(8).padStart(4, '0')} is group/world-writable`);
-        remedy = `chmod 700 ${maskPath(dirname(res.path))}`;
+        remedy = `chmod 700 ${pathToGiveBack(dirname(res.path))}`;
       } else {
         notes.push(`mode ${fileMode.toString(8).padStart(4, '0')}`);
       }

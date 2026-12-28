@@ -19,9 +19,9 @@ const passwords = (shown: string): string => `${shown} may hold saved passwords,
 export function refusalWords(cli: string, shown: string, chmod: string) {
   const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
   return {
-    /** STORE_UNREADABLE: the text is not JSON. Only `store migrate` and `store restore` write a backup (ARC-09-C323), so there may be none. */
+    /** STORE_UNREADABLE: the text is not JSON. `store migrate`, `store restore` and `--instance-file` write a backup (ARC-09-C323, C405), so there may be none. */
     notJson: (n: Nothing): string => `${n}: ${passwords(shown)} If ${cli} store backups lists a backup, run ${cli} store restore with its file name `
-      + `(only ${cli} store migrate and store restore write backups, so there may be none). If it lists none, move the file aside, which starts an empty store, `
+      + `(${cli} store migrate, store restore and an installer run with --instance-file write them, so there may be none). If it lists none, move the file aside, which starts an empty store, `
       + `and add the instances again with ${cli} instance add.`,
     /** STORE_UNREADABLE: this account cannot read the file (EACCES, EPERM), on macOS and Linux. A backup is not the fix. */
     cannotRead: (n: Nothing): string => `${n}: ${passwords(shown)} This account cannot read it: ${chmod} as the account that owns the file; `
@@ -57,7 +57,7 @@ export function installerWords(cli: string, file: string) {
   const again = `run ${cli} mode live again`;
   const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
   return {
-    notJson: `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate and store restore write backups, so there may be none) and ${again}; `
+    notJson: `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (${cli} store migrate, store restore and an installer run with --instance-file write them, so there may be none) and ${again}; `
       + `if it lists none, move the file aside, which starts an empty store, and ${again}`,
     cannotRead: `give this account read access: run chmod 600 ${file} (from the checkout) as the account that owns the file, or ask that account or an administrator `
       + `to change the owner or the mode, then ${again}; a backup is not the fix`,
