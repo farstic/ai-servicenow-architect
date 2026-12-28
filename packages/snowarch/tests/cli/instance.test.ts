@@ -1176,7 +1176,7 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
         const result = await runAdd({ ...baseOptions }, terminal, { storePath: w.store, makeClient: client([200]).make, reachability: reachable, probe, env: {} });
         expect(result.exitCode).toBe(EXIT_FAILED);
         expect(terminal.written()).toContain(`${auth.detail}\n${NOTHING_SAVED}\n${resumeLines({
-          label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic', username: USERNAME })}\n`);
+          label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic', username: USERNAME, preset: 'pdi-developer' })}\n`);
         expect(terminal.written()).not.toContain(PASSWORD);
       }
     } finally { w.cleanup(); }
@@ -1299,7 +1299,7 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
       // like the label's and the login's rather than ending on a bare `Nothing saved.`
       expect(terminal.written()).toContain(REACH_EXHAUSTED);
       // ARC-09-C322 — with the command to resume with, which B06 says stands here.
-      expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi --url https:\/\/\S+ --env pdi --auth basic --username \S+\n/);
+      expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi --url https:\/\/\S+ --env pdi --auth basic --username \S+ --preset pdi-developer\n/);
       expect(existsSync(w.store)).toBe(false);
       // THREE ROUNDS, then it stops. Unbounded would mean a stdin that always answers `1` never ends,
       // which in a test is a hang and in CI is a timeout nobody can read.
