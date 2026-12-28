@@ -99,12 +99,15 @@ test('ARC-09-C387 — the certificate command is the one the shell has, and the 
     probe: async (o) => ({ ok: false, status: null, code: 'SELF_SIGNED_CERT_IN_CHAIN', tls: true,
       detail: classifyNetFailure({ code: 'SELF_SIGNED_CERT_IN_CHAIN' }, { host: 'github.com', platform: o.platform, env: o.env }) }) });
   const windows = await answer('win32', {});
-  assert.ok(windows.detail.includes('$env:NODE_EXTRA_CA_CERTS = "<your corporate CA bundle .pem>"'), windows.detail);
+  assert.ok(windows.detail.includes('in PowerShell: $env:NODE_EXTRA_CA_CERTS = "<your corporate CA bundle .pem>"'), windows.detail);
   assert.doesNotMatch(windows.detail, /\bexport /);
   assert.match((await answer('win32', { SHELL: '/usr/bin/bash' })).detail, / export NODE_EXTRA_CA_CERTS=</);
   for (const plat of ['win32', 'darwin', 'linux']) {
     const r = await answer(plat, {});
     assert.match(r.remedy, /root certificate/);
+    // The runner prints it again at the end of the run, far from the line that holds the command.
+    assert.doesNotMatch(r.remedy, /line above/);
+    assert.match(r.remedy, /NODE_EXTRA_CA_CERTS to its path/);
     assert.doesNotMatch(r.remedy, /check your network/);
   }
 });
