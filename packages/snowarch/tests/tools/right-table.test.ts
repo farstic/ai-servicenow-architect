@@ -237,6 +237,18 @@ describe('ARC-09-C347 — one table instead of another', () => {
     expect((await refusal('snow_deploy_artifact_query', { name: 'rule', type: 'sys_user' })).message).toMatch(/type is one of business_rule/);
   });
 
+  it.each([['its scope', 'x_acme_app'], ['its name', 'Acme'], ['its sys_id', 'b'.repeat(32)]])('the artifacts and the components of an application, by %s', async (_what, scope) => {
+    const of = (n: number, app: string, name: string) => ({ sys_id: id(n), name: `n${n}`, sys_name: `n${n}`, sys_scope: ref('sys_scope', app.repeat(32)), 'sys_scope.scope': name, 'sys_scope.name': app === 'b' ? 'Acme' : 'Other' });
+    instance.tables = { sys_scope: [{ sys_id: 'b'.repeat(32), scope: 'x_acme_app', name: 'Acme' }] };
+    for (const table of ['sys_metadata', 'sys_ux_macroponent']) instance.tables[table] = [of(1, 'b', 'x_acme_app'), of(2, 'c', 'x_other')];
+    expect((await tool('snow_deploy_artifact_query', { name: 'n', scope })).artifacts.map((a: Answer) => a.sys_id)).toEqual([id(1)]);
+    expect((await tool('snow_ws_uib_components_index', { scope })).components.map((a: Answer) => a.sys_id)).toEqual([id(1)]);
+    if (/^b+$/.test(scope)) return;
+    for (const [name, args] of [['snow_deploy_artifact_query', { name: 'n' }], ['snow_ws_uib_components_index', {}]] as const) {
+      expect(await refusal(name, { ...args, scope: `${scope}_2` })).toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining(`no application called "${scope}_2"`) });
+    }
+  });
+
   it('the history of a property goes by its sys_id, the newest first, and no rows is not "never changed"', async () => {
     const audit = (n: number, key: string) => ({ sys_id: id(n), tablename: 'sys_properties', documentkey: key, fieldname: 'value', oldvalue: 'a', newvalue: `${n}`, sys_created_on: `2026-12-0${n}` });
     instance.tables = { sys_properties: [{ sys_id: id(50), name: 'x.y', value: '1' }], sys_audit: [audit(1, id(50)), audit(2, id(50)), audit(3, id(51))] };
