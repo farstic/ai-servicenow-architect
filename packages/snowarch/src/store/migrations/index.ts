@@ -36,6 +36,7 @@ import { realAclTools, type AclTools } from '../acl.js';
 import { STORE_VERSION, type Store, type StoreError } from '../schema.js';
 import { errnoName, maskPath, namedByLink, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
 import { saveStore, stillThere, StoreFileLeft, takeAway, type StoreAclOutcome } from '../index.js';
+import { IN_USE, parseJson } from '../../utils/files.js';
 import type { StoreRefusalReason } from '../refusal.js';
 
 /**
@@ -238,8 +239,6 @@ function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclToo
   }
 }
 
-/** What Windows answers to a rename over a file that another program has open. */
-const IN_USE: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const holds = (path: string, bytes: Buffer): boolean => { try { return readFileSync(path).equals(bytes); } catch { return false; } };
 
 /**
@@ -322,7 +321,7 @@ export function migrateStore(path: string, {
   const text = bytes.toString('utf8');
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = parseJson(text);
   } catch {
     // The parse error's own message is not repeated: it names an offset, which sends a reader
     // into a credential file with an editor. The remedy is a backup, and `store backups` lists them.
@@ -360,7 +359,7 @@ export function migrateStore(path: string, {
   // (and quietly "fix") the very file kept for rescue.
   const copy = backup ? keepCopy(path, bytes, now, acl) : null;
 
-  const before = deepFreeze(JSON.parse(text) as VersionedStore);
+  const before = deepFreeze(parseJson(text) as VersionedStore);
   let state: VersionedStore = before;
   for (const m of pending) {
     state = { ...m.up(deepFreeze(state)), version: m.to };
@@ -444,7 +443,7 @@ export function restoreBackup(storePath: string, backupPath: string,
   }
   let raw: unknown;
   try {
-    raw = JSON.parse(bytes.toString('utf8'));
+    raw = parseJson(bytes.toString('utf8'));
   } catch {
     throw new StoreMigrationError('STORE_UNREADABLE', `${shown} is not valid JSON — it cannot be restored`);
   }

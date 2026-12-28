@@ -12,7 +12,7 @@
 //
 // IT IS ATOMIC: written beside the directory and renamed over it, so a hook that loads while it runs sees the old index or
 // the new one, or none (and then runs without it), never half of one.
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { candidate, pageNames } from './name-rules.mjs';
@@ -20,6 +20,7 @@ import { MAX_IDS_PER_PAIR, labelPairsOf, titleOf } from './label-rules.mjs';
 import { diskPages, treePages } from './resolve.mjs';
 import { corpusNamesDir } from '../local-paths.mjs';
 import { COVERAGE, FILES, NAMES_INDEX_VERSION, loadNamesIndex } from './names-index.mjs';
+import { renameOver } from '../files.mjs';
 
 const areaOf = (page) => page.split('/')[1];
 
@@ -96,7 +97,7 @@ export function writeNamesIndex(dir, built) {
   writeFileSync(join(tmp, FILES.titles), titlesText);
   writeFileSync(join(tmp, FILES.meta), `${JSON.stringify(built.meta, null, 2)}\n`);
   rmSync(dir, { recursive: true, force: true });
-  renameSync(tmp, dir);
+  renameOver(tmp, dir);
   return Buffer.byteLength(pagesText) + Buffer.byteLength(namesText) + Buffer.byteLength(labelsText) + Buffer.byteLength(titlesText);
 }
 

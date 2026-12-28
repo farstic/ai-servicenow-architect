@@ -27,6 +27,7 @@ import { storeEntry } from './store-entry.js';
 import type { Check, CheckContext, CheckResult } from './types.js';
 import { bootstrapSpelling, cliSpelling, npmSpelling, startedByClaude } from '../cli/tty.js';
 import { remedyFor } from '../errors/codes.js';
+import { parseJson } from '../utils/files.js';
 
 
 /**
@@ -771,7 +772,7 @@ export const svStoreSchema: Check = {
     }
     let version: unknown;
     try {
-      version = (JSON.parse(readFileSync(res.path, 'utf8')) as { version?: unknown }).version;
+      version = (parseJson(readFileSync(res.path, 'utf8')) as { version?: unknown }).version;
     } catch {
       // SV-02 owns "the file is broken" and says it with the parse error. Repeating it here as a
       // schema finding would give a reader two failures for one file.

@@ -11,8 +11,9 @@
 // Exported because ARC-08's `--fix` and ARC-06-S12's `mode` both need to write the same file the
 // same way. A second writer would be a second opinion about what "the toggles" are.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseJson, renameOver } from './files.mjs';
 
 export const SETTINGS_LOCAL = join('.claude', 'settings.local.json');
 
@@ -237,7 +238,7 @@ export function writeJsonAtomic(path, value, { mode = null } = {}) {
   try {
     writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, mode === null ? undefined : { mode });
     if (mode !== null && process.platform !== 'win32') chmodSync(tmp, mode);
-    renameSync(tmp, path);
+    renameOver(tmp, path);
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
@@ -257,7 +258,7 @@ export function applyToggles({ root, mode, nodePresent, registration = 'project'
 
   let current = {};
   if (before !== null) {
-    try { current = JSON.parse(before); } catch {
+    try { current = parseJson(before); } catch {
       // The bytes are not touched. This is the only failure mode, and the file is never
       // overwritten wholesale — someone's permission grants are not collateral for a stray comma.
       return { ok: false, reason: INVALID_JSON, changed: false };

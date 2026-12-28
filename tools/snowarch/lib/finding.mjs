@@ -14,7 +14,7 @@
 // exactly one file, beside it: `<note>.masked.txt`, the masked text and nothing else, under a name made from the note's, never
 // from an argument (ARC-09-C258, `writeMaskedCopy`). The name is masked as the text is, because it travels with the file: a note
 // named for the client gets no copy.
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -22,6 +22,7 @@ import { redact } from './redact.mjs';
 import { byValueEntries, ENV_WORDS, hostSource, isPublicLabel, maskByValue, PRODUCT_STEMS, STEM_ANY, STEM_SIBLING, stemOf,
   storeHostValues, usableStems } from './mask-values.mjs';
 import { FINDING_PATH } from './finding-path.mjs';
+import { renameOver } from './files.mjs';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -323,7 +324,7 @@ export function writeMaskedCopy(target, masked, { write = writeFileSync, suffix 
     write(fd, `${masked.trimEnd()}\n`);
     closeSync(fd);
     fd = undefined;
-    renameSync(temp, dest);
+    renameOver(temp, dest);
     return `Masked copy written beside the note as ${name}: the text above and nothing else.`;
   } catch (e) {
     if (fd !== undefined) { try { closeSync(fd); } catch { /* the failure being reported is the first one */ } }

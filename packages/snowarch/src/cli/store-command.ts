@@ -33,6 +33,7 @@ import {
   CURRENT_SCHEMA_VERSION, StoreMigrationError, StoreWriteError, listBackups, migrateStore, restoreBackup, storeFiles,
   type Migration,
 } from '../store/migrations/index.js';
+import { parseJson } from '../utils/files.js';
 
 export interface StoreIo {
   write(text: string): void;
@@ -232,7 +233,7 @@ function canBeRead(path: string): boolean {
   if ('store' in loaded) return true;
   if (loaded.error.code !== 'STORE_PERMISSIONS_TOO_OPEN') return !isDamaged(loaded.error.code);
   try {
-    const inside = parseStore(JSON.parse(readFileSync(path, 'utf8')));
+    const inside = parseStore(parseJson(readFileSync(path, 'utf8')));
     return 'store' in inside || !isDamaged(inside.error.code);
   } catch {
     return false;

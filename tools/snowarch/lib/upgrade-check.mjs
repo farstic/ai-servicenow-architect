@@ -14,10 +14,11 @@
  * with a `checkedAt` from last month is the honest answer "nothing has been checked lately", and
  * the FRESHNESS rule below is what turns it into silence rather than into a stale nudge.
  */
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { upgradeCheckPath } from './local-paths.mjs';
 import { makePrivateDir } from './private-dir.mjs';
+import { renameOver } from './files.mjs';
 
 export const CACHE_FILE = join('.local', 'upgrade-check.json');
 
@@ -92,7 +93,7 @@ export function writeUpgradeCheck(root, { latestTag = null, localTag = null, loc
   makePrivateDir(dirname(path));
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, path);
+  renameOver(tmp, path);
   if (process.platform !== 'win32') chmodSync(path, 0o600);
   return body;
 }

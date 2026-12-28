@@ -42,6 +42,7 @@ import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
 import { loadConfig, root as defaultRoot, version as readVersion } from '../config.mjs';
 import { loadState, notHereReason, recordedHere } from '../state.mjs';
+import { parseJson } from '../files.mjs';
 // ARC-08-C29 — the runner's own step list, so the plan and the run are one computation.
 import { STEPS, outputMissingOf } from '../steps/index.mjs';
 import { checkGit, checkNode, makeExec, probeClaude } from '../steps/B00.mjs';
@@ -841,7 +842,7 @@ export function storePlan(root, tag, { opts = {}, spell = spellings() } = {}) {
   const store = storePath(root);
   if (!existsSync(store)) return { line: 'store: none (no instance store in this checkout)' };
   let from = null;
-  try { from = JSON.parse(readFileSync(store, 'utf8'))?.version ?? null; } catch { from = 'unreadable'; }
+  try { from = parseJson(readFileSync(store, 'utf8'))?.version ?? null; } catch { from = 'unreadable'; }
   const to = contractAt(root, tag, { opts })?.storeSchemaVersion ?? null;
   if (from === 'unreadable') {
     return { line: `store: the store is not valid JSON — run ${spell.cli} store migrate to see why`,

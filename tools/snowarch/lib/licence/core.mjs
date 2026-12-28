@@ -28,6 +28,7 @@
  * `tools/snowarch/tests/licence-parity.test.mjs` holds the two to the same verdict on every case.
  */
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { parseJson } from '../files.mjs';
 
 export const LICENCE_FORMAT = 'snowarch-licence/1';
 export const LIST_FORMAT = 'snowarch-revocations/1';
@@ -149,7 +150,7 @@ const verdict = (state, over = {}) => ({
 export function checkLicence(text, { keys, list = null, now }) {
   if (text === null || text === undefined) return verdict('missing', { reason: 'no licence is installed' });
   let doc;
-  try { doc = JSON.parse(text); } catch { return verdict('invalid', { reason: 'the file is not JSON' }); }
+  try { doc = parseJson(text); } catch { return verdict('invalid', { reason: 'the file is not JSON' }); }
   if (!doc || typeof doc !== 'object' || doc.format !== LICENCE_FORMAT) {
     return verdict('invalid', { reason: `the file is not a ${LICENCE_FORMAT} licence` });
   }

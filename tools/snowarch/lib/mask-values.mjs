@@ -9,6 +9,7 @@
 // never the credential block. Usernames and secrets are finding.mjs's alone, read through the store loader that
 // registers the secrets as it parses (instance-file.mjs:135), so no second reader of credentials exists.
 import { readFileSync } from 'node:fs';
+import { parseJson } from './files.mjs';
 
 /** The store schema's environment enum (instance-file.mjs ENVIRONMENTS): words too common to mask as names. */
 export const ENV_WORDS = new Set(['pdi', 'dev', 'test', 'prod']);
@@ -80,7 +81,7 @@ export const usableStems = (stems) => stems.filter((s) => s && !PRODUCT_STEMS.ha
 /** Labels, URL hosts and stems from the instance store at `storePath`; `read: false` when it cannot be read. */
 export function storeHostValues(storePath) {
   let raw;
-  try { raw = JSON.parse(readFileSync(storePath, 'utf8')); } catch { return { ...NONE }; }
+  try { raw = parseJson(readFileSync(storePath, 'utf8')); } catch { return { ...NONE }; }
   const instances = raw?.instances;
   if (!instances || typeof instances !== 'object') return { ...NONE };
   const labels = [];
