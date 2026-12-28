@@ -99,8 +99,11 @@ def get_png_size(path):
 
 
 def image_para(alt, path, src_dir, state):
+    # A network address (two slashes, or Windows' own \??\ form) is not opened: Windows would sign in there with the user's
+    # account. The path as it is written, because a folder on a network drive has ordinary pictures (ARC-09-C380).
+    network = re.match(r'^([\\/]{2}|\\\?\?)', path)
     abs_path = path if os.path.isabs(path) else os.path.join(src_dir, path)
-    size = get_png_size(abs_path) if os.path.exists(abs_path) else None
+    size = get_png_size(abs_path) if not network and os.path.exists(abs_path) else None
     if not size:
         return ('<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:i/></w:rPr>'
                 '<w:t xml:space="preserve">[image not found or not PNG: ' + esc(path) + ']</w:t></w:r></w:p>')
