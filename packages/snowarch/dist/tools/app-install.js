@@ -166,7 +166,7 @@ export async function installBatch(client, input, budgetSeconds) {
     const progress = followed.progress;
     const resultsId = asText(started.links?.results?.id) ?? asText(progress.links?.results?.id);
     const label = labelOf(progress);
-    const base = { progress_id: progressId, ...(resultsId ? { results_id: resultsId } : {}), ...(rollbackId ? { rollback_id: rollbackId } : {}), budget_seconds: budgetSeconds };
+    const base = { packages_asked: input.packages.length, progress_id: progressId, ...(resultsId ? { results_id: resultsId } : {}), ...(rollbackId ? { rollback_id: rollbackId } : {}), budget_seconds: budgetSeconds };
     if (!followed.finished) {
         return {
             outcome: label.toLowerCase(), status_label: label, packages: [], ...base,

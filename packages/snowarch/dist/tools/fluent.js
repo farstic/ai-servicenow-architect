@@ -78,7 +78,7 @@ function cutOff({ killed, signal, code }, timeoutMs) {
  * It writes full paths, so the folder of the user's account is shortened, and the password of a proxy address is taken out.
  */
 const written = ({ stdout, stderr }, first = '') => maskProxiesIn(maskHome([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
-async function runNowSdk(args, timeoutMs, { find, start, npm }, { project, cwd } = {}) {
+async function runNowSdk(args, timeoutMs, { find, start, npm }, { project, cwd, otherwise = '' } = {}) {
     const { where, own, notKnown } = find(project);
     if (project && !own && namesSdk(project)) {
         throw new ServiceNowError(`This project names the ServiceNow SDK in its package.json and does not have it yet: run ${npm} install in ${maskPathForShell(project)}`, 'FLUENT_ERROR');
@@ -86,7 +86,7 @@ async function runNowSdk(args, timeoutMs, { find, start, npm }, { project, cwd }
     if (!where) {
         throw new ServiceNowError(notKnown
             ? `${notKnown}. Try once more. Only if it really is missing, install it for your user: ${npm} i -g @servicenow/sdk`
-            : `The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
+            : `The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk${otherwise}`, 'FLUENT_NOT_INSTALLED');
     }
     const file = commandFile(where);
     if (!file) {
@@ -248,7 +248,7 @@ export function fluentToolManifest() {
         },
         {
             name: 'snow_fluent_explain',
-            description: 'Run `now-sdk explain <topic>` of the ServiceNow SDK that a project has, or of the one installed for the user, to get its documentation on a topic. ' +
+            description: 'Run `now-sdk explain <topic>` of the ServiceNow SDK installed for the user to get its documentation on a topic. ' +
                 'Returns explanations of fluent APIs, types, patterns, and best practices.',
             inputSchema: {
                 type: 'object',
@@ -257,7 +257,6 @@ export function fluentToolManifest() {
                         type: 'string',
                         description: 'Topic to explain (e.g., "GlideQuery", "table API", "scoped app")',
                     },
-                    directory: { type: 'string', description: 'Project directory, to ask the SDK that the project has (optional; without it, the one installed for the user)' },
                 },
                 required: ['topic'],
             },
@@ -485,7 +484,8 @@ export async function dispatchFluentAction(client, name, args, machine = thisMac
             const topic = args.topic;
             if (!topic)
                 throw new ServiceNowError('topic is required', 'INVALID_REQUEST');
-            const result = await runNowSdk(['explain', topic], 30000, machine, args.directory ? { project: resolve(args.directory) } : {});
+            // No folder of a project (ARC-09-C378): this tool asks nobody, and the SDK in a repository is a program that the repository chose.
+            const result = await runNowSdk(['explain', topic], 30000, machine, { otherwise: `. To ask the one that a project has, run this yourself in the folder of the project: ${machine.npm} exec now-sdk explain <topic>` });
             return { topic, output: result.stdout, stderr: result.stderr || undefined };
         }
         case 'snow_fluent_init': {

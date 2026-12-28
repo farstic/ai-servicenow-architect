@@ -17,7 +17,7 @@
  */
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { cliSpelling, isYesOrEnter, needCli, promptLine } from './tty.js';
+import { cliSpelling, isYesOrEnter, needCli, promptLine, startedByClaude } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
 import { loadStore } from '../store/index.js';
 import { accessClause, errnoName, maskPath, pathToGiveBack, projectStorePath, realStorePath, resolveStorePath, standsAt, } from '../store/paths.js';
@@ -83,7 +83,7 @@ function refusalLines(command, e, path, cli, platform) {
     const first = err.ofStore && err.reason === 'cannot-read' ? `${code} — ${err.message}` : `${code}: ${err.message}`;
     if (!err.ofStore)
         return [first];
-    return [first, storeRefusalLine2({ code, reason: err.reason, errno: err.errno }, { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: accessClause(path) })];
+    return [first, storeRefusalLine2({ code, reason: err.reason, errno: err.errno }, { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: accessClause(path), inClaude: startedByClaude() })];
 }
 /**
  * Windows only: the copy, or the store that was written, could not be made private. No reason to stop, and never silent (ARC-09-C272); for the

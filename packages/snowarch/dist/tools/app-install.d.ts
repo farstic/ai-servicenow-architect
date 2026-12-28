@@ -63,6 +63,8 @@ export interface BatchInstall {
     };
     /** One entry per package, as the results list them; empty while the install is still running. */
     packages: BatchItem[];
+    /** How many were asked for: the plan can list fewer. */
+    packages_asked: number;
     rollback_id?: string;
     progress_id: string;
     results_id?: string;

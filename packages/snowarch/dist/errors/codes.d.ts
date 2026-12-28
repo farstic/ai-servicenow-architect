@@ -128,6 +128,11 @@ export declare const ERROR_CODES: readonly [{
     readonly command: "<cli> instance list";
     readonly showInRule: true;
 }, {
+    readonly code: "INSTANCE_NOT_CONFIRMED";
+    readonly meaning: "Several instances are loaded, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.";
+    readonly remedy: "read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name";
+    readonly showInRule: false;
+}, {
     readonly code: "UNKNOWN_INSTANCE";
     readonly meaning: "No instance in the store carries that label.";
     readonly remedy: "the listing prints the labels that exist";

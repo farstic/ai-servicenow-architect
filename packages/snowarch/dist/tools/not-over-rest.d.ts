@@ -26,7 +26,7 @@ declare const NOT_OVER_REST: {
     readonly snow_deploy_deployment_rollback: readonly ["This tool does not back out an update set", string];
     readonly snow_ml_anomaly_detector_train: readonly [string, string];
     readonly snow_core_discovery_scan_exec: readonly [string, "Open the discovery schedule and select Discover now."];
-    readonly snow_intg_transform_map_exec: readonly [string, "Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in."];
+    readonly snow_intg_transform_map_exec: readonly [string, string];
     readonly snow_va_va_topic_add: readonly [string, "Build and publish it in Conversational Interfaces > Virtual Agent > Designer."];
     readonly snow_ntf_notification_schedule: readonly [string, "A notification goes out when its condition or event occurs; to send at a set time, use a scheduled job or a flow with a scheduled trigger."];
     readonly snow_rpt_scheduled_job_trigger: readonly [string, "Open the job in System Definition > Scheduled Jobs and select Execute Now."];

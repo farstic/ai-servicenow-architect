@@ -11,6 +11,7 @@
  *                    sn_devops_change_request
  */
 import { onlySysId } from './one-record.js';
+import { refuseStandard } from './change.js';
 import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -179,11 +180,7 @@ export async function dispatchDevopsAction(client, name, args) {
             if (!args.short_description || !args.environment) {
                 throw new ServiceNowError('short_description and environment are required', 'INVALID_REQUEST');
             }
-            // ARC-09-C334: a standard change is pre-approved and comes from its template (`change-types.md`).
-            if (String(args.type ?? '').trim().toLowerCase() === 'standard') {
-                throw new ServiceNowError('A standard change comes from its approved template. Made here, without one, it would go ahead without assessment or approval. '
-                    + 'Use type normal or emergency, or order the standard change from its catalog. Nothing was sent.', 'INVALID_REQUEST');
-            }
+            refuseStandard(args.type);
             const payload = {
                 short_description: args.short_description,
                 type: args.type || 'normal',
@@ -228,6 +225,9 @@ export async function dispatchDevopsAction(client, name, args) {
             if (args.pipeline_sys_id)
                 await client.checkField(table, 'pipeline', 'So the figures of one pipeline cannot be told from those of all.');
             const total = await client.countRecords(table, query);
+            // On an instance that answers what it cannot read with no rows, a missing column gives 0 and passes the check above.
+            if (total === 0 && args.pipeline_sys_id)
+                await client.confirmNothing(table, 'pipeline', 'So the figures of one pipeline cannot be told from those of all.');
             const success = await client.countRecords(table, `${query}^status=success`);
             const failed = await client.countRecords(table, `${query}^status=failed`);
             return {

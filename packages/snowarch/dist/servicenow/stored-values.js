@@ -1073,9 +1073,17 @@ const ON_ERROR = Symbol.for('snowarch.storedValueWarnings');
  * Hang the warnings off an error that is about to be thrown, so the layer that renders it can say
  * that an earlier write in the same call stored a cut value. A non-enumerable symbol key: it is not
  * serialised, not logged with the error, and not mistaken for the error's own fields.
+ *
+ * A field that the error itself is about, named by the `table` and `field` of its details, is left out (`notToldBy`): the
+ * sentence would read like a second fault that came before it.
  */
-export function carryWarningsOnError(error, warnings) {
-    if (warnings.length === 0 || typeof error !== 'object' || error === null)
+export function carryWarningsOnError(error, all) {
+    if (all.length === 0 || typeof error !== 'object' || error === null)
+        return;
+    const about = error.details;
+    const own = isPlain(about) && typeof about.table === 'string' && typeof about.field === 'string' ? [{ code: '', ...about }] : [];
+    const warnings = notToldBy({ warnings: own }, all);
+    if (warnings.length === 0)
         return;
     try {
         Object.defineProperty(error, ON_ERROR, { value: capWarnings(warnings), enumerable: false, configurable: true });

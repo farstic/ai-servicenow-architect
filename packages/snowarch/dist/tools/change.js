@@ -20,6 +20,13 @@ const REFERENCES = { assignment_group: GROUP, assigned_to: USER, cmdb_ci: CI };
 const AFTER_NEW = {
     normal: 'Assess', emergency: 'Authorize', standard: 'Scheduled',
 };
+/** ARC-09-C334 and C383: a standard change is pre-approved and comes from its template (`change-types.md`), so no tool here makes one. */
+export function refuseStandard(type) {
+    if (String(type ?? '').trim().toLowerCase() !== 'standard')
+        return;
+    throw new ServiceNowError('A standard change comes from its approved template. Made here, without one, it would go ahead without assessment or approval. '
+        + 'Use type normal or emergency, or order the standard change from its catalog. Nothing was sent.', 'INVALID_REQUEST');
+}
 export function changeToolManifest() {
     return [
         {
@@ -30,7 +37,7 @@ export function changeToolManifest() {
                 properties: {
                     short_description: { type: 'string', description: 'Brief description of the change' },
                     description: { type: 'string', description: 'Detailed description and justification' },
-                    type: { type: 'string', description: 'Change type: "normal", "standard", "emergency"' },
+                    type: { type: 'string', description: 'Change type: "normal" or "emergency". A standard change comes from its template, in the catalog, and is refused here' },
                     category: { type: 'string', description: 'Change category (e.g. "Software", "Hardware", "Network")' },
                     risk: { type: 'string', description: 'Risk, as the number that this instance stores (sys_choice, name=change_request, element=risk): it differs between instances' },
                     impact: { type: 'string', description: 'Impact: "1"=High, "2"=Medium, "3"=Low' },
@@ -156,7 +163,7 @@ export function changeToolManifest() {
  * when this runs, so approvals that cannot be read are said and not thrown; after a refused sign-in they are not
  * asked for.
  */
-async function approvalsWaiting(client, sysId, refused) {
+async function approvalsWaiting(client, sysId, refused, none) {
     const unread = (code) => ({ summary: `Its approvals could not be read (${code}).` });
     if (refused === 'AUTHENTICATION_FAILED')
         return unread(refused);
@@ -170,7 +177,7 @@ async function approvalsWaiting(client, sysId, refused) {
             approvals_read: pageOf(resp),
             approvals: resp.records.map((r) => ({ sys_id: plain(r.sys_id), approver: choiceOf(r.approver)?.label })),
             summary: waiting > 0 ? `${waiting} approval(s) are waiting, see approvals.`
-                : 'No approval is waiting yet. The instance can make them after this answer: look again with '
+                : none ?? 'No approval is waiting yet. The instance can make them after this answer: look again with '
                     + `snow_cat_approvals_index, query sysapproval=${inQuery(sysId)}.`,
         };
     }
@@ -184,6 +191,7 @@ export async function dispatchChangeAction(client, name, args) {
             requireWrite();
             if (!args.short_description || !args.type)
                 throw new ServiceNowError('short_description and type are required', 'INVALID_REQUEST');
+            refuseStandard(args.type);
             const change = {
                 short_description: args.short_description,
                 type: args.type,
@@ -259,7 +267,10 @@ export async function dispatchChangeAction(client, name, args) {
                 table: 'change_request', sysId: args.sys_id, what: 'change request', did: 'Submitted',
                 value: CHANGE[label], label,
             });
-            const approvals = await approvalsWaiting(client, args.sys_id, code);
+            // ARC-09-C383: nobody approves a standard change, so nothing is promised for it.
+            const none = type?.value !== 'standard' ? undefined
+                : `A standard change needs no approval${answer.state === CHANGE.Scheduled ? ': it is Scheduled now' : ''}.`;
+            const approvals = await approvalsWaiting(client, args.sys_id, code, none);
             return { ...answer, ...approvals, summary: `${answer.summary} ${approvals.summary}` };
         }
         case 'snow_chg_change_request_close': {

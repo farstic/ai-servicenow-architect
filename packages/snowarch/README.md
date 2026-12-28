@@ -376,7 +376,7 @@ Its output is written to be pasted: masked paths, no clear usernames, no secret 
 
 <!-- generated:error-codes -->
 
-Every code the server can throw (76), with what to do about it.
+Every code the server can throw (77), with what to do about it.
 Generated from `src/errors/codes.ts` via `dist/contract.json`.
 
 | Code | Remedy |
@@ -404,6 +404,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `FLUENT_ERROR` | the message carries the SDK output |
 | `FLUENT_NOT_ENABLED` | raise the preset; a `prod` instance additionally needs `--ack-prod` |
 | `FLUENT_NOT_INSTALLED` | install it for your user |
+| `INSTANCE_NOT_CONFIRMED` | read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name |
 | `INSTANCE_NOT_LOADED` | read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement |
 | `INSTANCE_REFUSED` | the instance's own rule refused the record — read the message, correct the fields it names and send the write again, as a new write with its own approval; do not change roles |
 | `INSTANCE_SENT_WEB_PAGE` | open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com |
@@ -436,7 +437,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `STORE_IN_CLOUD_SYNC_FOLDER` | move the checkout outside the synced folder, or keep credentials in the global store with `--global` (<global> is not synced by default) |
 | `STORE_NOT_FOUND` | correct the variable, unset it, or create the store |
 | `STORE_PERMISSIONS_TOO_OPEN` | tighten the mode; on Windows the check is skipped and the doctor notes it instead |
-| `STORE_SCHEMA_INVALID` | the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one (`store restore` with its file name), or move the file aside and add the instances again |
+| `STORE_SCHEMA_INVALID` | the message names the field path: correct it in the file yourself, in an editor and not through Claude, or restore a backup if the `store backups` command lists one (`store restore` with its file name), or move the file aside and add the instances again |
 | `STORE_SCHEMA_NEWER` | upgrade this checkout, rather than editing the store down; a backup can be restored if the newer server wrote one |
 | `STORE_SCHEMA_OUTDATED` | migrate it; a 0600 backup is written first and credential values are never touched |
 | `STORE_UNREADABLE` | if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` and `store restore` write them; `store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says `cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns it; on Windows ask the owner or an administrator), and a backup is not the fix. `ENOENT` means that the store, or a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link. Any other code (`EISDIR`) means something else is at that path. No command that adds an instance saves over a store that cannot be read |

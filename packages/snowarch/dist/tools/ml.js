@@ -67,7 +67,7 @@ export function mlToolManifest() {
                 properties: {
                     days_ahead: { type: 'number', description: 'Number of days to forecast (default 7)' },
                     category: { type: 'string', description: 'Filter by category: its label on this instance, or the value that is stored' },
-                    priority: { type: 'string', description: 'Filter by priority: its label on this instance (for example High), or the number that is stored' },
+                    priority: { type: 'string', description: 'Filter by priority: its label on this instance (for example 2 - High), or the number that is stored' },
                 },
                 required: [],
             },
@@ -436,31 +436,30 @@ export async function dispatchMlAction(client, name, args) {
                     throw nothingCame(resp, '');
                 return { error: `No resolved records with categories found in ${table}` };
             }
-            // Build category -> keyword frequency map
-            const categoryData = {};
+            // Build category -> keyword frequency map. Both are Maps (ARC-09-C382): the keys are texts of records, and in an object a category
+            // called `__proto__` left its count on every object of the server, which then refused the store.
+            const categoryData = new Map();
             for (const r of resp.records) {
                 const cat = r.category;
                 if (!cat)
                     continue;
-                if (!categoryData[cat])
-                    categoryData[cat] = { count: 0, keywords: {} };
-                categoryData[cat].count++;
+                const data = categoryData.get(cat) ?? { count: 0, keywords: new Map() };
+                categoryData.set(cat, data);
+                data.count++;
                 const words = (r.short_description || '')
                     .toLowerCase()
                     .replace(/[^a-z0-9\s]/g, ' ')
                     .split(/\s+/)
                     .filter((w) => w.length > 2 && !stopWords.has(w));
                 for (const w of words) {
-                    categoryData[cat].keywords[w] = (categoryData[cat].keywords[w] || 0) + 1;
+                    data.keywords.set(w, (data.keywords.get(w) ?? 0) + 1);
                 }
             }
             // Score each category by matching input keywords
-            const scored = Object.entries(categoryData).map(([category, data]) => {
+            const scored = [...categoryData].map(([category, data]) => {
                 let score = 0;
                 for (const kw of inputKeywords) {
-                    if (data.keywords[kw]) {
-                        score += data.keywords[kw];
-                    }
+                    score += data.keywords.get(kw) ?? 0;
                 }
                 return { category, score, record_count: data.count };
             })

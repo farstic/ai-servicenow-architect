@@ -239,6 +239,8 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
 }
 /** The answer to a `[Y/n]` before something is replaced: Enter, `y` or `yes`. No answer at all, and any other word, is not one (ARC-09-C364). */
 export const isYesOrEnter = (answer) => answer != null && ['', 'y', 'yes'].includes(answer.trim().toLowerCase());
+/** Whether Claude Code started this process: it puts the variable into the shells of its tools. */
+export const startedByClaude = (env = process.env) => Boolean(env.CLAUDECODE);
 /** What a prompt says when stdin ran out before it was answered. */
 export const INPUT_ENDED = 'no more input — nothing answered:';
 /**

@@ -49,6 +49,8 @@ export interface StoreRefusalDetail {
     platform?: string | undefined;
     /** What to run when it is repaired, as a clause. The installer's step when absent; the doctor names itself. */
     again?: string | undefined;
+    /** Claude Code started the command (`CLAUDECODE`): with its sandbox on, a rule that keeps the store from Claude keeps it from the command too (ARC-09-C372). */
+    inClaude?: boolean | undefined;
 }
 /** The part of an error that decides the second line. */
 export interface StoreRefusalInput {
@@ -71,6 +73,8 @@ export interface StoreRefusalOptions {
     platform: string;
     /** Where to run the chmod, as a clause: `from the checkout run chmod 600 .local/instances.json`. */
     chmod: string;
+    /** As in `StoreRefusalDetail`. */
+    inClaude?: boolean | undefined;
 }
 export interface StoreRefusalWords {
     /** The store's own error, as the step names it. */
