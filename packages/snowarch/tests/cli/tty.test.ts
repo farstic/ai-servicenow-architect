@@ -261,6 +261,39 @@ describe('ARC-09-C394 — a window that cannot take a password, and a paste that
   });
 });
 
+describe('ARC-09-C395 — a password from a Windows PowerShell that sends UTF-8', () => {
+  const bytesOf = (...parts: Buffer[]): Io => ({ stdin: (async function* () { yield* parts; })(), stdout: new FakeStdout() } as unknown as Io);
+  const MARK = Buffer.from([0xEF, 0xBB, 0xBF]);
+
+  it('one byte order mark in front is taken away, also when it comes in pieces; the client secret after it is as it was', async () => {
+    const secret = secretOf('gr', 'ün', '9');
+    const line = Buffer.from(`${secret}\r\n${PASSWORD}\r\n`);
+    await expect(readSecretFromStdin({ io: bytesOf(MARK, line) })).resolves.toEqual([secret, PASSWORD]);
+    await expect(readSecretFromStdin({ io: bytesOf(MARK.subarray(0, 1), MARK.subarray(1), line) })).resolves.toEqual([secret, PASSWORD]);
+  });
+
+  it('nothing else is taken away: a second mark, and one inside the password, are the user\'s', async () => {
+    const mark = String.fromCharCode(0xFEFF);
+    const inside = `a${mark}b`;
+    await expect(readSecretFromStdin({ io: bytesOf(MARK, MARK, Buffer.from('ab\n')) })).resolves.toEqual([`${mark}ab`]);
+    await expect(readSecretFromStdin({ io: bytesOf(Buffer.from(`${inside}\n`)) })).resolves.toEqual([inside]);
+  });
+
+  it.skipIf(process.platform !== 'win32')('a real Windows PowerShell 5.1: the first part of the documented line sends the password as it is; without it a letter is lost', () => {
+    // The letter is made from its number, so no code page of this file's way to PowerShell plays a part.
+    const dir = mkdtempSync(join(tmpdir(), 'snowarch-pipe-'));
+    try {
+      const reader = join(dir, 'reader.mjs');
+      writeFileSync(reader, "let hex = ''; for await (const d of process.stdin) hex += d.toString('hex'); process.stdout.write(hex);");
+      const quoted = (path: string): string => `'${path.replace(/'/g, "''")}'`;
+      const run = (before: string): string => spawnSync('powershell.exe',
+        ['-NoProfile', '-Command', `${before}('gr' + [char]0xFC + 'n') | & ${quoted(process.execPath)} ${quoted(reader)}`], { encoding: 'utf8' }).stdout.trim();
+      expect(run('$OutputEncoding = New-Object System.Text.UTF8Encoding $false; ')).toBe('6772c3bc6e0d0a');
+      expect(run('')).toBe('67723f6e0d0a');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
 describe('readSecretFromStdin', () => {
   const streamOf = (text: string): Io => {
     async function* lines(): AsyncGenerator<Buffer> { yield Buffer.from(text, 'utf8'); }

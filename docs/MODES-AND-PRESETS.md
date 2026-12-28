@@ -266,8 +266,11 @@ pass show snow/pdi | ./snowarch instance add pdi --url https://dev12345.service-
 ```
 
 ```powershell
-Get-Secret -Name snow-pdi -AsPlainText | .\snowarch.cmd instance add pdi --url https://dev12345.service-now.com --env pdi --auth basic --username admin --preset full --password-stdin --yes
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-Secret -Name snow-pdi -AsPlainText | .\snowarch.cmd instance add pdi --url https://dev12345.service-now.com --env pdi --auth basic --username admin --preset full --password-stdin --yes
 ```
+
+The first part of the PowerShell line is needed in Windows PowerShell 5.1, which writes to a program in ASCII: a letter such as `é` or `ü`
+arrives as a question mark, the instance refuses a right password, and a few refusals can lock the account.
 
 `--password-stdin` reads stdin to its end, so every later question — the review screen and make-default — has
 nothing to read and the run saves nothing. (The cloud-sync question is no longer among them: ARC-07-W6 moved it

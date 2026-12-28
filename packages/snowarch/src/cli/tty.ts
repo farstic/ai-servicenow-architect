@@ -416,7 +416,9 @@ export async function readSecretFromStdin({
   for await (const chunk of io.stdin) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8'));
   }
-  const text = Buffer.concat(chunks).toString('utf8');
+  // ARC-09-C395: a Windows PowerShell 5.1 that is told to send UTF-8 puts a byte order mark before it. It is no part of the password, nobody sees it, and
+  // each refused login is one more on the way to a locked account. One is taken away: a second one would be the user's.
+  const text = Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '');
   // A trailing newline is the shell's, not the user's: `printf 'p\n'` means the password `p`.
   return text.replace(/\r?\n$/, '').split('\n').map((line) => line.replace(/\r$/, ''));
 }
