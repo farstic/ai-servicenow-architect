@@ -23,6 +23,7 @@
  * E-34 and B01 read as well. `detectCloudSync` is not changed: the named vendors are answered first (`findCloudSync`).
  */
 import { execFileSync } from 'node:child_process';
+import { type WindowsSyncSeams } from './cloud-files.js';
 import { type CloudSyncHit } from './paths.js';
 /** The two folders macOS can keep in iCloud Drive under "Desktop & Documents Folders". */
 export type IcloudFolder = 'Desktop' | 'Documents';
@@ -63,11 +64,13 @@ export declare function finderKeyReader(run?: typeof execFileSync): (key: string
 export declare function detectIcloudFolders(absPath: string, seams?: IcloudSeams): IcloudHit | null;
 /**
  * Which cloud-sync folder is this path in: what `detectCloudSync` says whenever it says anything (the named vendors, the mounts under
- * `Library/CloudStorage`), and otherwise whether it is in a folder iCloud Drive copies under "Desktop & Documents Folders".
+ * `Library/CloudStorage`), and otherwise whether it is in a folder iCloud Drive copies under "Desktop & Documents Folders", or in one that
+ * a sync program of Windows manages without its path saying so (ARC-09-C386: a library synced from Teams or SharePoint).
  * This is the question the wizard's gate and the server's start-up line ask; the doctor and the installer ask the engine's twin of it.
  */
-export declare function findCloudSync(absPath: string, { env, realpath, icloud }?: {
+export declare function findCloudSync(absPath: string, { env, realpath, icloud, windows }?: {
     env?: NodeJS.ProcessEnv;
     realpath?: (p: string) => string;
     icloud?: IcloudSeams;
+    windows?: WindowsSyncSeams;
 }): CloudSyncHit | null;

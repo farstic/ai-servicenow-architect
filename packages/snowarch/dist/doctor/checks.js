@@ -24,8 +24,9 @@ import { FLAG_NAMES, checkProdPosture, dependentsOf } from '../utils/permissions
 import { checkFluent } from '../servicenow/probes.js';
 import { resolveAuditPath } from '../audit/writer.js';
 import { storeEntry } from './store-entry.js';
-import { bootstrapSpelling, cliSpelling, npmSpelling, startedByClaude } from '../cli/tty.js';
+import { bootstrapSpelling, cliSpelling, npmSpelling, setVarSpelling, startedByClaude } from '../cli/tty.js';
 import { remedyFor } from '../errors/codes.js';
+import { parseJson } from '../utils/files.js';
 /**
  * The flag names this check reasons ABOUT, taken from the contract's own list rather than typed.
  *
@@ -328,7 +329,7 @@ export const svInstances = {
             return ok('SV-03', 'instances', notes.join('; '));
         // ARC-09-C311 — by the kind of the warning, and each kind once: the preset sentence stood under a missing SDK too, where every flag is stated and
         // rewriting them leaves the warning.
-        const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform, ctx.env) });
+        const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform), setVar: setVarSpelling(ctx.platform, ctx.env) });
         const remedies = warnings.map((n) => {
             if (n.includes('FLUENT_NOT_INSTALLED'))
                 return n.endsWith(DOCTOR_ONCE_MORE) ? `run ${cli} doctor once more` : `${sdk.remedy}: ${sdk.command}`;
@@ -628,9 +629,11 @@ export const svAudit = {
  * the S-13 addendum. Kept as a separate exported function so ARC-08 can re-home this check as
  * an engine check without moving the walk.
  */
-export function pollutingAncestors(dir, home = homedir()) {
+export function pollutingAncestors(dir, home = homedir(), platform = process.platform) {
     const found = [];
-    const stop = resolve(home);
+    // On Windows two spellings of one folder differ in case alone, and the working folder comes as it was typed (ARC-09-C397).
+    const key = (p) => (platform === 'win32' ? p.toLowerCase() : p);
+    const stop = key(resolve(home));
     let cur = resolve(dir);
     for (;;) {
         // THE HOME DIRECTORY IS NOT AN ANCESTOR PROJECT. `~/.claude/skills` is the USER scope, and
@@ -644,7 +647,7 @@ export function pollutingAncestors(dir, home = homedir()) {
         // home. S-13, which this walk was ported from, measured the doubling with a decoy in a real
         // ancestor PROJECT and a scratch directory that was not under the home; the home case was never
         // measured, and the generalisation was wrong.
-        if (cur === stop)
+        if (key(cur) === stop)
             break;
         if (existsSync(join(cur, '.claude', 'skills')))
             found.push(cur);
@@ -703,7 +706,7 @@ export const svStoreSchema = {
         }
         let version;
         try {
-            version = JSON.parse(readFileSync(res.path, 'utf8')).version;
+            version = parseJson(readFileSync(res.path, 'utf8')).version;
         }
         catch {
             // SV-02 owns "the file is broken" and says it with the parse error. Repeating it here as a

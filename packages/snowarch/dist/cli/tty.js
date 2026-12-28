@@ -24,7 +24,7 @@
 import { StringDecoder } from 'node:string_decoder';
 import { createInterface } from 'node:readline/promises';
 import { windowsShell } from '../utils/shell.js';
-export { npmSpelling } from '../utils/shell.js';
+export { npmSpelling, setVarSpelling } from '../utils/shell.js';
 const defaultIo = () => ({ stdin: process.stdin, stdout: process.stdout });
 const defaultExit = (code) => process.exit(code);
 export const EXIT_USAGE = 2;
@@ -84,6 +84,7 @@ export function noTtyMessage(platform = process.platform, env = process.env) {
     // `snowarch.cmd`, and the sentence it appended to carried `./snowarch` — so a Windows reader was
     // shown a POSIX example AND a spelling PowerShell refuses. One spelling now, from one place, and
     // the win32 branch no longer has a second command to get wrong.
+    // ARC-09-C394: in Git Bash that second line named PowerShell and gave the spelling of the window in front of the reader. It is Windows' own now.
     const cli = cliSpelling(platform, env);
     const base = 'NO_TTY: stdin is not a terminal, so the password cannot be typed with masking. '
         + 'Pipe it with --password-stdin (for example from a password manager: op read '
@@ -93,9 +94,15 @@ export function noTtyMessage(platform = process.platform, env = process.env) {
         // THE WORDING IS UNCHANGED. The row also reported this sentence as "naming the wrong shell";
         // measured, it names PowerShell and cmd, which is right. The defect here was only ever the two
         // spellings, so that is all this changes — the prose rows own prose.
-        ? `${base}\nOn PowerShell/cmd use: ${cli} instance add … --password-stdin`
+        ? `${base}\nOn PowerShell/cmd use: ${cliSpelling('win32', {})} instance add … --password-stdin${gitBash(platform, env) ? `\n${gitBashWindow()}` : ''}`
         : base;
 }
+/** Git Bash on Windows. Its own window gives Node.js a pipe and not a console, so the visible questions work there and a hidden one cannot (ARC-09-C394). */
+export const gitBash = (platform = process.platform, env = process.env) => platform === 'win32' && Boolean(env.MSYSTEM);
+/** What a reader who sits at that window is told; the installer says the same of itself. */
+export const gitBashWindow = (command = cliSpelling('win32', {})) => `This Git Bash window does not hand its keyboard to Node.js. Open PowerShell in this folder and run ${command} there.`;
+/** Said once at a hidden prompt that gets Ctrl+V as a character: an old Windows console does not paste on it while a program reads the keys itself. */
+export const pasteHint = (platform = process.platform) => `Ctrl+V does not paste here: ${platform === 'win32' ? 'use a right-click' : platform === 'darwin' ? 'use Command+V' : 'use Ctrl+Shift+V'}.`;
 export const WINDOWS_KNOWN_BAD = Object.freeze([]);
 /** The recorded combination this console is, or null. Windows only, by construction. */
 export function knownBadConsole(platform = process.platform, env = process.env, table = WINDOWS_KNOWN_BAD) {
@@ -135,6 +142,7 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
     io.stdin.setRawMode(true);
     io.stdin.resume();
     let buffer = '';
+    let hinted = false;
     // ARC-09-C363 — the bytes are UTF-8, and a character can take several of them, or arrive in two events: the decoder keeps what is not whole yet.
     // What the user calls one character can be several code points (an accent of its own), so it is counted and taken away as a segment.
     const decoder = new StringDecoder('utf8');
@@ -215,6 +223,10 @@ export async function promptSecret(text, { io = defaultIo(), exit = defaultExit,
                     }
                     if (byte === 0x04)
                         continue; // Ctrl-D with a buffer: ignore
+                    if (byte === 0x16 && !hinted) { // Ctrl-V: nothing was pasted, and nothing on the screen would show it
+                        hinted = true;
+                        io.stdout.write(`\n${pasteHint(platform)}\n${label(text, io)}${asterisk ? '*'.repeat(characters(buffer).length) : ''}`);
+                    }
                     if (byte < 0x20)
                         continue; // any other control byte
                     add(decoder.write(Buffer.from([byte])));
@@ -321,7 +333,9 @@ export async function readSecretFromStdin({ io = defaultIo(), } = {}) {
     for await (const chunk of io.stdin) {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8'));
     }
-    const text = Buffer.concat(chunks).toString('utf8');
+    // ARC-09-C395: a Windows PowerShell 5.1 that is told to send UTF-8 puts a byte order mark before it. It is no part of the password, nobody sees it, and
+    // each refused login is one more on the way to a locked account. One is taken away: a second one would be the user's.
+    const text = Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '');
     // A trailing newline is the shell's, not the user's: `printf 'p\n'` means the password `p`.
     return text.replace(/\r?\n$/, '').split('\n').map((line) => line.replace(/\r$/, ''));
 }

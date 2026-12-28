@@ -20,9 +20,10 @@
 // path: PATH is the user's, and a lock command that resolved through it would be a command somebody else could provide.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir as osTmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
+import { takeAway } from '../utils/take-away.js';
 export const SYSTEM_SID = 'S-1-5-18';
 export const ADMINISTRATORS_SID = 'S-1-5-32-544';
 export const CREATOR_OWNER_SID = 'S-1-3-0';
@@ -181,7 +182,7 @@ export function createAclTools(options = {}) {
             return { ok: true, exposure: exposureOf(aces, me, resolve) };
         }
         finally {
-            rmSync(file, { force: true });
+            takeAway(file); // litter in the temp folder must not break the save it was made for
         }
     };
     const lock = (path, { dir }) => {

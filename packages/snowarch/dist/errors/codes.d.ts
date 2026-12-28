@@ -231,7 +231,7 @@ export declare const ERROR_CODES: readonly [{
     readonly code: "TLS_CA_UNTRUSTED";
     readonly meaning: "The certificate was not signed by a CA this machine trusts — normal on a network that intercepts TLS.";
     readonly remedy: "the certificate presented for `<host>` is not trusted by Node (issuer: `<issuer>`) — typically a TLS-intercepting gateway, or an expired certificate. Export the gateway root CA as PEM, point `NODE_EXTRA_CA_CERTS` at it for the shell that runs <cli> and in `.claude/settings.local.json` → `env` so the server gets it too, and restart — Node reads it once, at process start. Never `NODE_TLS_REJECT_UNAUTHORIZED=0`: it disables verification for the whole process, which on an intercepting network means trusting the interceptor and every other certificate with it";
-    readonly command: "export NODE_EXTRA_CA_CERTS=<path to the PEM>";
+    readonly command: "<set> NODE_EXTRA_CA_CERTS=<path to the PEM>";
     readonly showInRule: true;
 }, {
     readonly code: "PROXY_UNREACHABLE";
@@ -529,7 +529,7 @@ export type ErrorCodeName = (typeof ERROR_CODES)[number]['code'];
  * an import here would make `./snowarch bootstrap --mode design` fail on a fresh clone —
  * `tools/snowarch/tests/b04-deps.test.mjs` asserts `dist/errors/codes.js` has zero imports, and it
  * is what caught my first version importing `cli/tty.js`. So the caller resolves the shell with
- * `cliSpelling`/`bootstrapSpelling`/`npmSpelling` and hands the answers in; this does pure string work.
+ * `cliSpelling`/`bootstrapSpelling`/`npmSpelling`/`setVarSpelling` and hands the answers in; this does pure string work.
  *
  * ABSENT means unfilled rather than guessed: a caller that supplies nothing gets the placeholder
  * back and `tests/contract/launcher-placeholder.test.mjs` fails on it, which is better than this
@@ -539,6 +539,7 @@ export interface LauncherSpelling {
     cli: string;
     bootstrap: string;
     npm: string;
+    setVar: string;
 }
 export declare function remedyFor(code: ErrorCodeName, spell?: LauncherSpelling): ErrorCode;
 export declare function remedyFor(code: string, spell?: LauncherSpelling): ErrorCode | undefined;

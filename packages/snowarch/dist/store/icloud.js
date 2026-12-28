@@ -29,6 +29,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { isElevated } from '../licence/elevated.js';
+import { detectWindowsSync } from './cloud-files.js';
 import { detectCloudSync } from './paths.js';
 /** The Finder key that says whether that folder is in iCloud Drive: `FXICloudDriveDesktop`, `FXICloudDriveDocuments`. */
 export const icloudKey = (folder) => `FXICloudDrive${folder}`;
@@ -128,10 +129,12 @@ export function detectIcloudFolders(absPath, seams = {}) {
 }
 /**
  * Which cloud-sync folder is this path in: what `detectCloudSync` says whenever it says anything (the named vendors, the mounts under
- * `Library/CloudStorage`), and otherwise whether it is in a folder iCloud Drive copies under "Desktop & Documents Folders".
+ * `Library/CloudStorage`), and otherwise whether it is in a folder iCloud Drive copies under "Desktop & Documents Folders", or in one that
+ * a sync program of Windows manages without its path saying so (ARC-09-C386: a library synced from Teams or SharePoint).
  * This is the question the wizard's gate and the server's start-up line ask; the doctor and the installer ask the engine's twin of it.
  */
-export function findCloudSync(absPath, { env, realpath, icloud } = {}) {
+export function findCloudSync(absPath, { env, realpath, icloud, windows } = {}) {
     return detectCloudSync(absPath, { env, realpath })
-        ?? detectIcloudFolders(absPath, { ...icloud, realpath: icloud?.realpath ?? realpath });
+        ?? detectIcloudFolders(absPath, { ...icloud, realpath: icloud?.realpath ?? realpath })
+        ?? detectWindowsSync(absPath, { platform: icloud?.platform, ...windows, realpath: windows?.realpath ?? realpath });
 }

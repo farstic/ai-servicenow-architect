@@ -34,13 +34,15 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync, } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync, } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { appendAudit } from '../audit/writer.js';
 import { cliSpelling } from '../cli/tty.js';
 import { makePrivateDir } from '../store/acl.js';
+import { isFolder } from '../store/cloud-files.js';
 import { verifyBody } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
+import { takeAway } from '../utils/take-away.js';
 export const MANIFEST_FORMAT = 'snowarch-manifest/1';
 /**
  * What a release ships, and so what its manifest covers (ARC-11-C7; ARC-09-C185a). One definition: the signer
@@ -165,7 +167,10 @@ export function readManifest(input, { keys = PRODUCT_KEYS } = {}) {
     return { ok: true, manifest: d.manifest, key: signed.role };
 }
 // ── The user's side: a tree on disk, against a verified manifest ───────────────────────────────────────────────────
-/** Every file and link under `dir` (relative to `root`), as `/` paths; a linked directory is listed, not entered. */
+/**
+ * Every file and link under `dir` (relative to `root`), as `/` paths; a linked directory is listed, not entered. A folder
+ * that OneDrive manages is entered (ARC-09-C386): the listing calls it a link, and it is the product's own folder.
+ */
 function walk(root, dir) {
     let entries;
     try {
@@ -176,7 +181,7 @@ function walk(root, dir) {
     }
     return entries.flatMap((e) => {
         const rel = `${dir}${e.name}`;
-        return e.isDirectory() ? walk(root, `${rel}/`) : [rel];
+        return isFolder(e, join(root, rel)) ? walk(root, `${rel}/`) : [rel];
     });
 }
 /**
@@ -537,6 +542,13 @@ function leavesRoot(root, rel) {
     const r = relative(top, at);
     return r.startsWith('..') || isAbsolute(r);
 }
+/** A file or a link, seen as one: a link in the wrong place is moved as the link it is. What cannot be looked at is not known to be a file. */
+const isFileOrLink = (p) => { try {
+    return !lstatSync(p).isDirectory();
+}
+catch {
+    return false;
+} };
 const gitReason = (r) => String(r.stderr || r.error?.message || `git exited ${r.status ?? 'abnormally'}`).trim().split('\n')[0];
 /** Run an audit append with the project directory the trail belongs to (one writer, the server's own). */
 function auditUnder(projectDir, entry) {
@@ -585,7 +597,9 @@ export function restoredLine({ restored, moved, tag, folder, staged, first }) {
 /**
  * ARC-09-C149 — why the signed files of a modified tree cannot be put back, found before anything is tried, or `null`:
  * git cannot run, this checkout holds no `tag`, the tag names another commit than the manifest (`manifestCommit`, when
- * the caller has it), or a changed path is reached through a link that leaves the checkout. `restoreTree` asks it
+ * the caller has it), a changed path is reached through a link that leaves the checkout, or a path the release does not
+ * ship is a whole folder: a release lists files, so a folder among them was misread, and moving it would take away what
+ * is in it, the product's own files or the user's (ARC-09-C386). `restoreTree` asks it
  * first, and E-32 asks it before it offers `doctor --fix`, so the repair a user is offered is the one that runs.
  */
 export function restoreBlocker(root, tag, modified, { manifestCommit = null, run = spawnSync, cli = cliSpelling() } = {}) {
@@ -602,6 +616,10 @@ export function restoreBlocker(root, tag, modified, { manifestCommit = null, run
     const outside = modified.find((d) => leavesRoot(root, d.path));
     if (outside) {
         return { reason: `${outside.path} is reached through a link that leaves this checkout, so nothing was restored`, remedy: repair(cli) };
+    }
+    const folder = modified.find((d) => d.why === 'extra' && !isFileOrLink(join(root, ...d.path.split('/'))));
+    if (folder) {
+        return { reason: `${folder.path} is a folder, or cannot be looked at, and a restore moves only files, so nothing was restored or moved`, remedy: repair(cli) };
     }
     return null;
 }
@@ -630,13 +648,13 @@ function restoreTree(root, tag, manifest, modified, { local, now, run, cli, proj
         }
     }
     catch (e) {
-        rmSync(folder, { recursive: true, force: true });
+        takeAway(folder, { folder: true });
         return refused(tag, `the replaced files could not be kept in ${shown(root, folder)}/ (${e.code ?? e.message})`, repair(cli), hashed, null);
     }
     if (put.length > 0) {
         const out = git(['--literal-pathspecs', 'checkout', tag, '--pathspec-from-file=-', '--pathspec-file-nul'], `${put.join('\0')}\0`);
         if (out.status !== 0) {
-            rmSync(folder, { recursive: true, force: true });
+            takeAway(folder, { folder: true });
             return refused(tag, `git could not restore ${put.length} file${put.length === 1 ? '' : 's'}: ${gitReason(out)}`, repair(cli), hashed, null);
         }
         const still = checkPaths(root, manifest, put);

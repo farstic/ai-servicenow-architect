@@ -108,6 +108,9 @@ export declare function resolveStorePath({ global }?: {
  * remedy or a log line should read the way the caller wrote it. The replacement is 1:1 in length,
  * which is what makes slicing by the original prefix's length correct.
  *
+ * ANY CASE on Windows (ARC-09-C397): the folder is `c:\users\ivan` when it was typed so, PowerShell hands it on as it was typed, and the account name
+ * stood in the report that is made to be sent.
+ *
  * ONE DIRECTION, as in #229: `\` is a legal filename character on POSIX, so the two are treated as
  * interchangeable only where the platform says they are.
  */
@@ -126,9 +129,12 @@ export declare function maskHome(text: string, { sepChar, homes }?: Partial<{
 }>): string;
 /**
  * A file beside the store, as the reader can give it back to a command (ARC-09-C323): from the checkout, `.local/instances.json.bak-…`. The `<checkout>/…` of
- * `maskPath` is for prose: to a shell it is a redirection, and to a command no path.
+ * `maskPath` is for prose: to a shell it is a redirection, and to a command no path. With `/` on every system (ARC-09-C398): each shell of Windows takes it, and
+ * Git Bash takes an unquoted backslash away, so the name of a backup came back as `.localinstances.json.bak-…`.
  */
-export declare function pathToGiveBack(path: string): string;
+export declare function pathToGiveBack(path: string, { sepChar }?: {
+    sepChar?: string;
+}): string;
 /**
  * A path fit for a REMEDY the reader will paste into a shell: home becomes `~`, which a
  * shell expands, and the checkout is left alone because `<checkout>` is not a path.
@@ -176,7 +182,7 @@ export declare function maskUsername(u: string): string;
  * the table is still a synced folder — and saying "synced, and I cannot tell you by whom" is more
  * use than saying nothing. ARC-06-S05's engine module already worded it that way.
  */
-export type CloudProvider = 'OneDrive' | 'Dropbox' | 'iCloud Drive' | 'Google Drive' | 'CloudStorage (unknown provider)';
+export type CloudProvider = 'OneDrive' | 'Dropbox' | 'iCloud Drive' | 'Google Drive' | 'CloudStorage (unknown provider)' | 'a synced folder of Windows (unknown provider)';
 export interface CloudSyncHit {
     provider: CloudProvider;
     /** The ancestor directory that matched — the folder to move the checkout OUT of. */
@@ -212,7 +218,8 @@ export declare const ONEDRIVE_ENV_ROOTS: readonly ["OneDrive", "OneDriveCommerci
  * that is a documented limit rather than an oversight. iCloud Drive's own "Desktop & Documents
  * Folders" is the exception, and it is not in the path either: `store/icloud.ts` (ARC-09-C305) reads
  * that setting from Finder's preferences, and `findCloudSync` asks it after this function, which is
- * left as it is.
+ * left as it is. A library synced from Teams or SharePoint is outside `%OneDrive%` as well, and
+ * `store/cloud-files.ts` (ARC-09-C386) finds it, asked in the same place.
  *
  * Symlinks are resolved first, because a link into a synced folder is a path into a synced folder.
  * A path that does not exist — every path in the unit tests, and any path being planned rather than

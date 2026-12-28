@@ -21,6 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { applyDependencyRule, expandPreset, PRESETS } from '../utils/permissions.js';
 import { entryLoads } from './start.js';
+import { parseJson } from '../utils/files.js';
 /**
  * `{ label }` when the store names a default, `null` otherwise — including when the file is
  * missing or malformed. A mirror that threw would make an unreadable store fail a step whose job
@@ -29,7 +30,7 @@ import { entryLoads } from './start.js';
 export function readDefaultLabel(storePath) {
     let parsed;
     try {
-        parsed = JSON.parse(readFileSync(storePath, 'utf8'));
+        parsed = parseJson(readFileSync(storePath, 'utf8'));
     }
     catch {
         return null;
@@ -53,7 +54,7 @@ export function readDefaultLabel(storePath) {
 export function readDefaultSummary(storePath) {
     let parsed;
     try {
-        parsed = JSON.parse(readFileSync(storePath, 'utf8'));
+        parsed = parseJson(readFileSync(storePath, 'utf8'));
     }
     catch {
         return null;
@@ -78,7 +79,7 @@ function effectiveFlagsOf(label, preset, raw) {
 export function readStoreSummaries(storePath) {
     let parsed;
     try {
-        parsed = JSON.parse(readFileSync(storePath, 'utf8'));
+        parsed = parseJson(readFileSync(storePath, 'utf8'));
     }
     catch {
         return [];

@@ -35,6 +35,7 @@ import { realAclTools } from '../acl.js';
 import { STORE_VERSION } from '../schema.js';
 import { errnoName, maskPath, namedByLink, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
 import { saveStore, stillThere, StoreFileLeft, takeAway } from '../index.js';
+import { IN_USE, parseJson } from '../../utils/files.js';
 /**
  * The version this build reads and writes.
  *
@@ -220,8 +221,6 @@ function keepCopy(storePath, bytes, now, acl) {
         return { path, ...(open === undefined ? {} : { open }) };
     }
 }
-/** What Windows answers to a rename over a file that another program has open. */
-const IN_USE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const holds = (path, bytes) => { try {
     return readFileSync(path).equals(bytes);
 }
@@ -283,7 +282,7 @@ export function migrateStore(path, { backup = true, dryRun = false, migrations =
     const text = bytes.toString('utf8');
     let raw;
     try {
-        raw = JSON.parse(text);
+        raw = parseJson(text);
     }
     catch {
         // The parse error's own message is not repeated: it names an offset, which sends a reader
@@ -314,7 +313,7 @@ export function migrateStore(path, { backup = true, dryRun = false, migrations =
     // The input's BYTES — not a re-serialisation of the parsed object, which would silently reformat
     // (and quietly "fix") the very file kept for rescue.
     const copy = backup ? keepCopy(path, bytes, now, acl) : null;
-    const before = deepFreeze(JSON.parse(text));
+    const before = deepFreeze(parseJson(text));
     let state = before;
     for (const m of pending) {
         state = { ...m.up(deepFreeze(state)), version: m.to };
@@ -387,7 +386,7 @@ export function restoreBackup(storePath, backupPath, { dryRun = false, now = () 
     }
     let raw;
     try {
-        raw = JSON.parse(bytes.toString('utf8'));
+        raw = parseJson(bytes.toString('utf8'));
     }
     catch {
         throw new StoreMigrationError('STORE_UNREADABLE', `${shown} is not valid JSON — it cannot be restored`);

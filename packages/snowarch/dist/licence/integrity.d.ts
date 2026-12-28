@@ -229,7 +229,9 @@ export declare function restoredLine({ restored, moved, tag, folder, staged, fir
 /**
  * ARC-09-C149 — why the signed files of a modified tree cannot be put back, found before anything is tried, or `null`:
  * git cannot run, this checkout holds no `tag`, the tag names another commit than the manifest (`manifestCommit`, when
- * the caller has it), or a changed path is reached through a link that leaves the checkout. `restoreTree` asks it
+ * the caller has it), a changed path is reached through a link that leaves the checkout, or a path the release does not
+ * ship is a whole folder: a release lists files, so a folder among them was misread, and moving it would take away what
+ * is in it, the product's own files or the user's (ARC-09-C386). `restoreTree` asks it
  * first, and E-32 asks it before it offers `doctor --fix`, so the repair a user is offered is the one that runs.
  */
 export declare function restoreBlocker(root: string, tag: string, modified: readonly TreeDifference[], { manifestCommit, run, cli }?: {

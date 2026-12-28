@@ -38,6 +38,7 @@ import { errnoName, maskPath, projectStorePath } from '../store/paths.js';
 import { applyDependencyRule, matchPreset, FLAG_NAMES } from '../utils/permissions.js';
 import { remedyFor } from '../errors/codes.js';
 import { cliSpelling, isYesOrEnter } from './tty.js';
+import { parseJson } from '../utils/files.js';
 /**
  * Where snow-mcp 1.x kept its store, ON EVERY OPERATING SYSTEM.
  *
@@ -129,7 +130,7 @@ export function readLegacyStore(path) {
     }
     let raw;
     try {
-        raw = JSON.parse(readFileSync(path, 'utf8'));
+        raw = parseJson(readFileSync(path, 'utf8'));
     }
     catch (e) {
         // The parser's message quotes the file, and the file holds passwords (ARC-09-C371, as loadStore since ARC-09-C307).

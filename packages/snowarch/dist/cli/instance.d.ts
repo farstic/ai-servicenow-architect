@@ -116,6 +116,8 @@ export declare function resumeCommand(known: {
     environment?: string;
     auth?: string;
     username?: string;
+    preset?: string;
+    makeDefault?: boolean;
     global?: boolean;
     replace?: boolean;
 }, cli?: string): string;
@@ -196,6 +198,8 @@ export declare const CLIENT_ID_PROMPT = "Client ID: ";
 export declare const CLIENT_ID_REQUIRED = "Client ID is required for OAuth \u2014 type it, or q to abandon the wizard (nothing is saved)";
 export declare const PASSWORD_PROMPT = "Password (nothing is shown while you type):";
 export declare const PASSWORD_REQUIRED = "Password is required \u2014 type it, or press Ctrl-C to abandon the wizard (nothing is saved)";
+/** ARC-09-C394 — `set-credentials` ended with "Nothing saved." alone when the pipe brought no password. */
+export declare const PASSWORD_PIPED_EMPTY = "No password came through the pipe (--password-stdin).";
 /**
  * ARC-07-W2 — the prompt SAYS THE SHAPE, so the first answer is likelier to be right.
  *
