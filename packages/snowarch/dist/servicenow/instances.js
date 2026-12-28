@@ -16,6 +16,7 @@ import { ServiceNowClient } from './client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { loadStore, maskPath, resolveStorePath, } from '../store/index.js';
 import { FLAG_NAMES } from './context.js';
+import { startInstance } from '../store/start.js';
 import { cliSpelling } from '../cli/tty.js';
 import { applyDependencyRule, checkPresetMismatch, checkProdPosture, expandPreset, } from '../utils/permissions.js';
 /** Byte-exact "true". Anything else — including "TRUE", "1", "yes" — is false, as it always was. */
@@ -61,7 +62,9 @@ class InstanceManager {
         this.report.source = resolved.source;
         this.report.path = resolved.path ? maskPath(resolved.path) : null;
         if (resolved.source === 'none') {
-            this.report.notes.push(`store: none (${resolved.candidates.map((c) => `${maskPath(c.path)} missing`).join('; ')})`);
+            this.report.notes.push(
+            // ARC-09-C323 — a place that could not be looked at is not called missing.
+            `store: none (${resolved.candidates.map((c) => `${maskPath(c.path)} ${c.unreachable === undefined ? 'missing' : `cannot be read (${c.unreachable})`}`).join('; ')})`);
             return this.report;
         }
         const result = loadStore(resolved.path);
@@ -77,20 +80,24 @@ class InstanceManager {
         }
         if (result.warning)
             this.report.warnings.push(result.warning);
+        const entries = [];
         for (const [label, inst] of Object.entries(result.store.instances)) {
             try {
-                if (this.register(label, inst))
+                const loads = this.register(label, inst);
+                if (loads)
                     this.report.loaded.push(label);
+                entries.push({ label, loads });
             }
             catch (e) {
                 this.report.notLoaded.push({ label, code: 'INSTANCE_UNUSABLE', message: e.message });
+                entries.push({ label, loads: false });
             }
         }
-        const preferred = result.store.defaultInstance;
-        if (preferred && this.instances.has(preferred))
-            this.currentName = preferred;
-        else if (this.report.loaded.length > 0)
-            this.currentName = this.report.loaded[0];
+        // ARC-09-C308 — the rule is `store/start.ts`'s, so that what `instance remove` and `instance set-default` say about where a new session starts is the
+        // answer to the same question: the store's default when it loads, else the first instance, in the store's order, that loads.
+        const start = startInstance(result.store.defaultInstance, entries);
+        if (start !== null)
+            this.currentName = start;
         return this.report;
     }
     getReport() {

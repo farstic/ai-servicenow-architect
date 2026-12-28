@@ -54,7 +54,7 @@ const PAGE = 'docs/INSTALL-MACOS.md';
 const page = read(PAGE);
 
 // The launcher a Mac types is the product's own spelling of it for zsh and bash alike, never a copy kept here (the launcher audit, ARC-07-C35).
-const { cliSpelling, bootstrapSpelling } = await import(href('packages/snowarch/dist/cli/tty.js'));
+const { cliSpelling, bootstrapSpelling, npmSpelling } = await import(href('packages/snowarch/dist/cli/tty.js'));
 const cli = cliSpelling('darwin', { SHELL: '/bin/zsh' });
 const bootstrap = bootstrapSpelling('darwin', { SHELL: '/bin/zsh' });
 
@@ -455,7 +455,8 @@ const SCREEN_PHRASES = [
   // The FLUENT line on a Mac without the SDK: the probe's words, the recommendation after them, and the command on its own line below.
   'ServiceNow SDK not installed',
   'recommend: off',
-  'npm i -g @servicenow/sdk',
+  // The product writes npm's name as a value: it is `npm.cmd` in Windows PowerShell (ARC-09-C311).
+  ['npm i -g @servicenow/sdk', '${npm} i -g @servicenow/sdk'],
   // The plan screen's menus.
   'works from the ServiceNow docs and the specialist skills; no instance',
   'also connects one ServiceNow instance (the wizard asks for URL and login)',
@@ -545,7 +546,8 @@ test('ARC-09-C300 — question 7 is the screen the product draws for a PDI on a 
   const { renderReviewScreen, flagQuestion } = await import(href('packages/snowarch/dist/cli/preset-ui.js'));
   const { PRESETS } = await import(href('packages/snowarch/dist/utils/permissions.js'));
   const probes = { auth: 'ok', write: 'ok', cmdb: 'ok', scripting: 'ok', atf: 'ok', nowAssist: 'ok', fluent: 'not installed' };
-  const screen = renderReviewScreen({ cli, label: 'pdi', environment: 'pdi', preset: 'full', flags: { ...PRESETS.full }, probes });
+  const npm = npmSpelling('darwin', { SHELL: '/bin/zsh' });
+  const screen = renderReviewScreen({ cli, npm, label: 'pdi', environment: 'pdi', preset: 'full', flags: { ...PRESETS.full }, probes });
   assert.ok(onScreens.includes(fold(`[7/7] Permissions ${screen}`)), `the screen of question 7 on the page is not the one the product draws:\n${screen}`);
   // Type 6, and the product asks about FLUENT in the words the page quotes in its list of keys.
   const ask = flagQuestion('FLUENT_ENABLED', { ...PRESETS.full }, 'not installed');
@@ -986,7 +988,8 @@ test('ARC-09-C300 — the optional SDK is the package the product tells a reader
   const install = lines.filter((l) => l.startsWith('npm install -g '));
   assert.deepEqual(install, ['npm install -g @servicenow/sdk']);
   // The server runs `now-sdk` and, when it is missing, says to `npm i -g` the same package: the page installs it and checks it by the same two names.
-  assert.ok(read('packages/snowarch/src/tools/fluent.ts').includes('now-sdk not found. Install with: npm i -g @servicenow/sdk'), 'the server no longer names the package and the command of the SDK');
+  assert.ok(read('packages/snowarch/src/tools/fluent.ts').includes('i -g @servicenow/sdk'), 'the server no longer names the package of the SDK');
+  assert.ok(read('packages/snowarch/src/tools/fluent.ts').includes("'now-sdk'"), 'the server no longer names the command of the SDK');
   assert.ok(lines.includes('now-sdk --version'), 'the page does not check the SDK by its command');
   const setFlags = lines.filter((l) => l.startsWith(`${cli} instance set-flags pdi FLUENT=on`));
   assert.equal(setFlags.length, 1, 'the page does not switch the FLUENT permission on once the SDK is there');
@@ -1087,19 +1090,17 @@ test('ARC-09-C300 — the small commands make `drawio` and `soffice` that pass t
   assert.equal(packs.drawio.how, join(bin, 'drawio'), 'the doctor does not find draw.io through the command of 2f');
   assert.equal(packs.pdf.how, join(bin, 'soffice'), 'the doctor does not find LibreOffice through the command of 2g');
 
-  // The renderers. The one of the diagrams is SOURCED, which defines `find_drawio` and runs nothing, and asked where it would look: it only looks. The
-  // one of the PDFs cannot be sourced, so the one line of it that looks is run, and nothing else of it. The folder of PATH leads with the home folder's own.
+  // The renderers are SOURCED, which defines `find_drawio` and `find_soffice` and runs nothing, and asked where they would look: they only look. The
+  // folder of PATH leads with the home folder's own.
   const empty = join(home, 'empty');
   mkdirSync(empty);
   const onPath = { PATH: `${bin}:/usr/bin:/bin`, HOME: home };
   // unlicensed start: the case sources the diagram renderer, which only looks for draw.io (find_drawio) and starts nothing
   const sourced = spawnSync('bash', ['-c', 'source "$1" "$2" && find_drawio > /dev/null && printf %s "$DRAWIO"', 'bash', join(root, 'scripts', 'render-drawio.sh'), empty], { encoding: 'utf8', env: onPath });
   assert.equal(sourced.stdout, join(bin, 'drawio'), `the diagram renderer does not choose the command of 2f: ${sourced.stderr}`);
-  const lookup = /^SOFFICE="\$\(command -v soffice \|\| true\)"$/m.exec(read('scripts/render-pdf.sh'));
-  assert.ok(lookup, 'the PDF renderer\'s line that looks for soffice on PATH is not the one this case runs');
-  // unlicensed start: the case runs the one line of the PDF renderer that looks for soffice on PATH, and starts nothing
-  const looked = spawnSync('bash', ['-c', `${lookup[0]}; printf %s "$SOFFICE"`], { encoding: 'utf8', env: onPath });
-  assert.equal(looked.stdout, join(bin, 'soffice'), 'the PDF renderer does not choose the command of 2g');
+  // unlicensed start: the case sources the PDF renderer, which only looks for LibreOffice (find_soffice) and starts nothing
+  const looked = spawnSync('bash', ['-c', 'source "$1" "$2" && find_soffice > /dev/null && printf %s "$SOFFICE"', 'bash', join(root, 'scripts', 'render-pdf.sh'), empty], { encoding: 'utf8', env: onPath });
+  assert.equal(looked.stdout, join(bin, 'soffice'), `the PDF renderer does not choose the command of 2g: ${looked.stderr}`);
 });
 
 const DARWIN = { skip: process.platform === 'darwin' ? false : 'disk images are opened on a Mac' };
@@ -1351,15 +1352,15 @@ test('ARC-09-C300 — the wait for a helper: it returns when the helper is gone,
 });
 
 test('ARC-09-C300 — a late cleanup of the helper of a create takes the volume that was attached after it, and the wait protects the attach: the cause of the failures of the gate', DARWIN, async (t) => {
-  // The mechanism, made on purpose: a process named diskimages-helper (a link to node, which the system lists by the name of the link) that, within a window of eight seconds (an
-  // attach takes a few, under load), unmounts whatever is mounted at the stand-in's folder, as the late cleanup of a create does by the name of the disk. First the attach is made straight away, as the case did: the volume is taken.
-  // Then the case waits for the helper to be gone, as it does now: the attach that follows is not touched.
+  // The mechanism, made on purpose: a process named diskimages-helper (a link to node, which the system lists by the name of the link) that, within a window of its own (thirty
+  // seconds where it has to meet the volume, ARC-09-C356: eight were too few on a Mac at a load of 17), unmounts whatever is mounted at the stand-in's folder, as the late cleanup of a create does by the name of the disk. First the attach is made straight away, as the case did: the volume is taken.
+  // Then the case waits for the helper to be gone, as it does now: the attach that follows is not touched. That helper meets no volume and lives its whole window, so eight seconds are enough.
   const { image, mount, home } = await standInImage(t);
   const link = join(home, 'diskimages-helper');
   symlinkSync(process.execPath, link);
   const logs = [];
-  const lateCleanup = () => {
-    const script = `const { spawnSync } = require('node:child_process'); const { existsSync } = require('node:fs'); const end = Date.now() + 8000;
+  const lateCleanup = (seconds) => {
+    const script = `const { spawnSync } = require('node:child_process'); const { existsSync } = require('node:fs'); const end = Date.now() + ${seconds * 1000};
       (function poll() { if (existsSync(${JSON.stringify(join(mount, 'App.app'))})) { const r = spawnSync('diskutil', ['unmount', ${JSON.stringify(mount)}], { encoding: 'utf8' }); console.log('unmount status', r.status, r.stdout, r.stderr); return; } if (Date.now() < end) setTimeout(poll, 20); else console.log('the volume never appeared'); })();`;
     const log = openSync(join(home, `late-cleanup-${logs.length}.log`), 'w');
     logs.push(join(home, `late-cleanup-${logs.length}.log`));
@@ -1373,18 +1374,18 @@ test('ARC-09-C300 — a late cleanup of the helper of a create takes the volume 
 
   // WITHOUT the wait: the helper is alive when the case attaches, and it takes the volume
   const unwaited = helperPids();
-  const first = lateCleanup();
+  const first = lateCleanup(30);
   await sleep(300);
   assert.ok(lingering(unwaited).includes(first.pid), 'the stand-in helper is not listed as a diskimages-helper: the wait would have nothing to wait for');
   assert.equal(attach().status, 0);
-  await settle(() => stillRunning([first.pid]), { limit: 10000, step: 50 });   // the late cleanup has run
+  await settle(() => stillRunning([first.pid]), { limit: 35000, step: 50 });   // the late cleanup has run
   assert.equal(volumeMounted(), false, `the control failed: the late cleanup did not take the volume that was attached while it was alive, so this stand-in does not make the failure: ${readFileSync(logs[0], 'utf8').trim()}${detachEvidence(image, mount)}`);
   letGoOfImages([image], [mount]);
   assert.equal(deviceOf(image), null, 'the first attach was not let go of');
 
   // WITH the wait: the case waits for the helper to be gone, then attaches, and the volume stays
   const waited = helperPids();
-  const second = lateCleanup();
+  const second = lateCleanup(8);
   await sleep(300);
   const left = await settle(() => lingering(waited), { limit: 10000, step: 50 });
   assert.deepEqual(left, [], 'the wait did not end');

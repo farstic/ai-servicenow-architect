@@ -67,6 +67,14 @@ test('AC 5 — a proxy keeps its host and loses its credentials', () => {
     'HTTPS_PROXY=http://***@proxy.example:8080');
 });
 
+test('ARC-09-C330 — the password of a proxy goes whole when it has an @ in it, and so does a name alone, which can be a token', () => {
+  // An address is read up to the LAST @ before its first slash (the URL standard), so such a password works.
+  for (const user of [['ivan', 'p@ss@w0rd'].join(':'), ['ivan@corp.example', 'pw-fixture'].join(':'), 'a-token']) {
+    assert.equal(redactString(`HTTPS_PROXY=http://${user}@proxy.example:8080/`), 'HTTPS_PROXY=http://***@proxy.example:8080/', user);
+  }
+  assert.equal(redactString('see https://docs.example/a@b'), 'see https://docs.example/a@b');
+});
+
 test('AC 5 — a secret-shaped KEY redacts its value, whatever the value looks like', () => {
   const deep = redactDeep({
     SNOW_PASSWORD: 'summer', nested: { CLIENT_SECRET: 'abcd1234', note: 'fine' },

@@ -14,13 +14,15 @@
  * comparing two runs could not tell which changes were theirs.
  */
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
-import { probeAll } from '../servicenow/probes.js';
+import { probeAll, toLastProbe } from '../servicenow/probes.js';
 import { withLogLevel } from '../utils/logging.js';
 import { storeEntry } from './store-entry.js';
 import { cliSpelling } from '../cli/tty.js';
 /** `auth ok · write ok · scripting role missing (…)` — one line, statuses only. */
 export function describeProbes(result) {
-    const parts = [`auth ${result.auth.status}`];
+    // ARC-09-C322 — an error says which one: its remedy is "the message carries that response", and this line is the message.
+    const { status, detail } = result.auth;
+    const parts = [`auth ${status}${status === 'error' && detail ? ` (${detail})` : ''}`];
     for (const c of result.capabilities) {
         if (c.status === 'skipped')
             continue;
@@ -74,8 +76,12 @@ export function makeProbes(deps = {}) {
             const result = await withLogLevel('error', () => probe(client, probeOptionsFor(entry.auth, env)));
             const status = statusOf(result);
             const detail = `${label}: ${describeProbes(result)}`;
-            const data = { label, auth: result.auth.status,
-                capabilities: Object.fromEntries(result.capabilities.map((c) => [c.flag, c.status])) };
+            // ARC-09-C313 — `signIn`: how the account signed in. A refused Basic sign-in has a note in the contract, and the engine's runner adds it to the remedy.
+            const data = { label, auth: result.auth.status, signIn: entry.auth.method,
+                capabilities: Object.fromEntries(result.capabilities.map((c) => [c.flag, c.status])),
+                // ARC-09-C322 — the same answer in the store's shape, statuses only. The doctor writes nothing; B08 stores it for an instance that did not answer,
+                // in place of asking that instance once more.
+                lastProbe: toLastProbe(result) };
             // A CODE beats a hint: `OAUTH_ROPC_DISABLED` has a remedy in the contract, and the registry's
             // is the one `docs/TROUBLESHOOTING.md` prints. Never both — the runner refuses a result that
             // carries a code and a remedy, because that is two answers to one question.

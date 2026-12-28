@@ -182,3 +182,67 @@ describe('anything else is cut as text', () => {
     expect(capResult('z'.repeat(500), 5).text.length).toBe(5);
   });
 });
+
+describe('ARC-09-C329 — what is left of a list after the cut describes itself', () => {
+  const READ_ON = '(snow_core_records_query, table and query as in read_from)';
+  const page = (n: number, over: Record<string, unknown> = {}, key = 'records'): Record<string, any> => ({
+    count: n, total: 500, limit: n, offset: 0, truncated: true, next_offset: n, read_from: { table: 'incident', query: 'active=true' },
+    summary: `Found ${n} record(s) in "incident"; ${500 - n} more match: read on with offset ${n} ${READ_ON}`, ...over, [key]: records(n).records });
+  const cut = (result: unknown, cap = 4000) => {
+    const { text, strategy } = capResult(result, cap);
+    expect([strategy, text.length <= cap]).toEqual(['records', true]);
+    return JSON.parse(text);
+  };
+
+  it('count, next_offset and the sentence are those of the rows that are left, and stand before them', () => {
+    const r = cut(page(100));
+    const kept = r.records.length;
+    expect(kept).toBeGreaterThan(5);
+    expect(r).toMatchObject({ count: kept, total: 500, limit: 100, offset: 0, truncated: true, next_offset: kept, returned: kept, total_fetched: 100,
+      summary: `Found ${kept} record(s) in "incident"; ${500 - kept} more match: read on with offset ${kept} ${READ_ON}` });
+    expect(Object.keys(r).at(-1)).toBe('records');
+  });
+
+  it('a later page goes on from its own offset', () => {
+    const r = cut(page(100, { offset: 200, next_offset: 300 }));
+    expect(r.next_offset).toBe(200 + r.records.length);
+    expect(r.summary).toContain(`${300 - r.records.length} more match`);
+  });
+
+  it('a list that had come whole is whole no more, and says so', () => {
+    const r = cut(page(100, { total: 100, truncated: false, next_offset: undefined, summary: 'Found 100 record(s) in "incident"' }));
+    expect(r).toMatchObject({ count: r.records.length, truncated: true, next_offset: r.records.length });
+    expect(r.summary).toContain(`${100 - r.records.length} more match`);
+  });
+
+  it('without a total there is no number of what is left, only that there is more', () => {
+    const r = cut(page(100, { total: null, truncated: null }));
+    expect(r).toMatchObject({ total: null, truncated: true, next_offset: r.records.length });
+    expect(r.summary).toBe(`Found ${r.records.length} record(s) in "incident"; more match: read on with offset ${r.records.length} ${READ_ON}`);
+  });
+
+  it('rows that were hidden from the account are still told', () => {
+    expect(cut(page(100, { rows_left_out: true })).summary).toMatch(/more match: .*\. Fewer rows came than the instance counts/);
+  });
+
+  it.each(['stories', 'compliance_report'])('the list is found under the name that its tool gives it: %s', (key) => {
+    const r = cut(page(100, {}, key));
+    expect(r.count).toBe(r[key].length);
+    expect(r[key].at(-1)).toEqual(records(100).records[r.count - 1]);
+  });
+
+  it('the longest list is cut; a short one beside it stays whole, and so does the page that a figure was made from', () => {
+    const rows_read = page(100, {}, 'rows');
+    delete rows_read.rows;
+    const r = cut({ match_fields: ['name', 'serial_number'], scanned: 100, duplicates: records(100).records, rows_read });
+    expect(r).toMatchObject({ match_fields: ['name', 'serial_number'], scanned: 100, truncated: true, returned: r.duplicates.length,
+      total_fetched: 100, rows_read: { count: 100, next_offset: 100 } });
+    expect(r).not.toHaveProperty('next_offset');
+  });
+
+  it('one record that does not fit is cut as text: an empty list would read as none, and as the same page again', () => {
+    const r = capResult({ ...page(1), records: [{ script: 's'.repeat(9000) }] }, 4000);
+    expect(r).toMatchObject({ strategy: 'chars', truncated: true });
+    expect(r.text).toContain('"script": "sss');
+  });
+});

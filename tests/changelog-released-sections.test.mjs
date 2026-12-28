@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { releasedProblems, releasedSections, sectionHash } from './helpers/changelog-released.mjs';
+import { parkedProblems, parkedSections, releasedProblems, releasedSections, sectionHash } from './helpers/changelog-released.mjs';
 
 /**
  * ARC-09-C268 — a released section of docs/CHANGELOG.md is the section that was released.
@@ -95,4 +95,39 @@ test('control — the newest section may be unrecorded, an older one may not, an
   const crlf = FILE.replace(/\n/g, '\r\n');
   assert.deepEqual(releasedProblems({ text: crlf, record: recordOf(FILE) }), []);
   assert.deepEqual(releasedProblems({ text: `${FILE}\n\n\n`, record: recordOf(FILE) }), []);
+});
+
+// ── A parked section: a version that is on its release branch while the next one is developed here ──────────────
+
+const PARKED_RECORD = JSON.parse(read('tests/fixtures/changelog-parked-sections.json'));
+
+for (const file of ['docs/CHANGELOG.md', 'packages/snowarch/CHANGELOG.md']) {
+  test(`the parked sections of ${file} are as they were parked: no later branch has put its notes into one`, () => {
+    assert.ok(file in PARKED_RECORD, `${file} has no entry in tests/fixtures/changelog-parked-sections.json (an empty one says that nothing is parked)`);
+    assert.deepEqual(parkedProblems({ text: read(file), record: PARKED_RECORD[file] }), [],
+      'a branch that wrote its notes under `## Unreleased` before the section was parked merges them into the parked section without a '
+      + 'conflict: move them to `## Unreleased`. If the release itself changed its notes, update tests/fixtures/changelog-parked-sections.json.');
+  });
+}
+
+const PARKED = '## 2.1.0 (on release/2.1.0, not released yet)\n\n### Notes\n\nParked.\n\n### Fixed\n\n- p\n\n';
+const WITH_PARKED = `${HEAD}${UNRELEASED}${PARKED}${V2}${V1}`;
+const parkedRecordOf = (text) => Object.fromEntries(parkedSections(text).map(([v, body]) => [v, sectionHash(body)]));
+
+test('control: a parked section is read by its own pattern only, and a note under Unreleased is not a change to it', () => {
+  assert.deepEqual(parkedSections(WITH_PARKED).map(([v]) => v), ['2.1.0']);
+  assert.deepEqual(releasedSections(WITH_PARKED).map(([v]) => v), ['2.0.0', '1.0.0']);
+  const record = parkedRecordOf(WITH_PARKED);
+  assert.deepEqual(parkedProblems({ text: WITH_PARKED, record }), []);
+  assert.deepEqual(parkedProblems({ text: WITH_PARKED.replace('Next.', 'Next, and more.'), record }), []);
+  assert.deepEqual(parkedProblems({ text: WITH_PARKED.replace(/\n/g, '\r\n'), record }), []);
+});
+
+test('control: a line merged into a parked section, a parked section without a hash, and a hash without its section are each reported', () => {
+  const record = parkedRecordOf(WITH_PARKED);
+  const merged = parkedProblems({ text: WITH_PARKED.replace('- p\n', '- p\n- q, carried in by a merge\n'), record });
+  assert.equal(merged.length, 1, merged.join('\n'));
+  assert.match(merged[0], /^2\.1\.0: its parked text hashes to [0-9a-f]{12}, not the recorded [0-9a-f]{12}$/);
+  assert.match(parkedProblems({ text: WITH_PARKED, record: {} }).join('\n'), /^2\.1\.0: parked, but no hash is recorded: add "2\.1\.0": "[0-9a-f]{64}"$/);
+  assert.match(parkedProblems({ text: FILE, record }).join('\n'), /^2\.1\.0: a parked hash is recorded, and no parked section is here/);
 });

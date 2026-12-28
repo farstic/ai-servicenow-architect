@@ -1,4 +1,7 @@
+import { type AclTools } from '../acl.js';
 import { type StoreError } from '../schema.js';
+import { type StoreAclOutcome } from '../index.js';
+import type { StoreRefusalReason } from '../refusal.js';
 /**
  * The version this build reads and writes.
  *
@@ -35,7 +38,27 @@ export declare const MIGRATIONS: Migration[];
 export declare const SHIPPED_CHAIN_STARTS_AT = 1;
 export declare class StoreMigrationError extends Error {
     code: StoreError['code'] | 'STORE_SCHEMA_OUTDATED' | 'STORE_SCHEMA_NEWER';
-    constructor(code: StoreMigrationError['code'], message: string);
+    /**
+     * ARC-09-C316 — the error is about the STORE FILE (it could not be read, is not JSON, has a version no build writes, is from a newer or an
+     * older release) and not about the migration chain or about a backup that is being restored. Only then does the command say what to do for
+     * that class on a second line: advice about moving the store aside would be wrong for a chain that is broken.
+     */
+    ofStore: boolean;
+    /** Why a STORE_UNREADABLE store could not be used, as the loader says it: not JSON, or a read that failed (with `errno`). */
+    reason?: StoreRefusalReason;
+    errno?: string;
+    constructor(code: StoreMigrationError['code'], message: string, about?: {
+        ofStore?: boolean;
+        reason?: StoreRefusalReason;
+        errno?: string;
+    });
+}
+/**
+ * Something could not be WRITTEN: the copy that comes before a migration or a restore, or the store after it (ARC-09-C323). The message is the
+ * command's to print as it is: it holds the system's code and no more of the system's sentence, which carries the path, unmasked.
+ */
+export declare class StoreWriteError extends Error {
+    constructor(message: string);
 }
 /**
  * The registry's own rules, checked as a function so the test and any future loader ask the same
@@ -61,13 +84,17 @@ export declare function checkRegistry(migrations?: readonly Migration[], current
  * the diff would print the password it was protecting.
  */
 export declare function authUnchanged(before: VersionedStore, after: VersionedStore): string[];
-/** `instances.json.bak-20261001T101500Z` — sorts chronologically, and says what it is. */
-export declare function backupName(at: Date): string;
+/** `instances.json.bak-20261001T101500Z` — named after the file it is a copy of, sorts chronologically, and says what it is. */
+export declare function backupName(at: Date, file?: string): string;
 export interface MigrateResult {
     migrated: boolean;
     from: number;
     to: number;
     backup?: string;
+    /** Windows only: why the backup's permissions could not be restricted; absent when they were. */
+    backupOpen?: string;
+    /** What the write did to the store's own permissions (`saveStore`); absent when nothing was written. */
+    acl?: StoreAclOutcome;
     /** The `describe` line of each migration that ran, or would run under `--dry-run`. */
     steps: string[];
     dryRun?: boolean;
@@ -85,26 +112,52 @@ export interface MigrateResult {
  * that has already resolved the spelling, so requiring it makes them pass what they know instead of
  * letting this function read the process behind them.
  */
-export declare function migrateStore(path: string, { backup, dryRun, migrations, current, now, cli, }: {
+export declare function migrateStore(path: string, { backup, dryRun, migrations, current, now, acl, cli, }: {
     backup?: boolean;
     dryRun?: boolean;
     migrations?: readonly Migration[];
     current?: number;
     now?: () => Date;
+    acl?: AclTools;
     cli: string;
 }): MigrateResult;
-/** `instances.json.bak-*` beside the store, newest first. */
-export declare function listBackups(storePath: string): {
+/**
+ * The files whose copies belong to the store at this path (ARC-09-C323): the one at the path, and the one that a link there leads to, whether that file is
+ * still there or not. The folder of the second can hold the stores of several clients, so a copy is known by the name of its file and never by its folder
+ * alone.
+ */
+export declare function storeFiles(storePath: string): string[];
+/** The copies of one of these files, `<its name>.bak-*` beside it, newest first. A folder that cannot be looked at throws: nobody knows that it holds none. */
+export declare function listBackups(file: string): {
     path: string;
     size: number;
     at: Date;
 }[];
-/**
- * Put a backup back, atomically and 0600.
- *
- * It is PARSED first: a backup that is not a valid store is not a rescue, and discovering that
- * after overwriting the current file would leave a user with two broken copies.
- */
-export declare function restoreBackup(storePath: string, backupPath: string): {
+export interface RestoreResult {
     version: number;
-};
+    /** How many bytes the restored file has. */
+    size: number;
+    /** Something stood at the store's place, and was replaced (or would be, under `dryRun`). */
+    replaces: boolean;
+    /** Where what stood there is kept; absent when nothing did. */
+    kept?: string;
+    /** Windows only: why that copy's permissions could not be restricted; absent when they were. */
+    keptOpen?: string;
+    /** What the write did to the store's own permissions (`saveStore`); absent under `dryRun`. */
+    acl?: StoreAclOutcome;
+}
+/**
+ * Put a backup back, atomically and 0600, and keep what stood there (ARC-09-C323).
+ *
+ * The order is the design, as in `migrateStore`: judge the file, read what stands at the place, COPY it, write. The file is judged first, and
+ * has to be a store (a `version` that is a positive integer; which one is not asked, because an older or a newer schema is a rescue too), so
+ * that a slip costs neither the store nor a stray copy of its passwords. What stands there is copied whatever it is, a store that does not
+ * load above all: that is what people restore over. And what cannot be copied is not replaced.
+ *
+ * `dryRun` does everything but the two writes, so that the command can refuse before it asks.
+ */
+export declare function restoreBackup(storePath: string, backupPath: string, { dryRun, now, acl }?: {
+    dryRun?: boolean;
+    now?: () => Date;
+    acl?: AclTools;
+}): RestoreResult;

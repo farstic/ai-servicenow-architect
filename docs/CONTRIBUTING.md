@@ -1818,6 +1818,12 @@ The checklist, verbatim — paste it into the release pull request's description
 >    section may be unrecorded, so a cut passes; the post-release records pull request adds its hash, and the next cut fails on
 >    an older section that has none, with the line to add in the message. Lines a merge put in a released section go back to
 >    `## Unreleased`.
+>
+>    **A version that waits on its release branch is parked.** When `develop` opens the next version before the last one is
+>    released, the waiting notes stand under a heading of their own in both changelogs, `## 2.2.7 (on release/2.2.7, not released
+>    yet)`, and `## Unreleased` is empty for the new version. `tests/fixtures/changelog-parked-sections.json` holds the sha256 of
+>    each parked section, so a branch that wrote its notes before the split cannot merge them into it unseen. The pull request
+>    that brings the released changelog back replaces the parked section and removes its hash.
 
 **Step 2 is two-phase because it has to be.** `main` is protected by required status checks with
 `strict: true` — **54** of them after this milestone, generated into
@@ -2174,7 +2180,7 @@ the only failure mode and it changes nothing. A second writer would be a second 
 
 ## Editing the registration files
 
-**Never hand-edit `permissions` in `.claude/settings.json`.** It is generated: 236 allow entries and
+**Never hand-edit `permissions` in `.claude/settings.json`.** It is generated: 237 allow entries and
 163 ask entries from the server contract, regenerated whenever a tool's gate changes, and four more allow
 entries, a Bash one and a PowerShell one for each of the two read-only commands a session is told to run,
 `docs lookup` and `status`, from the launcher spelling (ARC-09-C268, ARC-09-C288). A hand-edit is overwritten by the
@@ -2291,7 +2297,10 @@ changes, and read in milliseconds. For the whole corpus at the 96d3212 pin it ho
 prints, per term, `PRINTED`, `NOT PRINTED as typed` with the names the corpus prints for the same words, `ABSENT` (a name no page prints, on
 an index with `coverage: full`: the one state that grounds "not documented in the bundled corpus"), `UNKNOWN` (the same on a sparse index:
 no claim) or `NO MATCH` (a phrase), and then one `path:line: text` line per page. It reads the index and the few pages it names, so it
-never walks the corpus: a call of several terms takes well under a second. It exits 0 when every term is printed, 1 when one is not, 2 on
+never walks the corpus: a call of several terms takes well under a second. A name that its page prints with nothing between it and its label
+(`Severity Calculatorsn\_si\_severity\_calculator`, 81 names at the 92a1e74 pin) is `PRINTED, run together with its label ("…")`:
+`gluedForms` in `lib/docs/name-rules.mjs` finds it in the index, and the Stop hook asks the same function before it says that no page
+prints a name (ARC-09-C320). It exits 0 when every term is printed, 1 when one is not, 2 on
 usage, 3 when the corpus or the index is missing. Its pages are ranked by title, then by the label pair, then by mentions, and a name on
 more than 300 pages is ranked on titles and pairs only, so the number of pages it reads is bounded. A format change is a new
 `NAMES_INDEX_VERSION`: an index of another version loads as `null` and E-33 sends the reader to `doctor --fix`.
@@ -2454,6 +2463,16 @@ the order — you cannot get halfway and have a green tree.
 5. **Regenerate.** `npm run gen`. A new mutating tool changes the `ask` list in
    `.claude/settings.json` and every generated file's header sha; L06 fails until they are committed.
 
+**What every tool keeps.** Four rules, each of them broken somewhere until 2.2.8 (ARC-09-C333 to C343):
+
+1. A tool sends only what it was asked for, and never switches something on that nobody named.
+2. A tool says what the instance stored, not what was sent: "closed", "sent" and "triggered" appear only when the
+   answer shows it.
+3. A tool that cannot do its work over REST refuses before the approval question, because its description begins with
+   that, and it names the way that works.
+4. What was half done is reported item by item (written, refused, not tried), and a refused sign-in stops every loop at
+   once.
+
 **Adding an error code** is its own list, above: registry first, then `npm run gen`.
 
 ---
@@ -2497,7 +2516,9 @@ different actions, and a stack trace on a CI cell calls for neither.
 ## Adding an error code: the registry first
 
 A code exists when it has an entry in `packages/snowarch/src/errors/codes.ts` — `meaning`, `remedy`,
-optionally a `command`, and `showInRule`. `ServiceNowError` takes the registry's union as its code
+optionally a `command`, and `showInRule`. The two codes that a refused sign-in can end in also have a
+`basicNote`, which is printed after the remedy when the sign-in was Basic and never in the rule file
+(ARC-09-C313). `ServiceNowError` takes the registry's union as its code
 type, so `throw new ServiceNowError(msg, 'NEW_CODE')` without an entry is a compile error at the
 throw site, where the author is, rather than a string that reaches a user with nothing attached to
 it. `tests/errors/codes.test.ts` scans `src/` for thrown literals as the second, independent check.
@@ -2546,7 +2567,8 @@ what was about to happen is a transcript nobody can debug.
 things in the whole sequence: S06's migration, in B06, when the release changes the schema — with its
 0600 backup, announced in the plan before the user agrees — and the probes of B08, which sign in to each
 configured instance with its stored credentials and record the result as its `lastProbe` (the closing
-doctor probes the same way and writes nothing). The plan's `credentials:` line says exactly that
+doctor probes the same way and writes nothing; an instance that has just not answered the doctor is not
+asked again, ARC-09-C322, and B08 records what the doctor saw). The plan's `credentials:` line says exactly that
 (ARC-09-C264; it used to promise the file was left alone, which B08 made untrue), and
 `tests/upgrade/upgrade-unit.test.mjs` ties the line to the code: B08 is the only step that runs
 `instance test`, the CLI command documented as writing only `lastProbe`. The sha256 comparison in
@@ -2612,8 +2634,9 @@ unconfigured with `STORE_SCHEMA_OUTDATED` (or `STORE_SCHEMA_NEWER`) and names th
 instance tool answers with that code. Migrating is something a person asks for — `./snowarch store
 migrate`, which prints the plan first and takes `--dry-run` and `--yes`.
 
-**Backups are never pruned.** Every migration copies the store to `instances.json.bak-<timestamp>`
-(0600, byte-identical to the input) before it writes. `./snowarch store backups` lists them and
+**Backups are never pruned.** Every migration and every restore copies the store to `instances.json.bak-<timestamp>`
+(0600, byte-identical to the input) before it writes, and writes nothing when the copy cannot be made. The copy of a store that is a link lies
+beside the file that the link leads to and carries that file's name, so two stores in one folder are never mixed. `./snowarch store backups` lists them and
 `./snowarch store restore <file>` puts one back; deleting old ones is a `rm` the user runs. An
 automatic prune would be this code deleting the rescue copy of a credential file it had just
 rewritten.

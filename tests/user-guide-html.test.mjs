@@ -36,6 +36,8 @@ const fold = (s) => s.replace(/\s+/g, ' ').trim();
 
 // The launchers the page types are the product's own spelling of them, never a copy kept here.
 const { cliSpelling } = await import(href('packages/snowarch/dist/cli/tty.js'));
+const { defaultChanged } = await import(href('packages/snowarch/dist/cli/instance.js'));
+const storeCommand = await import(href('packages/snowarch/dist/cli/store-command.js'));
 const { renderVersion } = await import(href('tools/snowarch/lib/version-info.mjs'));
 const { collectRoster, REFERENCE_SKILLS } = await import(href('tools/snowarch/lib/roster.mjs'));
 const { namesEngineering } = await import(href('scripts/lib/distribution.mjs'));
@@ -593,6 +595,13 @@ test('ARC-09-C306 — the numbers the page states about the build are the build\
   assert.deepEqual([...'the 164 tools that change an instance'.matchAll(/\b(\d+) tools that change an instance/g)].map((m) => Number(m[1])), [164]);
 });
 
+test('ARC-09-C333 — the counts of the generated permissions that CONTRIBUTING states are the build\'s, as the guide\'s are', () => {
+  const { tools } = JSON.parse(read('packages/snowarch/dist/contract.json'));
+  const asking = tools.filter((t) => t.mutates || t.sessionMutates).length;
+  const stated = [...read('docs/CONTRIBUTING.md').matchAll(/\b(\d+) allow entries and\s+(\d+) ask entries\b/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.deepEqual(stated, [[tools.length - asking, asking]], 'docs/CONTRIBUTING.md, "Editing the registration files": how many tools are allowed and how many ask');
+});
+
 // ── the corpus ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('ARC-09-C306 — the page states the corpus once, in the words of the install page, and the figures are the install page\'s; no size, pin or other count of it is on the page', () => {
   const stated = [...pageText.matchAll(/all (\d+) areas and ([\d,]+) files/g)];
@@ -770,13 +779,92 @@ test('ARC-09-C310 — wherever the page names the install of the SDK it shows a 
   assert.ok(named >= 2, 'the page no longer names the install of the SDK in its tables: the pattern found too few');
   assert.equal(mac, named, 'the install is shown to a Windows reader as the bare npm: put it in an element for the Mac, and give the Windows reader npm.cmd');
   assert.equal(pairs, named, 'a Mac reader\'s command has no Windows reader\'s command beside it');
-  // The two tables, in the words the architect approved (2026-11-23): the permission FLUENT, and the error FLUENT_NOT_INSTALLED.
-  assert.ok(markup.includes(`Needs the SDK installed for your user with <code class="ic os-mac">${MAC}</code><span class="os-or"> or </span><code class="ic os-win">${WIN}</code>`
-    + '<span class="os-win">, with <code class="ic">%APPDATA%\\npm</code> on PATH</span>.'));
+  // The two tables: the permission FLUENT, and the error FLUENT_NOT_INSTALLED. The first says since ARC-09-C311 that a project's own SDK is enough, and names no PATH: the tools use none.
+  assert.ok(markup.includes('Needs the ServiceNow SDK, in the project that is built or installed for your user with '
+    + `<code class="ic os-mac">${MAC}</code><span class="os-or"> or </span><code class="ic os-win">${WIN}</code>.`));
   assert.ok(markup.includes(`Install the ServiceNow SDK for your user: <code class="ic os-mac">${MAC}</code><span class="os-or"> or </span><code class="ic os-win">${WIN}</code>.`));
   // The troubleshooting row is plain text with no switch for a computer, so it says both.
   const rows = data.trouble.filter((r) => r.do.includes(MAC));
   assert.ok(rows.length >= 1, 'no troubleshooting row names the install of the SDK');
   for (const r of rows) assert.ok(r.do.includes(`in Windows PowerShell ${WIN}`), `${r.id}: the row does not tell a Windows reader to type npm.cmd`);
   assert.equal(data.trouble.find((r) => r.id === 'fluent').do, `Install the ServiceNow SDK for your user: ${MAC}, or in Windows PowerShell ${WIN}, then open a new window.`);
+});
+
+// ── ARC-09-C307: what 2.2.8 does with a store the product cannot use ───────────────────────────────────────────────────────────────────────────
+// The page of 2.2.7 said, in five places, that a store the product could not read was counted as none and saved over (the instance added, the
+// 1.x import, the wizard the installer starts), and told the reader to list first because of it. 2.2.8 refuses instead, so those sentences are
+// untrue for the build that carries this page, and an edit that brought one back would be telling the reader what the product no longer does.
+const OVERWRITE_CLAIMS = [
+  /counts as none/i, /saves a store that holds only the new one/i, /(?:would|will) (?:then )?save only (?:a |the )?new/i,
+  /saves only the new instance/i, /would save only the new one/i, /keeps only the imported instances/i,
+];
+const OVERWRITE_OF_2_2_7 = [
+  'When the store cannot be read, adding an instance saves a store that holds only the new one: every other saved instance, and its password, is lost.',
+  'because a wizard started over a store it cannot read saves only the new instance.',
+  'because an import over a store it cannot read keeps only the imported instances.',
+  'A store it cannot read counts as none, and the wizard would then save only a new instance',
+  'do not add an instance first: that would save only the new one.',
+];
+
+test('ARC-09-C307 — the page does not say that a store the product cannot use is saved over, and says what this release does in the places that did', () => {
+  for (const claim of OVERWRITE_CLAIMS) assert.doesNotMatch(pageText, claim, `a sentence that says a store the product cannot use is saved over is back: ${claim}`);
+  const says = (re, where) => assert.match(pageText, re, `the page does not say, ${where}`);
+  says(/When the store cannot be used, adding an instance refuses and saves nothing, and its second line says what to do in that case, for example: restore a backup if .*store backups.* lists one, or give your account read access to the file\. Otherwise, ask for help\./, 'in the box "First list, and stop on any error", that adding an instance refuses and what its second line says, as examples');
+  // ARC-09-C316 — two problems, two remedies: a file that is not JSON (a backup, only if one is listed, else move it aside), a file this account cannot read (read access; a backup is not the fix)
+  says(/Adding an instance refuses until the store can be read, and its second line says what to do\. If the first line says the file is not valid JSON: restore a backup if .*store backups lists one.*, or move the file aside, which starts an empty store, and add the instances again\. If it says the file cannot be read, do what its second line says: for EACCES or EPERM, give your account read access to the file, since a backup is not the fix; for ENOENT, the store is a link to a place that is not there now, so connect the drive or repair the link; for any other reason, look at what is at that path and move it aside\./, 'in the row of a store that is unreadable, what to do for each of its two kinds');
+  says(/When the store cannot be used, the wizard does not start: the command names the error and leaves the store as it is\./, 'under "Switch to live mode", what the wizard does');
+  says(/stop and get help: when the store cannot be used, the import refuses and imports nothing\./, 'under the 1.x import, what the import does');
+  says(/When the store cannot be used, the wizard does not start: the installer names the error and leaves the store as it is\./, 'under "Re-run the installer", what the installer does');
+});
+
+test('ARC-09-C307 — the check can fail: each sentence of the previous release that the page lost is one of the claims it looks for', () => {
+  for (const old of OVERWRITE_OF_2_2_7) assert.ok(OVERWRITE_CLAIMS.some((claim) => claim.test(old)), `no claim matches: ${old}`);
+});
+
+// ── ARC-09-C308: where a new session starts, and what an open one does ──────────────────────────────────────────────────────────────────────────
+// `instance set-default` said that the running server picks the new default up after a reload (a reload keeps an open session where it is), and the page
+// said so on its screen and then, in the next paragraph, that the sentence "is not right for a session that is open". `instance remove` of the default said
+// that the server would start unconfigured, where it starts on the first saved instance that loads. The product says what it does now (the architect's
+// words of 2026-11-22), and the page shows the product's sentence, not a copy of it that can age on its own.
+test('ARC-09-C308 — the screen for set-default is the sentence the product prints, and the paragraphs around it say what the product does', () => {
+  assert.equal(data.terminals['inst-default'], defaultChanged('{label}', { label: '{label}', environment: 'pdi' }),
+    'the page\'s screen is not what `instance set-default` prints');
+  const says = (re, where) => assert.match(pageText, re, `the page does not say, ${where}`);
+  says(/A session that is already open stays on its own instance\. To work on the new default now, ask the session to switch to it ?, or restart Claude\./,
+    'under "Choose the default instance", that an open session stays and how to move it');
+  says(/If it was the default, it says where a new session starts now: on the first saved instance that loads, which it names, or on nothing \(unconfigured\) when none loads or none is left\. Choose the default ?yourself\./,
+    'under "Remove an instance", where a new session starts when the default is gone');
+  for (const gone of [/picks it up after/i, /Its sentence about the running server is not right/i, /will start unconfigured until you choose a new default/i, /it adds that the connection will start unconfigured/i]) {
+    assert.doesNotMatch(pageText, gone, `a sentence that says what the product no longer says is back: ${gone}`);
+  }
+});
+
+// ── ARC-09-C323: a restore keeps what it replaces ─────────────────────────────────────────────────────────────────────────────────────────────
+// The page told the reader to make a copy first, because `store restore` kept none; not to delete a damaged store, because the command needed one in its
+// place; and that any other JSON file would replace the store just the same. None of the three is so any more. The screen is the product's own sentences.
+test('ARC-09-C323 — the page says that a restore keeps the store it replaces, and its screen is what the product prints', () => {
+  for (const gone of [/keeps no copy of the current one/i, /make your own copy first/i, /the command needs a store in its place/i, /any other JSON file would replace your store/i,
+    /written only by store migrate/i, /the current store is REPLACED/, /Backups written by store migrate ?;/i]) {
+    assert.doesNotMatch(pageText, gone, `a sentence that says what the product no longer does is back: ${gone}`);
+  }
+  const says = (re, where) => assert.match(pageText, re, `the page does not say, ${where}`);
+  says(/the store's backups are written by store migrate and store restore ?, before they change the store\./, 'at the head of "Backing up and restoring", which commands write a backup');
+  says(/It first keeps the current one beside it, as instances\.json\.bak-<time> ?, and replaces nothing when it cannot\. That copy holds your passwords: delete it when you no longer need it\./,
+    'under "Restore a copy or a backup", that the current store is kept, and what the copy holds');
+  says(/a file that is no store is refused\. When the store is gone, the command puts the file back and has nothing to keep\./, 'in the same place, what is refused, and what happens when nothing stands there');
+  says(/When the store itself is gone, it lists the backups that lie beside its place\./, 'under "List the backups", what it lists then');
+  says(/Backups written by store migrate and store restore ?; never deleted automatically; they hold the same passwords\./, 'in "What lives where", who writes them');
+  assert.equal(typeof storeCommand.restorePlan, 'function', 'the server package has no `restorePlan`');
+  assert.equal(data.terminals['store-restore'],
+    `${storeCommand.restorePlan('<file>', '<n>', '<store path>', true)}Proceed? [Y/n]\n${storeCommand.restoreDone(1, '<file>', '<store path>.bak-<time>')}`.trimEnd(),
+    'the page\'s screen is not what `store restore` prints');
+});
+
+// ── ARC-09-C321: the question of `doctor --fix` ──────────────────────────────────────────────────────────────────────────────────────────────────
+test('ARC-09-C321 — the page shows the question of doctor --fix in the product\'s words, in its text and on its example screen', async () => {
+  const { APPLY_QUESTION } = await import(href('tools/snowarch/lib/doctor/fix.mjs'));
+  assert.equal(APPLY_QUESTION, 'Apply this plan? Enter = yes · n = no');
+  assert.ok(markup.includes(`<code class="ic">${APPLY_QUESTION}</code>`), 'the text beside the example does not quote the question');
+  const screen = data.terminals.fixplan.split('\n');
+  assert.ok(screen.indexOf(APPLY_QUESTION) > screen.findIndex((l) => l.startsWith('FIX PLAN')), 'the example screen does not show the question under the plan');
 });

@@ -228,7 +228,7 @@ checkout.
 
 ```sh
 { [ -e vendor/ServiceNowDocs/.git ] || git clone --filter=blob:none --no-checkout --depth 1 --sparse --branch australia https://github.com/ServiceNow/ServiceNowDocs.git vendor/ServiceNowDocs ; } && \
-git -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-xanadu-australia markdown/employee-service-management markdown/financial-services-operations markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/servicenow-platform && \
+git -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/conversational-interfaces markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-washingtondc-australia markdown/delta-xanadu-australia markdown/delta-zurich-australia markdown/employee-service-management markdown/financial-services-operations markdown/glossary markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/security-management markdown/servicenow-platform && \
 git -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000742aef09a1af && \
 git -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af && \
 { git submodule absorbgitdirs vendor/ServiceNowDocs || true ; } && \
@@ -506,6 +506,12 @@ E-07 validates the same file statically.
 The pin-level comparisons went with it: a tool the server advertises that the contract does not
 know is SV-05's finding now, and the `used_by` reporting it used to print is covered statically by
 L01 and by B05's contract check at install time.
+
+**An instance that does not answer does not fail an installation (ARC-09-C322).** SV-04 reports it as a
+warning, B08 prints that warning with its remedy and ends `warn`; a refused sign-in is still a failure.
+The step then runs `instance test` for every configured instance, which is how the last result gets into
+the store, except for the instance that has just not answered: its result is stored from SV-04's answer,
+because one more test is one more wait and one more sign-in on the user's account.
 
 #### `.local/upgrade-check.json` v1 — the other thing the banner reads
 
@@ -1020,11 +1026,14 @@ file's count and the doctor), `unsupportedTools`, `alsoRequires`, `errorCodes`, 
 `prefix(config)` and `updateSetCaptureSequence`. `tests/contract/no-literals.test.mjs` is the other
 half of the rule: no engine tool holds a flag name, a preset name or an error code of its own.
 
-**A tool's contract entry carries `unsupported: true` when no REST endpoint backs it.** Two do —
-the script-execution stubs — and they stay registered so a refusal can name the route that works
-instead of reading as a misspelling. The generated rule file filters on that flag; before it
-existed, the file named the two tools from a literal, which is a claim about the server made
-from outside the contract.
+**A tool's contract entry carries `unsupported: true` when nothing backs it.** That is no REST
+endpoint, or, for `snow_fluent_validate`, no such command in the ServiceNow SDK. Such a tool refuses
+before any request and stays registered, so a refusal can name the route that works instead of
+reading as a misspelling. The two that would run a script on the server also carry
+`runsServerScript: true`, and the generated rule file names the tools that have both; before the
+flags existed, the file named the two from a literal, which is a claim about the server made from
+outside the contract. `packages/snowarch/src/tools/not-over-rest.ts` holds the others, each with its
+route.
 
 **Mode and preset are the two axes of what a session may do**, and they are documented once, in
 `docs/MODES-AND-PRESETS.md`: what `design-only` and `live` mean, what each of the four presets turns on,
@@ -1098,7 +1107,11 @@ file. It is created 0600 in a 0700 directory, rotates at 10 MB keeping three old
 `@farstic/snowarch/audit` exports `appendAudit` / `tailAudit` / `readAuditTail` so the CLI can write
 its own lines with `source: "cli"`.
 
-The line is `{ ts, instance, environment, tool, gate, table, sysId, query, result, ms, source, note? }`.
+The line is `{ ts, instance, environment, tool, calledBy?, gate, table, sysId, query, result, dryRun?, warnings?, ms,
+source, note?, licence? }`, and `src/audit/line.ts` builds it in one place: for a call, for a step of a playbook and for an
+item of a batch. The last two have a line for each write that was tried, written when it ends, with `calledBy` naming the
+tool that made it, so a playbook that dies half way has left its writes in the trail (ARC-09-C342). The instance of a line
+is the one that the call ran on, also when a switch arrives at the same time.
 What it deliberately omits is the point: **no payload** — `fields`, `data`, `script` and the response
 body never appear, because a trail that recorded what was written would be a second copy of client
 data sitting in a checkout — **no credential**, and **no instance URL**, only the label, because this
@@ -1197,7 +1210,10 @@ whatever it costs). They are required rather than defaulted — the failure mode
 **The runner owns three promises.** Every selected check runs: one that throws becomes a `fail`
 carrying its message, one that hangs becomes a `fail` after its timeout (15 s, 25 s for a network
 check), and a report that stopped at the first bad answer would describe a checkout as healthy up to
-the point where it stopped looking. Nothing reaches the output unredacted — the redaction pass is
+the point where it stopped looking. The server's checks are the exception to the two limits: they share
+one run of the server package's doctor, started by whichever of them is asked first, so the run has the
+limit and not the check (`SERVER_STOP_MS`, 165 s, the sum of named parts and some to spare; ARC-09-C322). When it is
+reached, SV-05 says so and the others are skipped. Nothing reaches the output unredacted — the redaction pass is
 applied by the runner, so a check cannot forget it. And a check that names an error `code` gets its
 remedy from the contract: `docs/TROUBLESHOOTING.md` is generated from the same entries, so the two
 cannot disagree. A check that sets both a code and its own remedy is refused.

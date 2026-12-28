@@ -4,7 +4,7 @@ Two deliverables produced at go-live for a delivered capability: a **runbook** (
 
 ### Context
 
-The "P1 auto-assign + notify" capability (a Business Rule + flow on `incident`, scope `x_acme_itsm`) is signed off for production. The user said *"we're ready for go-live"* → §6.2 proposed runbook + KBA authoring.
+The "P1 auto-assign + notify" capability (a Business Rule + flow on `incident`, scope `x_acme_itsm`) is signed off for production. The user said *"we're ready for go-live"* → §6.2 proposed runbook + KBA authoring. (It was built earlier: today an On-Call Scheduling trigger rule on Priority with the subflow *On-Call: Assign and Notify* assigns and notifies the on-call engineer without code; the major-incident group still needs its notification *(citations: `markdown/it-service-management/on-call-scheduling/create-trigger-rule-oncall.md`, `markdown/it-service-management/on-call-scheduling/subflows-installed-on-call-scheduling.md`)*.)
 
 ---
 
@@ -23,7 +23,7 @@ priority calculation (baseline impact/urgency) or the notification channel confi
 ## 2. Prerequisites & access
 - Roles: `itil` (view incidents), `admin` or `x_acme_itsm` app admin (toggle the rule),
   `atf_test_admin` (run the regression suite).
-- The on-call rota (`cmn_rota`) for each mapped group must be populated.
+- Each mapped group needs a shift (`cmn_rota`) with members in its roster.
 
 ## 3. Normal operation
 - A new P1 incident gets `assignment_group` + `assigned_to` set within seconds of insert.
@@ -36,8 +36,8 @@ priority calculation (baseline impact/urgency) or the notification channel confi
   (re-triggers), or run the "Reassign P1" UI action. *(citation: `markdown/it-service-management/incident-management/def-prio-lookup-rules.md`)*
 
 ## 5. Alerts & response
-- **Symptom: P1 unassigned > 2 min.** Diagnose: is the group's `cmn_rota` populated for now?
-  → if empty, assign manually + fix the rota. Is the BR active? → if not, re-activate.
+- **Symptom: P1 unassigned > 2 min.** Diagnose: has the group's shift a roster member now?
+  → if empty, assign manually + fix the roster. Is the BR active? → if not, re-activate.
 - **Symptom: no notification sent.** Check email/notification logs; confirm the notification
   record is active and the group has members.
 
@@ -61,10 +61,10 @@ priority calculation (baseline impact/urgency) or the notification channel confi
 # KBA: Why was my P1 incident auto-assigned, and how to reassign it
 
 **Target KB:** IT Support (kb_knowledge_base)
-**Article template:** How-To
+**Article template:** How To (activate it and tie it to the KB first)
 **Category:** Incident Management
-**Validity / review:** review in 6 months
-**Lifecycle:** Draft → Review → Published (do not publish without review)
+**Valid to:** a date after the 6-month review
+**Lifecycle:** Draft → Review → Published (the KB's Publish flow: Knowledge - Approval Publish)
 
 ## Summary
 P1 incidents are automatically assigned to the on-call engineer of the responsible group and
@@ -92,24 +92,24 @@ notification.
 - Runbook: P1 Auto-Assign + Notify (operations)
 ```
 
-*(citation: markdown/servicenow-platform/knowledge-management/create-knowledge-article.md, markdown/servicenow-platform/knowledge-management/configure-knowledge-article-templates.md, markdown/servicenow-platform/knowledge-management/approve-article-in-review.md)*
+*(citation: markdown/servicenow-platform/knowledge-management/create-knowledge-article.md, markdown/servicenow-platform/knowledge-management/knowledge-article-templates.md, markdown/servicenow-platform/knowledge-management/create-a-knowledgebase.md)*
 
 ---
 
 ## Publishing & ownership
-- **KBA:** lives in the IT Support KB; owner = the IT Support knowledge_manager; validity review in 6 months; published only after review.
-- **Runbook:** stored as a KBA in an internal Operations KB (or the team wiki if that's the engagement standard); maintained by the Platform team; reviewed each release.
+- **KBA:** lives in the IT Support KB; owner = the IT Support knowledge_manager; review in 6 months, before Valid to; published only after review.
+- **Runbook:** stored as a KBA in an internal Operations KB whose Can Read user criteria admit only operators (or the team wiki if that's the engagement standard); maintained by the Platform team; reviewed each release.
 
 ## Open questions
 OQ-CN-1. Which knowledge base is the canonical home for internal runbooks in this engagement — a KB, or an external wiki? (Affects where the runbook is published.)
-OQ-CN-2. Should the KBA be visible on the customer/employee portal, or internal-only? (Drives the article's user criteria — Security & GRC consult if external.)
+OQ-CN-2. Should the KBA be visible on the customer/employee portal, or internal-only? (Drives the user criteria — Security & GRC consult if external.)
 
 ---
 
 ## Reading these examples
 
 - The **runbook** is imperative and scannable — indicators, procedures, alert response, rollback, escalation — for the engineer on call.
-- The **KBA** is authored in `kb_knowledge` against a How-To **template**, categorised, given a **validity/review** date, and routed **review → publish** — never published straight to live.
+- The **KBA** is authored in `kb_knowledge` against the How To **template**, categorised, reviewed before **Valid to**, and routed **review → publish** — never published straight to live.
 - Neither uses a custom documentation table (§1.1): the KBA is baseline `kb_knowledge`; the runbook is a KBA or an external doc.
 
 ---

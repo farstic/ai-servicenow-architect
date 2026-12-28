@@ -57,7 +57,8 @@ with its remedy. A warning is **named but not listed** — its id appears in the
 warning's remedy would be a report rather than a panel.
 
 The `Licence:` line is the session banner's, in every state: `Licence: missing` on a checkout with no
-licence, and `Licence: ok · LIC-… · until <date>` with one in force. From 2.0.13 a state that is not in
+licence, `Licence: missing · cannot be read (<error code>)` when the file is there and out of reach, and
+`Licence: ok · LIC-… · until <date>` with one in force. From 2.0.13 a state that is not in
 force refuses every MCP tool, and every command but `licence`, `doctor`, `status`, `version`, `upgrade`,
 `bootstrap` and `mode design`, and nothing turns that off. `./snowarch licence check` says why. A licence's
 `valid_until` is a calendar date in UTC: the last day counts, until 00:00 UTC of the next day, and the
@@ -342,7 +343,7 @@ flowchart LR
 
 - Confirmation the Script Include is live, with its name.
 - Confirmation it was captured in the named Update Set (so it can be promoted).
-- Any `warnings` on the result. `VALUE_TRUNCATED` means the write succeeded but the platform stored a value cut at its column limit (PN-07 and PN-10 in [`PLATFORM-NOTES.md`](./PLATFORM-NOTES.md)): the record exists with the cut value, so ask the engine to modify it rather than add it again. `FIELD_NOT_STORED` means the response did not show a field the tool sent, such as a Business Rule's filter.
+- Any `warnings` on the result. `VALUE_TRUNCATED` means the write succeeded but the platform stored a value cut at its column limit (PN-07 and PN-10 in [`PLATFORM-NOTES.md`](./PLATFORM-NOTES.md)): the record exists with the cut value, so ask the engine to modify it rather than add it again. `FIELD_NOT_STORED` means the response did not show a field the tool sent, such as a Business Rule's filter or a column that the table does not have. `VALUE_NOT_AS_SENT` means a field holds another value than the one that was sent, for example because a rule of the instance set it.
 
 ### What to do next
 

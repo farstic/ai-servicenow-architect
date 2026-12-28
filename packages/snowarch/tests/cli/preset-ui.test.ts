@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { instanceSchema } from '../../src/store/schema.js';
 import type { LastProbe } from '../../src/servicenow/probes.js';
 import { scriptedTty } from '../helpers/scripted-tty.js';
-import { cliSpelling } from '../../src/cli/tty.js';
+import { cliSpelling, npmSpelling } from '../../src/cli/tty.js';
 
 /**
  * ARC-07-S04 — propose, review, apply.
@@ -81,6 +81,7 @@ describe('criterion 1 — the non-production screen', () => {
     // locked-production case went red on four Windows cells after ARC-07-W7. The spelling is DERIVED
     // from the platform rather than typed, so it follows `cliSpelling` if that ever changes.
     cli: cliSpelling('darwin', {}),
+    npm: npmSpelling('darwin', {}),
     label: 'pdi',
     environment: 'pdi',
     preset: 'full',
@@ -179,11 +180,31 @@ describe('criterion 1 — the non-production screen', () => {
     // wrapped note folded `npm i -g @servicenow/sdk` in half.
     expect(annotate('not installed')).toContain('ServiceNow SDK not installed');
     expect(annotate('not installed')).not.toContain('npm i -g');
-    expect(annotationCommand('not installed')).toBe('npm i -g @servicenow/sdk');
-    expect(annotationCommand('ok')).toBe(null);
+    expect(annotationCommand('not installed', 'npm')).toBe('npm i -g @servicenow/sdk');
+    expect(annotationCommand('ok', 'npm')).toBe(null);
     expect(annotate('role missing', 'no itil role')).toContain('role missing — no itil role');
     expect(annotate('skipped')).toBe('probe: skipped');
     expect(annotate(undefined)).toBe('probe: not run');
+  });
+
+  it('ARC-09-C311 — the install of the SDK is typed as npm.cmd in a Windows shell', () => {
+    // Windows PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
+    const line = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => renderReviewScreen({
+      cli: cliSpelling(platform, env), npm: npmSpelling(platform, env), label: 'pdi', environment: 'pdi', preset: 'full',
+      flags: expandPreset('full'), probes: probes({ fluent: 'not installed' }),
+    }).split('\n').find((l) => l.includes('@servicenow/sdk'))?.trim();
+    expect(line('win32', {})).toBe('npm.cmd i -g @servicenow/sdk');
+    expect(line('win32', { SHELL: '/usr/bin/bash' })).toBe('npm i -g @servicenow/sdk');
+    expect(line('darwin', {})).toBe('npm i -g @servicenow/sdk');
+  });
+
+  it('ARC-09-C311 — a project that has the SDK itself is enough, and each line about a missing one says so', () => {
+    // The probe looks in the checkout and at what is installed for the user, and at no project: whoever followed "recommend: off" had a build refused that would have worked.
+    expect(annotate('not installed', undefined, null, 6)).toBe('probe: ServiceNow SDK not installed — recommend: off (type 6), unless your projects have their own');
+    expect(probeNote('not installed')).toBe('probe: ServiceNow SDK not installed — those tools will fail until it is installed; a project with its own can be built');
+    const needs = 'needs the ServiceNow SDK, in the project that is built or installed for your user';
+    expect(FLAG_MEANINGS.FLUENT_ENABLED).toContain(needs);
+    expect(readFileSync(resolve(here, '../../../../docs/MODES-AND-PRESETS.md'), 'utf8').replace(/\s+/g, ' ')).toContain(needs);
   });
 });
 
@@ -558,7 +579,7 @@ describe('ARC-07-C4 — the non-interactive path annotates, and never toggles', 
     // with three probe reasons), so a command inside it folds wherever the words land. It has one
     // home, `annotationCommand`, printed on its own line where it stays whole.
     expect(r.applying).toContain(
-      'FLUENT=on (probe: ServiceNow SDK not installed — those tools will fail until it is installed)');
+      'FLUENT=on (probe: ServiceNow SDK not installed — those tools will fail until it is installed; a project with its own can be built)');
     expect(r.applying).not.toContain('npm i -g');
     // Only the failing one is annotated.
     expect(r.applying).toContain('WRITE=on ');
@@ -598,7 +619,7 @@ describe('ARC-07-C4 — the screen and the non-interactive path share one rule',
     // by omission — one shown, the other never consulted. This walks every status and requires
     // them to agree, so a new probe outcome cannot be added to one side alone.
     const statuses: ProbeStatus[] = ['ok', 'auth failed', 'role missing', 'unreachable', 'error',
-      'not licensed', 'not installed', 'skipped'];
+      'not licensed', 'not installed', 'not known', 'skipped'];
     for (const status of statuses) {
       // ARC-07-C14 changed the SHAPE of the advice — `— recommend: off (type n)` rather than
       // `keep on? (recommend: off)` — so the marker moves with it. The PROPERTY is untouched: the
@@ -632,7 +653,7 @@ describe('ARC-07-C4 — the screen and the non-interactive path share one rule',
 describe('ARC-07 — probe provenance', () => {
   const AT = '2026-09-19T08:11:02.000Z';
   const STATUSES: Array<ProbeStatus | undefined> =
-    ['ok', 'role missing', 'not licensed', 'not installed', 'skipped', undefined];
+    ['ok', 'role missing', 'not licensed', 'not installed', 'not known', 'skipped', undefined];
 
   it('a fresh probe renders exactly as it always did', () => {
     // The fresh path is the one every other caller uses, and it must not have moved: this is the

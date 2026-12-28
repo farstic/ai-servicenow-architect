@@ -7,7 +7,7 @@ import { type FlagName } from '../utils/permissions.js';
  * otherwise would be the wizard promising something the instance has not agreed to.
  */
 export declare const HONESTY_NOTE = "Probes confirm the account can reach each table family; write ACLs are still evaluated per call.";
-export type ProbeStatus = 'ok' | 'auth failed' | 'role missing' | 'unreachable' | 'error' | 'not licensed' | 'not installed' | 'skipped';
+export type ProbeStatus = 'ok' | 'auth failed' | 'role missing' | 'unreachable' | 'error' | 'not licensed' | 'not installed' | 'not known' | 'skipped';
 export interface AuthProbe {
     status: ProbeStatus;
     code?: string;
@@ -94,6 +94,13 @@ export interface ProbeClient {
 export declare const ROLE_MISSING_HINT: string;
 export declare const ROLES_UNREADABLE_HINT = "could not read roles";
 /**
+ * ARC-09-C313 — the registry's note for a refused BASIC sign-in, or nothing.
+ *
+ * `auth failed` and `role missing` of an auth probe are both the answer to its FIRST request, so the sign-in itself was refused. A role that a later request
+ * misses is a capability's status, never this one. OAuth gets no note: the restriction is on Basic authentication.
+ */
+export declare function basicNoteFor(auth: AuthProbe, method: 'basic' | 'oauth_ropc'): string | undefined;
+/**
  * ServiceNow's OAuth error bodies, as DATA.
  *
  * RFC 6749 §5.2 names these; what a given instance actually returns is CAPTURED, not assumed —
@@ -137,10 +144,19 @@ export declare const CAPABILITY_TABLE: Readonly<Record<FlagName, {
     emptyStatus?: ProbeStatus;
     emptyDetail?: string;
 }>>;
+/** What npm said: where its global programs are; nothing, when it is not on PATH; or `silent`, a clause that says how it failed to say it. */
+export type NpmAnswer = string | null | {
+    silent: string;
+};
+/**
+ * `notKnown` is the third answer beside installed and not installed (ARC-09-C330): npm is there and did not say where to look. It is the
+ * sentence that the tool, the doctor and the wizard's probe print.
+ */
 export interface FluentCheck {
     installed: boolean;
     where?: string;
     version?: string;
+    notKnown?: string;
 }
 /**
  * Is `@servicenow/sdk` on this machine — in the checkout, or installed globally?
@@ -152,15 +168,32 @@ export interface FluentCheck {
  *
  * The spawn is injected, so CI never runs the real `npm root -g` — which would be a network-shaped
  * dependency in a unit test and slow on every cell.
+ *
+ * In the checkout the FOLDERS are looked in, where Node itself would look, and the package is not resolved (ARC-09-C311): the
+ * real one lists what may be imported from it, its package.json is not in the list, and to resolve that file therefore says
+ * "not found" about a package that is there.
  */
 export declare function checkFluent({ from, runNpm, exists, }?: Partial<{
     from: string;
-    runNpm: () => string | null;
+    runNpm: () => NpmAnswer;
     exists: (p: string) => boolean;
 }>): FluentCheck;
-/** One capability. Read-only, one request, and `skipped` is never inferred here. */
-export declare function probeCapability(client: ProbeClient, flag: FlagName, { env, fluent, }?: Partial<{
+/**
+ * `npm root -g`. Never throws. An npm that is on PATH and is too slow, fails or prints nothing has not said that anything is missing, so
+ * that is an answer of its own. The 5 seconds are for the wizard and the doctor, where the answer is a hint; a tool that needs the SDK
+ * waits longer.
+ *
+ * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
+ * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
+ */
+export declare function npmRoot(timeout?: number, { env, platform, }?: Partial<{
     env: NodeJS.ProcessEnv;
+    platform: NodeJS.Platform;
+}>): NpmAnswer;
+/** One capability. Read-only, one request, and `skipped` is never inferred here. */
+export declare function probeCapability(client: ProbeClient, flag: FlagName, { env, platform, fluent, }?: Partial<{
+    env: NodeJS.ProcessEnv;
+    platform: NodeJS.Platform;
     fluent: typeof checkFluent;
 }>): Promise<CapabilityProbe>;
 export interface ProbeAll {

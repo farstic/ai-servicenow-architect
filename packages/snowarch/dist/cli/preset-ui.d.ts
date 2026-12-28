@@ -77,7 +77,7 @@ export declare function probeNote(status: ProbeStatus | undefined, recordedAt?: 
  */
 export declare const recordedSuffix: (at: string | null | undefined) => string;
 /** The command that clears this probe result, if naming one helps — ARC-07-W16. One definition. */
-export declare const annotationCommand: (status: ProbeStatus | undefined) => string | null;
+export declare const annotationCommand: (status: ProbeStatus | undefined, npm: string) => string | null;
 export declare function annotate(status: ProbeStatus | undefined, hint?: string, recordedAt?: string | null, row?: number): string;
 /** The `LastProbe` field that carries a flag's result. One mapping, used by the screen and S05. */
 export declare const PROBE_FIELD: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth'>>>;
@@ -92,6 +92,8 @@ export interface ScreenInput {
      * equality fails on the runner with no way for the case to say which platform it meant. Now it can.
      */
     cli?: string;
+    /** npm as this screen should print it, for the same reason and with the same default (ARC-09-C311). */
+    npm?: string;
     label: string;
     environment: Environment;
     preset: PresetName;

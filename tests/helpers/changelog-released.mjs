@@ -85,3 +85,43 @@ export function releasedProblems({ text, record, tagText = () => null }) {
   }
   return problems;
 }
+
+/**
+ * `## 2.2.7 (on release/2.2.7, not released yet)`: a PARKED section. The next version is being developed here while that release
+ * is still on its own branch, so its notes stand under a heading of their own, and `## Unreleased` belongs to the next version.
+ */
+export const PARKED_HEADING = /^## (\d+\.\d+\.\d+) \(on [^()\n]+, not released yet\)$/;
+
+/** Every parked section as `[version, text]`, cut and normalised as `releasedSections` does it. */
+export function parkedSections(text) {
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = PARKED_HEADING.exec(lines[i]);
+    if (!m) continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j].startsWith('## ')) j += 1;
+    out.push([m[1], lines.slice(i, j).join('\n').trimEnd()]);
+  }
+  return out;
+}
+
+/**
+ * What is wrong with the parked sections of `text`; none means each is as it was parked. A branch that wrote its notes under
+ * `## Unreleased` before the section was parked merges them into the parked section without a conflict, as C268's branch did with a
+ * released one, and here no tag can say so. `record` maps a version to the sha256 of its parked text.
+ */
+export function parkedProblems({ text, record }) {
+  const problems = [];
+  const sections = parkedSections(text);
+  for (const [version, body] of sections) {
+    const hash = sectionHash(body);
+    const recorded = record[version];
+    if (recorded === undefined) problems.push(`${version}: parked, but no hash is recorded: add "${version}": "${hash}"`);
+    else if (recorded !== hash) problems.push(`${version}: its parked text hashes to ${hash.slice(0, 12)}, not the recorded ${recorded.slice(0, 12)}`);
+  }
+  for (const version of Object.keys(record)) {
+    if (!sections.some(([v]) => v === version)) problems.push(`${version}: a parked hash is recorded, and no parked section is here (released since? then remove its hash)`);
+  }
+  return problems;
+}

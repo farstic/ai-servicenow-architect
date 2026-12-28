@@ -28,9 +28,10 @@
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { CicdResult, ServiceNowRecord } from '../servicenow/types.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { pageOf } from '../utils/list-page.js';
 
 export const CICD_PAGE = 'vendor/ServiceNowDocs/markdown/api-reference/rest-apis/cicd-api.md';
-const SPOKE_PAGE = 'vendor/ServiceNowDocs/markdown/integrate-applications/integration-hub/cicd-spoke.md';
+export const SPOKE_PAGE = 'vendor/ServiceNowDocs/markdown/integrate-applications/integration-hub/cicd-spoke.md';
 
 /** How long a run is waited for when the caller does not say, in seconds. */
 export const DEFAULT_BUDGET_SECONDS = 300;
@@ -94,10 +95,47 @@ export function budgetArg(value: unknown): number {
   return value;
 }
 
-const labelOf = (a: Answer): string => String(a.status_label || STATUS_LABEL[String(a.status)] || 'unknown');
-const reasonOf = (a: Answer): string =>
+export const labelOf = (a: Answer): string => String(a.status_label || STATUS_LABEL[String(a.status)] || 'unknown');
+export const reasonOf = (a: Answer): string =>
   String(a.error || a.status_message || a.status_detail || `status ${labelOf(a)}, no reason given`);
 const count = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/** How a CI/CD refusal reads, in the page's terms: shared by every tool that calls the API (ARC-09-C312). */
+export type CicdFailureKind = 'absent' | 'forbidden' | 'not_found' | 'inactive' | 'bad_request' | 'other';
+
+/**
+ * The kind of refusal a CI/CD call met: `absent` for the platform's answer to a path it does not serve (the message, not the
+ * status, tells the API's absence from an item's, PN-15), then the page's own rows: 403 the role, 404 not found, 405 "the
+ * functionality is inactive", 400. Every caller words its own remedy; the classes are one. An AUTHENTICATION_FAILED is not
+ * classified here: it passes through every caller untouched.
+ */
+export function classifyCicd(error: ServiceNowError): { kind: CicdFailureKind; status?: number } {
+  const status = (error.details as { status?: number } | undefined)?.status;
+  if (ABSENT_PATH.test(error.message)) return { kind: 'absent', status };
+  if (status === 403) return { kind: 'forbidden', status };
+  if (status === 404) return { kind: 'not_found', status };
+  if (status === 405) return { kind: 'inactive', status };
+  if (status === 400) return { kind: 'bad_request', status };
+  return { kind: 'other', status };
+}
+
+/**
+ * Follow a CI/CD progress until it ends (Successful, Failed or Canceled) or the budget runs out, reading it every
+ * POLL_INTERVAL_MS (ARC-09-C94; the batch install follows its progress the same way, ARC-09-C312). Never cancels: when the
+ * budget ends first, the last answer comes back with `finished: false`.
+ */
+export async function followProgress(started: Answer, budgetSeconds: number, read: () => Promise<Answer>):
+Promise<{ progress: Answer; finished: boolean }> {
+  const deadline = Date.now() + budgetSeconds * 1000;
+  let progress = started;
+  while (!FINISHED.has(String(progress.status))) {
+    const left = deadline - Date.now();
+    if (left <= 0) return { progress, finished: false };
+    await new Promise<void>((resolve) => { setTimeout(resolve, Math.min(POLL_INTERVAL_MS, left)); });
+    progress = await read();
+  }
+  return { progress, finished: true };
+}
 
 /**
  * A CI/CD refusal as the remedy for it, in the terms of the step it stopped at. Before the run is
@@ -107,40 +145,40 @@ function refusal(error: unknown, step: 'run' | 'progress' | 'results', suite: st
   if (!(error instanceof ServiceNowError)) return error;
   // A failed sign-in has its own remedy in the always-loaded rule file; it passes through untouched.
   if (error.code === 'AUTHENTICATION_FAILED') return error;
-  const status = (error.details as { status?: number } | undefined)?.status;
+  const { kind } = classifyCicd(error);
   const after = step === 'run'
     ? 'Nothing was run.'
     : `The run of test suite ${suite} was started (CI/CD progress id ${progressId}) and is not cancelled; `
       + `its ${step} could not be read.`;
 
-  if (ABSENT_PATH.test(error.message)) {
+  if (kind === 'absent') {
     return new ServiceNowError(
       `The CI/CD API is not served on this instance: /api/sn_cicd answered "${error.message}". The corpus documents `
       + `the CICD REST API as "a ServiceNow AI Platform feature active by default" (${SPOKE_PAGE}) and names no plugin `
       + `that provides it, so ask the instance administrator why /api/sn_cicd is not available here. ${after}`,
       'NOT_FOUND', error.details);
   }
-  if (status === 403) {
+  if (kind === 'forbidden') {
     return new ServiceNowError(
       `The CI/CD API refused this account (HTTP 403: ${error.message}). "The sn_cicd.sys_ci_automation or admin role `
       + `is required to use this API" (${CICD_PAGE}): ask the instance administrator to grant sn_cicd.sys_ci_automation `
       + `to the account this server signs in as. ${after}`,
       'INSUFFICIENT_PRIVILEGES', error.details);
   }
-  if (status === 404) {
+  if (kind === 'not_found') {
     return new ServiceNowError(step === 'run'
       ? `The CI/CD API found no test suite ${suite} (HTTP 404: ${error.message}); check the sys_id with `
         + `snow_atf_atf_suites_index. ${after}`
       : `The CI/CD API found no ${step} for the run (HTTP 404: ${error.message}). ${after}`,
     'NOT_FOUND', error.details);
   }
-  if (status === 405) {
+  if (kind === 'inactive') {
     return new ServiceNowError(
       `The CI/CD API answered HTTP 405 (${error.message}), which ${CICD_PAGE} documents as "Invalid method. The `
       + `functionality is inactive." Ask the instance administrator which CI/CD functionality is inactive here. ${after}`,
       'REQUEST_FAILED', error.details);
   }
-  if (step === 'run' && status === 400) {
+  if (step === 'run' && kind === 'bad_request') {
     return new ServiceNowError(
       `The CI/CD API rejected the run of test suite ${suite} (HTTP 400: ${error.message}). ${after}`,
       'INVALID_REQUEST', error.details);
@@ -187,14 +225,10 @@ export async function runSuite(client: ServiceNowClient, suite: string, budgetSe
       'REQUEST_FAILED');
   }
 
-  const deadline = Date.now() + budgetSeconds * 1000;
-  let progress = started;
-  while (!FINISHED.has(String(progress.status))) {
-    const left = deadline - Date.now();
-    if (left <= 0) return unfinished(suite, progressId, progress, budgetSeconds);
-    await new Promise<void>((resolve) => { setTimeout(resolve, Math.min(POLL_INTERVAL_MS, left)); });
-    progress = await cicd(() => client.callCicd('GET', `progress/${encodeURIComponent(progressId)}`), 'progress', suite, progressId);
-  }
+  const followed = await followProgress(started, budgetSeconds,
+    () => cicd(() => client.callCicd('GET', `progress/${encodeURIComponent(progressId)}`), 'progress', suite, progressId));
+  if (!followed.finished) return unfinished(suite, progressId, followed.progress, budgetSeconds);
+  const progress = followed.progress;
 
   const resultId: unknown = progress.links?.results?.id;
   if (typeof resultId !== 'string' || !resultId) {
@@ -295,9 +329,9 @@ const IDS_PER_QUERY = 100;
 /**
  * The tests a suite holds, read from its `sys_atf_test_suite_test` rows (ARC-09-C113), in the order the
  * rows came and each test once. A row counts only when the suite it carries IS this suite — the guard
- * `suitesHolding` has, for the same reason. `capped` says the read stopped at SUITE_ROWS rows.
+ * `suitesHolding` has, for the same reason. `page` says whether the read stopped at SUITE_ROWS rows.
  */
-export async function testsOfSuite(client: ServiceNowClient, suite: string): Promise<{ tests: string[]; capped: boolean }> {
+export async function testsOfSuite(client: ServiceNowClient, suite: string): Promise<{ tests: string[]; page: ReturnType<typeof pageOf> }> {
   const resp = await client.queryRecords({
     table: 'sys_atf_test_suite_test', query: `test_suite=${suite}`, fields: 'test,test_suite', limit: SUITE_ROWS,
   });
@@ -305,7 +339,7 @@ export async function testsOfSuite(client: ServiceNowClient, suite: string): Pro
     .filter((row) => refValue(row.test_suite) === suite)
     .map((row) => refValue(row.test))
     .filter((t): t is string => typeof t === 'string' && t !== '');
-  return { tests: [...new Set(tests)], capped: resp.records.length >= SUITE_ROWS };
+  return { tests: [...new Set(tests)], page: pageOf(resp) };
 }
 
 /**
@@ -319,24 +353,28 @@ export async function testsOfSuite(client: ServiceNowClient, suite: string): Pro
  * nothing; it never falls back to every test.
  */
 export async function listSuiteTests(client: ServiceNowClient, suite: string, activeOnly: boolean, limit: number):
-Promise<{ count: number; tests: ServiceNowRecord[]; summary: string }> {
-  const { tests: ids, capped } = await testsOfSuite(client, suite);
+Promise<{ count: number; suite_tests_read: ReturnType<typeof pageOf>; tests: ServiceNowRecord[]; summary: string }> {
+  const { tests: ids, page } = await testsOfSuite(client, suite);
   if (ids.length === 0) {
-    return { count: 0, tests: [], summary: `Test suite ${suite} holds no tests: no sys_atf_test_suite_test row names it.` };
+    const none = page.rows_left_out || page.total === null ? `: ${page.summary}` : ' holds no tests: no sys_atf_test_suite_test row names it';
+    return { count: 0, suite_tests_read: page, tests: [], summary: `Test suite ${suite}${none}.` };
   }
   const tests: ServiceNowRecord[] = [];
+  let hidden = false;
   for (let i = 0; i < ids.length && tests.length < limit; i += IDS_PER_QUERY) {
     const batch = ids.slice(i, i + IDS_PER_QUERY);
     const query = `${activeOnly ? 'active=true^' : ''}sys_idIN${batch.join(',')}`;
     const resp = await client.queryRecords({ table: 'sys_atf_test', query, limit: limit - tests.length });
+    hidden ||= resp.rows_left_out === true;
     tests.push(...resp.records);
   }
   return {
     count: tests.length,
+    suite_tests_read: page,
     tests,
-    summary: `Test suite ${suite} holds ${ids.length} test(s)${capped ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
+    summary: `Test suite ${suite} holds ${ids.length} test(s)${page.truncated ?? page.count >= SUITE_ROWS ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
       + `its sys_atf_test_suite_test rows; ${tests.length} listed${activeOnly ? ', active only' : ''}`
-      + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.`,
+      + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.${hidden ? ' Not every one of them came: this account may not read some.' : ''}`,
   };
 }
 

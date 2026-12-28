@@ -5,10 +5,17 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  * Inspired by snow-flow's "Automation/Integration" category.
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
+import { requireForTable } from '../utils/table-family.js';
 import { ServiceNowError } from '../utils/errors.js';
+
 import { requireWrite, requireScripting } from '../utils/permissions.js';
+import { tableChain } from './discovery.js';
+import { oneByName, onlySysId } from './one-record.js';
+import { NOTHING_READ, choiceByLabel, filterByLabel, word } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
 
 export function integrationToolManifest(): ToolDefinition[] {
   return [
@@ -29,11 +36,11 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_rest_message_read',
-      description: 'Get full configuration of an outbound REST Message including its endpoints',
+      description: 'Get the record of an outbound REST message by its exact name or its sys_id. Its methods, each with an endpoint of its own, are not read',
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'REST Message sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'REST Message sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -73,6 +80,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_rest_message',
     },
     // ── Transform Maps ──────────────────────────────────────────────────────
     {
@@ -92,11 +100,11 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_transform_map_read',
-      description: 'Get details of a Transform Map including its field mappings',
+      description: 'Get the record of a transform map by its exact name or its sys_id. Its field maps are records of their own and are not read',
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Transform Map sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Transform Map sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -105,7 +113,7 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_transform_map_exec',
-      description: 'Execute a Transform Map on an Import Set to load data (requires WRITE_ENABLED=true)',
+      description: notOverRestText('snow_intg_transform_map_exec'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -116,6 +124,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
     {
       name: 'snow_intg_transform_field_maps_index',
@@ -134,11 +143,11 @@ export function integrationToolManifest(): ToolDefinition[] {
     // ── Import Sets ─────────────────────────────────────────────────────────
     {
       name: 'snow_intg_import_sets_index',
-      description: 'List Import Sets with optional filter by state or staging table',
+      description: 'List import sets with an optional filter. What a transformation came to stands on the runs of an import set: state "failed" lists the runs (sys_import_set_run) that ended with errors or did not complete',
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state: loaded, partial, transform_failed, complete' },
+          state: { type: 'string', description: 'State of the import set, by its label on this instance (Loading, Loaded, Processed; Pending, Running, Error for concurrent imports), or failed for the runs' },
           query: { type: 'string', description: 'Additional encoded query string' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
@@ -149,7 +158,7 @@ export function integrationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_intg_import_set_read',
-      description: 'Get details of a specific Import Set including row count and transform status',
+      description: 'Get the record of an import set. Its rows are not counted',
       inputSchema: {
         type: 'object',
         properties: {
@@ -239,6 +248,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       // It calls createRecord on sysevent_register. Declared `false` until ARC-04-S09,
       // which left it out of the generated §2.1 ask-list — a write that never prompted.
       mutates: true,
+      table: 'sysevent_register',
     },
     {
       name: 'snow_intg_event_fire',
@@ -256,6 +266,7 @@ export function integrationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysevent',
     },
     {
       name: 'snow_intg_event_log_index',
@@ -297,7 +308,7 @@ export function integrationToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Search by name' },
-          type: { type: 'string', description: 'Filter by type: basic, oauth2, api_key, certificate' },
+          type: { type: 'string', description: 'Filter by type: Credential, or Connection and Credential. The kind of sign-in stands on the credential record' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
         required: [],
@@ -317,7 +328,7 @@ export async function dispatchIntegrationAction(
     // ── Outbound REST Messages ───────────────────────────────────────────────
     case 'snow_intg_rest_messages_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_rest_message',
         query: parts.join('^') || undefined,
@@ -327,22 +338,13 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_rest_message_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_rest_message', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'sys_rest_message',
-        query: `name=${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw new ServiceNowError(`REST Message not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_rest_message', what: 'REST message', by: ['name'], apart: ['sys_scope'] });
     }
     case 'snow_intg_rest_message_functions_index': {
       if (!args.rest_message_sys_id) throw new ServiceNowError('rest_message_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sys_rest_message_fn',
-        query: `rest_message=${args.rest_message_sys_id}`,
+        query: `rest_message=${onlySysId(args.rest_message_sys_id, 'rest_message_sys_id')}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,name,http_method,relative_path,rest_message,sys_updated_on',
       });
@@ -363,8 +365,8 @@ export async function dispatchIntegrationAction(
     // ── Transform Maps ──────────────────────────────────────────────────────
     case 'snow_intg_transform_maps_index': {
       const parts: string[] = [];
-      if (args.target_table) parts.push(`target_table=${args.target_table}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORtarget_tableCONTAINS${args.query}`);
+      if (args.target_table) parts.push(`target_table=${inQuery(args.target_table)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORtarget_tableCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_transform_map',
         query: parts.join('^') || undefined,
@@ -374,50 +376,39 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_transform_map_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_transform_map', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'sys_transform_map',
-        query: `name=${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw new ServiceNowError(`Transform Map not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sys_transform_map', what: 'transform map', by: ['name'], apart: ['source_table', 'target_table', 'active'] });
     }
     case 'snow_intg_transform_map_exec': {
       requireWrite();
-      if (!args.transform_map_sys_id || !args.import_set_sys_id) {
-        throw new ServiceNowError('transform_map_sys_id and import_set_sys_id are required', 'INVALID_REQUEST');
-      }
-      // Trigger transform via Scripted REST — create a sys_import_set_run record
-      const data = {
-        import_set: args.import_set_sys_id,
-        transform_map: args.transform_map_sys_id,
-      };
-      const result = await client.createRecord('sys_import_set_run', data);
-      return {
-        ...result,
-        summary: `Triggered Transform Map ${args.transform_map_sys_id} on Import Set ${args.import_set_sys_id}`,
-      };
+      throw notOverRest('snow_intg_transform_map_exec');
     }
     case 'snow_intg_transform_field_maps_index': {
       if (!args.transform_map_sys_id) throw new ServiceNowError('transform_map_sys_id is required', 'INVALID_REQUEST');
       return await client.queryRecords({
         table: 'sys_transform_entry',
-        query: `map=${args.transform_map_sys_id}`,
+        query: `map=${onlySysId(args.transform_map_sys_id, 'transform_map_sys_id')}`,
         limit: args.limit ?? 50,
         fields: 'sys_id,map,source_field,target_field,coalesce,use_source_script,sys_updated_on',
       });
     }
     // ── Import Sets ─────────────────────────────────────────────────────────
     case 'snow_intg_import_sets_index': {
-      const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
-      if (args.query) parts.push(args.query);
+      // How a transformation ended is a state of the run (markdown/integrate-applications/system-import-sets/import-run-details.md:58-67).
+      if (args.state && word(args.state) === 'failed') {
+        const table = 'sys_import_set_run';
+        const { tables } = await tableChain(client, table);
+        const ends: string[] = [];
+        for (const label of ['Complete with errors', 'Did not complete']) {
+          ends.push((await choiceByLabel(client, tables, 'state', label, `Read ${table} with a query of your own.`, NOTHING_READ)).value);
+        }
+        return await client.queryRecords({ table, query: inEveryPart(args.query, `stateIN${ends.join(',')}`), asked: args.query,
+          limit: args.limit ?? 25, orderBy: '-sys_created_on' });
+      }
+      const state = args.state ? await filterByLabel(client, 'sys_import_set', 'state', args.state, 'Pass one of them, or failed for the runs that did not go well.') : '';
       return await client.queryRecords({
         table: 'sys_import_set',
-        query: parts.join('^') || undefined,
+        query: inEveryPart(args.query, state),
+        asked: args.query,
         limit: args.limit ?? 25,
         fields: 'sys_id,label,state,table_name,import_count,error_count,sys_created_on',
       });
@@ -427,7 +418,7 @@ export async function dispatchIntegrationAction(
       return await client.getRecord('sys_import_set', args.sys_id);
     }
     case 'snow_intg_import_set_row_add': {
-      requireWrite();
+      requireForTable(args.staging_table);
       if (!args.staging_table || !args.data) {
         throw new ServiceNowError('staging_table and data are required', 'INVALID_REQUEST');
       }
@@ -436,8 +427,8 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_data_sources_index': {
       const parts: string[] = [];
-      if (args.type) parts.push(`type=${args.type}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.type) parts.push(`type=${inQuery(args.type)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_data_source',
         query: parts.join('^') || undefined,
@@ -448,28 +439,18 @@ export async function dispatchIntegrationAction(
     // ── Event Registry ──────────────────────────────────────────────────────
     case 'snow_intg_event_registry_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORdescriptionCONTAINS${args.query}`);
+      if (args.query) parts.push(`event_nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sysevent_register',
         query: parts.join('^') || undefined,
         limit: args.limit ?? 50,
-        fields: 'sys_id,name,table,description,sys_updated_on',
+        fields: 'sys_id,event_name,table,description,sys_updated_on',
       });
     }
     case 'snow_intg_event_registry_entry_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.name_or_sysid)) {
-        return await client.getRecord('sysevent_register', args.name_or_sysid);
-      }
-      const resp = await client.queryRecords({
-        table: 'sysevent_register',
-        query: `name=${args.name_or_sysid}`,
-        limit: 1,
-      });
-      if (resp.count === 0) {
-        throw new ServiceNowError(`Event registry entry not found: ${args.name_or_sysid}`, 'NOT_FOUND');
-      }
-      return resp.records[0];
+      // The event's name stands in event_name (see snow_intg_event_register below).
+      return await oneByName(client, args.name_or_sysid, { table: 'sysevent_register', what: 'registered event', by: ['event_name'], apart: ['table', 'description'] });
     }
     case 'snow_intg_event_register': {
       requireScripting();
@@ -497,6 +478,7 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_event_fire': {
       requireWrite();
+      if (args.record_sys_id) onlySysId(args.record_sys_id, 'record_sys_id', 'Nothing was sent.');
       if (!args.event_name || !args.table || !args.record_sys_id) {
         throw new ServiceNowError('event_name, table, and record_sys_id are required', 'INVALID_REQUEST');
       }
@@ -516,8 +498,8 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_event_log_index': {
       const parts: string[] = [];
-      if (args.event_name) parts.push(`nameCONTAINS${args.event_name}`);
-      if (args.state) parts.push(`state=${args.state}`);
+      if (args.event_name) parts.push(`nameCONTAINS${inQuery(args.event_name)}`);
+      if (args.state) parts.push(`state=${inQuery(args.state)}`);
       return await client.queryRecords({
         table: 'sysevent',
         query: parts.join('^') || undefined,
@@ -529,7 +511,7 @@ export async function dispatchIntegrationAction(
     // ── OAuth ────────────────────────────────────────────────────────────────
     case 'snow_intg_oauth_applications_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}^ORclient_idCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORclient_idCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'oauth_entity',
         query: parts.join('^') || undefined,
@@ -539,8 +521,11 @@ export async function dispatchIntegrationAction(
     }
     case 'snow_intg_credential_aliases_index': {
       const parts: string[] = [];
-      if (args.type) parts.push(`type=${args.type}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.type) {
+        parts.push(await filterByLabel(client, 'sys_alias', 'type', args.type,
+          'The kind of sign-in (basic, OAuth 2.0, API key, certificate) stands on the credential record (discovery_credential), not on the alias.'));
+      }
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sys_alias',
         query: parts.join('^') || undefined,

@@ -1,6 +1,6 @@
 # HRSD Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each shows the full 5-Part Constraint Envelope for a realistic HRSD dispatch. Read alongside `SKILL.md`.
+Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic HRSD dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too. Release family: Australia (HRSD published as Employee Service Management). No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read alongside `SKILL.md`.
 
 ---
 
@@ -18,33 +18,29 @@ Three examples exercising each §1.1 verdict path. Each shows the full 5-Part Co
 ### Gateway Response
 
 ```markdown
-# HRSD Specialist Gateway Response
+Build it with baseline Lifecycle Events: one lifecycle event type, two activity sets and five activities, one for each step on your list. It is configuration only, with no new table, scope or flow. One doubt: the IT access task needs Lifecycle Events for Enterprise; an administrator checks first that it is active (OQ-EV-2).
 
-**Request:** Implement an Internal Transfer Lifecycle Event with five activities.
-**Domain Expert:** HRSD Specialist v2.0
-**Release family:** Australia (HRSD published as Employee Service Management)
-
----
+# HRSD Specialist Gateway Response — Internal Transfer lifecycle event with its five steps (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
 The baseline HRSD Lifecycle Events framework handles structured employee journeys via the activity-set library. The OOB flow for any LE:
 
-1. **LE trigger** — typically a record producer in Employee Center ("Initiate Internal Transfer") or an HR agent action, or a scheduled trigger (e.g., effective-date-driven).
+1. **LE trigger** — typically a record producer in Employee Center ("Initiate Internal Transfer") or an HR agent action, or a flow on a date.
 2. **Lifecycle Event Case creation** — a new `sn_hr_le_case` record is created (extends `sn_hr_core_case`), with a reference to its Lifecycle Events Type (`sn_hr_le_type`; the field is not documented in the bundled corpus — verify on the instance) pointing to the configured LE type. When an HR service's **Fulfillment type** is Lifecycle Event (Enterprise Onboarding and Transition only), its own **Lifecycle Event Type** field names the lifecycle event that fulfills it *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)*; an HR service whose lifecycle event type is the same as the LE type used in an LE activity can create a loop that causes memory issues *(citation: `markdown/employee-service-management/lifecycle-events/create-hr-service-for-lifecycle-event.md`)*.
-3. **Activity Set retrieval** — `sn_hr_le_activity_set` records linked to the LE type fire in defined order.
+3. **Activity Set retrieval** — the `sn_hr_le_activity_set` records of the LE type fire, each on its own trigger *(citation: `markdown/employee-service-management/lifecycle-events/le-activity-set-trigger-types.md`)*.
 4. **Activity execution** — each `sn_hr_le_activity` runs:
    - Notifications fire via the HR notification engine
    - HR tasks are created on `sn_hr_core_task`
-   - Document generation fires from Document Template [`sn_doc_template`]
-   - Subflow invocations fire from Flow Designer
-   - Wait-for-condition steps gate downstream activities
-5. **LE Case progression** — `sn_hr_le_case.state` advances as activities complete. Sub-state (`sub_state` — not documented in the bundled corpus — verify on the instance) tracks LE-specific stage if needed.
-6. **Closure** — when all activity sets complete, `sn_hr_le_case.state` advances to Closed Complete.
+   - A document comes from a Document Template [`sn_doc_template`] on an HR service, not from an activity type
+   - A Flow activity runs a subflow; only **Switch primary job** ships ready
+   - Waiting is done by the activity set's trigger
+5. **LE Case progression** — Activity Set Context [`sn_hr_le_activity_set_context`] and Activity Status [`sn_hr_le_activity_status`] track it *(citation: `markdown/employee-service-management/lifecycle-events/components-installed-with-enterprise-onboarding-and-transitions.md`)*. Sub-state (`sub_state` — not documented in the bundled corpus — verify on the instance) tracks LE-specific stage if needed.
+6. **Closure** — the case closes by itself only if its HR service has **Automatically close case** *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)*.
 
-For an Internal Transfer specifically, baseline HRSD ships activity-set templates for transfer scenarios that engagements typically tailor (not customise into new tables).
+For an Internal Transfer specifically, the corpus names no shipped activity set; the engagement configures its own (no new tables).
 
-(citation: markdown/employee-service-management/index.md — Lifecycle Events section)
+(citation: markdown/employee-service-management/lifecycle-events/define-lifecycle-event-process.md)
 
 ## Part 2 — Data Model Alignment
 
@@ -53,7 +49,8 @@ For an Internal Transfer specifically, baseline HRSD ships activity-set template
 | Table | Purpose |
 |---|---|
 | `sn_hr_le_case` | The LE case record (extends `sn_hr_core_case`) |
-| `sn_hr_le_activity_set` | The set of activities for an LE type |
+| `sn_hr_le_type` | The LE type that holds the sets |
+| `sn_hr_le_activity_set` | A set of activities of the LE type, with its trigger |
 | `sn_hr_le_activity` | Individual activities within a set |
 | `sn_hr_core_profile` | Employee data updated by the LE |
 | `sn_hr_core_task` | Tasks generated by activities (e.g., manager check-in) |
@@ -64,14 +61,14 @@ For an Internal Transfer specifically, baseline HRSD ships activity-set template
 | Field | Type | Purpose |
 |---|---|---|
 | `subject_person` | Reference to `sys_user` | The transferring employee |
-| `opened_for` | Reference to `sys_user` | Who initiated (often the employee or HRBP) |
-| (the LE type reference — field not documented in the bundled corpus — verify on the instance) | Reference to `sn_hr_le_type` | Links to the Internal Transfer LE definition; on the HR service, when its **Fulfillment type** is Lifecycle Event, the **Lifecycle Event Type** field selects the lifecycle event that fulfills it (Enterprise Onboarding and Transition only) *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)* |
+| `opened_for` | Reference to `sys_user` | Who requests it (the employee or manager) |
+| (the LE type reference — field not documented in the bundled corpus — verify on the instance) | Reference to `sn_hr_le_type` | Links to the Internal Transfer LE definition (Part 1, step 2) |
 | `state` | Choice (inherits from `sn_hr_core_case`) | Lifecycle state |
 | `sub_state` | Choice | Use for transfer-specific stages if needed; not documented in the bundled corpus — verify on the instance |
 
-**For IT task creation (reprovision access):** the LE activity can create an `sc_request` / `sc_req_item` via baseline Service Catalog integration, or call an HR-to-IT subflow. No new table needed.
+**For IT task creation (reprovision access):** a Fulfiller activity of type Catalog Item (Lifecycle Events for Enterprise only) requests the item *(citation: `markdown/employee-service-management/lifecycle-events/configure-hr-lifecycle-event-activity.md`)*. No new table needed.
 
-(citation: markdown/employee-service-management/index.md — HR Case data model)
+(citations: markdown/employee-service-management/lifecycle-events/components-installed-with-enterprise-onboarding-and-transitions.md for the table, markdown/employee-service-management/agent-workspace-for-hr-case-management/copy-case-hr.md for the two person fields)
 
 ## Part 3 — §1.1 Baseline-First Verdict
 
@@ -79,17 +76,17 @@ For an Internal Transfer specifically, baseline HRSD ships activity-set template
 
 The Internal Transfer LE is fully satisfied by baseline HRSD constructs:
 
-1. **Create a new `sn_hr_le_activity_set` record** named "Internal Transfer Activity Set".
-2. **Define five `sn_hr_le_activity` records** under that activity set:
+1. **Create an `sn_hr_le_type` record** for the transfer with two `sn_hr_le_activity_set` records: "Internal Transfer Activity Set" (Date trigger on the transfer date) and a check-in set (Date trigger on the same date, After, 30 Days).
+2. **Define five `sn_hr_le_activity` records**, 1 to 4 in the first set and 5 in the second:
    - Activity 1: Notification — new-manager welcome (uses HR notification engine; template references `subject_person`, `sn_hr_core_profile.manager`, `sn_hr_core_profile.department`)
    - Activity 2: HR Task — "Send Welcome Packet" assigned to HR coordinator (creates `sn_hr_core_task`); document generation via existing `sn_doc_template`
-   - Activity 3: HR Profile update — write `manager`, `department`, `location` on `sn_hr_core_profile` (baseline HR Profile update action available in activity-set library)
-   - Activity 4: IT task creation — Service Catalog record producer for "Internal Transfer — Access Reprovisioning" creates `sc_request` / `sc_req_item` for IT (reuses existing IT-facing catalog item)
-   - Activity 5: Wait-for-condition + HR Task — 30 days after transfer effective date, create check-in task
+   - Activity 3: HR Profile update — an HR Task for the HR agent: `manager`, `department`, `location` on `sn_hr_core_profile`. If the new role is a job record (`sn_hr_core_job`), a Flow activity with the shipped **Switch primary job** subflow makes it the primary job
+   - Activity 4: IT task creation — Fulfiller activity, Catalog Item "Internal Transfer — Access Reprovisioning" (needs Lifecycle Events for Enterprise)
+   - Activity 5: HR Task — the check-in, 30 days after the transfer date
 
 No custom table. No custom scoped app. No custom flow. Pure configuration of the baseline activity-set library.
 
-(citation: markdown/employee-service-management/index.md — Activity sets and activities)
+(citation: markdown/employee-service-management/lifecycle-events/configure-hr-lifecycle-event-activity-set.md, markdown/employee-service-management/lifecycle-events/adopt-jobs-table.md)
 
 ## Part 4 — Routing Recommendation
 
@@ -97,11 +94,10 @@ No custom table. No custom scoped app. No custom flow. Pure configuration of the
 
 No Technical Designer dispatch needed. The configuration path:
 
-1. HR Admin creates new `sn_hr_le_activity_set` record for Internal Transfer.
-2. HR Admin defines the five activities in the set.
-3. HR Admin links the activity set to an LE type record (either a new Internal Transfer LE type or reuses an existing baseline transfer LE type).
-4. HR Admin creates the Employee Center record producer "Initiate Internal Transfer" (or repurposes an existing one).
-5. HR Admin tests end-to-end in a sub-prod instance.
+1. HR Admin creates the LE type, its two activity sets and the five activities (Part 3).
+2. HR Admin creates an HR service of Fulfillment type Lifecycle Event for the LE type *(citation: `markdown/employee-service-management/lifecycle-events/create-hr-service-for-lifecycle-event.md`)*.
+3. HR Admin creates the Employee Center record producer "Initiate Internal Transfer" (or repurposes an existing one).
+4. HR Admin tests end-to-end in a sub-prod instance.
 
 Optional Developer involvement: only if Activity 4's IT task creation needs custom Service Catalog variable handling. Minor — fits in a small Business Rule or Script Include. Code Reviewer fires per §6.2.
 
@@ -112,21 +108,20 @@ Consult flags:
 ## Part 5 — Anti-Patterns to Block
 
 - **Do not create a `u_internal_transfer_case` table.** `sn_hr_le_case` covers it; this would be a §1.1 violation.
-- **Do not write a custom Flow Designer flow that orchestrates the five activities outside the activity-set library.** Use `sn_hr_le_activity_set` + `sn_hr_le_activity` records. The activity-set library is the baseline orchestration mechanism.
-- **Do not create a custom HR Profile extension table to track the transfer history.** `sn_hr_core_profile` audit history (`sys_history_set`) tracks manager/department/location changes natively.
+- **Do not write a custom Flow Designer flow that orchestrates the five activities outside the activity-set library.** Use `sn_hr_le_activity_set` + `sn_hr_le_activity` records.
+- **Do not create a custom HR Profile extension table to track the transfer history.** `sn_hr_core_job` keeps the job history; `sys_audit` the field changes, once enabled *(citation: `markdown/platform-security/exploring-auditing.md`)*.
 - **Do not extend `sn_hr_le_case.state` with new transfer-specific states.** Carry a variant in a field, or in the sub-state where the instance has one (see the field table above).
 - **Do not duplicate the welcome-packet document in a custom template table.** Use `sn_doc_template`.
-- **Do not hardcode IT-task creation logic in a Business Rule on `sn_hr_le_case`.** The activity-set library has a dedicated activity type for cross-application task creation.
+- **Do not hardcode IT-task creation logic in a Business Rule on `sn_hr_le_case`.** The Fulfiller activity creates it (Part 2).
 
 ## Open Questions
 
-OQ-EV-1. **Existing baseline Internal Transfer LE template** — does the engagement's release ship a baseline Internal Transfer LE type that can be tailored, or does a new LE type need to be created? Verify in the Lifecycle Events Type [`sn_hr_le_type`] table *(citation: `markdown/employee-service-management/lifecycle-events/components-installed-with-enterprise-onboarding-and-transitions.md`)*.
-OQ-EV-2. **IT-task catalog item** — is there an existing "Internal Transfer — Access Reprovisioning" record producer in the engagement's IT catalog, or does one need to be created? If yes-needs-creating, ITSM Specialist consult is appropriate.
-OQ-EV-3. **30-day check-in scheduling** — the wait-for-condition activity needs a clear trigger (transfer effective date + 30 days). Confirm whether the effective date is captured on the LE case directly or sourced from HR Profile.
+**For an administrator:**
+OQ-EV-1. **Existing baseline Internal Transfer LE template** — the corpus names none as shipped; has the engagement built an Internal Transfer LE type already? Verify in the Lifecycle Events Type [`sn_hr_le_type`] table.
+OQ-EV-2. **IT-task catalog item** — is Lifecycle Events for Enterprise [`com.sn_hr_lifecycle_ent`] active, and is there an "Internal Transfer — Access Reprovisioning" catalog item in the engagement's IT catalog, or does one need to be created? If yes-needs-creating, ITSM Specialist consult is appropriate.
+OQ-EV-3. **30-day check-in scheduling** — both Date triggers need a date field on an HR case or profile table. Confirm which field holds the transfer date, and where the case holds the new manager before Activity 3 runs.
 
----
-
-*End of HRSD Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -136,7 +131,7 @@ OQ-EV-3. **30-day check-in scheduling** — the wait-for-condition activity need
 ### Dispatch input
 
 **Source:** Chief Architect.
-**User request:** *"On our internal transfer LE cases, we want to record the target role title (the new role the employee is moving into). Currently we use the existing `subject_person`'s new `sn_hr_core_profile.position` field, but for the LE we need to capture the *intended* title before the transfer is effective, separate from the current profile position."*
+**User request:** *"On our internal transfer LE cases, we want to record the target role title (the new role the employee is moving into). Currently we use the existing `subject_person`'s new `sn_hr_core_profile.position` field, but for the LE we need to capture the *intended* title before the transfer is effective, separate from the current profile position. At that point the new role has no job record yet."*
 **Module:** HRSD
 **Volume:** ~150 transfers/year (continues from Example 1)
 **Sensitivity:** Internal HR data, PII context
@@ -144,21 +139,20 @@ OQ-EV-3. **30-day check-in scheduling** — the wait-for-condition activity need
 ### Gateway Response
 
 ```markdown
-# HRSD Specialist Gateway Response
+Add one new text field to the lifecycle event case, `u_target_role_title`, for the title of the new role; no baseline field holds it while the role has no job record. No new table or state is needed. One doubt: no field is needed if HR can create the job record before the transfer (OQ-EV-1).
 
-**Request:** Capture a "target role title" attribute on Internal Transfer LE cases, distinct from current HR Profile position.
-**Domain Expert:** HRSD Specialist v2.0
-**Release family:** Australia (HRSD published as Employee Service Management)
+**Your decision:**
+OQ-EV-1. **Target title vs job or position record** — can HR create the job record before the transfer? Then `subject_person_job` answers the need and the field falls away. If only the position exists, should the field be a reference to it (Position [`sn_hr_core_position`] *(citation: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`)*)? It is still one field. Proposed default: the text field.
 
----
+# HRSD Specialist Gateway Response — target role title on internal transfer cases (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
-The Internal Transfer LE flow (per Example 1 envelope) creates `sn_hr_le_case` records. The HR Profile (`sn_hr_core_profile`) for the subject_person carries the *current* position via `sn_hr_core_profile.position`. The transfer activity-set eventually writes the new position to HR Profile when the transfer becomes effective.
+The Internal Transfer LE flow (per Example 1 envelope) creates `sn_hr_le_case` records. The HR Profile (`sn_hr_core_profile`) for the subject_person carries the *current* position via `sn_hr_core_profile.position`. The new position reaches the HR Profile when the transfer becomes effective.
 
-The user wants to capture the *intended* (future) position on the LE case itself — separate from current HR Profile. This represents pre-effective transfer data: the answer to "what role is the employee moving INTO" while the case is still in flight.
+The user wants to capture the *intended* (future) position on the LE case itself — separate from current HR Profile.
 
-(citation: markdown/employee-service-management/index.md — HR Profile and LE Case interaction)
+(citation: markdown/employee-service-management/hr-service-delivery/t_CreateOrModifyAUserProfile.md)
 
 ## Part 2 — Data Model Alignment
 
@@ -168,34 +162,35 @@ The user wants to capture the *intended* (future) position on the LE case itself
 
 | Field | Coverage |
 |---|---|
-| `sn_hr_le_case.subject_person.sn_hr_core_profile.position` | Current position (will become old position after transfer). Does NOT carry the intended future title. |
+| `position` on the HR profile that the case references in `subject_person_hr_profile` | Current position (will become old position after transfer). Does NOT carry the intended future title. |
+| `subject_person_job` on the case | The job record [`sn_hr_core_job`] the case is for, a future one included *(citation: `markdown/employee-service-management/lifecycle-events/adopt-jobs-table.md`)*. Here the new role has no job record yet. |
 | `sn_hr_le_case.short_description` / `description` | Free text — agents could type the target title here, but it's not structured and not reportable. |
 | `sn_hr_le_case.work_notes` | Free text — same limitation. |
 
-No baseline field on `sn_hr_le_case` (or its parents) captures the *intended target* role title. The semantic is genuinely missing in baseline.
+Only a title with no job record is missing in baseline, and only then is Verdict B right. Once the new role is a job record, `subject_person_job` names it: Verdict A, no field.
 
-(citation: markdown/employee-service-management/index.md — sn_hr_le_case field model)
+(citation: markdown/employee-service-management/lifecycle-events/components-installed-with-enterprise-onboarding-and-transitions.md)
 
 ## Part 3 — §1.1 Baseline-First Verdict
 
-**Verdict: B — Requires baseline extension.**
+**Verdict: B — Requires baseline extension, because the new role has no job record.**
 
 The smallest viable extension:
 
 **Add a single String field on `sn_hr_le_case`:**
 
-- **Field name:** `sn_hr_le_case.u_target_role_title` (open question 1 covers how the platform names it)
+- **Field name:** `sn_hr_le_case.u_target_role_title` (OQ-EV-2 covers how the platform names it)
 - **Type:** String, length 100
 - **Mandatory:** No (transfer LE cases may exist before target title is finalised)
 - **ACL:** Inherits `sn_hr_le_case` field ACLs
 - **Form layout:** Surface in the HR Agent Workspace LE case form near `subject_person` and the LE type reference
 
 This is Verdict B because:
-- The semantic is genuinely missing from baseline `sn_hr_le_case` (verified in Part 2).
+- No baseline field holds a role title that has no job record (Part 2).
 - One field is the smallest possible extension — no new table, no new scoped app, no state-model change.
 - The field is at the top of §1.1's preference hierarchy (field on baseline table).
 
-(citation: markdown/employee-service-management/index.md — HR Case form extensibility)
+(citation: markdown/employee-service-management/hr-service-delivery/configure-custom-column-hr-table.md)
 
 ## Part 4 — Routing Recommendation
 
@@ -219,18 +214,16 @@ Consult flags:
 - **Do not write `u_target_role_title` to `sn_hr_core_profile.position` early.** That field captures the *current* position; overwriting it pre-effective creates audit confusion and breaks Employee Center "my profile" display.
 - **Do not create a `u_target_role` table.** One field on the baseline LE case table is enough.
 - **Do not extend `sn_hr_le_case.state` with new "Target Title Set" / "Target Title Confirmed" states.** State is lifecycle progress, not a data-presence flag. Use a separate field, or the sub-state where the instance has one, if pre-effective sub-stages are needed.
-- **Do not duplicate the title into HR Profile via a custom Business Rule** before the transfer is effective. The activity-set library handles HR Profile updates at the right step.
+- **Do not duplicate the title into HR Profile via a custom Business Rule** before the transfer is effective. An activity in a set triggered on the transfer date does it at the right step.
 - **Do not name the field with engagement-scope prefix if engagement convention uses dictionary-level extension on baseline tables.** Coordinate with App Engine Specialist on naming.
 
 ## Open Questions
 
-OQ-EV-1. **Engagement field-naming convention** — on `sn_hr_le_case` the platform names a new field by where it is created: in the table's own scope it takes no prefix, so `u_target_role_title` is the engagement's mark for a custom field; created from global, the platform adds `u_`; from a scoped app, that app's namespace, `x_<vendor>_<app>_target_role_title` *(citation: `markdown/platform-administration/table-administration-and-data-management/r_DictionaryEntryForm.md`)*. Confirm with Chief Architect / App Engine Specialist.
-OQ-EV-2. **Record producer variable** — does the existing "Initiate Internal Transfer" record producer already collect this attribute (perhaps under a different name)? If yes, the field may need a rename consultation; if no, the variable definition is part of the same configuration change.
-OQ-EV-3. **Target title vs target position record** — is the target a free-text title, or should it be a reference to a position table (Position [`sn_hr_core_position`] *(citation: `markdown/employee-service-management/hr-service-delivery/components-installed-with-case-and-knowledge-management.md`)*)? If reference, escalates the design — possible Verdict B+ with a join consideration. Verify Discovery output on position-table presence.
+**For an administrator:**
+OQ-EV-2. **Engagement field-naming convention** — on `sn_hr_le_case` the platform names a new field by where it is created: in the table's own scope it takes no prefix, so `u_target_role_title` is the engagement's mark for a custom field; created from global, the platform adds `u_`; from a scoped app, that app's namespace, `x_<vendor>_<app>_target_role_title` *(citation: `markdown/platform-administration/table-administration-and-data-management/r_DictionaryEntryForm.md`)*. Confirm the engagement's rule before the design starts.
+OQ-EV-3. **Record producer variable** — does the existing "Initiate Internal Transfer" record producer already collect this attribute (perhaps under a different name)? If yes, the field may need a rename consultation; if no, the variable definition is part of the same configuration change.
 
----
-
-*End of HRSD Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -248,30 +241,25 @@ OQ-EV-3. **Target title vs target position record** — is the target a free-tex
 ### Gateway Response
 
 ```markdown
-# HRSD Specialist Gateway Response
+**OPEN QUESTION:** do you approve two new tables beside the HR profile, one for passport and work-permit data and one for security clearance (OQ-EV-1)? Nothing is designed before your own yes, in a separate message.
 
-**Request:** Add multiple categories of sensitive HR data with COE-specific access controls.
-**Domain Expert:** HRSD Specialist v2.0
-**Release family:** Australia (HRSD published as Employee Service Management)
+Today baseline keeps emergency contacts and the dependants of a benefit plan in tables of their own; the HR profile has no documented passport or work-permit field, and COE security policies restrict HR cases, not profiles.
 
----
+# HRSD Specialist Gateway Response — passport, work-permit, clearance, dependant and emergency-contact data beside the HR Profile (Phase 1 Step 5)
 
 ## Part 1 — OOB Process Map
 
-`sn_hr_core_profile` is the baseline HR Profile table — a single denormalised record per employee carrying employment data, manager hierarchy, location, employment status, dates. Baseline HRSD adds field-level audit and supports dictionary-level extension for additional employment attributes.
+`sn_hr_core_profile` is the baseline HR Profile table — a single denormalised record per employee carrying employment data, manager hierarchy, location, employment status, dates. Baseline supports field-level audit, once enabled, and dictionary-level extension for additional employment attributes.
 
 Field-level access controls in HRSD operate at two layers:
 1. **Table-level ACLs** on `sn_hr_core_profile` — gate which roles can read/write the profile at all
 2. **Field-level ACLs** on individual fields — gate finer-grained access within the profile (e.g., a role can read profile but not see compensation field)
 
-For COE-specific data isolation, baseline HRSD ships the **Human Resources Scoped App: Security** plugin (`com.snc.hr.scoped_security`) *(citation: `markdown/employee-service-management/hr-service-delivery/activate-case-and-knowledge-management-scoped.md`)* which provides:
-- `subject_person`-based ACL conditions (an HR agent only sees profiles for employees in COEs they belong to)
-- Restricted-notes pattern (sensitive HR notes hidden from non-COE agents)
-- Group-based ACL inheritance
+For COE-specific data isolation, baseline HRSD has COE security policies [`sn_hr_core_coe_security_policy`]: named groups read or write the cases of a COE. They restrict HR cases, not HR profiles *(citation: `markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md`)*. Of the **Human Resources Scoped App: Security** plugin (`com.snc.hr.scoped_security`) the HRSD pages say only that it provides HR security *(citation: `markdown/employee-service-management/hr-service-delivery/activate-case-and-knowledge-management-scoped.md`)*; no page ties it to access to HR profiles.
 
 The user's request describes *five distinct categories of sensitive data* with *three distinct access-control patterns* (Mobility-only for two fields, Security-only for two fields, and presumably broader read for emergency contact). This is a non-trivial ACL design AND a data-organisation design.
 
-(citation: markdown/employee-service-management/index.md — HR Profile, Scoped HR Security)
+(citation: markdown/employee-service-management/hr-service-delivery/c_HRProfileRecords.md, markdown/employee-service-management/hr-service-delivery/c_HRProfileSecurity.md)
 
 ## Part 2 — Data Model Alignment
 
@@ -281,16 +269,16 @@ The user's request describes *five distinct categories of sensitive data* with *
 
 | Field | Coverage |
 |---|---|
-| `sn_hr_core_profile` (existing fields) | None of the proposed fields exist baseline. Passport, work-permit, dependants and clearance are absent; emergency contacts are a baseline related list (next row). |
+| `sn_hr_core_profile` (existing fields) | The corpus shows no passport or work-permit field on the HR profile. Dependants under a benefit plan: `sn_hr_core_who_is_covered`, with their date of birth *(citation: `markdown/employee-service-management/hr-service-delivery/t_WhosCovered.md`)*; clearance: only the Federal plugin's `sn_fedtables_security_clearance_level`; emergency contacts are a baseline related list (next row). |
 | Dictionary extension on `sn_hr_core_profile` | Possible — but field-level ACLs would need to be configured per field with COE-specific conditions. |
-| `sys_user.country` | Exists but covers nationality at user level, not passport details. |
+| `sys_user.country` | Home-address country; Nationality is on the HR profile. |
 | Emergency contacts | Baseline and structured: the HR profile's Emergency Contacts list, records in `sn_hr_core_contact`, one designated primary and the others alternates *(citation: `markdown/employee-service-management/hr-service-delivery/t_CreateOrModifyAUserProfile.md`, `markdown/employee-service-management/hr-service-delivery/document-template-scripts.md`)*. A documented template script reads `name`, `mobile_phone`, `relation_to_employee`, `priority` and `date_of_birth` from these records *(citation: `markdown/employee-service-management/hr-service-delivery/document-template-scripts.md`)*, and the HR Contact form takes the contact's name and telephone numbers, in the plural *(citation: `markdown/employee-service-management/hr-service-delivery/t_Contacts.md`)*, so a relationship and a phone are covered; a full address, and the field that would hold an alternative phone, are not documented in the bundled corpus — verify on the instance. |
 
 **Related baseline constructs:**
 
-- **Scoped HR Security plugin** — provides the ACL machinery for COE-based access control on profiles and notes.
+- **COE security policies** — cover HR cases, not profiles.
 - **Field-level ACLs (`sys_security_acl`)** — provide per-field gating.
-- **`sn_hr_core_profile` audit** — `sys_history_set` captures field-level changes, but does NOT provide field-level encryption-at-rest.
+- **`sn_hr_core_profile` audit** — `sys_audit` records changes, never of encrypted fields; Field Encryption is separate.
 
 The user's request spans:
 - Multiple new data attributes (5 categories, ~12 fields total)
@@ -299,7 +287,7 @@ The user's request spans:
 
 This is beyond a single field extension. It is a data-model design question with ACL implications.
 
-(citation: markdown/employee-service-management/index.md — HR Profile data model, Scoped HR Security)
+(citation: markdown/employee-service-management/hr-service-delivery/t_CreateOrModifyAUserProfile.md, markdown/employee-service-management/hr-service-delivery/c_HRProfileSecurity.md)
 
 ## Part 3 — §1.1 Baseline-First Verdict
 
@@ -308,24 +296,24 @@ This is beyond a single field extension. It is a data-model design question with
 ```
 🚨 OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1 Blocking)
 
-Before any specialist may be dispatched, §1.1 requires honest evaluation. This proposal halts dispatch until Chief Architect decision is received.
+Before any specialist may be dispatched, §1.1 requires honest evaluation. This proposal halts dispatch until the user's decision is received.
 
 1. Baseline options evaluated [citations REQUIRED]:
 
    a. Extend `sn_hr_core_profile` directly via dictionary (add fields to baseline table)
       - Covers: storage of all 12 proposed fields on the existing HR Profile record
       - Falls short: field-level ACLs with COE-specific conditions become complex and brittle (12 fields × 3 COE-tier patterns = 36 ACL conditions to maintain). Risk: ACL gap on field exposes sensitive data. Performance: each profile-form load runs all field ACLs.
-      - Citation: markdown/employee-service-management/ (HR Profile dictionary extension)
+      - Citation: markdown/employee-service-management/hr-service-delivery/configure-custom-column-hr-table.md
 
-   b. Use the baseline emergency contacts (`sn_hr_core_contact`) for emergency contact, dictionary-extend `sn_hr_core_profile` for everything else
-      - Covers: emergency contact, structured, with a primary and alternates
+   b. Use the baseline emergency contacts (`sn_hr_core_contact`) and Who is covered (`sn_hr_core_who_is_covered`) for dependants, dictionary-extend `sn_hr_core_profile` for everything else
+      - Covers: emergency contact, structured, with a primary and alternates; dependants under a benefit plan
       - Falls short: the other fields still need extension on `sn_hr_core_profile` with the same ACL complexity.
       - Citation: `markdown/employee-service-management/hr-service-delivery/t_CreateOrModifyAUserProfile.md` (Emergency Contacts)
 
-   c. Use the baseline Scoped HR Security plugin + dictionary extension + field-level ACLs
-      - Covers: COE-based access control mechanism is baseline (scoped HR security plugin)
-      - Falls short: still requires 12 fields on `sn_hr_core_profile` with per-field ACL — same brittleness as option (a). Plugin handles subject_person isolation, not COE-tiered field-level access.
-      - Citation: markdown/employee-service-management/ (Scoped HR Security)
+   c. Use COE security policies + dictionary extension + field-level ACLs
+      - Covers: COE-based access to HR cases (COE security policies)
+      - Falls short: still requires 12 fields on `sn_hr_core_profile` with per-field ACL — same brittleness as option (a). COE security policies cover cases, not profile fields.
+      - Citation: markdown/employee-service-management/hr-service-delivery/hr-coe-security-policies.md
 
    d. Defer storage to HRIS (e.g., Workday) and read into ServiceNow via integration
       - Covers: separation of concern — sensitive data lives in HRIS where it belongs
@@ -334,7 +322,7 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
 
 2. Custom object proposed (smallest viable scope):
 
-   - Objects: two new tables, one per restricted tier — `sn_hr_core_profile_mobility` (proposed — not baseline) and `sn_hr_core_profile_security` (proposed — not baseline). Emergency contacts stay in the baseline `sn_hr_core_contact` (Part 2), so there is no third table.
+   - Objects: two new tables, one per restricted tier — `sn_hr_core_profile_mobility` (proposed — not baseline) and `sn_hr_core_profile_security` (proposed — not baseline). Emergency contacts and dependants stay in the baseline tables of option b, so there is no third table.
    - Kind and place in the §1.1 hierarchy: new tables extending a baseline table, in the baseline `sn_hr_core` scope — the "acceptable" rung. Fields on the baseline profile were weighed first and rejected: access by sensitivity tier is the failure mode, not storage. A top-level table or a new scoped app is not justified.
    - What they would hold, in the request's words: "passport number, work-permit expiry" for the Mobility COE, and "security-clearance level and expiry" for the Security COE, "stored separately from the main `sn_hr_core_profile`".
 
@@ -348,52 +336,52 @@ Before any specialist may be dispatched, §1.1 requires honest evaluation. This 
 4. Alternatives if rejected:
    - **Alternative A: Pure dictionary extension on `sn_hr_core_profile` with per-field ACLs** (option (a) above). Accept the ACL-brittleness risk. Documented as a known-risk pattern. Acceptable if engagement has mature ACL governance and the field count stays small.
    - **Alternative B: Defer to HRIS integration** (option (d) above). Read passport/clearance/emergency from Workday/SAP/etc. via integration. Cleanest separation but breaks "store in ServiceNow" requirement.
-   - **Alternative C: Hybrid** — keep emergency contacts in baseline `sn_hr_core_contact` (broad access tier, simple ACL), but defer passport and clearance to HRIS or a sealed scoped-app integration with column-level encryption (advanced security pattern, requires GRC consult).
+   - **Alternative C: Hybrid** — keep emergency contacts in baseline `sn_hr_core_contact` (broad access tier, simple ACL), but defer passport and clearance to HRIS or a sealed scoped-app integration with Field Encryption *(citation: `markdown/platform-security/field-encryption.md`)* (advanced security pattern, requires GRC consult).
 
-Decision required from Chief Architect before any specialist is dispatched.
+Decision required from the user before any specialist is dispatched.
 
-Recommendation if approved: dispatch Technical Designer + Security & GRC + Integration Specialist in parallel for the two-child-table design + ACL strategy + HRIS upstream check.
+Recommendation if approved: re-dispatch the HRSD Specialist with the approval in the envelope; then the Security & GRC and Licensing & Entitlement consults; then, one at a time, the Integration Specialist for the HRIS upstream check and the Technical Designer for the two child tables and their ACLs.
 
 Recommendation if rejected: adopt Alternative C (hybrid). Surface to user that pure dictionary extension is acceptable only if engagement accepts the ACL-brittleness risk.
 ```
 
-(citation: markdown/employee-service-management/index.md — HR Profile; markdown/platform-security/ — ACL design patterns)
+(citation: markdown/employee-service-management/hr-service-delivery/t_CreateOrModifyAUserProfile.md, markdown/platform-security/access-control/access-control-rules.md)
 
 ## Part 4 — Routing Recommendation
 
-**HALT — §1.1 custom-object proposal in Part 3 requires Chief Architect decision.**
+**HALT — §1.1 custom-object proposal in Part 3 requires the user's decision.**
 
 No specialist is dispatched until proposal is approved, rejected, or replaced.
 
-If approved: dispatch Technical Designer + Security & GRC Specialist + Integration Specialist (parallel). Discovery may need a follow-up consult on country-specific HR data law applicability.
-
-If rejected: adopt Alternative A, B, or C from Part 3.
+After the decision, follow the recommendation in Part 3.
 
 ## Part 5 — Anti-Patterns to Block
 
 (Surfaced now in case the proposal is approved.)
 
 - **Do not store all 12 fields on `sn_hr_core_profile` directly without explicit ACL governance.** Field-level ACL complexity is the failure mode.
-- **Do not put passport numbers in `work_notes` for "audit" purposes.** PII in journal fields bypasses scoped HR security; severe §1.1 + governance violation.
-- **Do not disable the Scoped HR Security plugin** to "simplify" ACL design. The plugin is the baseline data-isolation mechanism; disabling it removes engagement-wide HR data protection.
+- **Do not put passport numbers in `work_notes` for "audit" purposes.** Every HR agent who can read the case sees it; severe §1.1 + governance violation.
+- **Do not disable the Scoped HR Security plugin** to "simplify" ACL design. It provides HR security (Part 1).
 - **Do not duplicate emergency contacts outside baseline `sn_hr_core_contact`.** Single source of truth: the HR profile's Emergency Contacts list.
 - **Do not create the two child tables in a new scoped app** when `sn_hr_core` scope is appropriate. New scoped app is over-escalation per §1.1.
-- **Do not store passport image attachments in the child table without explicit GRC review.** Attachment ACLs are separate from field ACLs; engagement must explicitly govern.
+- **Do not store passport images on the child table.** Employee Document Management holds them under its own security and retention policies *(citation: `markdown/employee-service-management/employee-document-management/exploring-employee-document-management.md`)*; GRC review first.
 - **Do not skip Security & GRC consult.** This request is fundamentally a security architecture question; HRSD Specialist cannot ratify the ACL strategy alone.
 - **Do not assume country-specific HR data law is the same across all engagement geographies.** Passport and work-permit storage may be legal in some countries and restricted in others; verify per-geography.
 
 ## Open Questions
 
-OQ-EV-1. **Country-specific HR data law applicability** — Passport, work-permit, security-clearance storage may be subject to different regulations per country (GDPR vs APPI vs LGPD vs local employment laws). Discovery follow-up required on engagement's geographic footprint and per-country compliance posture.
-OQ-EV-2. **Encryption-at-rest requirement** — Does engagement's DPO require column-level encryption for passport/clearance fields? Affects design pattern (custom-table with encryption vs sealed scoped-app integration).
-OQ-EV-3. **HRIS authoritative source** — Is the engagement's HRIS (Workday/SAP/BambooHR) the authoritative source for any of these fields? If yes, ServiceNow becomes a read-only consumer, simplifying the storage question.
-OQ-EV-4. **Dependants — PII or special-category?** Family member data may be special-category in some jurisdictions. Clarify whether storage in ServiceNow is acceptable at all.
-OQ-EV-5. **Emergency contact — do the baseline records carry all four attributes?** Baseline emergency contacts (`sn_hr_core_contact`) are structured: a documented template script reads their `relation_to_employee` and `mobile_phone` *(citation: `markdown/employee-service-management/hr-service-delivery/document-template-scripts.md`)*, and the HR Contact form takes telephone numbers, in the plural *(citation: `markdown/employee-service-management/hr-service-delivery/t_Contacts.md`)*; confirm a full address and the field for the alternative phone, which are not documented in the bundled corpus — verify on the instance.
-OQ-EV-6. **Mobility COE membership model** — How is "Mobility COE" membership represented in `sys_user_group` in the engagement? ACL conditions need to reference the membership pattern correctly.
+**Your decisions:**
+OQ-EV-1 (blocking). **The two custom tables.** Do you approve them, or does an alternative of Part 3 take their place?
+OQ-EV-2. **Country-specific HR data law applicability** — Passport, work-permit, security-clearance storage may be subject to different regulations per country (GDPR vs APPI vs LGPD vs local employment laws). Discovery follow-up required on engagement's geographic footprint and per-country compliance posture. Proposed default: nothing is stored for a country before its rules are confirmed.
+OQ-EV-3. **Encryption-at-rest requirement** — Does engagement's DPO require Field Encryption for passport/clearance fields? Affects design pattern (custom-table with encryption vs sealed scoped-app integration). Proposed default: yes.
+OQ-EV-4. **HRIS authoritative source** — Is the engagement's HRIS (Workday/SAP/BambooHR) the authoritative source for any of these fields? If yes, ServiceNow becomes a read-only consumer, simplifying the storage question. Proposed default: no; ServiceNow holds them, as asked.
+OQ-EV-5. **Dependants — PII or special-category?** Family member data may be special-category in some jurisdictions. Clarify whether storage in ServiceNow is acceptable at all. Proposed default: treated as special-category.
 
----
+**For an administrator:**
+OQ-EV-6. **Emergency contact — do the baseline records carry all four attributes?** Relationship and phone are covered (Part 2); confirm a full address and the field for the alternative phone, which are not documented in the bundled corpus — verify on the instance.
+OQ-EV-7. **Mobility COE membership model** — How is "Mobility COE" membership represented in `sys_user_group` in the engagement? ACL conditions need to reference the membership pattern correctly.
 
-*End of HRSD Specialist Gateway Response.*
+Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
 ```
 
 ---
@@ -401,10 +389,8 @@ OQ-EV-6. **Mobility COE membership model** — How is "Mobility COE" membership 
 ## Reading these examples
 
 - **Example 1 (Verdict A)** — pattern for HR LE configuration via the baseline activity-set library. PROCEED — baseline configuration only. No Technical Designer dispatch.
-- **Example 2 (Verdict B)** — pattern for single-field extension on `sn_hr_le_case`: one field on a baseline table, the one schema addition Verdict B allows, with no §1.1 halt. PROCEED — Technical Designer dispatch with envelope as constraints.
-- **Example 3 (Verdict C)** — pattern for §1.1 halt on sensitive-data architecture. Four baseline alternatives evaluated honestly, three sensitivity tiers requiring different ACL patterns, country-specific compliance flagged. HALT — Chief Architect decision required.
-
-The §6.2 post-build review fires after Technical Designer returns a spec for Verdict B and Verdict C (approved). The Domain Expert re-validates against the envelope before Developer is dispatched.
+- **Example 2 (Verdict B)** — pattern for single-field extension on `sn_hr_le_case`, right only while no job record holds the role: one field on a baseline table, the one schema addition Verdict B allows, with no §1.1 halt. PROCEED — Technical Designer dispatch with envelope as constraints.
+- **Example 3 (Verdict C)** — pattern for §1.1 halt on sensitive-data architecture. Four baseline alternatives evaluated honestly, three sensitivity tiers requiring different ACL patterns, country-specific compliance flagged. HALT — the user's decision required.
 
 ---
 

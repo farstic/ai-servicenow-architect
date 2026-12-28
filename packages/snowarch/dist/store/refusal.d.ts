@@ -1,0 +1,92 @@
+/**
+ * What is said when the store is there and does not load (ARC-09-C307, ARC-09-C316), from code that cannot import the store.
+ *
+ * A command that will not go on over such a store prints two lines. The FIRST is the loader's own sentence and its code. The SECOND says what to
+ * do for THAT class, and this module is where its words are, for the commands (`storeRefusalLine2`) and for the installer (`storeRefusalWords`):
+ *
+ *   a file that is not JSON         restore a backup if one is listed (only `store migrate` and `store restore` write them), else move the file aside and add the instances again
+ *   a file this account cannot read  give this account read access; a backup is not the fix, and Windows is told no POSIX command
+ *   a link to a place that is gone   connect the drive or repair the link; nobody is told to start an empty store in its place (ARC-09-C323)
+ *   a read that failed otherwise     look at what is at the path (a folder): a chmod there would do harm
+ *   a wrong shape                    correct the field the first line names, restore a backup if one is listed, or move the file aside
+ *   a mode that is too open          the chmod, which the first line holds
+ *   a schema from a newer release    upgrade
+ *   a schema from an older release   store migrate, which keeps a backup
+ *
+ * STORE_UNREADABLE is two problems with two remedies, and the loader says which in a field of its error (`reason`, and `errno` for a failed read),
+ * so nothing here matches a sentence. A caller that does not say gets the remedy this code has always had for a file that is not JSON.
+ *
+ * B06, the bootstrap's instance step, starts the instance wizard or reads an instance file, and both write the store. A store that is there
+ * and does not load used to read as "no default instance" to it, and the wizard's save replaced the file. The step asks the server's own
+ * loader now, and this is where it finds its words, for two reasons that are the reasons `label.ts` gives:
+ *
+ *   NO ZOD. `index.ts` validates through a schema, and the schema package only exists after B04's `npm ci`. The step also answers in a
+ *   design-only checkout that has a store (a schema from the future is a warning there), where nothing was installed, so the words come from
+ *   a module that imports nothing at all, and a test pins that.
+ *
+ *   THE NAMES ARE THE PACKAGE'S. The engine's tools may not hold an error code's name as a literal (`tests/contract/no-literals.test.mjs`):
+ *   a name typed into a tool is a second list, and drifts. The step takes the code from here, and the sentences about it.
+ *
+ * The sentences carry no content of the file and no absolute path: the step's answer is written to `.local/logs`.
+ */
+/**
+ * The store's code for a schema from a release ahead of this one. The step reads the version out of the file itself (it has no schema to ask)
+ * and says it in its own words, but the name of the error is the package's to give.
+ */
+export declare const NEWER_STORE_CODE = "STORE_SCHEMA_NEWER";
+/**
+ * Why a store could not be used, where its code alone does not say (ARC-09-C316): STORE_UNREADABLE is a text that is not JSON (`not-json`) or a
+ * file that could not be read (`cannot-read`, with the system's error code); `no-migration` is `store migrate` meeting a store older than the
+ * build with no migration for it (a chain with a gap: no shipped build has one).
+ */
+export type StoreRefusalReason = 'not-json' | 'cannot-read' | 'no-migration';
+/** What a caller of `storeRefusalWords` knows of the error beside its code: all optional, and all of it carried by the loader's error. */
+export interface StoreRefusalDetail {
+    reason?: StoreRefusalReason | undefined;
+    /** The system's error code of a failed read (`EACCES`). */
+    errno?: string | undefined;
+    /** `process.platform`, or what a test says it is: Windows is told no POSIX command. */
+    platform?: string | undefined;
+}
+/** The part of an error that decides the second line. */
+export interface StoreRefusalInput {
+    code: string;
+    reason?: StoreRefusalReason | undefined;
+    errno?: string | undefined;
+}
+/**
+ * A command's own word for "it did not do what it was for", which its second line begins with: `Nothing saved` (it would have saved), `Nothing imported`,
+ * `Nothing listed` for `list`, which never changes anything, and `Nothing changed` for `test`, `store migrate` and `store restore`.
+ */
+export type StoreRefusalNothing = 'Nothing saved' | 'Nothing imported' | 'Nothing changed' | 'Nothing listed';
+export interface StoreRefusalOptions {
+    /** The store as a message shows it (masked: never an absolute path under a home folder). */
+    shown: string;
+    nothing: StoreRefusalNothing;
+    /** The launcher as this platform spells it. */
+    cli: string;
+    /** `process.platform`, or what a test says it is. */
+    platform: string;
+    /** Where to run the chmod, as a clause: `from the checkout run chmod 600 .local/instances.json`. */
+    chmod: string;
+}
+export interface StoreRefusalWords {
+    /** The store's own error, as the step names it. */
+    code: string;
+    /** What is wrong with the file, to follow its name: `cannot be read as JSON` (not JSON, or a code this does not know), `cannot be read` (a read that failed: permissions, a folder at the path). */
+    what: string;
+    /** What to do, in the step's own style (a clause, no full stop). */
+    remedy: string;
+}
+/**
+ * The SECOND line a command prints when it refuses a store that is there and does not load: its own word (`Nothing saved`), what happened to the
+ * file, and what to do for this class. `error` is the loader's, and `o.chmod` is the caller's own rendering of where to run the command (it knows
+ * the path: this module imports nothing).
+ */
+export declare function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptions): string;
+/**
+ * The words for one of the store's errors, for the installer. `cli` is the launcher as this platform spells it and `file` the store as the step
+ * shows it (`.local/instances.json`, relative: an absolute path names the account). A code this does not know is spoken of as a file that cannot
+ * be read. Each remedy ends in how to run the step again, and has no full stop.
+ */
+export declare function storeRefusalWords(code: string, cli: string, file: string, detail?: StoreRefusalDetail): StoreRefusalWords;

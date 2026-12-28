@@ -168,7 +168,7 @@ describe('ARC-09-C100 - the bulk path (`snow_deploy_cmdb_data_import` writes up 
     const fake = new FakeRestClient({ created: { u_bulk: { sys_id: 'r1', name: 'abcde' } } });
     const result = await runWithInstance(runtime(), () => routeToolInvocation(fake.asClient(), 'snow_deploy_cmdb_data_import',
       { table: 'u_bulk', data: Array.from({ length: 50 }, () => ({ name: LONG })) })) as Record<string, any>;
-    expect(result.processed).toBe(50);
+    expect(result).toMatchObject({ processed: 50, done: 50, failed: 0 });
     expect(result.warnings).toHaveLength(10);
     expect(result.warnings[9]).toMatchObject({ rollup: true, count: 41, table: 'u_bulk', fields: ['name'] });
     expect(fake.sequenceWithoutPrecheck.filter((x) => x.startsWith('query sys_dictionary'))).toHaveLength(1);

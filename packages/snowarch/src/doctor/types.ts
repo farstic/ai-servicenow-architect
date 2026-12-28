@@ -1,6 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { cliSpelling } from '../cli/tty.js';
+import type { FluentCheck } from '../servicenow/probes.js';
 import type { AclTools } from '../store/acl.js';
 /**
  * The registry contract, shared with ARC-08's unified doctor.
@@ -78,12 +79,14 @@ export interface CheckContext {
    * Absent means the real one — a check that required its injection would be a check nobody could
    * run in production.
    */
-  fluent?: () => { installed: boolean; where?: string; version?: string };
+  fluent?: () => FluentCheck;
   /**
    * The store as the FILE holds it, injected for the same reason `fluent` is. SV-03 asks it which
    * flags an entry actually states — the loaded runtime has had every absent one filled in.
    */
   storeEntry?: (label: string) => { flags?: Record<string, string | undefined> } | undefined;
+  /** ARC-09-C322 — called once, with the instance's label, when SV-04 has waited `WAITING_AFTER_MS` for its answer. The caller owns the words and the channel. */
+  onWaiting?: (label: string) => void;
   /**
    * ARC-09-C272 — the Windows lock tools, injected for the reason `fluent` is: SV-02 reads who can read the store through them, and a test
    * never runs icacls. Absent means the real ones for this process.
@@ -177,6 +180,8 @@ export interface DoctorReport {
     environment: string;
     preset: string;
     status: 'loaded' | 'not_loaded';
+    /** The instance the server is on, which a new session starts on (ARC-09-C309). At most one entry is. */
+    active?: boolean;
     /** Masked at the source (ARC-08-S04) — `s***@corp.example.com`, never the account. */
     username?: string;
     /** The store's own record. STATUSES ONLY; the doctor reads it and never writes it. */

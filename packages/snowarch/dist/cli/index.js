@@ -20,11 +20,11 @@
 // the unsanitised one. Same ordering rule that bit ARC-04-S02 with dotenv.
 import '../env-sanitise.js';
 import { Command } from 'commander';
-import { argvCarriesSecret, ARGV_SECRET, bootstrapSpelling, cliSpelling, EXIT_USAGE } from './tty.js';
+import { argvCarriesSecret, ARGV_SECRET, bootstrapSpelling, cliSpelling, EXIT_USAGE, npmSpelling } from './tty.js';
 import { remedyFor } from '../errors/codes.js';
 import { REFUSED, refusesCommand } from '../licence/gate.js';
 import { ensureIntegrity } from '../licence/integrity.js';
-import { licenceStatus, projectRoot } from '../licence/state.js';
+import { licenceStatus, projectRoot, stateWords } from '../licence/state.js';
 import { spawn } from 'child_process';
 import { existsSync, readFileSync, writeSync } from 'fs';
 import { createHash } from 'crypto';
@@ -78,8 +78,8 @@ program.hook('preAction', (_program, action) => {
     if (!refusesCommand(name, s, [], integrity))
         return;
     if (REFUSED.includes(s.state)) {
-        const { meaning, remedy } = remedyFor('LICENCE_NOT_VALID', { cli: cliSpelling(), bootstrap: bootstrapSpelling() });
-        writeSync(2, `snowarch ${name}: licence ${s.state}${s.signatureValid ? ` (${s.id})` : ''} (Code: LICENCE_NOT_VALID) — `
+        const { meaning, remedy } = remedyFor('LICENCE_NOT_VALID', { cli: cliSpelling(), bootstrap: bootstrapSpelling(), npm: npmSpelling() });
+        writeSync(2, `snowarch ${name}: licence ${stateWords(s)}${s.signatureValid ? ` (${s.id})` : ''} (Code: LICENCE_NOT_VALID) — `
             + `${meaning}\n${remedy}\n`);
     }
     else if (integrity.state === 'refused') {

@@ -40,7 +40,7 @@ Also runs when the user simply types `Status` — the same branch, the same outp
    and prints the doctor's report unchanged.
 
 ```
-Mode: live — pdi (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 399 tools (contract)
+Mode: live — pdi (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 400 tools (contract)
 Licence: missing
 Engine: snowarch 9.9.9 · contract deadbeefdead
 Docs: vendor/ServiceNowDocs @ 92a1e74e8a71 (australia) · full
@@ -120,8 +120,10 @@ because the wizard needs a real terminal to mask what you type.
 
 3. **`AskUserQuestion` #2 — How will it authenticate?**
    - `Basic — username + password (recommended for PDI; nothing to configure on the instance)`
-   - `OAuth password grant — legacy ROPC; needs an OAuth API endpoint, client id + secret AND a user password; Security Center hardening can disable it`
+   - `OAuth password grant — legacy ROPC; needs an inbound integration in Machine Identity Console (before Zurich an OAuth API endpoint in the Application Registry), client id + secret AND a user password; Security Center hardening can disable it`
    - `Client-credentials grant — not available yet (roadmap); choose Basic`
+
+   *(citation: `markdown/platform-security/authentication/configure-an-oauth-resource-owner-password-credential-grant.md`)*
 
 4. **`AskUserQuestion` #3 — Permission preset?** For PDI / Development / Test:
    - `full — proposed: everything on; you will review each flag with its probe result in the terminal`

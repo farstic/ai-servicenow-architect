@@ -7,8 +7,10 @@ import { maskUsername } from '../store/paths.js';
 import { probeReachability } from '../servicenow/reachability.js';
 import { probeAll, type LastProbe, type ProbeClient } from '../servicenow/probes.js';
 import { type AclTools } from '../store/acl.js';
+import { type StoreRefusalNothing } from '../store/refusal.js';
 import { type StoreAclOutcome } from '../store/index.js';
-import { type StoreInstance } from '../store/schema.js';
+import { type StoreError, type StoreInstance } from '../store/schema.js';
+import { type StartsOn } from '../store/start.js';
 import { type FlagName, type Flags } from '../utils/permissions.js';
 export declare const EXIT_OK = 0;
 export declare const EXIT_FAILED = 1;
@@ -43,6 +45,23 @@ export declare const NOTHING_SAVED = "Nothing saved.";
  * The registry is the single source; only the label, which no registry entry can hold, is added.
  */
 export declare const labelExists: (label: string) => string;
+/**
+ * What a command says when the store is there and did not load (ARC-09-C307, ARC-09-C316): two lines, and the second is what makes the first
+ * a refusal. The first is the store's own error, as `instance list` prints it; the second says that nothing was done, and what to do for
+ * THAT class: restore a backup only if one is listed, the permission fix for a file this account cannot read, the upgrade for a schema from
+ * a newer release, `store migrate` for an older one. `nothing` is the command's own word for "it did not do what it was for" (`Nothing saved`,
+ * `Nothing imported`, `Nothing changed`); `cli` is the launcher as this platform spells it, and `platform` is what the run says it is (a
+ * Windows run is told no POSIX command).
+ *
+ * WHAT A STORE THAT CANNOT BE READ MAY HOLD is the reason for the long sentences: saved passwords. So the file is left alone, and the way
+ * forward that costs nothing is a backup, if there is one. The one that starts again (moving the file aside) is named for what it does, an
+ * empty store, because a person who does it believing the instances are still there finds out later.
+ *
+ * The words are the architect's, 2026-11-22 and 2026-12-19, and are in `store/refusal.ts`, which imports nothing, because the installer says
+ * them too. They are not in the error registry: the registry holds the store's own errors, which this line quotes, and one more code for
+ * "a writer refused" would have to be explained in `docs/TROUBLESHOOTING.md` next to the ones it quotes.
+ */
+export declare function storeRefusalLines(error: StoreError, path: string, nothing: StoreRefusalNothing, cli: string, platform?: NodeJS.Platform): string[];
 /**
  * The 401 re-entry question, with its REASON rendered from the registry.
  *
@@ -114,7 +133,13 @@ export declare const authFailedReason: () => string;
  * same event: an interactive answer the wizard asked for, refused, re-asked, and did not get.
  */
 export declare const LABEL_EXHAUSTED: string;
-export declare const AUTH_EXHAUSTED: string;
+export declare const AUTH_EXHAUSTED = "AUTHENTICATION_FAILED after 3 attempts \u2014 nothing saved.";
+/**
+ * ARC-09-C313 — the whole line, by how the account signed in. It used to name "System Security › Users", a path that the documentation does not have, and the
+ * user's record is not where a RIGHT password that is refused gets repaired: after a Basic sign-in it names the page of the restriction too. The note with the
+ * way out stands under the first refusal of the run and is not repeated here.
+ */
+export declare const authExhausted: (method: StoreInstance["auth"]["method"]) => string;
 /**
  * The URL prompt's exhausted line (ARC-07-W2) — the third of the family, shaped like the other two.
  *
@@ -441,15 +466,27 @@ export declare const prodRaiseWarning: () => string;
 export declare const CONFIRM_PROMPT = "Type the instance label to confirm: ";
 export declare const credentialsUpdated: (label: string) => string;
 export declare const removeQuestion: (label: string, storePath: string) => string;
-export declare const WAS_DEFAULT: (label: string) => string;
 /**
- * The `set-default` sentence, with the reload tool named from the CONTRACT's own list.
+ * What `instance remove` says when the instance it removed was the default (ARC-09-C308, the architect's words of 2026-11-22).
  *
- * A retyped tool token is what L01 exists to catch: the name appears in the contract, in
- * `governance/`, in the rule file and here, and four spellings of it is three chances to be
- * wrong on the day a name changes.
+ * It said "the server will start unconfigured until you run set-default". With other instances left the server starts on the first saved instance that
+ * loads, in the order the store holds them (`store/start.ts`, the loader's rule), which can be a production instance, and it is unconfigured only when none
+ * loads or none is left (and then set-default cannot help). `left.start` is what a new session starts on once the instance is gone: the loader's answer,
+ * not a guess, and `left.count` how many instances the store still holds.
  */
-export declare const defaultChanged: (label: string) => string;
+export declare const WAS_DEFAULT: (label: string, left: {
+    start: StartsOn | null;
+    count: number;
+}) => string;
+/**
+ * The `set-default` sentence (ARC-09-C308, the architect's words of 2026-11-22).
+ *
+ * It said the running server picks the new default up after a reload. A reload keeps an open session on its own instance (ARC-09-C245, `tools/status.ts`),
+ * so what is true is: new sessions start on it, an open one stays where it is, and a person moves it by asking it to switch, or by restarting. `start` is what
+ * a new session starts on now (the loader's rule): the instance itself when it loads, and when it does not (a production instance raised without the
+ * acknowledgement) the one it falls back to, or nothing.
+ */
+export declare const defaultChanged: (label: string, start: StartsOn | null) => string;
 export interface ManageOptions {
     label?: string;
     json?: boolean;

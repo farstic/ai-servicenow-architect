@@ -37,13 +37,13 @@ function runtime(f: Flags, preset: string): InstanceRuntime {
   };
 }
 
-async function call(name: string, f: Flags, preset: string) {
+async function call(name: string, f: Flags, preset: string, args: Record<string, unknown> = { script: 'gs.info("hi");' }) {
   const client = new FakeRestClient({ username: 'fixture.user' });
   let code = 'RETURNED';
   let message = '';
   await runWithInstance(runtime(f, preset), async () => {
     try {
-      await routeToolInvocation(client.asClient(), name, { script: 'gs.info("hi");' });
+      await routeToolInvocation(client.asClient(), name, args);
     } catch (e) {
       code = String((e as ServiceNowError).code ?? 'NO_CODE');
       message = String((e as ServiceNowError).message ?? '');
@@ -99,5 +99,31 @@ describe('they are still registered, and declared', () => {
     const entry = ERROR_CODES.find((c) => c.code === 'UNSUPPORTED_ON_THIS_INSTANCE');
     expect(entry).toBeDefined();
     expect(entry!.remedy.length).toBeGreaterThan(0);
+  });
+});
+
+// The SDK has build, init, explain and more, and no command that validates (servicenow-sdk-cli-commands.md; the CLI refuses an unknown command).
+describe('ARC-09-C330 — snow_fluent_validate, a command that the ServiceNow SDK does not have', () => {
+  const NAME = 'snow_fluent_validate';
+
+  // Who asks for a check asks for no change, and FLUENT alone is enough for this tool, not for a build: so the way on is named with what it does and needs.
+  const WAY_ON = 'snow_fluent_build reports the errors; it writes into the project and needs WRITE_ENABLED.';
+
+  it('refuses with the tool that reports the errors, what that one writes and needs, and asks neither the SDK nor the instance', async () => {
+    const r = await call(NAME, expandPreset('full'), 'full', { directory: 'apps/example' });
+    expect(r.code).toBe('UNSUPPORTED_ON_THIS_INSTANCE');
+    expect(r.message).toBe(`The ServiceNow SDK has no validate command. ${WAY_ON}`);
+    expect(r.sequence).toEqual([]);
+  });
+
+  it('under read-only the gate refuses first', async () => {
+    expect((await call(NAME, expandPreset('read-only'), 'read-only', {})).code).toBe('FLUENT_NOT_ENABLED');
+  });
+
+  it('is marked in the catalogue and in its description', () => {
+    const tool = collectToolCatalog().find((t) => t.name === NAME)!;
+    expect(tool.unsupported).toBe(true);
+    expect(tool.description).toContain('[Unsupported]');
+    expect(tool.description).toContain(WAY_ON);
   });
 });

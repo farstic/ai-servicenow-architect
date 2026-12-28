@@ -9,6 +9,164 @@ All notable changes to this project are documented in this file. Everything hand
 
 ### Notes
 
+**2.2.8 makes the live tools say only what is true, and corrects the texts against the documentation.** On an instance, a tool now
+reports what was really done and counted, looks a name up or refuses it, and says when something is not known. In every mode, the
+gateways answer first and explain below, and what the skills say about ServiceNow was read against the Australia documentation.
+
+**A live tool says what was done, and no more.** Tools that cannot do their work over REST refuse and name the way that works; some
+reported a rollback, a discovery scan or a started flow that had not happened. A write says which values the instance did not store
+as they were sent. A change that got no answer is not sent again by itself: the message says to read the record first.
+
+**Lists and figures can be relied on.** Every list says how many records there are, whether it was cut and where to read on.
+Averages and sums are computed by the instance; they came back as counts. A filter by a column that the table does not have is
+refused with the nearest names; ServiceNow drops such a part without a word, and the answer was that of the whole table. A figure
+that cannot be known is "unknown" or empty, never 0.
+
+**A name opens one record, or none.** The name of a user, a group, a state or another record is looked up before anything is read or
+written. When none or several have it, the tool refuses and lists the candidates. Until now the text itself could be stored, and the
+record then belonged to nobody.
+
+**A switch that is off holds for every tool.** With SCRIPTING off, the generic record tools and a batch could still write a business
+rule or an access rule. They now ask for the switch of the table that they write. With the preset `pdi-developer` they therefore no
+longer write the tables of AI agents and Now Assist skills; the preset `full` allows it.
+
+**The skills follow the Australia documentation.** Every statement of the skills and sub-agents was read against it: over 580 are
+corrected, about 100 missing mechanisms are added, and features that Australia calls deprecated, replaced or renamed are named as
+such, with what the platform ships now. A gateway's reply begins with the answer in two or three sentences and the decisions that
+are yours; the five-part Envelope follows. A proposal for a custom table or application waits for your word, also when you are away.
+
+**A silent instance does not fail an install.** The installer waits long enough, says for whom it waits, and calls a sleeping
+developer instance by its name, with the way to wake it. A refused sign-in with a password names the Basic authentication
+restriction that may block it.
+
+**A store that cannot be read is never replaced.** `./snowarch instance add`, `instance add --replace`, the wizard that the installer starts, `instance import --from-legacy` and
+`mode live --instance-file` each read a store that was there and did not load as if there were none, built a store of one instance and saved it over the file, with no backup: every
+saved instance and its password, gone. Now a path with nothing at it is a new store, and nothing else is. A store that is there and is not valid JSON, cannot be read, is at a mode
+that is too open, is of the wrong shape, or comes from a newer or an older schema stops each of them before it asks, probes or writes anything: exit 1, the store's own error
+(`STORE_UNREADABLE`, `STORE_PERMISSIONS_TOO_OPEN`, `STORE_SCHEMA_INVALID`, `STORE_SCHEMA_NEWER` or `STORE_SCHEMA_OUTDATED`), what to do about it, and the file as it was, byte for
+byte. The installer's instance step says the cause itself, with its own code and remedy, for each of those errors that it cannot put right (a store from an older schema is migrated first, and
+one that names a default is kept, both as they were), where it said that it had no terminal, or that the wizard's answer had been refused. `store restore` still replaces a store that did not load: it is the remedy, and
+asks first. No error of the store quotes what the file held, which could be a password: `STORE_UNREADABLE` says `<path> is not valid JSON` or `<path> cannot be read (EACCES)`, not the
+parser's sentence or the system's, and `STORE_SCHEMA_INVALID` names the field path and the values that are allowed, never the value it found, the name of a field it did not know, or a
+label or flag name that is not one (`<key>` stands for it in the path), as `instance list`, the doctor and the server now print them. The user guide says what a store that cannot be used now
+does, in the places that said it would be saved over; `docs/TROUBLESHOOTING.md` covers both forms of `STORE_UNREADABLE`, which is generated from the error registry.
+
+**Every refusal of a store says what to do for that case.** A command that will not go on over a store that is there and does not load prints the store's own error as its first line, as it did, and now a second line that says what to do for that kind of store. `instance add` and the import gave one sentence, "restore a backup", for two problems with nothing in common, and the other commands gave no second line at all. A file that is not valid JSON: restore a backup if `./snowarch store backups` lists one (only `./snowarch store migrate` writes them), or move the file aside, which starts an empty store, and add the instances again. A file this account cannot read: give the account read access to it (on macOS and Linux with the `chmod 600` that the too-open error already names, on Windows with no command printed), and a backup is not the fix; a read that failed for another reason, a folder at the path, is not told to `chmod`, which would do harm. A schema from a newer release: `./snowarch upgrade`. From an older one: `./snowarch store migrate`, which keeps a backup. The wrong shape: correct the field the first line names, restore a backup if one is listed, or move the file aside. The same words are printed by `instance list`, `test`, `set-credentials`, `set-preset`, `set-flags`, `set-default` and `remove` (exit 2, as before), by `store migrate` (exit 1: it printed the system's own sentence for a file it could not read, `EACCES: EACCES: permission denied, open '<absolute path>'`, with the account's folder in it and nothing to do, and for a version it cannot migrate it said `run store migrate` again), and, as the step's remedy, by the installer's instance step. Every exit code is as it was, and so is every first line but that of `store migrate` for a file it cannot read. `docs/TROUBLESHOOTING.md` says the same of `STORE_UNREADABLE` and `STORE_SCHEMA_INVALID`, which it generates from the error registry.
+
+**Two instance messages say what the server does.** `./snowarch instance set-default` said that the running server picks the new default up after `snow_core_instances_reload`; a reload keeps an open
+session on its own instance, so the message now says that new sessions start on the new default, that a session that is already open stays on its own instance, and that it moves when you ask it to
+switch, or when you restart Claude. `./snowarch instance remove` of the default said that the server would start unconfigured until `set-default`; with other instances left it starts on the first saved
+instance that loads, in the order the store holds them, which depends on the order they were added and can be a production instance, and it is unconfigured only when none loads or none is left, where
+`set-default` cannot help. It now names that instance and its environment, and says so when none loads or none is left. `set-default` of an instance that does not load (a production instance raised
+without the acknowledgement) says that, and where a new session starts instead. The server's behaviour did not change: both messages come from the one rule the server's loader follows, now written once
+(`store/start.ts`), and a test holds the two answers to each other over 300 generated stores. The user guide shows the product's sentence on its screen and says the same in the two paragraphs around it.
+
+**The Mode line names the instance a new session starts on.** The line printed by the SessionStart hook and by `./snowarch status` and `doctor` named the FIRST instance of the store, so a store whose
+default is its second instance (`set-default` makes that) said `Mode: live — alpha` about a session that starts on `beta`: a user could believe the session was on another instance. It names the one the
+server starts on, by the rule the loader follows and the two messages above say (`store/start.ts`): the default when it loads, otherwise the first instance, in the store's order, that loads. A quick run,
+which does not start the server, asks that rule of the store (`loads`, which the store readers now report for each entry, and `null` when this build cannot tell, as for a preset that a newer build wrote: such an entry does not turn the line design-only); a full run takes the server's own answer, which its instance list now carries (`active`).
+When the store says that no instance loads, a quick run names none and does not call itself live: it says `Mode: design-only — server enabled but no saved instance loads (./snowarch instance list says why)`, as the full run already said design-only for that store. A test holds the line to the loader over generated stores.
+
+**A skipped instance step says how to get it run.** With no licence in force the bootstrap skips the instance wizard (B06) and the verify step (B08) and printed only the licence's
+remedy: install a valid licence, restart Claude Code. A reader who did that had a licence and still no instance, because only the next bootstrap runs those two steps. Their note now
+ends with "Once a valid licence is in place, run ./bootstrap.sh again: it runs this step" (`.\bootstrap.cmd` on Windows). The licence's own remedy, which E-31 and the server print, is unchanged.
+
+**draw.io and LibreOffice are found in a Mac user's own Applications folder.** A person without administrator rights copies the app from its disk image into
+`~/Applications`, and the renderers looked only on PATH and in `/Applications`: `scripts/render-drawio.sh` said `ERROR: draw.io Desktop not found`,
+`scripts/render-pdf.sh` said the same of LibreOffice, and the doctor's E-04 reported `draw.io no` and `PDF QA no` for programs that were installed. All three now look in
+`~/Applications` too, after the Mac's own `/Applications`, so a Mac that found an app before finds the same one: over every combination of what is installed, 80
+compared answers, none of the old ones changed. A `HOME` that is unset or empty adds no place, and the doctor reads the folder on a Mac only. The words of the not-found
+messages, which name Homebrew, are unchanged. `scripts/render-pdf.sh` gets a lookup function that only looks, as `scripts/render-drawio.sh` has had since ARC-09-C273, so that a
+test can ask where it would look without starting a LibreOffice that is installed on the machine running it.
+
+**The remedies table has a column for Linux.** The table under "What to do if", on the install page and in the README, was headed "macOS / Linux" and showed the macOS
+sentence, so a Linux reader who lacked git or Node.js was told to run `xcode-select` and `brew`. It now has a column each for macOS, Linux and Windows, filled from the sentence that
+`bootstrap.sh` prints on that platform. Nothing the launcher prints changes. The Windows remedy for the checkout root has two lines and cut its row on GitHub; it is one cell now,
+with a break between the lines.
+
+**A docs bump says what moved in the corpus.** Its pull request now has, between the checklist and the report, `content changed: N pages` with the first 20 of them (git's letter and the path, then `… and K more`), and `markdown tree unchanged (<tree id>)` when the two `markdown/` trees are the same object, which is what settles that no sitting can change anything. Below that, `outside markdown/: M paths` lists what changed beside the pages, and `REQUIRED PATH CHANGED: <path>` flags every changed path that is one the product requires of every checkout, so that a bump which takes such a path away shows it in the pull request and not in CI.
+
+**A tool that installs applications.** No snowarch tool installed an application: asked to install SPM on a live instance, the Architect refused to call `/api/sn_cicd/app/batch/install` around the server with the stored credentials, and had no tool to call instead. `snow_deploy_app_batch_install` installs a batch of applications and plugins through the CI/CD API. It sends one POST with the name, the notes and the packages (the sys_id of an application with its requested version, or the identifier of a plugin; demo data stays off unless it is asked for), and the POST is never retried, because a second one could install the batch twice. It follows the progress for up to `budget_seconds` (default 300, at most 1800), as the ATF tools follow theirs, and reads the plan's results: each package's state with the message the instance gave it, and the rollback id. An install still going when the budget ends is reported with its ids and is not cancelled. The result says that an install is captured in no update set, so no update-set capture is possible, and how to roll the batch back (`POST /api/sn_cicd/app/batch/rollback/<id>`, for which this server has no tool). It is a write: it needs `WRITE_ENABLED`, a production instance refuses it without `--ack-prod`, and Claude asks `write approved` for it by name like the other tools that change an instance, which are 164 now. The account needs the `sn_cicd.sys_ci_automation` or `admin` role, and the CI/CD API refusals read as they do for the ATF tools: the role, an instance that does not serve the API, and a progress that failed with its own text.
+
+### Added
+
+- `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
+- `snow_deploy_app_batch_install` installs a batch of applications and plugins through the CI/CD API, waits for it within `budget_seconds`, and returns each package's state, the batch plan and the rollback id; it is under the write gate, and its result says that the install is captured in no update set (ARC-09-C312).
+- `doctor --fix` asks "Apply this plan? Enter = yes · n = no" before it changes anything. Where nobody can see the question it
+  prints the plan and changes nothing; `--yes` applies it without a question (ARC-09-C321).
+- `snow_core_table_schema_read` gives the columns of a table with their types, the inherited ones too; it showed the values of one
+  record (ARC-09-C351).
+- A list of business rules, client scripts, UI actions or UI policies for a table also holds what the parent tables and the global
+  ones add, each row marked, and an access rule names its roles (ARC-09-C348).
+- `snow_fluent_init` takes `package_name` and `scope_name`, runs only in an empty folder, and says when a failed run left files
+  (ARC-09-C330).
+
+### Changed
+
+- The loader's `STORE_UNREADABLE` message is content-free. It was `<path>: <the parser's own message>`, which V8 words with the first characters of the file (`Unexpected token 's', "sk-live-…" is not valid JSON`), or `<path>: EACCES: permission denied, open '<absolute path>'`; it is `<path> is not valid JSON` or `<path> cannot be read (<errno code>)`, in the words `store migrate` already uses. `instance list`, the doctor's SV-02 and the server's start-up line print it, so they change with it (ARC-09-C307).
+- The loader's `STORE_SCHEMA_INVALID` message is content-free too. It still names the field path (`` `instances.pdi.maxRecords` Number must be greater than or equal to 1 ``), and a value that is not one of the allowed ones now lists the allowed ones without the value it found (`` `instances.pdi.environment` Invalid enum value. Expected 'pdi' | 'dev' | 'test' | 'prod' ``). An unknown field says `Unrecognized key(s) in object` and no longer the field's name, and a path through a record names an instance label only when it is one (`^[a-z][a-z0-9_-]{0,31}$`, as `instance list` prints it); any other label, and a flag name that is not a flag, is `<key>`. Each of those could be a password pasted where a name or a value goes, and the sentence is printed by `instance list`, the doctor's SV-02 and the server's start-up line, and written to `.local/logs` (ARC-09-C307).
+- `docs/TROUBLESHOOTING.md` covers both forms of `STORE_UNREADABLE` (not valid JSON, and cannot be read, with the operating system's error code) and the remedy that goes with them, from the error registry; the registry's text changed, so the contract's hash and its pin did (ARC-09-C307).
+- `instance add`, the import, `instance list`, `test`, `set-credentials`, `set-preset`, `set-flags`, `set-default`, `remove`, `store migrate` and the installer's instance step (B06) say what to do for the class of the store they refuse, in a second line (the installer: in its remedy), from one module that imports nothing, `store/refusal.ts`. The loader's `STORE_UNREADABLE` error carries `reason` (`not-json` or `cannot-read`) and, for a failed read, the system's `errno`, so that nothing matches its sentence; a Windows run is told no POSIX command. The registry's remedies for `STORE_UNREADABLE` and `STORE_SCHEMA_INVALID` say the same, so the contract's hash and its pin moved, and `docs/TROUBLESHOOTING.md` with them (ARC-09-C316).
+- `snow_orch_playbook_add` checks a playbook and hands it back; it stores nothing on the instance and therefore asks for no
+  permission. A playbook is checked whole before its first step, in the dry run too (ARC-09-C333).
+- A new update set becomes the default only when `switch_to` is true, a copied artifact is active only when `active` is true, and a
+  DevOps change is a normal one unless you ask for an emergency (ARC-09-C334).
+- `snow_deploy_cmdb_data_import` identifies the CIs instead of creating them blindly, needs `data_source`, and refuses more than 50
+  rows; `snow_cmdb_reconcile` moves all relationships of a duplicate before it retires it (ARC-09-C340).
+- An argument of another type than its tool declares is refused before anything is sent, and "false" and "100" are taken as false
+  and 100 (ARC-09-C336).
+- Three arguments that had no effect are gone: `period` of the scorecard, `sample_size` of the completeness check, and
+  `license_sys_id` of the licence tools, which take `software_name` (ARC-09-C349).
+- `./snowarch store restore` keeps the file that it replaces, beside it and under its name, and a store that cannot be reached is an
+  error; another store is no longer taken in its place (ARC-09-C323).
+- The partial download of the documentation holds the pages that the corrected skills name, five areas more. The names index is
+  built again once after the upgrade (ARC-09-C319, ARC-09-C324, ARC-09-C358).
+
+### Fixed
+
+- `instance add`, `instance add --replace`, the wizard that the installer starts, `instance import --from-legacy` (a dry run too, whose plan was made against nothing) and `mode live --instance-file` no longer save over a store that is there and did not load. Each starts from one function, `openStoreForWrite`, which answers a new store only for a path with nothing at it (a link that points nowhere, a folder that cannot be searched and a path through a file are refused), and otherwise the store or the loader's own error. `tests/cli/store-overwrite.test.ts`, `tests/store/open-for-write.test.ts` and `tools/snowarch/tests/b06-unreadable-store.test.mjs` plant six kinds of broken store on every path and hold the refusal, the exit code, the words, the file byte for byte, and that nothing was asked or probed, with a spy on the Windows permission calls; `tests/store/writers.test.ts` lists every call to `saveStore` with the reason it may write (ARC-09-C307).
+- The installer's instance step (B06) names the cause of every store error it cannot put right, with the error's own code and its remedy, before it starts the wizard or says that it has no terminal. A store that is too open, of the wrong shape, or from another schema, with no default instance to keep, used to reach the wizard, whose refusal the step reported as "the answer it got was refused", with a remedy about credentials: nothing had been asked. A schema ahead of a built checkout is still a warning, and now carries its code and puts its detail on the step's line, where a warning's detail was not shown (ARC-09-C307).
+- `./snowarch store migrate` over a store its account cannot read printed the system's own sentence, `EACCES: EACCES: permission denied, open '<absolute path>'`, which carries the account's folder, and nothing to do. It prints the loader's error, `STORE_UNREADABLE — <path> cannot be read (EACCES)`, and the line for that case, with exit 1 as before; over a store of a version it cannot migrate (a version 0) it says what to do, where it said `run store migrate` again (ARC-09-C316).
+- `instance set-default` no longer says that a reload moves the running server to the new default, and `instance remove` of the default no longer says that the server starts unconfigured when other instances remain: each says where a new session starts, from the loader's own rule, and the guide says the same (ARC-09-C308).
+- The Mode line names the instance a new session starts on, where it named the first instance of the store: with a default that is not first, `Mode: live — alpha` was said about a session on `beta`; and when no instance loads it says so, where a quick run named the first and called itself live (ARC-09-C309).
+- The note of the skipped B06 (instance) and B08 (verify) says to run the installer again once a valid licence is in place. It said only to install the licence and restart Claude Code,
+  which leaves no instance (ARC-09-C304).
+- `scripts/render-drawio.sh`, `scripts/render-pdf.sh` and the doctor's E-04 find draw.io and LibreOffice in `~/Applications` on a Mac, after PATH and `/Applications`.
+  Before, a copy made there without administrator rights was reported as not found (`draw.io no`, `PDF QA no`) and the renderers stopped with `ERROR`. `scripts/README.md`
+  says where they look (ARC-09-C301).
+- The table of remedies on the install page and in the README has a column of its own for Linux. It showed a Linux reader the macOS sentences, `xcode-select --install (or: brew install git)`
+  and `brew install node@22`. The Windows remedy for the checkout root has two lines and cut its row on GitHub; it is one cell now, with a break between the lines (ARC-09-C302).
+- SUM, AVG, MIN and MAX are computed by the instance, and a failed count is an error. Four tools reported 0 or 1 for any number of
+  records (ARC-09-C186).
+- Completing, submitting, resolving, closing and retiring use the state of that class of record and say what the instance stored.
+  Completing an incident as a task put it On Hold, and submitting a change for approval set it to New (ARC-09-C337).
+- Lists filter a state, a type or a category by its label on your instance, and a word that is no choice is refused with the choices
+  there are (ARC-09-C346).
+- A query of several parts (^NQ) keeps the tool's own condition in each part, and a ^ in a search word is searched for (ARC-09-C352,
+  ARC-09-C354).
+- My approvals and my tasks are those of the account that signs in, and retiring an article takes its published version
+  (ARC-09-C339).
+- Eighteen lists are read from the table that holds their records, and the scores of an indicator come from there too (ARC-09-C347).
+- An impact analysis lists what depends on a CI, where it listed what the CI stands on, and follows only the relationships whose
+  direction the documentation gives. Records that share only their name are no longer called duplicates (ARC-09-C349).
+- A licence is judged from owned, used and needed rights, and not at all when they are missing (ARC-09-C349).
+- A record that exists and that your account may not see is told as that, where it was "not found" (ARC-09-C329).
+- A changed scheduled job or task is written to the table of the record itself; a corrected script could go to a table without a
+  script while the old one ran on (ARC-09-C336).
+- Setting several properties tells the old value of each and what was not tried, and an export that was cut is not imported
+  (ARC-09-C340).
+- `snow_ntf_attachment_upload` stores the file or refuses; it stored a damaged file for some inputs and said "Uploaded"
+  (ARC-09-C342).
+- `snow_fluent_query` refuses an operator that it does not know; NOT LIKE was sent as "=" (ARC-09-C350).
+- The tools of the ServiceNow SDK find an installed SDK on Windows, take the project's own one first, show the SDK's own error, and
+  print no proxy password (ARC-09-C311, ARC-09-C330).
+- The documentation search reads the title of a page with a long header, and finds a name that a page prints run together with its
+  label. For 81 such names it had said that the documentation does not have them (ARC-09-C319, ARC-09-C320).
+
+## 2.2.7 (on release/2.2.7, not released yet)
+
+### Notes
+
 **The corpus map no longer shows a release family at the start of a title.** The corpus is the Australia family's, and 45 of its
 area index titles open with "Brazil" (four delta areas with "australia", one with "Australia"), which made the map read as if the
 documentation were the Brazil family's. `vendor/docs-map.md` now leaves a family out of each part of a title, so "Brazil release

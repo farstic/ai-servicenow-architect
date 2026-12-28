@@ -8,8 +8,8 @@
  * (`t_MoveFromThe2010ToThe2011Engine.md`), while one that completes or is cancelled becomes inactive
  * (`c_SLAProcessing.md`).
  *
- * The tool now asks for the two stages an active SLA is in, breached or not. A caller's filter goes in front with `^`,
- * and IN keeps the two stages one condition, so no OR binds across the caller's part.
+ * The tool now asks for the two stages an active SLA is in, breached or not. They stand in front of every part of a
+ * caller's filter (ARC-09-C352), and IN keeps them one condition, so no OR binds across the caller's part.
  * The description says why a breach is found by `has_breached`, and that with com.snc.sla.compatibility.breach set
  * to true a breached SLA's stage is Breached, which this list leaves out (`t_ConfigureSLAProperties.md`).
  *
@@ -21,7 +21,7 @@ import { respond, resetFetchMock, snFetchMockModule, type SnFetchState } from '.
 import { useLicensedSession } from '../helpers/licensed-session.js';
 
 const http = vi.hoisted<SnFetchState>(() => ({ calls: [], queue: [] }));
-vi.mock('../../src/servicenow/http.js', async () => snFetchMockModule(http));
+vi.mock('../../src/servicenow/http.js', async () => snFetchMockModule(http, ['task.sys_class_name']));
 
 useLicensedSession();
 
@@ -66,13 +66,13 @@ describe('ARC-09-C229 — snow_cat_active_slas_index asks for the Task SLAs stil
     answer([SLA]);
     const r = await tool('snow_cat_active_slas_index', {});
     expect(lastRequest()).toEqual({ table: 'task_sla', query: 'stageINin_progress,paused' });
-    expect(r).toEqual({ count: 1, slas: [SLA] });
+    expect(r).toMatchObject({ count: 1, slas: [SLA] });
   });
 
-  it('a caller\'s filter goes in front of the stages, joined with ^', async () => {
+  it('the stages stand in front of a caller\'s filter, joined with ^', async () => {
     answer([SLA]);
     await tool('snow_cat_active_slas_index', { query: 'task.sys_class_name=incident' });
-    expect(lastRequest()).toEqual({ table: 'task_sla', query: 'task.sys_class_name=incident^stageINin_progress,paused' });
+    expect(lastRequest()).toEqual({ table: 'task_sla', query: 'stageINin_progress,paused^task.sys_class_name=incident' });
   });
 
   it('the description says which Task SLAs it lists', async () => {

@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  resetFetchMock, respond, snFetchMockModule, type SnFetchState,
+  reject, resetFetchMock, respond, snFetchMockModule, type SnFetchState,
 } from '../helpers/fetch-mock.js';
 
 /**
@@ -23,6 +23,8 @@ function setEnv() {
   process.env.SERVICENOW_BASIC_USERNAME = 'd';
   process.env.SERVICENOW_BASIC_PASSWORD = 'd';
   process.env.LOG_LEVEL = 'error';
+  // A proxy of the computer that runs this changes the codes: silence and a refused connection are the proxy's then.
+  for (const name of Object.keys(process.env)) if (/^https?_proxy$/i.test(name)) delete process.env[name];
 }
 
 describe('ServiceNowClient.request — 429 rate-limit handling', () => {
@@ -182,12 +184,142 @@ describe('ARC-09-C99 - which statuses the client retries', () => {
   });
 
   it('a request that never reached the instance is still retried', async () => {
-    const { reject } = await import('../helpers/fetch-mock.js');
     reject(http, Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('connect ECONNRESET'), { code: 'ECONNRESET' }) }));
     respond(http, { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ result: [{ sys_id: 'x' }] }) });
     const client = await clientWith(3);
     const r = await client.queryRecords({ table: 'incident', limit: 1 });
     expect(r.records).toHaveLength(1);
     expect(http.calls).toHaveLength(2);
+  });
+});
+
+/**
+ * ARC-09-C332 — a change that got no answer is not sent again.
+ *
+ * The loop repeated every method after a timeout, a broken connection and a 500, 502 or 504. On an instance that needed longer than the limit one create
+ * made up to four records, an update wrote the same work note four times, and a delete that had worked ended as "not found". A change is sent again only
+ * when it surely was not carried out: the instance put it off (429, 503), or the request never left. In every other case the caller looks first.
+ */
+describe('ARC-09-C332 — a change that got no answer is not sent again', () => {
+  beforeEach(() => { setEnv(); resetFetchMock(http); });
+  afterEach(() => vi.restoreAllMocks());
+
+  const CHANGES = ['create', 'update', 'delete', 'batch'] as const;
+  const ID = 'a'.repeat(32);
+  const LOOK = /Read the record before you send this again: it may have been done\.$/;
+  const answered = (status: number) => ({
+    ok: false, status, statusText: 'x', headers: { get: () => null }, text: async () => JSON.stringify({ error: { message: `HTTP ${status}` } }),
+  });
+  const failed = (code: string, more: object = {}) =>
+    Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`${code} the host`), { code, ...more }) });
+  const everyAddress = (code: string) => Object.assign(new TypeError('fetch failed'), {
+    cause: Object.assign(new AggregateError([1, 2].map((n) => Object.assign(new Error(`connect ${code} ${n}`), { code, syscall: 'connect' }))), { code }),
+  });
+
+  /** One request of each kind, by a client that repeats three times, when every attempt meets the same: how many were sent, and how it ended. */
+  async function send(kind: 'read' | (typeof CHANGES)[number], meets: unknown) {
+    const { ServiceNowClient } = await import('../../src/servicenow/client.js');
+    const client = new ServiceNowClient({
+      instanceUrl: 'https://dummy.service-now.com', authMethod: 'basic', basic: { username: 'd', password: 'd' }, maxRetries: 3, retryDelayMs: 0,
+    });
+    resetFetchMock(http);
+    if (meets instanceof Error) reject(http, meets); else respond(http, meets);
+    const work: Promise<unknown> = {
+      read: () => client.queryRecords({ table: 'incident', limit: 1 }),
+      create: () => client.createRecord('incident', { short_description: 'x' }),
+      update: () => client.updateRecord('incident', ID, { work_notes: 'x' }),
+      delete: () => client.deleteRecord('incident', ID),
+      batch: () => client.batchRequest([{ id: '1', method: 'POST', url: '/api/now/table/incident', body: { short_description: 'x' } }]),
+    }[kind]();
+    const error = await work.then(() => null, (e: unknown) => e as { code: string; message: string; mayBeDone?: boolean });
+    expect(error, 'it ended as if it had worked').not.toBeNull();
+    return { requests: http.calls.length, code: error!.code, message: error!.message, marked: error!.mayBeDone === true };
+  }
+
+  const NOT_KNOWN = [
+    ['no answer in time', () => Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }), 'CONNECTION_TIMEOUT'],
+    ['a connection that broke', () => failed('ECONNRESET', { syscall: 'read' }), 'NETWORK_ERROR'],
+    ['an open connection that went silent', () => failed('ETIMEDOUT', { syscall: 'read' }), 'CONNECTION_TIMEOUT'],
+    ['an answer that breaks off', () => ({ ...answered(201), ok: true, text: async () => { throw failed('UND_ERR_SOCKET'); } }), 'NETWORK_ERROR'],
+    ['a 500', () => answered(500), 'REQUEST_FAILED'],
+    ['a 502', () => answered(502), 'REQUEST_FAILED'],
+    ['a 504', () => answered(504), 'REQUEST_FAILED'],
+  ] as const;
+  const NOT_DONE = [
+    ['a 429', () => answered(429)],
+    ['a 503', () => answered(503)],
+    ['a refused connection', () => failed('ECONNREFUSED', { syscall: 'connect' })],
+    ['a name that does not resolve', () => failed('ENOTFOUND', { syscall: 'getaddrinfo' })],
+    ['no route to the host', () => failed('EHOSTUNREACH', { syscall: 'connect' })],
+    ['a certificate that is not trusted', () => failed('SELF_SIGNED_CERT_IN_CHAIN')],
+    ['a connection that did not come in time', () => failed('UND_ERR_CONNECT_TIMEOUT')],
+    ['a connection that the system gave up on', () => failed('ETIMEDOUT', { syscall: 'connect' })],
+    ['the same at every address of the host', () => everyAddress('ETIMEDOUT')],
+    ['a proxy that does not open the way', () => Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('Proxy response (502) !== 200 when HTTP Tunneling'), { name: 'AbortError', code: 'UND_ERR_ABORTED' }) })],
+  ] as const;
+
+  for (const kind of CHANGES) {
+    it.each(NOT_KNOWN)(`${kind}: %s is one request`, async (_what, meets) => {
+      expect((await send(kind, meets())).requests).toBe(1);
+    });
+
+    it.each(NOT_DONE)(`${kind}: %s means that it was not carried out, so it is sent again`, async (_what, meets) => {
+      const { requests, message } = await send(kind, meets());
+      expect(requests).toBe(4);
+      expect(message).not.toMatch(LOOK);
+    });
+
+    it.each([405, 409, 413])(`${kind}: a %i is a refusal, one request and nothing to look for`, async (status) => {
+      const { requests, message } = await send(kind, answered(status));
+      expect(requests).toBe(1);
+      expect(message).not.toMatch(LOOK);
+    });
+  }
+
+  // The sentence is for the reader. The code that would go on, or send the change again, reads the mark.
+  it('the error of a change that nobody knows the end of is marked, and no other is', async () => {
+    const kinds = ['read', ...CHANGES] as const;
+    const marked = async (meets: () => unknown) => {
+      const found: string[] = [];
+      for (const kind of kinds) if ((await send(kind, meets())).marked) found.push(kind);
+      return found;
+    };
+    for (const [what, meets] of NOT_KNOWN) expect(await marked(meets), what).toEqual([...CHANGES]);
+    for (const [what, meets] of NOT_DONE) expect(await marked(meets), what).toEqual([]);
+    for (const status of [400, 401, 403, 404, 405, 409, 413]) expect(await marked(() => answered(status)), String(status)).toEqual([]);
+  });
+
+  it.each(NOT_KNOWN)('%s: a create, an update and a batch end with their code and say that the record comes first', async (_what, meets, code) => {
+    for (const kind of ['create', 'update', 'batch'] as const) {
+      const end = await send(kind, meets());
+      expect(end.code).toBe(code);
+      expect(end.message).toMatch(LOOK);
+      expect(end.message).not.toContain('query records');
+    }
+  });
+
+  // ARC-09-C322 — a delete has codes of its own, chosen by the words of a refusal. "This operation was aborted" is no refusal: it ended as a missing right,
+  // so the reader asked for a role while the instance was asleep.
+  it.each(NOT_KNOWN.filter(([, , code]) => code !== 'REQUEST_FAILED'))('%s: a delete ends with the same code, not as a refusal', async (_what, meets, code) => {
+    const end = await send('delete', meets());
+    expect(end.code).toBe(code);
+    expect(end.message).toMatch(LOOK);
+  });
+
+  it('a delete that never left ends with the code of the network', async () => {
+    expect((await send('delete', failed('ECONNREFUSED', { syscall: 'connect' }))).code).toBe('CONNECTION_REFUSED');
+  });
+
+  it('a delete that the instance answered with a 502 says it as well', async () => {
+    const end = await send('delete', answered(502));
+    expect(end.code).toBe('DELETE_FAILED');
+    expect(end.message).toMatch(LOOK);
+  });
+
+  it.each(NOT_KNOWN)('a read is asked again as before: %s', async (_what, meets, code) => {
+    const end = await send('read', meets());
+    expect(end).toMatchObject({ requests: 4, code });
+    expect(end.message).not.toMatch(LOOK);
   });
 });

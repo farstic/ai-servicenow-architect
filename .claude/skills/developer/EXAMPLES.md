@@ -17,10 +17,10 @@ Each example: input prompt (verbatim) → expected output (the actual artefact) 
 > Spec:
 > - Class: SLABreachRiskCalculator
 > - Scope: x_acme_itsm
-> - Method: calculateRisk(incidentSysId)
+> - Method: calculateRisk(incidentSysId, newGroup) — newGroup optional: a group not saved yet
 > - Returns: { risk: 'low' | 'medium' | 'high', score: 0-100, basis: string }
 > - Calculation: based on assignment_group historical breach rate from task_sla over the past 90 days, weighted by current priority and elapsed % of SLA.
-> - Caller: Business Rule on incident insert/update; also exposed to Service Operations Workspace via GlideAjax.
+> - Caller: async Business Rule on incident insert/update; also exposed to Service Operations Workspace via GlideAjax.
 >
 > Volume context: ~3M historical incidents, ~50K active. Must complete in <100ms when called from Business Rule.
 > Scoped app prefix: x_acme_itsm
@@ -52,9 +52,10 @@ SLABreachRiskCalculator.prototype = {
     /**
      * Calculate breach risk for a given incident.
      * @param {string} incidentSysId - sys_id of the incident
+     * @param {string} [newGroup] - sys_id of a group chosen on the form, not saved yet
      * @returns {Object} { risk: 'low'|'medium'|'high', score: 0-100, basis: string }
      */
-    calculateRisk: function(incidentSysId) {
+    calculateRisk: function(incidentSysId, newGroup) {
         // Role check — every public method gates on role; never trust caller context.
         if (!gs.hasRole('x_acme_itsm.user')) {
             throw new Error('SLABreachRiskCalculator.calculateRisk: caller lacks x_acme_itsm.user');
@@ -69,7 +70,7 @@ SLABreachRiskCalculator.prototype = {
             return { risk: 'low', score: 0, basis: 'incident not found or not visible' };
         }
 
-        var assignmentGroup = inc.assignment_group.toString();
+        var assignmentGroup = newGroup || inc.assignment_group.toString();
         var priority = parseInt(inc.priority.toString(), 10);
 
         // Historical rate via GlideAggregate — JS-side counting on task_sla
@@ -100,6 +101,7 @@ SLABreachRiskCalculator.prototype = {
         var ninetyDaysAgo = new GlideDateTime();
         ninetyDaysAgo.addDaysUTC(-90);
 
+        // verify on the instance: start_time as the element behind the label Start time
         var totalAgg = new GlideAggregate('task_sla');
         totalAgg.addQuery('task.assignment_group', assignmentGroup);
         totalAgg.addQuery('start_time', '>=', ninetyDaysAgo.getValue());
@@ -134,7 +136,9 @@ SLABreachRiskCalculator.prototype = {
         sla.query();
         if (!sla.next()) return 0;
 
-        var pct = parseFloat(sla.percentage.toString());
+        // business_percentage follows the SLA's schedule; percentage counts 24x7. With no schedule the business
+        // fields can be empty. verify on the instance: schedule as the element of the task SLA's schedule
+        var pct = parseFloat(sla.getValue(sla.getValue('schedule') ? 'business_percentage' : 'percentage'));
         return isNaN(pct) ? 0 : pct;
     },
 
@@ -157,7 +161,7 @@ SLABreachRiskCalculator.prototype = {
 
 The artefact ticks every Developer SKILL output rule: header comment with spec reference, `'use strict'`, scope-aware naming, role check at the top of the public method, input validation, `GlideRecordSecure` for the user-surfaced read path, `GlideAggregate` instead of JS-side counting against a 3M-row table, bounded `setLimit(1)` for the active SLA lookup, no hardcoded sys_ids, and inline comments that explain *why* (the GlideAggregate choice, the role-check non-trust, the priority-weight policy) rather than *what*.
 
-Equally important is what the Developer did *not* do: did not skip the role check on the basis that the Business Rule caller is "trusted", did not write a JS-side loop counting `task_sla` rows, did not silently return zero on missing inputs (it throws with explicit messages), did not hardcode the 90-day window without rationale. The post-build proposal correctly surfaces the §6.2 Code Reviewer handoff verbatim plus both relevant additional consults — Performance & Scale for the volume context, ATF Author for the release path. Both are surfaced even though the user did not ask, exactly as the SKILL mandates.
+Equally important is what the Developer did *not* do: did not skip the role check on the basis that the Business Rule caller is "trusted", did not write a JS-side loop counting `task_sla` rows, and did not silently return zero on missing inputs (it throws with explicit messages).
 
 ---
 
@@ -199,8 +203,8 @@ Equally important is what the Developer did *not* do: did not skip the role chec
     // of the script. Belt-and-braces against config drift.
     if (current.priority.toString() !== '1') return;
 
-    // For async BRs, previous is null — we cannot use previous.priority to
-    // detect "changesTo 1". Idempotency is delegated to the Notifier ledger.
+    // In async BRs previous is null and changesTo() does not work, so the
+    // change is tested in the BR condition; idempotency by the Notifier ledger.
     if (new x_acme_itsm.MajorIncidentNotifier().alreadyNotified(current.sys_id.toString())) {
         gs.info('MIM notification skipped (already sent) incident=' + current.number);
         return;
@@ -220,9 +224,9 @@ Equally important is what the Developer did *not* do: did not skip the role chec
 
 ### Why this is the gold standard
 
-The Developer correctly identifies this as a *thin trigger* and pushes the actual fan-out logic into a Script Include (`MajorIncidentNotifier`) rather than embedding it inline — this is the SKILL's "patterns to recognise" structure: BRs are triggers, Script Includes hold logic. The async timing avoids blocking the user save; the in-code re-check of `priority === '1'` is the defensive belt-and-braces against admins editing the BR condition without realising the script depends on it. Idempotency is delegated to the Notifier's ledger rather than reinvented in the BR — that's the right separation of concerns.
+The Developer correctly identifies this as a *thin trigger* and pushes the actual fan-out logic into a Script Include (`MajorIncidentNotifier`) rather than embedding it inline — this is the SKILL's "patterns to recognise" structure: BRs are triggers, Script Includes hold logic. The async timing avoids blocking the user save, and on `incident`, a table of another scope, only an async rule may hold a script; the in-code re-check of `priority === '1'` is the defensive belt-and-braces against admins editing the BR condition without realising the script depends on it. Idempotency is delegated to the Notifier's ledger rather than reinvented in the BR — that's the right separation of concerns. When the people to reach are an on-call group, this code is not needed: an On-Call Scheduling trigger rule on Priority starts *On-Call: Assign by Acknowledgement*, which notifies on each member's channels, logs every contact and assigns the incident to whoever acknowledges *(citations: `markdown/it-service-management/on-call-scheduling/create-trigger-rule-oncall.md`, `markdown/it-service-management/on-call-scheduling/subflows-installed-on-call-scheduling.md`)*.
 
-What the Developer did *not* do is also instructive: no synchronous fan-out inside the BR (would blow latency budgets), no `current.update()` (would trigger recursion), no try/catch swallowing errors (the catch logs with full context and explicitly does not rethrow, with a comment explaining why). The `alreadyNotified` check is named for what it does, not how it works — the ledger is the Notifier's internal concern, not the BR's.
+What the Developer did *not* do is also instructive: no synchronous fan-out inside the BR (would blow latency budgets), no `current.update()` (would trigger recursion), no try/catch swallowing errors (the catch logs with full context and explicitly does not rethrow, with a comment explaining why).
 
 ---
 
@@ -262,12 +266,12 @@ function onChange(control, oldValue, newValue, isLoading, isTemplate) {
     if (isLoading || isTemplate) return;
     if (!newValue) return;
 
-    // Avoid noise on no-op change — some workflows re-set the same value.
-    if (newValue === oldValue) return;
-
+    // No newValue === oldValue guard: oldValue is the value at form load, and
+    // a change back to it needs a new message.
     var ga = new GlideAjax('x_acme_itsm.SLABreachRiskCalculatorAjax');
     ga.addParam('sysparm_name', 'calculateRiskForCurrent');
     ga.addParam('sysparm_incident', g_form.getUniqueValue());
+    ga.addParam('sysparm_group', newValue);
     ga.getXMLAnswer(function(answer) {
         if (!answer) return;
         try {
@@ -292,7 +296,7 @@ function onChange(control, oldValue, newValue, isLoading, isTemplate) {
 /**
  * Script Include: SLABreachRiskCalculatorAjax
  * Scope: x_acme_itsm
- * client_callable: true
+ * client_callable: true; ACL on the record: role x_acme_itsm.user
  * Purpose: GlideAjax wrapper around SLABreachRiskCalculator for client-side use.
  * Note: Wrapper exists separately to keep the client_callable surface explicit
  *       and minimal. The internal calculator never becomes client-reachable.
@@ -316,7 +320,7 @@ SLABreachRiskCalculatorAjax.prototype = Object.extendsObject(global.AbstractAjax
         }
 
         try {
-            var result = new x_acme_itsm.SLABreachRiskCalculator().calculateRisk(incidentSysId);
+            var result = new x_acme_itsm.SLABreachRiskCalculator().calculateRisk(incidentSysId, this.getParameter('sysparm_group'));
             return JSON.stringify(result);
         } catch (e) {
             // Translate exceptions to safe structured responses — never return
@@ -326,15 +330,17 @@ SLABreachRiskCalculatorAjax.prototype = Object.extendsObject(global.AbstractAjax
         }
     },
 
+    isPublic: function() { return false; }, // never for users not logged in
+
     type: 'SLABreachRiskCalculatorAjax'
 });
 ```
 
 ### Why this is the gold standard
 
-The split between `SLABreachRiskCalculator` (server-only, internal) and `SLABreachRiskCalculatorAjax` (client_callable wrapper) is deliberate: the `client_callable=true` surface is exposed to anyone with form access, so keeping it minimal and explicitly role-gated is non-negotiable. Mixing the two in one Script Include would mean every method on the calculator becomes potentially client-reachable. The wrapper validates input, role-gates, and translates exceptions into structured-but-safe responses (never returns an exception trace to the client) — the SKILL's "no exception traces returned to client" rule operationalised.
+The split between `SLABreachRiskCalculator` (server-only, internal) and `SLABreachRiskCalculatorAjax` (client_callable wrapper) is deliberate: the `client_callable=true` surface is callable without any form, so an ACL on the record, `isPublic()` false, a minimal surface and an explicit role gate are non-negotiable. Mixing the two in one Script Include would mean every method on the calculator becomes potentially client-reachable. The wrapper validates input, role-gates, and translates exceptions into structured-but-safe responses (never returns an exception trace to the client) — the SKILL's "no exception traces returned to client" rule operationalised.
 
-The Client Script keeps to the SKILL constraints: no DOM manipulation, no client-side GlideRecord, no heavy work — just the GlideAjax call and a UI message. The `if (newValue === oldValue) return;` guard prevents spurious server calls when a workflow re-sets the same value. Parse errors are logged client-side via `jslog` rather than surfaced to the user — production-grade error handling that fails closed silently rather than presenting a parse error to an end user.
+The Client Script keeps to the SKILL constraints: no DOM manipulation, no client-side GlideRecord, no heavy work — just the GlideAjax call and a UI message. It has no `newValue === oldValue` guard: `oldValue` is the value at form load, so the guard would leave the other group's message as the last one. Parse errors are logged client-side via `jslog` rather than surfaced to the user — production-grade error handling that fails closed silently rather than presenting a parse error to an end user.
 
 ---
 

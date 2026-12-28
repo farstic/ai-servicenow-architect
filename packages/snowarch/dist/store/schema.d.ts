@@ -10,6 +10,7 @@
  *    would store a client id and secret the client code has no branch to use.
  */
 import { z } from 'zod';
+import type { StoreRefusalReason } from './refusal.js';
 export declare const STORE_VERSION = 1;
 export declare const FLAG_NAMES: readonly ["WRITE_ENABLED", "CMDB_WRITE_ENABLED", "SCRIPTING_ENABLED", "ATF_ENABLED", "NOW_ASSIST_ENABLED", "FLUENT_ENABLED"];
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -61,7 +62,7 @@ export declare const instanceSchema: z.ZodObject<{
     }, z.ZodTypeAny, "passthrough">>>;
 }, "strict", z.ZodTypeAny, {
     url: string;
-    environment: "pdi" | "dev" | "test" | "prod";
+    environment: "test" | "pdi" | "dev" | "prod";
     auth: {
         username: string;
         password: string;
@@ -83,7 +84,7 @@ export declare const instanceSchema: z.ZodObject<{
     }, z.ZodTypeAny, "passthrough"> | undefined;
 }, {
     url: string;
-    environment: "pdi" | "dev" | "test" | "prod";
+    environment: "test" | "pdi" | "dev" | "prod";
     auth: {
         username: string;
         password: string;
@@ -155,7 +156,7 @@ export declare const storeSchema: z.ZodObject<{
         }, z.ZodTypeAny, "passthrough">>>;
     }, "strict", z.ZodTypeAny, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
@@ -177,7 +178,7 @@ export declare const storeSchema: z.ZodObject<{
         }, z.ZodTypeAny, "passthrough"> | undefined;
     }, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
@@ -202,7 +203,7 @@ export declare const storeSchema: z.ZodObject<{
     version: 1;
     instances: Record<string, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
@@ -228,7 +229,7 @@ export declare const storeSchema: z.ZodObject<{
     version: 1;
     instances: Record<string, {
         url: string;
-        environment: "pdi" | "dev" | "test" | "prod";
+        environment: "test" | "pdi" | "dev" | "prod";
         auth: {
             username: string;
             password: string;
@@ -256,6 +257,13 @@ export type Store = z.infer<typeof storeSchema>;
 export interface StoreError {
     code: 'STORE_NOT_FOUND' | 'STORE_UNREADABLE' | 'STORE_SCHEMA_INVALID' | 'STORE_SCHEMA_OUTDATED' | 'STORE_SCHEMA_NEWER' | 'STORE_PERMISSIONS_TOO_OPEN';
     message: string;
+    /**
+     * STORE_UNREADABLE is two problems with two remedies (ARC-09-C316): the text is not JSON (`not-json`), or the file could not be read
+     * (`cannot-read`). The loader says which here, so that what is printed after its sentence never has to match the sentence.
+     */
+    reason?: Exclude<StoreRefusalReason, 'no-migration'>;
+    /** For `cannot-read`: the system's error code (`EACCES`), the one the message names. It tells a permissions problem from a folder at the path. */
+    errno?: string;
 }
 /**
  * `instances.pdi.flags.WRITE_ENABLED`, in backticks: the path a user can find in their own file, or nothing for the
@@ -263,6 +271,11 @@ export interface StoreError {
  *
  * ARC-09-C211 — IN BACKTICKS, because a bare `word.word` is what the engine's printer masks as a person's first.last:
  * the doctor's SV-02 printed "instances.pdi Unrecognized key(s) …" as "i***.p*** …". A key in backticks is left alone.
+ *
+ * ARC-09-C307 — AND NOTHING OF THE FILE IN IT BUT WHAT THE SCHEMA NAMES. A path through a record carries the record's key: the label of an
+ * instance, the name of a flag. A label that is a label (`^[a-z][a-z0-9_-]{0,31}$`: what `instance list` prints, and what the instance that is
+ * wrong is called) stays; every other name the file chose, which can be a password pasted where a name goes, is `<key>`. A name the schema
+ * knows stays.
  */
 export declare function issuePath(issue: z.ZodIssue): string;
 /**

@@ -13,9 +13,12 @@
  *   - Virtual Agent:      GET  /api/sn_cs/topic               (streaming in latest release)
  *   - MS Copilot 365:     GET  /api/sn_assist/copilot/topics   
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist } from '../utils/permissions.js';
+import { listAnswer, nothingCame } from '../utils/list-page.js';
+import { topics } from './va.js';
 import type { ToolDefinition } from './types.js';
 
 export function nowAssistToolManifest(): ToolDefinition[] {
@@ -93,7 +96,7 @@ export function nowAssistToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_na_virtual_agent_topics_read',
-      description: 'List Virtual Agent topics available in the instance (latest release: streaming VA API)',
+      description: 'List Virtual Agent topics: as they were designed (sys_cb_topic), and beside them the copies that are live (sys_cs_topic). record_table says which of the two each is',
       inputSchema: {
         type: 'object',
         properties: {
@@ -185,7 +188,7 @@ export async function dispatchNowAssistAction(
         question: args.question,
         table: args.table,
         limit: args.limit || 10,
-      });
+      }, false);
       return { question: args.question, ...result };
     }
     case 'snow_na_ai_query': {
@@ -193,24 +196,26 @@ export async function dispatchNowAssistAction(
       // ServiceNow AI Search API: GET /api/now/ai_search/search
       const params = new URLSearchParams({ q: args.query, limit: String(args.limit || 10) });
       if (args.sources) params.set('sources', args.sources.join(','));
-      const result = await client.callNowAssist(`/api/now/ai_search/search?${params.toString()}`, {});
+      const result = await client.callNowAssist(`/api/now/ai_search/search?${params.toString()}`, {}, false);
       return { query: args.query, ...result };
     }
     case 'snow_na_summary_generate': {
+      if (args.sys_id) onlySysId(args.sys_id, 'sys_id', 'Nothing was sent.');
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       // Now Assist Skill: POST /api/sn_assist/skill/invoke
       const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
         skill: 'summarize',
         input: { table: args.table, sys_id: args.sys_id },
-      });
+      }, false);
       return { table: args.table, sys_id: args.sys_id, summary: result?.output?.summary || result };
     }
     case 'snow_na_resolution_suggest': {
+      if (args.incident_sys_id) onlySysId(args.incident_sys_id, 'incident_sys_id', 'Nothing was sent.');
       if (!args.incident_sys_id) throw new ServiceNowError('incident_sys_id is required', 'INVALID_REQUEST');
       const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
         skill: 'resolution_suggestion',
         input: { table: 'incident', sys_id: args.incident_sys_id },
-      });
+      }, false);
       return { incident_sys_id: args.incident_sys_id, suggestion: result?.output || result };
     }
     case 'snow_na_incident_categorize': {
@@ -218,6 +223,7 @@ export async function dispatchNowAssistAction(
       // Predictive Intelligence ML API: POST /api/sn_ml/solution/{id}/predict
       // Get available PI solutions first then predict
       const piResp = await client.queryRecords({ table: 'ml_solution', query: 'active=true^table_name=incident', limit: 1, fields: 'sys_id,name' });
+      if (piResp.count === 0 && piResp.rows_left_out) throw nothingCame(piResp, '');
       if (piResp.count === 0) {
         return { message: 'No active Predictive Intelligence solution found for incident table. Enable PI plugin and train a model.' };
       }
@@ -225,18 +231,14 @@ export async function dispatchNowAssistAction(
       const result = await client.callNowAssist(`/api/sn_ml/solution/${solutionId}/predict`, {
         short_description: args.short_description,
         description: args.description,
-      });
+      }, false);
       return { short_description: args.short_description, prediction: result, algorithm_note: 'LightGBM available in latest release' };
     }
     case 'snow_na_virtual_agent_topics_read': {
-      // VA API: GET /api/sn_cs/topic (streaming support added)
-      let query = '';
-      if (args.active !== false) query = 'active=true';
-      if (args.category) query = query ? `${query}^category.title=${args.category}` : `category.title=${args.category}`;
-      const resp = await client.queryRecords({ table: 'sys_cs_topic', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,active,category,description' });
-      return { count: resp.count, topics: resp.records, note: 'ServiceNow VA supports streaming responses and Google Chat v2.0' };
+      return await topics(client, args, args.limit || 20);
     }
     case 'snow_na_agentic_playbook_trigger': {
+      if (args.playbook_sys_id) onlySysId(args.playbook_sys_id, 'playbook_sys_id', 'Nothing was sent.');
       if (!args.playbook_sys_id) throw new ServiceNowError('playbook_sys_id is required', 'INVALID_REQUEST');
       // Agentic Playbooks API
       const result = await client.callNowAssist('/api/sn_assist/playbook/trigger', {
@@ -247,20 +249,21 @@ export async function dispatchNowAssistAction(
     }
     case 'snow_na_ms_copilot_topics_read': {
       // MS Copilot 365 Custom Engine Agent
-      const result = await client.callNowAssist('/api/sn_assist/copilot/topics', {});
+      const result = await client.callNowAssist('/api/sn_assist/copilot/topics', {}, false);
       return { topics: result, note: 'Microsoft Copilot 365 integration (Custom Engine Agent) is a latest release feature' };
     }
     case 'snow_na_work_notes_generate': {
+      if (args.sys_id) onlySysId(args.sys_id, 'sys_id', 'Nothing was sent.');
       if (!args.table || !args.sys_id) throw new ServiceNowError('table and sys_id are required', 'INVALID_REQUEST');
       const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
         skill: 'work_notes_draft',
         input: { table: args.table, sys_id: args.sys_id, context: args.context },
-      });
+      }, false);
       return { table: args.table, sys_id: args.sys_id, draft: result?.output?.text || result };
     }
     case 'snow_na_pi_models_read': {
       const resp = await client.queryRecords({ table: 'ml_solution', query: 'active=true', limit: 20, fields: 'sys_id,name,table_name,type,active,sys_updated_on' });
-      return { count: resp.count, models: resp.records, note: 'Predictive Intelligence supports LightGBM, Feed Forward Neural Net, and XGBoost' };
+      return listAnswer(resp, 'models', { note: 'Predictive Intelligence supports LightGBM, Feed Forward Neural Net, and XGBoost' });
     }
     default:
       return null;

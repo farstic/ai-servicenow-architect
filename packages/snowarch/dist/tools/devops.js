@@ -1,5 +1,23 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * DevOps integration tools — CI/CD pipelines, deployment tracking, and velocity metrics.
+ *
+ * Tier 0 (Read):  list_devops_pipelines, get_devops_pipeline, list_deployments,
+ *                  get_deployment, get_devops_insights
+ * Tier 1 (Write): create_devops_change, track_deployment
+ *
+ * ServiceNow tables: sn_devops_pipeline, sn_devops_artifact, sn_devops_deploy_task,
+ *                    sn_devops_change_request
+ */
+import { onlySysId } from './one-record.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
+import { GROUP, USER, withSysIds } from './references.js';
+import { inQuery } from '../utils/query-value.js';
+const CHANGE_REFERENCES = { assigned_to: USER, assignment_group: GROUP };
+const DEPLOYMENT_REFERENCES = { pipeline: { table: 'sn_devops_pipeline', what: 'pipeline', by: ['name'], apart: ['active'] } };
 export function devopsToolManifest() {
     return [
         {
@@ -31,7 +49,7 @@ export function devopsToolManifest() {
         },
         {
             name: 'snow_devops_deployments_index',
-            description: 'List recent application deployments tracked in ServiceNow',
+            description: 'List recent application deployments tracked in ServiceNow, the newest first',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -60,7 +78,7 @@ export function devopsToolManifest() {
         },
         {
             name: 'snow_devops_devops_change_add',
-            description: 'Create a change request linked to a DevOps deployment for change governance. **[Write]**',
+            description: 'Create a change request for a DevOps deployment, type normal unless type says emergency. Environment, artifact and pipeline stand in its description; the record is not linked to the pipeline. **[Write]**',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -68,14 +86,15 @@ export function devopsToolManifest() {
                     pipeline: { type: 'string', description: 'Pipeline name or sys_id' },
                     environment: { type: 'string', description: 'Target environment (prod, staging, dev)' },
                     artifact: { type: 'string', description: 'Artifact name or version being deployed' },
-                    type: { type: 'string', description: 'Change type: normal, standard, emergency' },
-                    assigned_to: { type: 'string', description: 'User sys_id' },
-                    assignment_group: { type: 'string', description: 'Group sys_id' },
+                    type: { type: 'string', description: 'Change type: normal (default) or emergency. A standard change comes from its template and is refused' },
+                    assigned_to: { type: 'string', description: 'User name, e-mail address or sys_id' },
+                    assignment_group: { type: 'string', description: 'Group name or sys_id' },
                 },
                 required: ['short_description', 'environment'],
             },
             gate: 'write',
             mutates: true,
+            table: 'change_request',
         },
         {
             name: 'snow_devops_deployment_track',
@@ -94,6 +113,7 @@ export function devopsToolManifest() {
             },
             gate: 'write',
             mutates: true,
+            table: 'sn_devops_deploy_task',
         },
         {
             name: 'snow_devops_devops_insights_read',
@@ -121,7 +141,7 @@ export async function dispatchDevopsAction(client, name, args) {
                 limit: args.limit || 25,
                 fields: 'sys_id,name,active,type,description,sys_updated_on',
             });
-            return { count: resp.count, pipelines: resp.records };
+            return listAnswer(resp, 'pipelines');
         }
         case 'snow_devops_devops_pipeline_read': {
             if (!args.sys_id)
@@ -132,18 +152,19 @@ export async function dispatchDevopsAction(client, name, args) {
         case 'snow_devops_deployments_index': {
             let query = '';
             if (args.pipeline_sys_id)
-                query = `pipeline=${args.pipeline_sys_id}`;
+                query = `pipeline=${onlySysId(args.pipeline_sys_id, 'pipeline_sys_id')}`;
             if (args.environment)
-                query = query ? `${query}^stage=${args.environment}` : `stage=${args.environment}`;
+                query = query ? `${query}^stage=${inQuery(args.environment)}` : `stage=${inQuery(args.environment)}`;
             if (args.state)
-                query = query ? `${query}^status=${args.state}` : `status=${args.state}`;
+                query = query ? `${query}^status=${inQuery(args.state)}` : `status=${inQuery(args.state)}`;
             const resp = await client.queryRecords({
                 table: 'sn_devops_deploy_task',
                 query: query || undefined,
+                orderBy: '-sys_created_on',
                 limit: args.limit || 25,
                 fields: 'sys_id,name,pipeline,stage,status,artifact_name,artifact_version,sys_created_on,sys_updated_on',
             });
-            return { count: resp.count, deployments: resp.records };
+            return listAnswer(resp, 'deployments');
         }
         case 'snow_devops_deployment_read': {
             if (!args.sys_id)
@@ -156,18 +177,23 @@ export async function dispatchDevopsAction(client, name, args) {
             if (!args.short_description || !args.environment) {
                 throw new ServiceNowError('short_description and environment are required', 'INVALID_REQUEST');
             }
+            // ARC-09-C334: a standard change is pre-approved and comes from its template (`change-types.md`).
+            if (String(args.type ?? '').trim().toLowerCase() === 'standard') {
+                throw new ServiceNowError('A standard change comes from its approved template. Made here, without one, it would go ahead without assessment or approval. '
+                    + 'Use type normal or emergency, or order the standard change from its catalog. Nothing was sent.', 'INVALID_REQUEST');
+            }
             const payload = {
                 short_description: args.short_description,
-                type: args.type || 'standard',
-                description: `DevOps deployment to ${args.environment}${args.artifact ? ` — ${args.artifact}` : ''}`,
+                type: args.type || 'normal',
+                description: `DevOps deployment to ${args.environment}${args.artifact ? ` — ${args.artifact}` : ''}${args.pipeline ? ` (pipeline ${args.pipeline})` : ''}`,
             };
             if (args.assigned_to)
                 payload.assigned_to = args.assigned_to;
             if (args.assignment_group)
                 payload.assignment_group = args.assignment_group;
-            // Create as a standard change request linked to devops
-            const result = await client.createRecord('change_request', payload);
-            return { action: 'created', environment: args.environment, ...result };
+            const { data, said } = await withSysIds(client, payload, CHANGE_REFERENCES);
+            const result = await client.createRecord('change_request', data);
+            return { action: 'created', environment: args.environment, ...result, ...said };
         }
         case 'snow_devops_deployment_track': {
             requireWrite();
@@ -185,24 +211,21 @@ export async function dispatchDevopsAction(client, name, args) {
                 payload.artifact_version = args.artifact_version;
             if (args.notes)
                 payload.description = args.notes;
-            const result = await client.createRecord('sn_devops_deploy_task', payload);
-            return { action: 'tracked', artifact: args.artifact_name, environment: args.environment, status: args.status, ...result };
+            const { data, said } = await withSysIds(client, payload, DEPLOYMENT_REFERENCES);
+            const result = await client.createRecord('sn_devops_deploy_task', data);
+            return { action: 'tracked', artifact: args.artifact_name, environment: args.environment, status: args.status, ...result, ...said };
         }
         case 'snow_devops_devops_insights_read': {
             const days = args.days || 30;
             const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
             let query = `sys_created_on>=${since}`;
             if (args.pipeline_sys_id)
-                query += `^pipeline=${args.pipeline_sys_id}`;
-            const resp = await client.queryRecords({
-                table: 'sn_devops_deploy_task',
-                query,
-                limit: 1000,
-                fields: 'status,sys_created_on',
-            });
-            const total = resp.count;
-            const success = resp.records.filter((r) => r.status === 'success').length;
-            const failed = resp.records.filter((r) => r.status === 'failed').length;
+                query += `^pipeline=${onlySysId(args.pipeline_sys_id, 'pipeline_sys_id')}`;
+            const table = 'sn_devops_deploy_task';
+            await client.checkField(table, 'status', 'So there is no share of successful deployments to tell.');
+            const total = await client.countRecords(table, query);
+            const success = await client.countRecords(table, `${query}^status=success`);
+            const failed = await client.countRecords(table, `${query}^status=failed`);
             return {
                 period_days: days,
                 total_deployments: total,

@@ -23,6 +23,10 @@
 // question behind a callback that cannot be awaited in a validation loop.
 import { createInterface } from 'node:readline/promises';
 
+import { windowsShell } from '../utils/shell.js';
+
+export { npmSpelling } from '../utils/shell.js';
+
 /** The two streams every function takes, so a test never needs a terminal. */
 export interface Io {
   stdin: NodeJS.ReadStream;
@@ -63,10 +67,11 @@ export const ARGV_SECRET =
  * NOT `platform === 'win32'` ALONE, and that is the whole care this needs: Git Bash on Windows runs
  * `./snowarch` perfectly well, so `SHELL` and `MSYSTEM` keep the POSIX spelling. `spellings()` has
  * carried that condition since it was written; a copy that dropped it would tell a Git Bash user to
- * type something that does not work.
+ * type something that does not work. The condition stands in `../utils/shell.ts`, for npm as well (ARC-09-C311).
  */
-const windowsShell = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean =>
-  (platform === 'win32' && !env.SHELL && !env.MSYSTEM);
+export const cliSpelling = (platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env): string =>
+  (windowsShell(platform, env) ? '.\\snowarch.cmd' : './snowarch');
 
 /**
  * The refusal a sentence with a REQUIRED spelling shares — ARC-07-C31 slice 3, and a control is why.
@@ -89,10 +94,6 @@ export const needCli = (cli: string | undefined, who: string): string => {
   return cli;
 };
 
-export const cliSpelling = (platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = process.env): string =>
-  (windowsShell(platform, env) ? '.\\snowarch.cmd' : './snowarch');
-
 /**
  * The bootstrap's spelling — ARC-07-W11, needed because the resume line offers it as the fuller
  * answer. One predicate with `cliSpelling`, so the two cannot disagree about which shell this is.
@@ -100,6 +101,7 @@ export const cliSpelling = (platform: NodeJS.Platform = process.platform,
 export const bootstrapSpelling = (platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env): string =>
   (windowsShell(platform, env) ? '.\\bootstrap.cmd' : './bootstrap.sh');
+
 
 export function noTtyMessage(platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env): string {

@@ -199,19 +199,25 @@ what was sent (line endings normalised; a decimal's trailing zeros and trimmed w
 cut). The dictionary is read once per table after the tool has finished, within one budget, and the
 first failed lookup ends it; the warning is then `confirmed: false`.
 
-*What it does not cover* — so an absent `warnings` key is **not** proof that nothing was cut: the Now
+*What else the same answer shows* (ARC-09-C336). A column that is not in it, when it is the whole record:
+`FIELD_NOT_STORED`, and as a fact ("the table has no such column") only when one read of the dictionary
+shows other columns of the table and not this one. A column that holds another value: `VALUE_NOT_AS_SENT`
+with both values. Read before the write, the type of the column decides what can be compared; without it
+the look of the two values does.
+
+*What it does not cover* — so an absent `warnings` key is **not** proof that everything was stored: the Now
 Assist and catalogue POSTs (`callNowAssist`), which run something and answer with its result rather
 than the record that was written, so there is no stored value to compare; a batch operation on a path
-that is not the Table API; fields the response does not echo (journal fields, passwords, write-only
-columns); and values that are not strings.
+that is not the Table API; journals, passwords, dates, HTML, currency and durations, which an instance
+keeps in a form of its own.
 
-*Where the warnings land.* On the tool's result, as `warnings`, at most ten entries: the first nine whole
-and one roll-up (`rollup: true`, a `count`, the tables and fields) for the rest, so a bulk tool that
-writes 50 cut records does not put 36 KB ahead of its results. The audit trail counts a roll-up as the
-writes it stands for. In a playbook (`snow_orch_playbook_exec`) each step carries the warnings of its own
-writes (`step`, `tool`), the playbook result carries them all, and under `on_error: 'stop'` (the
-default) the playbook halts after a step whose writes stored a cut value or whose result carries a
-warning (`halted_at_step`, `halt_reason`); `continue` and `skip` go on.
+*Where the warnings land.* On the tool's result, as `warnings`, at most ten entries: the first ones whole
+and one roll-up a code (`rollup: true`, a `count`, the tables and fields) for the rest, so a bulk tool
+that writes 50 cut records does not put 36 KB ahead of its results. The audit trail counts a roll-up as
+the writes it stands for. In a playbook (`snow_orch_playbook_exec`) each step carries the warnings of its
+own writes (`step`, `tool`), the playbook result carries them all, and under `on_error: 'stop'` (the
+default) the playbook halts after a step whose result carries a warning (`halted_at_step`,
+`halt_reason`); `continue` and `skip` go on.
 
 *Known false alarms.* Any reformat that drops a non-whitespace tail looks like a cut unless the dictionary
 rules it out: a datetime written to a date column, a trailing list delimiter or `^`, an HTML tail removed
@@ -221,8 +227,8 @@ never `confirmed` and a benign reformat is not suppressed.
 
 *Assumed, not documented.* That the platform counts characters in code points (the check suppresses a
 warning only when the limit fits under code points AND UTF-16 units); that the response to a PATCH echoes
-the stored value; that a platform which ignores an unknown column name does so without an error (the add
-tool checks the response for the two columns it sends — `FIELD_NOT_STORED`).
+the stored value; that a platform which ignores an unknown column name does so without an error; and how a
+reference shows a text that is no sys_id (taken as `{ link, value }` with the text in both).
 
 *Refusal before the write is not built, on purpose* (plan row ARC-09-C97). It needs the limit before the
 write. The only dictionary reader in the server, `snow_disco_table_discover`, used to default a blank

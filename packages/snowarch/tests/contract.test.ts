@@ -195,13 +195,13 @@ describe('(b) a preset that satisfies a gate lets the tool through', () => {
   };
 
   /**
-   * These two do not call the ServiceNow client at all — they spawn the `@servicenow/sdk`
-   * CLI and wait for it. Measured here: 92 s and 60 s before giving up. The throwing proxy
-   * cannot intercept an external process, so including them would make this suite a test of
-   * how long a build takes. (a) still covers them: with every flag off the `fluent` gate
+   * This one does not call the ServiceNow client at all — it spawns the `@servicenow/sdk`
+   * CLI and waits for it. Measured here: 92 s before giving up. The throwing proxy
+   * cannot intercept an external process, so including it would make this suite a test of
+   * how long a build takes. (a) still covers it: with every flag off the `fluent` gate
    * refuses long before the spawn.
    */
-  const SPAWNS_AN_EXTERNAL_PROCESS = ['snow_fluent_build', 'snow_fluent_validate'];
+  const SPAWNS_AN_EXTERNAL_PROCESS = ['snow_fluent_build'];
 
   it('the exclusion list names exactly the tools that spawn, and they are gated', () => {
     for (const name of SPAWNS_AN_EXTERNAL_PROCESS) {
@@ -226,13 +226,13 @@ describe('(b) a preset that satisfies a gate lets the tool through', () => {
 
 describe('composite gates — an outer gate plus a second requirement', () => {
   it('every alsoRequires names a real gate, and differs from the outer one', () => {
-    // Eight tools sit behind a module-wide gate AND a case-level one (now_assist then write,
+    // Seven tools sit behind a module-wide gate AND a case-level one (now_assist then write,
     // fluent then write, and atf then write for the two ATF authoring tools of ARC-09-C95). `gate`
     // is the outer one because it refuses first; without `alsoRequires` the write requirement
     // would be missing from the contract entirely, and §2.1's ask list would under-report what
     // those tools need.
     const composite = catalogue.filter((t) => t.alsoRequires);
-    expect(composite.length).toBe(8);
+    expect(composite.length).toBe(7);
     for (const t of composite) {
       expect(t.alsoRequires).not.toBe(t.gate);
       expect(Object.keys(CONTRACT.gates)).toContain(t.alsoRequires as string);
@@ -282,7 +282,7 @@ describe('(e) manifest, contract and catalogue agree', () => {
     expect(MANIFEST.map((t: { name: string }) => t.name).sort()).toEqual(cat);
     expect(CONTRACT.tools.map((t: { name: string }) => t.name).sort()).toEqual(cat);
     expect(CONTRACT.toolCount).toBe(cat.length);
-    expect(cat.length).toBe(399);
+    expect(cat.length).toBe(400);
   });
 
   it('every contract entry carries gate and mutates', () => {
@@ -298,8 +298,9 @@ describe('(e) manifest, contract and catalogue agree', () => {
     for (const t of CONTRACT.tools) {
       // `unsupported` joined the list in ARC-05-S06: the rule file's "not a substitute"
       // sentence names the two script-execution stubs, and it named them from a literal
-      // until the contract could say which tools they are.
-      const allowed = ['alsoRequires', 'gate', 'mutates', 'name', 'sessionMutates', 'table', 'unsupported'];
+      // until the contract could say which tools they are. ARC-09-C335 added `runsServerScript`: more tools refuse
+      // now, and that sentence is about these two alone.
+      const allowed = ['alsoRequires', 'gate', 'mutates', 'name', 'runsServerScript', 'sessionMutates', 'table', 'unsupported'];
       expect(Object.keys(t).filter((k) => !allowed.includes(k)), t.name).toEqual([]);
       expect(Object.keys(t)).toContain('gate');
       expect(Object.keys(t)).toContain('mutates');
@@ -434,7 +435,7 @@ describe('7 — a mutating name mutates, and every exception says why', () => {
     'switch', 'resolve', 'annotate', 'schedule', 'complete', 'retire', 'send', 'import',
     'configure', 'submit', 'order', 'assign', 'unassign', 'reconcile', 'close', 'approve',
     'reject', 'set', 'rollback', 'clone', 'upload', 'fire', 'register', 'commit', 'ensure',
-    'train', 'track', 'scan']);
+    'train', 'track', 'scan', 'install']);
   const exempt = new Map<string, string>(
     (EXCEPTIONS.suffixClasses as { id: string; tools: string[] }[])
       .flatMap((c) => c.tools.map((t) => [t, c.id] as const)));

@@ -119,7 +119,7 @@ const TEST_PATHS = ['tests', 'tools/snowarch/tests', 'packages/snowarch/tests'];
  * sentence moves when the ASSERTION changes, which is exactly when someone should look.
  *
  * AND A COUNT PER TRIPLE, because eight keys collided when there was one entry per distinct sentence:
- * `tools/snowarch/tests/text.test.mjs` has FOUR sites whose sentence is two launchers and nothing else, and two
+ * `tools/snowarch/tests/text.test.mjs` has THREE sites whose sentence is two launchers and the name of npm, and two
  * other files have three each of a bare launcher. Without the count, one of those resolving would leave the
  * others matching and the drift would be silent — this item's own defect, one level down.
  *
@@ -170,12 +170,20 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
   ['packages/snowarch/tests/cli/store-command.test.ts', [
     { at: 'usage: ~ store', kind: 'DERIVED', n: 1, why: 'a pinned and a deriving line both carry it' },
   ]],
+  ['packages/snowarch/tests/cli/store-restore-copy.test.ts', [
+    { at: '2 backups — no store that can be read stands beside 1 of', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (packages/snowarch/src/cli/store-command.ts)' },
+    { at: '2 backups — no store that can be read stands beside them', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (packages/snowarch/src/cli/store-command.ts)' },
+    { at: '~ doctor --fix tries again', kind: 'PINNED', n: 1, why: 'the case drives a pinned shell in another statement' },
+  ]],
   ['packages/snowarch/tests/cli/tty.test.ts', [
     { at: 'On PowerShell/cmd use: ~ instance add … --password-stdin', kind: 'PINNED', n: 1, why: 'the case drives a pinned shell in another statement' },
     { at: '~ instance add', kind: 'EXPECTED_RENDERING', n: 1, why: 'a pinned and a deriving line both carry it' },
   ]],
   ['packages/snowarch/tests/servicenow/prod-ack.test.ts', [
     { at: '~ instance set-preset prod full --ack-prod', kind: 'DERIVED', n: 1, why: 'outside the product index' },
+  ]],
+  ['packages/snowarch/tests/store/unreachable-place.test.ts', [
+    { at: 'STORE_UNREADABLE ~ cannot be read (~) — run ~ instance l', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (packages/snowarch/src/cli/store-command.ts)' },
   ]],
   ['packages/snowarch/tests/tools/gate-split.test.ts', [
     { at: '~ instance set-preset pdi pdi-developer', kind: 'DERIVED', n: 1, why: 'outside the product index' },
@@ -192,6 +200,7 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: 'Bash(~ doctor*)', kind: 'PINNED', n: 2, why: 'no product line carries this sentence' },
   ]],
   ['tests/contract/launcher-placeholder.test.mjs', [
+    { at: '<npm> i ~ ~', kind: 'PINNED', n: 1, why: 'no product line carries this sentence' },
     { at: '~', kind: 'EXPECTED_RENDERING', n: 2, why: 'the assertion is about the launcher alone' },
     { at: '~', kind: 'PINNED', n: 2, why: 'the assertion is about the launcher alone' },
   ]],
@@ -229,6 +238,9 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: 'Run ~ doctor --fix for the fixable ones (1).', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/panel.mjs)' },
     { at: 'citation counts and the corpus branch are not probed on ', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/panel.mjs)' },
     { at: '~ Licence: missing Engine: snowarch ~ · contract ~ Docs:', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/panel.mjs)' },
+  ]],
+  ['tests/doctor/server-run.test.mjs', [
+    { at: 'SV-05 the server did not finish starting within 165 s on', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/checks/host.mjs)' },
   ]],
   ['tests/doctor/status-command.test.mjs', [
     { at: 'E-00 FAIL a check: it did not — ~ fix-it', kind: 'DERIVED', n: 1, why: 'no product line carries this sentence' },
@@ -304,6 +316,9 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '^\\d+ dead citation\\(s\\) — see ~ docs verify$', kind: 'DERIVED', n: 1, why: 'regex syntax in the sentence' },
     { at: 'area it-service-management missing — run ~ docs sync onc', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (scripts/gen-doctor-docs.mjs)' },
   ]],
+  ['tools/snowarch/tests/b08-silent-instance.test.mjs', [
+    { at: 'Remedy: Run ~ again; it continues at B08.', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/steps/B08.mjs)' },
+  ]],
   ['tools/snowarch/tests/b09-summary.test.mjs', [
     { at: 'E-10 FAIL settings.local toggles match the recorded mode', kind: 'PINNED', n: 1, why: 'no product line carries this sentence' },
     { at: 'Health check (quick): 14 ok · 1 warn (E-23) · 0 fail · 2', kind: 'EXPECTED_RENDERING', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/report-text.mjs)' },
@@ -347,7 +362,8 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '~ instance', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
     { at: '~ instance set-preset pdi', kind: 'EXPECTED_RENDERING', n: 1, why: 'outside the product index' },
     { at: '~ mode live', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
-    { at: '~ ~', kind: 'EXPECTED_RENDERING', n: 4, why: 'the assertion is about the launcher alone' },
+    { at: '~ ~ npm', kind: 'EXPECTED_RENDERING', n: 3, why: 'no product line carries this sentence' },
+    { at: '~ ~ npm.cmd', kind: 'EXPECTED_RENDERING', n: 1, why: 'no product line carries this sentence' },
   ]],
 ]));
 
@@ -747,7 +763,7 @@ export function audit({ tests = testSources(), product: productFiles = productSo
   /*
    * A MULTISET PER FILE, not a list of unique sentences — measured, because eight keys collided.
    *
-   * `tools/snowarch/tests/text.test.mjs` has FOUR sites whose sentence is two launchers and nothing else, and
+   * `tools/snowarch/tests/text.test.mjs` has THREE sites whose sentence is two launchers and the name of npm, and
    * `win32-remedies` and `windows-spellings` have three each of a bare launcher. With one entry per distinct
    * sentence, one of those resolving would leave the others matching and the drift would be silent — the very
    * defect this item is about, moved one level down. So each distinct `{ at, kind, why }` carries a COUNT, and

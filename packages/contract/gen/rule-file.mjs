@@ -165,7 +165,8 @@ export function render(ctx) {
   // count that left it out would under-report the gate by exactly the tool that redirects it.
   const asks = contract.tools.filter((t) => t.mutates === true || t.sessionMutates === true);
 
-  const unsupported = contract.tools.filter((t) => t.unsupported).map((t) => t.name);
+  // The two that would run a script on the server: the sentence is about writing past the capture (ARC-09-C335).
+  const unsupported = contract.tools.filter((t) => t.unsupported && t.runsServerScript).map((t) => t.name);
   if (unsupported.length === 0) throw new Error('rule-file: no tool is marked unsupported in the contract');
 
 

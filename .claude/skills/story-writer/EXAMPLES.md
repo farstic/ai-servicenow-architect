@@ -34,7 +34,8 @@ Three gold-standard examples of Story Writer output. Each example shows the inpu
 
 #### Step 2 — Inferred requirements
 
-- **INFERRED:** Auto-paging needs the on-call shift table, Shift [`cmn_rota`] *(citation: `markdown/it-service-management/on-call-scheduling/tables-oob-oncall.md`)*, and the on-call API. Confirm rota structure.
+- **INFERRED:** Auto-paging is an on-call trigger rule plus an escalation policy *(citation: `markdown/it-service-management/on-call-scheduling/designing-escalation-process-oncall.md`)*. Confirm the shift [`cmn_rota`] and its catch-all.
+- **INFERRED:** The page's trace is a contact-attempt record [`on_call_escalation_con_attempt`] *(citation: `markdown/it-service-management/on-call-scheduling/tables-oob-oncall.md`)*, not the incident's audit history, which holds field changes.
 - **INFERRED:** "Within 60 seconds" implies async/event-driven, not synchronous business rule.
 - **INFERRED:** "War room" likely means a Microsoft Teams channel — confirm collaboration platform.
 - **INFERRED:** Banner is a `incident.work_notes` annotation OR a Form-level UI message — the implementation choice belongs to the Technical Designer.
@@ -53,18 +54,18 @@ Feature: Auto-page on-call major incident manager on P1 declaration
     And an on-call rota is configured for the Major Incident Manager group
 
   Scenario: P1 incident with on-call MIM available
-    Given a new incident is created with priority = "1 - Critical"
+    Given a new incident whose impact and urgency give priority = "1 - Critical"
     When the incident state moves to In Progress (state=2)
     Then within 60 seconds the on-call major_incident_manager is paged via the configured channel
-    And the page event is recorded in the incident's audit history with channel and timestamp
+    And an On-Call Escalation Contact Attempt and its On-Call Escalation Notification record the page, its channel and its time
     And the incident's assigned_to field is set to the on-call MIM
 
   Scenario: P1 incident with no on-call MIM scheduled
-    Given a new incident is created with priority = "1 - Critical"
+    Given a new incident whose impact and urgency give priority = "1 - Critical"
     And no major_incident_manager is on call at the current time
     When the incident state moves to In Progress (state=2)
     Then within 60 seconds the gsc_shift_lead is paged as the fallback
-    And the audit history records "MIM rota gap — escalated to shift lead"
+    And incident.work_notes records "MIM rota gap — escalated to shift lead"
     And the incident is tagged "rota gap" for follow-up
 
   Scenario: Paging service unavailable
@@ -72,7 +73,7 @@ Feature: Auto-page on-call major incident manager on P1 declaration
     When a P1 incident is declared
     Then the page failure is logged with retry-scheduled=true
     And the gsc_shift_lead receives an email with the incident URL as a fallback
-    And the audit history records the integration failure with timestamp
+    And incident.work_notes records the integration failure
 
   # OPEN QUESTIONS
   # OQ-ST-1. Confirm the paging channel — is this OpsGenie, PagerDuty, ServiceNow native push, or a custom integration?
@@ -96,7 +97,7 @@ Feature: War room provisioned on P1 declaration and archived on closure
     When the auto-page event fires (per Feature: Auto-page MIM)
     Then a war room is provisioned on the configured collaboration platform
     And the war room URL is posted to incident.work_notes with prefix "WAR_ROOM:"
-    And a Form-level banner displays "Active Major Incident — War room: <link>" for any user opening the incident
+    And a Form-level banner displays "Actively managed — War room: <link>" for any user opening the incident
 
   Scenario: War room archived on incident closure
     Given an incident with an active war room URL in work_notes
@@ -106,14 +107,14 @@ Feature: War room provisioned on P1 declaration and archived on closure
 
   # OPEN QUESTIONS
   # OQ-ST-1. Confirm the collaboration platform — Microsoft Teams, Slack, Webex?
-  # OQ-ST-2. ASSUMPTION: Banner is a Form-level UI message keyed off incident.priority and incident.state. Confirm with UI/UX before design.
+  # OQ-ST-2. ASSUMPTION: Banner is a Form-level UI message keyed off incident.priority and incident.state. A P1 is a major incident only once its Major incident state is Accepted: should the banner follow that instead?
   # OQ-ST-3. Postmortem use of archived war rooms — should there be a permission model on archived rooms (read-only for non-MIM)?
 ```
 
 #### Step 4 — Supporting stories proposed
 
 - **Access control story** — who can see the war room URL on the incident (currently any user opening the form sees the banner; should this be restricted?)
-- **Audit and traceability story** — page-event audit trail is in scope; confirm retention policy
+- **Audit and traceability story** — the contact-attempt record is in scope; confirm retention policy
 - **Notification story** — fallback email to shift lead is in scope; confirm template
 - **Reporting story** — MIM rota-gap dashboard for ops review (R5 driver)
 - **Test data and ATF story** — ATF coverage for both Features, including rota-gap scenario which requires test rota data
@@ -130,11 +131,9 @@ Feature: War room provisioned on P1 declaration and archived on closure
 
 ### Explanation
 
-This example shows the canonical transcript-to-stories chain. The Story Writer extracted explicit requirements verbatim, surfaced inferred requirements with `INFERRED:` labels, and split the Feature into two — auto-paging and war-room — because they have different actor personas and different integration touchpoints. Each Feature has the mandatory unauthorised-caller equivalent (rota-gap fallback) and integration-failure scenario.
+The Story Writer extracted explicit requirements verbatim, surfaced inferred requirements with `INFERRED:` labels, and split the Feature into two — auto-paging and war-room — because they have different actor personas and different integration touchpoints. Each Feature has the mandatory unauthorised-caller equivalent (rota-gap fallback) and integration-failure scenario.
 
-The OPEN QUESTIONS deliberately push design choices to the Technical Designer (banner implementation, collaboration platform choice) rather than guessing. This is the correct boundary — Story Writer captures the *what*, Technical Designer decides the *how*.
-
-The §6.2 manifest correctly identifies that this is an upstream-builder output: no JS code block, so no Code Reviewer trigger. Instead, the manifest proposes downstream-builder dispatches plus the cross-cutting consults (HLD/LLD Writer, Operational Documentation).
+The OPEN QUESTIONS deliberately push design choices to the Technical Designer (banner implementation, collaboration platform choice) rather than guessing.
 
 ---
 
@@ -146,53 +145,56 @@ The §6.2 manifest correctly identifies that this is an upstream-builder output:
 
 ### Expected output
 
+Trigger naming: the start date and the employment type stand on the HR profile [`sn_hr_core_profile`], not on `sys_user`, and the shipped onboarding flow runs on it *(citation: `markdown/employee-service-management/hr-service-delivery/hr-flows-and-triggers.md`)*.
+
 ```gherkin
-Feature: Auto-create HR onboarding case when new sys_user lands from Workday
+Feature: Auto-create HR onboarding case when a new hire's HR profile lands from Workday
   As a sn_hr_core.basic HR operations user
-  I want an HR onboarding case to be auto-created when a new sys_user record arrives from Workday
+  I want an HR onboarding case to be auto-created when a new hire's HR profile arrives from Workday
   So that the new starter has an active onboarding workflow before their first day with no manual case-creation step
 
   Background:
     Given the Workday → ServiceNow integration is configured and operational
-    And a Lifecycle Event template "Standard Onboarding" is configured in HRSD
+    And the lifecycle event type "Standard Onboarding" and its HR service are active
 
-  Scenario: New sys_user lands from Workday with onboarding-eligible u_employee_type
-    Given a new sys_user record is created via the Workday integration
-    And the sys_user.u_employee_type is one of "Permanent", "Fixed-Term Contractor"
-    And sys_user.start_date is in the future or today
-    When the integration commits the new record
-    Then an sn_hr_core_case is created within 5 minutes
-    And the case template is "Standard Onboarding"
-    And the case.subject_person is set to the new sys_user
-    And the case.opened_for is set to the new sys_user's manager (sys_user.manager)
-    And the new sys_user receives a welcome notification at sys_user.email
+  Scenario: New HR profile lands with an onboarding-eligible Employment type
+    Given the Workday integration delivers a new hire's user record and HR profile
+    And the HR profile's Employment type is "Permanent" or "Fixed-Term Contractor"
+    And the HR profile's employment_start_date is today or later
+    When the integration commits the new HR profile
+    Then an sn_hr_le_case is created within 5 minutes
+    And the case's HR service is "Standard Onboarding"
+    And the case.subject_person is set to the new hire's sys_user record
+    And the case.opened_for is set to the new hire's manager (sys_user.manager)
+    And the new hire receives a welcome notification at sys_user.email
 
-  Scenario: New sys_user lands but u_employee_type is excluded
-    Given a new sys_user record is created via the Workday integration
-    And the sys_user.u_employee_type is "Intern" or "External Consultant"
-    When the integration commits the new record
+  Scenario: New HR profile lands but its Employment type is excluded
+    Given the Workday integration delivers a new hire's user record and HR profile
+    And the HR profile's Employment type is "Intern" or "External Consultant"
+    When the integration commits the new HR profile
     Then no sn_hr_core_case is auto-created
-    And the audit history records "onboarding skipped — excluded u_employee_type"
+    And the integration log records "onboarding skipped — excluded employment type"
 
-  Scenario: Workday integration delivers a sys_user with missing manager reference
-    Given a new sys_user record arrives without a populated manager field
-    When the integration commits the new record
-    Then an sn_hr_core_case is still created (with case.opened_for left empty)
+  Scenario: Workday integration delivers a new hire with missing manager reference
+    Given an eligible new hire's sys_user record arrives without a populated manager field
+    When the integration commits the new HR profile
+    Then an sn_hr_le_case is still created (with case.opened_for left empty)
     And the case is auto-assigned to the HR triage queue with priority = High
     And a system notification flags "manager reference missing — manual triage required"
 
-  Scenario: Lifecycle Event template "Standard Onboarding" is unpublished
-    Given the Lifecycle Event template "Standard Onboarding" is in Draft state
-    When a new eligible sys_user lands from Workday
+  Scenario: Lifecycle event type "Standard Onboarding" is inactive
+    Given the lifecycle event type "Standard Onboarding" is not active
+    When a new eligible HR profile lands from Workday
     Then no sn_hr_core_case is auto-created
-    And the failure is logged with reason "LE template unavailable"
+    And the failure is logged with reason "lifecycle event type inactive"
     And the HR Service Delivery admin (sn_hr_core.admin) receives a notification
 
   # OPEN QUESTIONS
-  # OQ-ST-1. Confirm the trigger boundary — is this on sys_user.insert from Workday only, or also on sys_user updates that flip u_employee_type to onboarding-eligible?
-  # OQ-ST-2. ASSUMPTION: "5 minutes" is a soft target; the underlying mechanism is async (Flow triggered by sys_user insert event). Confirm acceptable latency.
-  # OQ-ST-3. Should rehires (sys_user with prior employment history) follow Standard Onboarding, or a "Rehire" template variant?
-  # OQ-ST-4. Workday delivers what timezone for start_date? UTC, employee local, or HR ops local? Affects the "in the future or today" check.
+  # OQ-ST-1. Confirm the trigger boundary — the shipped flow runs on every create and update of an HR profile. New profiles from Workday only, or also updates that make the Employment type eligible? What prevents a second case?
+  # OQ-ST-2. ASSUMPTION: "5 minutes" is a soft target. Confirm acceptable latency.
+  # OQ-ST-3. Should rehires (HR profile with prior employment) follow Standard Onboarding, or a "Rehire" lifecycle event type?
+  # OQ-ST-4. Workday delivers what timezone for the start date? UTC, employee local, or HR ops local? Affects the "today or later" check.
+  # OQ-ST-5. ASSUMPTION: opened_for = the manager. The corpus does not say whom the shipped flow sets — verify on the instance.
 ```
 
 #### Supporting stories proposed
@@ -208,15 +210,15 @@ Feature: Auto-create HR onboarding case when new sys_user lands from Workday
 
 > Story produced (1 Feature, 6 supporting stories proposed). Proposing:
 >
-> 1. **Technical Designer** — design the Flow (trigger on sys_user insert, filter on u_employee_type, call Lifecycle Event service), the integration touchpoint with Workday for payload audit, and the failure-handling subflow. Proceed?
+> 1. **Technical Designer** — adapt the shipped flow **New Hire on Boarding Case Trigger HR Profile** (off by default; it checks only the start date), design the integration touchpoint with Workday for payload audit, and the failure-handling subflow. Proceed?
 > 2. **ATF Author (skill mode)** — single-Feature test coverage including the four scenarios plus the synthetic Workday payload setup. Proceed?
-> 3. **HRSD Specialist (consult)** — verify Lifecycle Event template structure and rehire-handling pattern against HRSD baseline before design. Proceed?
+> 3. **HRSD Specialist (consult)** — verify the lifecycle event type, its HR service and the rehire-handling pattern against HRSD baseline before design. Proceed?
 
 ### Explanation
 
-This is a single-Feature story but it surfaces an HRSD-specialist consult in the manifest because the rehire OPEN QUESTION genuinely needs HRSD platform expertise to answer correctly. The Story Writer doesn't pretend to know HRSD baselines — it routes the question.
+This is a single-Feature story but it surfaces an HRSD-specialist consult in the manifest because the rehire OPEN QUESTION genuinely needs HRSD platform expertise to answer correctly.
 
-The four scenarios cover happy path, exclusion, partial-data fallback, and configuration failure (LE template unpublished). All four are observable; none reference implementation details. The "5 minutes" latency assumption is surfaced explicitly rather than baked into the scenario, leaving the async mechanism choice to the Technical Designer.
+The four scenarios cover happy path, exclusion, partial-data fallback, and configuration failure (lifecycle event type inactive). The "5 minutes" latency assumption is surfaced explicitly rather than baked into the scenario, leaving the async mechanism choice to the Technical Designer.
 
 ---
 
@@ -228,7 +230,7 @@ The four scenarios cover happy path, exclusion, partial-data fallback, and confi
 
 ### Expected output
 
-*Surface naming: the corpus renamed **CSM Configurable Workspace** to **CRM Workspace**; the steps below use the current name.*
+*Surface naming: the pages print **CSM Configurable Workspace**; **CRM Workspace** is its name in the menu.*
 
 ```gherkin
 Feature: Auto-route case to CSM when account contract is at-risk
@@ -237,7 +239,7 @@ Feature: Auto-route case to CSM when account contract is at-risk
   So that high-stakes customer interactions land with the relationship owner immediately, not after triage delay
 
   Background:
-    Given the user is logged into CRM Workspace
+    Given the user is logged into CSM Configurable Workspace
     And the user holds the role sn_customerservice_agent
     And the case is being opened against an existing account record
     And the account has at least one active contract record
@@ -254,7 +256,7 @@ Feature: Auto-route case to CSM when account contract is at-risk
     Given the account.u_primary_contract.u_renewal_status is "AT_RISK"
     And the account.u_customer_success_manager is empty
     When the case is inserted
-    Then case.assigned_to is set to the account.u_relationship_manager_team (default queue)
+    Then the case's assignment_group is set to account.u_relationship_manager_team
     And a notification is sent to the team manager
     And case.work_notes records "AT_RISK account, no CSM assigned — escalated to team queue"
 
@@ -307,9 +309,9 @@ Feature: Auto-route case to CSM when account contract is at-risk
 
 This example shows a Story Writer producing a sprint-ready output with an embedded ATF outline directly inside the Feature file as comments. This is the right pattern when the user signals sprint urgency — the ATF Author skill receives a structured starting point rather than re-deriving test cases from scratch.
 
-The story correctly slices the at-risk scenarios into four observable cases including the multi-contract mixed-status edge case, which is the kind of edge case real product owners forget. Three of the four OPEN QUESTIONS materially affect the design choice (u_primary_contract semantic, reopen behaviour, self-routing edge case). The fourth is a low-risk confirmation.
+The story correctly slices the at-risk scenarios into four observable cases including the multi-contract mixed-status edge case. Three of the four OPEN QUESTIONS materially affect the design choice (u_primary_contract semantic, reopen behaviour, self-routing edge case).
 
-The §6.2 manifest also surfaces a **CSM Specialist consult** — Story Writer writes the account fields the request describes as the engagement's own (`u_`), and doesn't pretend to know whether a baseline construct should replace them: the corpus keeps an account's team as Account Team Members [`sn_customerservice_team_member`] *(citation: `markdown/customer-service-management/r_TIWCustomerService.md`)*. That goes to the domain expert before design starts.
+The §6.2 manifest also surfaces a **CSM Specialist consult** — Story Writer writes the account fields the request describes as the engagement's own (`u_`), and doesn't pretend to know whether a baseline construct should replace them: the corpus keeps an account's team as Account Team Members [`sn_customerservice_team_member`] *(citation: `markdown/customer-service-management/r_TIWCustomerService.md`)*, and Customer Success Management, a separate subscription, keeps the customer success manager and risk signals on the account's Engagement *(citations: `markdown/acct-lifecycle-events/account-lifecycle-create-engage.md`, `markdown/acct-lifecycle-events/account-lifecycle-risk-frmwrk.md`, `markdown/acct-lifecycle-events/account-lifecycle-activate.md`)*. That goes to the domain expert before design starts.
 
 ---
 

@@ -1,3 +1,37 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * ARC-09-C95 — ATF authoring: a test, a step and the step's inputs, each written and then read back.
+ *
+ * The owner's R2: a session wrote `sys_atf_test`, `sys_atf_step` and `sys_variable_value` by hand and
+ * could not confirm the script was attached. These tools write the same records and say what the
+ * instance kept: after each write the record is read back by sys_id and every field sent is compared,
+ * value by value, in the warnings model of ARC-09-C92/C93 —
+ *   not shown          FIELD_NOT_STORED
+ *   a shorter prefix   VALUE_TRUNCATED (the C93 detector; reported here only when the write's own
+ *                      answer hid the cut, because the router's check reports a cut the answer showed)
+ *   anything else      VALUE_NOT_AS_SENT, with the first differing offset and both lengths, never the
+ *                      values — a script in a warning is noise
+ * Line endings are normalised (\r\n → \n) on both sides before comparing, and nothing else is. The
+ * transport shape comes off first: a reference arrives as `{ link, value }`, `true` as `"true"`.
+ *
+ * What the corpus gives (vendor/ServiceNowDocs/markdown/application-development/automated-test-framework-atf/):
+ *   automated-test-framework.md   a test step is "a record in the Test Step [sys_atf_step] table that
+ *                                 specifies a test action, the step configuration, and an execution
+ *                                 order"; a step configuration is a record in the Test Step Config
+ *                                 [sys_atf_step_config] table that "specifies the input variables"
+ *   atf-test-record-form.md       a test has a Name, a Description and Active
+ *   atf-step-config-record.md     a step config has a Name, Active and an "Input Variables related list"
+ *   atf-edit-step-order.md        "the system assigns it the next-highest available integer value"
+ *   test-steps-server-category.md Run Server Side Script: "The javascript for the server to execute"
+ *   atf-move-test.md              tests move "using update sets": these are configuration writes (§2.2)
+ * What it does not give: every column name below, and where a step's input VALUES are kept. That is the
+ * design's assumption — one `sys_variable_value` row per input (`document`, `document_key`, `variable`,
+ * `value`), its variable an `atf_input_variable` row (`model` = the step config, `element` = the input's
+ * name) — which the live run reads (R3, R4) before its first write. A wrong guess shows up here as a
+ * read-back warning or a refusal, never as a write the tool claims it made.
+ */
+import { inQuery } from '../utils/query-value.js';
 import { assertMandatory, dictionaryLimits, lengthOf, looksCut, reconcile } from '../servicenow/stored-values.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireScripting } from '../utils/permissions.js';
@@ -151,7 +185,7 @@ async function resolveConfig(client, ref) {
     else {
         if (ref.includes('^'))
             throw new ServiceNowError(`step_config "${ref}" cannot be queried exactly: pass its sys_id`, 'VALIDATION_ERROR');
-        const resp = await client.queryRecords({ table: CONFIG, query: `name=${ref}`, fields: 'sys_id,name,active,sys_scope', limit: 10 });
+        const resp = await client.queryRecords({ table: CONFIG, query: `name=${inQuery(ref)}`, fields: 'sys_id,name,active,sys_scope', limit: 10 });
         // Exact names only: a condition the instance cannot apply is ignored and returns every config (c_TableAPI.md).
         const rows = resp.records.filter((r) => r.name === ref);
         if (rows.length === 0)

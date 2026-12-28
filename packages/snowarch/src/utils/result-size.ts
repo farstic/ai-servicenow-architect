@@ -17,6 +17,8 @@
  * with except notice the marker.
  */
 
+import { cutPage, isPageOf, type ListPage } from './list-page.js';
+
 /** Used when neither the request `_meta` nor `SNOW_MAX_RESULT_CHARS` says otherwise. */
 export const DEFAULT_MAX_RESULT_CHARS = 100_000;
 
@@ -67,19 +69,20 @@ export function resolveCap(meta?: unknown, env: NodeJS.ProcessEnv = process.env)
   return DEFAULT_MAX_RESULT_CHARS;
 }
 
-/** An object carrying an array under `records` — the shape every query tool returns. */
-function recordsOf(result: unknown): unknown[] | null {
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
-  const records = (result as { records?: unknown }).records;
-  return Array.isArray(records) ? records : null;
-}
-
 const serialise = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 
 function cutText(text: string, cap: number): string {
   const marker = `… [truncated at ${cap} chars]`;
   if (cap <= marker.length) return marker.slice(0, cap);
   return text.slice(0, cap - marker.length) + marker;
+}
+
+/** Whether this call wrote something, for the words under a cut answer: not in a dry run, and not when a batch only read. */
+export function wroteSomething(tool: { name: string; mutates: boolean } | undefined, args: unknown, answer: unknown): boolean {
+  const { dry_run: dry, action } = (answer ?? {}) as { dry_run?: unknown; action?: unknown };
+  if (!tool?.mutates || dry === true || action === 'dry_run') return false;
+  const operations = (args as { operations?: unknown } | null | undefined)?.operations;
+  return !Array.isArray(operations) || operations.some((op: { method?: unknown } | null) => String(op?.method).toUpperCase() !== 'GET');
 }
 
 /**
@@ -90,41 +93,54 @@ function cutText(text: string, cap: number): string {
  * a small result that grew a new field would change the shape of every ordinary response to
  * describe something that did not happen.
  */
-export function capResult(result: unknown, cap: number): CappedResult {
+export function capResult(result: unknown, cap: number, mutates = false): CappedResult {
   const full = serialise(result);
   if (full.length <= cap) return { text: full, truncated: false, strategy: null };
 
-  const records = recordsOf(result);
-  if (records) {
-    const total = records.length;
-    // Drop from the END and re-serialise, because the envelope below is itself part of the
-    // budget: computing a record count from the oversized text and slicing to it produces
-    // something over the cap once `truncated`, `returned`, `total_fetched` and `hint` are
-    // added. Binary search rather than a linear walk — a 50k-record result would otherwise
-    // serialise 50k times.
-    const envelope = (kept: unknown[]): string => serialise({
-      ...(result as Record<string, unknown>),
-      records: kept,
-      truncated: true,
-      returned: kept.length,
-      total_fetched: total,
-      hint: 'Narrow the query or lower `limit`; the dropped records were taken from the end.',
-    });
-
-    let lo = 0;
-    let hi = total - 1;      // the full set is already known not to fit
-    let best = envelope([]);
-    while (lo <= hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      const candidate = envelope(records.slice(0, mid));
-      if (candidate.length <= cap) { best = candidate; lo = mid + 1; }
-      else hi = mid - 1;
-    }
-    // Even zero records plus the envelope can exceed a very small cap. Falling through to the
-    // text cut keeps the one promise this function makes — never over the cap — rather than
-    // returning a "valid JSON" result that breaks it.
-    if (best.length <= cap) {
-      return { text: best, truncated: true, strategy: 'records' };
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    const entries = Object.entries(result);
+    // The list of a page is the first one that holds records: names of tables, and filters that were not checked, stand in lists of words before it.
+    const first = entries.find(([, v]) => Array.isArray(v) && v.some((x) => typeof x === 'object' && x !== null))?.[0];
+    // `warnings` is the first named key on purpose, and is never cut.
+    const lists = entries.filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]) && entry[1].length > 1 && entry[0] !== 'warnings')
+      .map(([key, rows]) => ({ key, rows, size: serialise(rows).length })).sort((a, b) => b.size - a.size);
+    // ARC-09-C329: this was `records` alone, so a list that its tool calls `stories` was cut as text, in the middle of a row. The longest list is cut from its end; when one
+    // row of it is still too much, the next longest is cut too. With no row left the answer would read as "none".
+    const keep = new Map<string, number>();
+    for (const { key, rows } of lists) {
+      const envelope = (kept: number): string => {
+        const cut = new Map([...keep, [key, kept]]);
+        const rest = Object.fromEntries(entries.filter(([name]) => !cut.has(name)));
+        const pageRows = first === undefined ? undefined : (result as Record<string, unknown[]>)[first]!;
+        const isPage = first !== undefined && cut.has(first) && isPageOf(Object.fromEntries(entries.filter(([name]) => name !== first)), pageRows!);
+        const described = isPage ? cutPage(rest as unknown as ListPage, cut.get(first!)!) : { ...rest, truncated: true };
+        // A number to go on from that is no page's counted the rows that are cut now.
+        if (!isPage && first !== undefined && cut.has(first)) delete (described as { next_offset?: unknown }).next_offset;
+        const [only] = cut.size === 1 ? [...cut] : [];
+        // A page, and a list that is called `records`, need no name for what was cut.
+        const plainly = only !== undefined && (isPage || only[0] === 'records');
+        const missing = [...cut].map(([name, n]) => `the last ${(result as Record<string, unknown[]>)[name]!.length - n} of ${(result as Record<string, unknown[]>)[name]!.length} entries of \`${name}\``);
+        return serialise({
+          ...described,
+          ...(plainly ? {} : { cut_list: only ? only[0] : [...cut.keys()] }),
+          returned: only ? only[1] : Object.fromEntries(cut),
+          total_fetched: only ? (result as Record<string, unknown[]>)[only[0]]!.length : Object.fromEntries([...cut.keys()].map((name) => [name, (result as Record<string, unknown[]>)[name]!.length])),
+          hint: mutates ? `Not shown: ${missing.join(' and ')}. What was done is done: do not send the call again to see them, read the records.`
+            : `Narrow the query or lower \`limit\`; the dropped records were taken from the end${plainly ? '' : ` (not shown: ${missing.join(' and ')})`}.`,
+          ...Object.fromEntries([...cut].map(([name, n]) => [name, (result as Record<string, unknown[]>)[name]!.slice(0, n)])),
+        });
+      };
+      // Binary search: a list of 50,000 rows would otherwise be written 50,000 times.
+      let lo = 1;
+      let hi = rows.length - 1;
+      let best: string | null = null;
+      while (lo <= hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const candidate = envelope(mid);
+        if (candidate.length <= cap) { best = candidate; lo = mid + 1; } else hi = mid - 1;
+      }
+      if (best !== null) return { text: best, truncated: true, strategy: 'records' };
+      keep.set(key, 1);
     }
   }
 

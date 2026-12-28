@@ -64,16 +64,19 @@ test('the launcher is spelled the way Windows can run it, in both packages', asy
   // the server's `dist/` (`cloud-sync.mjs` does) and the server must never import the engine, so the
   // rule is re-stated — and a re-statement with nothing holding it to the original is how two
   // surfaces come to spell one command differently. Four shells, both copies, same answers.
-  const { cliSpelling } = await import('../packages/snowarch/dist/cli/tty.js');
-  for (const [where, expected] of [
-    [WIN, '.\\snowarch.cmd'],
-    [{ platform: 'win32', env: { SHELL: '/bin/bash' } }, './snowarch'],   // Git Bash on Windows
-    [{ platform: 'win32', env: { MSYSTEM: 'MINGW64' } }, './snowarch'],   // …and MSYS
-    [{ platform: 'darwin', env: {} }, './snowarch'],
+  const { cliSpelling, npmSpelling } = await import('../packages/snowarch/dist/cli/tty.js');
+  for (const [where, expected, npm] of [
+    [WIN, '.\\snowarch.cmd', 'npm.cmd'],
+    [{ platform: 'win32', env: { SHELL: '/bin/bash' } }, './snowarch', 'npm'],   // Git Bash on Windows
+    [{ platform: 'win32', env: { MSYSTEM: 'MINGW64' } }, './snowarch', 'npm'],   // …and MSYS
+    [{ platform: 'darwin', env: {} }, './snowarch', 'npm'],
   ]) {
     assert.equal(spellings(where).cli, expected, `engine: ${JSON.stringify(where.env)}`);
     assert.equal(cliSpelling(where.platform, where.env), expected,
       `server: ${JSON.stringify(where.env)}`);
+    // ARC-09-C311 — the one other command that a Windows shell wants spelled its own way.
+    assert.equal(spellings(where).npm, npm, `engine, npm: ${JSON.stringify(where.env)}`);
+    assert.equal(npmSpelling(where.platform, where.env), npm, `server, npm: ${JSON.stringify(where.env)}`);
   }
 });
 
@@ -453,7 +456,7 @@ test('ARC-07-W17 — no generator can render a launcher for the machine it runs 
   for (const [rel, expected] of TERMINAL_IN_GENERATOR) {
     assert.ok(all.includes(rel), `${rel} is exempt but is not a tracked script — has it moved?`);
     const code = codeOf(read(rel));
-    const unpinned = code.match(/\b(spellings|cliSpelling|bootstrapSpelling)\(\s*\)/g) ?? [];
+    const unpinned = code.match(/\b(spellings|cliSpelling|bootstrapSpelling|npmSpelling)\(\s*\)/g) ?? [];
     const named = code.match(/const TERMINAL_CLI = (spellings|cliSpelling)\(\s*\)/g) ?? [];
     if (unpinned.length !== expected) {
       terminalOnly.push(`${rel}: ${unpinned.length} unpinned call(s), the exemption says ${expected}`);
@@ -472,7 +475,7 @@ test('ARC-07-W17 — no generator can render a launcher for the machine it runs 
   for (const rel of generators) {
     codeOf(read(rel)).split('\n').forEach((line, i) => {
       // A call with no argument at all, or with a platform that is not pinned to a literal.
-      if (/\b(spellings|cliSpelling|bootstrapSpelling)\(\s*\)/.test(line)) {
+      if (/\b(spellings|cliSpelling|bootstrapSpelling|npmSpelling)\(\s*\)/.test(line)) {
         offences.push(`${rel}:${i + 1}: an unpinned spelling — a generated file would differ per runner`);
       }
     });
@@ -483,9 +486,10 @@ test('ARC-07-W17 — no generator can render a launcher for the machine it runs 
 });
 
 test('...and the negative: the generator check sees an unpinned call', () => {
-  const unpinned = (line) => /\b(spellings|cliSpelling|bootstrapSpelling)\(\s*\)/.test(line);
+  const unpinned = (line) => /\b(spellings|cliSpelling|bootstrapSpelling|npmSpelling)\(\s*\)/.test(line);
   assert.equal(unpinned('  const cli = spellings().cli;'), true);
   assert.equal(unpinned('  cliSpelling()'), true);
+  assert.equal(unpinned('  npmSpelling()'), true);
   assert.equal(unpinned("  spellings({ platform: 'linux', env: {} }).cli"), false, 'a pinned call');
   assert.equal(unpinned("  spellings({ platform, env })"), false, 'a threaded call is the caller\'s');
 });

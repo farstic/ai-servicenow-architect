@@ -1,7 +1,7 @@
 {
   "contractVersion": 1,
   "product": "snowarch",
-  "version": "2.2.7-dev",
+  "version": "2.2.8-dev",
   "server": {
     "suggestedName": "servicenow"
   },
@@ -83,14 +83,15 @@
     },
     {
       "code": "ATTACHMENT_UPLOAD_FAILED",
-      "meaning": "The attachment was not stored.",
-      "remedy": "check the file size and that the target record exists",
+      "meaning": "The instance did not confirm that the attachment is stored. A plain refusal has a code of its own.",
+      "remedy": "look in sys_attachment before you send the file again: a second upload makes a second attachment",
       "showInRule": false
     },
     {
       "code": "AUTHENTICATION_FAILED",
       "meaning": "The instance rejected the credentials — wrong, expired, or the account is locked.",
       "remedy": "If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login",
+      "basicNote": "If the same user name and password work in the browser, do not type them again. The instance may block Basic authentication for this account. Ask its administrator to open All › Basic Auth Restriction › Properties and set \"Maintain current login\" for the account (this needs the security_admin role), or connect with OAuth instead.",
       "showInRule": true,
       "httpStatus": 401
     },
@@ -182,7 +183,7 @@
     },
     {
       "code": "FIELD_NOT_STORED",
-      "meaning": "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the platform's response (for `snow_scr_business_rule_add`: `filter_condition` or `advanced`), or, for the ATF authoring tools, in the record read back after the write — a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result.",
+      "meaning": "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the record that came back — the table has no such column (the message says so where the dictionary could be read), the instance did not store it, or this account may not read it. For the ATF authoring tools it is the record read back after the write, a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result (or as a note on the error of a tool that failed after it wrote).",
       "remedy": "read the record back; if the field is not set, set it with a modify rather than adding the record again, and if the record is active set `active` to false first. If it is set, the response did not echo it: the column names are not documented in the bundled corpus, so check them on the instance",
       "showInRule": true,
       "warning": true
@@ -216,9 +217,9 @@
     },
     {
       "code": "FLUENT_NOT_INSTALLED",
-      "meaning": "The ServiceNow SDK is not on `PATH`.",
-      "remedy": "install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there",
-      "command": "npm i -g @servicenow/sdk",
+      "meaning": "The ServiceNow SDK was not found, or npm did not say where its global programs are.",
+      "remedy": "install it for your user",
+      "command": "<npm> i -g @servicenow/sdk",
       "showInRule": true
     },
     {
@@ -236,6 +237,12 @@
       "httpStatus": 403
     },
     {
+      "code": "INSTANCE_SENT_WEB_PAGE",
+      "meaning": "The instance answered with a web page and not with data. A developer instance that is asleep does this.",
+      "remedy": "open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com",
+      "showInRule": false
+    },
+    {
       "code": "INSTANCE_UNUSABLE",
       "meaning": "The store entry parsed but no client could be built from it.",
       "remedy": "the message says which field is impossible",
@@ -245,6 +252,7 @@
       "code": "INSUFFICIENT_PRIVILEGES",
       "meaning": "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.",
       "remedy": "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it",
+      "basicNote": "Or the instance blocks Basic authentication for this account: ask its administrator to open All › Basic Auth Restriction › Properties and set \"Maintain current login\" for the account (this needs the security_admin role), or connect with OAuth instead.",
       "showInRule": true,
       "httpStatus": 403
     },
@@ -426,7 +434,7 @@
     {
       "code": "STORE_SCHEMA_INVALID",
       "meaning": "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.",
-      "remedy": "the message names the field path; correct it in the store",
+      "remedy": "the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one (`store restore` with its file name), or move the file aside and add the instances again",
       "showInRule": false
     },
     {
@@ -445,8 +453,9 @@
     },
     {
       "code": "STORE_UNREADABLE",
-      "meaning": "The store exists but is not valid JSON.",
-      "remedy": "repair or recreate it; the message names the parse error",
+      "meaning": "The store file is there and cannot be used as a store: either it is not valid JSON, or the file cannot be read at all. The message says which: `<path> is not valid JSON`, or `<path> cannot be read (<error code>)` with the operating system's own error code, for example `EACCES`. It never quotes what the file held.",
+      "remedy": "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` and `store restore` write them; `store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says `cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns it; on Windows ask the owner or an administrator), and a backup is not the fix. `ENOENT` means that the store, or a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link. Any other code (`EISDIR`) means something else is at that path. No command that adds an instance saves over a store that cannot be read",
+      "command": "<cli> store backups",
       "showInRule": false
     },
     {
@@ -483,8 +492,8 @@
     },
     {
       "code": "UNSUPPORTED_ON_THIS_INSTANCE",
-      "meaning": "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance. The two script-execution stubs stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
-      "remedy": "take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning",
+      "meaning": "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance, it is a command that the ServiceNow SDK does not have (`snow_fluent_validate`), or this server does not offer it. These tools stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
+      "remedy": "take the route that the message names. For a server-side script: run it in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning. For `snow_fluent_validate` there is `snow_fluent_build`: it reports the errors, writes into the project and needs WRITE_ENABLED",
       "showInRule": false
     },
     {
@@ -531,7 +540,7 @@
     },
     {
       "code": "VALUE_NOT_AS_SENT",
-      "meaning": "A WARNING on a write that succeeded, not an error: a field the tool sent reads back with a different value — neither missing nor a cut prefix — once line endings are normalised (the ATF authoring tools, ARC-09-C95). It names the field, the first differing offset and both lengths, never the values. Also raised when more than one row holds a step input that should be held once.",
+      "meaning": "A WARNING on a write that succeeded, not an error: a field the tool sent holds a different value in the record that came back — neither missing nor cut at its column. A rule of the instance set it, the write to that field was not taken, or a reference was given a text that is no sys_id. Values that are the same in another form (`true` and `1`, `1.50` and `1.5`, line endings) are not told, and journal, password, date and HTML columns are not compared. The message has both values, or for long ones both lengths and where they first differ; for the ATF authoring tools never the values. Also raised when more than one row holds a step input that should be held once.",
       "remedy": "the record exists with the stored value: read it back and, if that value is wrong, correct it with a modify — do not add it again, which would make a second record",
       "showInRule": true,
       "warning": true,
@@ -562,12 +571,14 @@
     {
       "name": "snow_agile_epic_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "rm_epic"
     },
     {
       "name": "snow_agile_epic_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "rm_epic"
     },
     {
       "name": "snow_agile_epics_index",
@@ -577,12 +588,14 @@
     {
       "name": "snow_agile_scrum_task_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "rm_scrum_task"
     },
     {
       "name": "snow_agile_scrum_task_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "rm_scrum_task"
     },
     {
       "name": "snow_agile_scrum_tasks_index",
@@ -597,12 +610,14 @@
     {
       "name": "snow_agile_story_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "rm_story"
     },
     {
       "name": "snow_agile_story_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "rm_story"
     },
     {
       "name": "snow_ai_agentic_workflow_add",
@@ -661,7 +676,8 @@
       "name": "snow_atf_atf_test_add",
       "gate": "atf",
       "mutates": true,
-      "alsoRequires": "write"
+      "alsoRequires": "write",
+      "table": "sys_atf_test"
     },
     {
       "name": "snow_atf_atf_test_exec",
@@ -691,7 +707,8 @@
     {
       "name": "snow_cat_approval_rule_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sysapproval_rule"
     },
     {
       "name": "snow_cat_approvals_index",
@@ -701,12 +718,14 @@
     {
       "name": "snow_cat_catalog_item_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sc_cat_item"
     },
     {
       "name": "snow_cat_catalog_item_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sc_cat_item"
     },
     {
       "name": "snow_cat_catalog_item_order",
@@ -731,12 +750,14 @@
     {
       "name": "snow_cat_catalog_ui_policy_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "catalog_ui_policy"
     },
     {
       "name": "snow_cat_catalog_variable_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "item_option_new"
     },
     {
       "name": "snow_cat_my_approvals_read",
@@ -746,12 +767,14 @@
     {
       "name": "snow_cat_request_approve",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sysapproval_approver"
     },
     {
       "name": "snow_cat_request_reject",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sysapproval_approver"
     },
     {
       "name": "snow_cat_sla_details_read",
@@ -771,7 +794,8 @@
     {
       "name": "snow_cfg_properties_import",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_properties"
     },
     {
       "name": "snow_cfg_property_categories_index",
@@ -791,7 +815,8 @@
     {
       "name": "snow_cfg_set_properties_bulk",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_properties"
     },
     {
       "name": "snow_cfg_system_properties_index",
@@ -823,12 +848,14 @@
     {
       "name": "snow_chg_cab_meeting_schedule",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "change_request"
     },
     {
       "name": "snow_chg_change_for_approval_submit",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "change_request"
     },
     {
       "name": "snow_chg_change_request_add",
@@ -895,8 +922,9 @@
     },
     {
       "name": "snow_core_ci_relationship_add",
-      "gate": "write",
-      "mutates": true
+      "gate": "cmdb_write",
+      "mutates": true,
+      "table": "cmdb_rel_ci"
     },
     {
       "name": "snow_core_cmdb_ci_query",
@@ -916,7 +944,8 @@
     {
       "name": "snow_core_discovery_scan_exec",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_core_discovery_schedules_index",
@@ -962,7 +991,8 @@
     {
       "name": "snow_core_natural_language_query",
       "gate": "none",
-      "mutates": false
+      "mutates": false,
+      "unsupported": true
     },
     {
       "name": "snow_core_record_add",
@@ -1027,17 +1057,20 @@
     {
       "name": "snow_csm_csm_case_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_customerservice_case"
     },
     {
       "name": "snow_csm_csm_case_close",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_customerservice_case"
     },
     {
       "name": "snow_csm_csm_case_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_customerservice_case"
     },
     {
       "name": "snow_csm_csm_case_read",
@@ -1070,6 +1103,12 @@
       "mutates": false
     },
     {
+      "name": "snow_deploy_app_batch_install",
+      "gate": "write",
+      "mutates": true,
+      "table": "sys_batch_install_plan"
+    },
+    {
       "name": "snow_deploy_artifact_clone",
       "gate": "scripting",
       "mutates": true
@@ -1088,11 +1127,12 @@
       "name": "snow_deploy_background_script_exec",
       "gate": "scripting",
       "mutates": true,
-      "unsupported": true
+      "unsupported": true,
+      "runsServerScript": true
     },
     {
       "name": "snow_deploy_cmdb_data_import",
-      "gate": "write",
+      "gate": "cmdb_write",
       "mutates": true
     },
     {
@@ -1108,7 +1148,8 @@
     {
       "name": "snow_deploy_deployment_rollback",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_deploy_deployment_validate",
@@ -1118,7 +1159,8 @@
     {
       "name": "snow_deploy_solution_package_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_devops_deployment_read",
@@ -1128,7 +1170,8 @@
     {
       "name": "snow_devops_deployment_track",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_devops_deploy_task"
     },
     {
       "name": "snow_devops_deployments_index",
@@ -1138,7 +1181,8 @@
     {
       "name": "snow_devops_devops_change_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "change_request"
     },
     {
       "name": "snow_devops_devops_insights_read",
@@ -1168,12 +1212,14 @@
     {
       "name": "snow_flow_flow_action_add",
       "gate": "scripting",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_hub_action_type_definition"
     },
     {
       "name": "snow_flow_flow_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_hub_flow"
     },
     {
       "name": "snow_flow_flow_error_log_read",
@@ -1203,12 +1249,14 @@
     {
       "name": "snow_flow_flow_test",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_flow_flow_trigger",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_flow_flows_index",
@@ -1228,7 +1276,8 @@
     {
       "name": "snow_flow_subflow_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_hub_subflow"
     },
     {
       "name": "snow_flow_subflow_read",
@@ -1271,12 +1320,14 @@
       "name": "snow_fluent_script_exec",
       "gate": "scripting",
       "mutates": true,
-      "unsupported": true
+      "unsupported": true,
+      "runsServerScript": true
     },
     {
       "name": "snow_fluent_validate",
       "gate": "fluent",
-      "mutates": false
+      "mutates": false,
+      "unsupported": true
     },
     {
       "name": "snow_hr_hr_case_activity_read",
@@ -1286,17 +1337,20 @@
     {
       "name": "snow_hr_hr_case_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_hr_core_case"
     },
     {
       "name": "snow_hr_hr_case_close",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_hr_core_case"
     },
     {
       "name": "snow_hr_hr_case_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_hr_core_case"
     },
     {
       "name": "snow_hr_hr_case_read",
@@ -1321,7 +1375,8 @@
     {
       "name": "snow_hr_hr_profile_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_hr_core_profile"
     },
     {
       "name": "snow_hr_hr_profile_read",
@@ -1341,7 +1396,8 @@
     {
       "name": "snow_hr_hr_task_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_hr_core_task"
     },
     {
       "name": "snow_hr_hr_tasks_index",
@@ -1351,12 +1407,14 @@
     {
       "name": "snow_hr_offboarding_case_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_hr_core_case"
     },
     {
       "name": "snow_hr_onboarding_case_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_hr_core_case"
     },
     {
       "name": "snow_inc_comment_annotate",
@@ -1410,7 +1468,8 @@
     {
       "name": "snow_intg_event_fire",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sysevent"
     },
     {
       "name": "snow_intg_event_log_index",
@@ -1420,7 +1479,8 @@
     {
       "name": "snow_intg_event_register",
       "gate": "scripting",
-      "mutates": true
+      "mutates": true,
+      "table": "sysevent_register"
     },
     {
       "name": "snow_intg_event_registry_entry_read",
@@ -1455,7 +1515,8 @@
     {
       "name": "snow_intg_rest_message_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_rest_message"
     },
     {
       "name": "snow_intg_rest_message_functions_index",
@@ -1480,7 +1541,8 @@
     {
       "name": "snow_intg_transform_map_exec",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_intg_transform_map_read",
@@ -1506,7 +1568,8 @@
     {
       "name": "snow_itam_asset_lifecycle_track",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "alm_asset"
     },
     {
       "name": "snow_itam_asset_modify",
@@ -1592,7 +1655,8 @@
     {
       "name": "snow_ml_anomaly_detector_train",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_ml_auto_categorize",
@@ -1652,7 +1716,8 @@
     {
       "name": "snow_mob_mobile_app_config_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_sg_mobile_app_config"
     },
     {
       "name": "snow_mob_mobile_app_config_read",
@@ -1667,7 +1732,8 @@
     {
       "name": "snow_mob_mobile_applet_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_sg_mobile_applet"
     },
     {
       "name": "snow_mob_mobile_applets_index",
@@ -1677,7 +1743,8 @@
     {
       "name": "snow_mob_mobile_layout_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_sg_mobile_layout"
     },
     {
       "name": "snow_mob_mobile_layouts_index",
@@ -1687,12 +1754,14 @@
     {
       "name": "snow_mob_offline_sync_configure",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_sg_offline_sync"
     },
     {
       "name": "snow_mob_push_notification_send",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_na_agentic_playbook_trigger",
@@ -1748,7 +1817,8 @@
       "name": "snow_nas_now_assist_skill_add",
       "gate": "now_assist",
       "mutates": true,
-      "alsoRequires": "write"
+      "alsoRequires": "write",
+      "table": "sn_now_assist_skill"
     },
     {
       "name": "snow_nas_now_assist_skill_read",
@@ -1773,12 +1843,14 @@
     {
       "name": "snow_ntf_attachment_remove",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_attachment"
     },
     {
       "name": "snow_ntf_attachment_upload",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_attachment"
     },
     {
       "name": "snow_ntf_attachments_index",
@@ -1803,17 +1875,20 @@
     {
       "name": "snow_ntf_emergency_broadcast_send",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_email"
     },
     {
       "name": "snow_ntf_notification_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sysevent_email_action"
     },
     {
       "name": "snow_ntf_notification_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sysevent_email_action"
     },
     {
       "name": "snow_ntf_notification_read",
@@ -1823,7 +1898,8 @@
     {
       "name": "snow_ntf_notification_schedule",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_ntf_notification_subscriptions_index",
@@ -1838,8 +1914,7 @@
     {
       "name": "snow_orch_playbook_add",
       "gate": "now_assist",
-      "mutates": true,
-      "alsoRequires": "write"
+      "mutates": false
     },
     {
       "name": "snow_orch_playbook_exec",
@@ -1854,12 +1929,14 @@
     {
       "name": "snow_perf_dashboard_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "pa_dashboards"
     },
     {
       "name": "snow_perf_dashboard_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "pa_dashboards"
     },
     {
       "name": "snow_perf_homepages_index",
@@ -1929,12 +2006,14 @@
     {
       "name": "snow_portal_portal_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sp_portal"
     },
     {
       "name": "snow_portal_portal_page_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sp_page"
     },
     {
       "name": "snow_portal_portal_page_read",
@@ -1964,12 +2043,14 @@
     {
       "name": "snow_portal_portal_widget_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sp_widget"
     },
     {
       "name": "snow_portal_portal_widget_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sp_widget"
     },
     {
       "name": "snow_portal_portal_widget_read",
@@ -2042,7 +2123,8 @@
     {
       "name": "snow_rpt_kpi_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "pa_indicators"
     },
     {
       "name": "snow_rpt_performance_analytics_read",
@@ -2057,7 +2139,8 @@
     {
       "name": "snow_rpt_report_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_report"
     },
     {
       "name": "snow_rpt_report_data_export",
@@ -2067,7 +2150,8 @@
     {
       "name": "snow_rpt_report_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_report"
     },
     {
       "name": "snow_rpt_report_read",
@@ -2081,13 +2165,15 @@
     },
     {
       "name": "snow_rpt_scheduled_job_add",
-      "gate": "write",
-      "mutates": true
+      "gate": "scripting",
+      "mutates": true,
+      "table": "sysauto_script"
     },
     {
       "name": "snow_rpt_scheduled_job_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sysauto"
     },
     {
       "name": "snow_rpt_scheduled_job_read",
@@ -2097,7 +2183,8 @@
     {
       "name": "snow_rpt_scheduled_job_trigger",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_rpt_scheduled_jobs_index",
@@ -2107,7 +2194,8 @@
     {
       "name": "snow_rpt_scheduled_report_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_report_schedule"
     },
     {
       "name": "snow_rpt_sys_log_read",
@@ -2161,12 +2249,14 @@
     {
       "name": "snow_scr_changeset_commit",
       "gate": "scripting",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_update_set"
     },
     {
       "name": "snow_scr_changeset_publish",
       "gate": "scripting",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_update_set"
     },
     {
       "name": "snow_scr_changeset_read",
@@ -2283,7 +2373,8 @@
     {
       "name": "snow_sec_grc_risk_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_risk_risk"
     },
     {
       "name": "snow_sec_grc_risk_read",
@@ -2303,12 +2394,14 @@
     {
       "name": "snow_sec_security_incident_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_si_incident"
     },
     {
       "name": "snow_sec_security_incident_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_si_incident"
     },
     {
       "name": "snow_sec_security_incident_read",
@@ -2323,7 +2416,8 @@
     {
       "name": "snow_sec_security_playbook_exec",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_si_playbook_execution"
     },
     {
       "name": "snow_sec_security_playbooks_index",
@@ -2343,7 +2437,8 @@
     {
       "name": "snow_sec_vulnerabilities_scan",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sn_vul_scan_request"
     },
     {
       "name": "snow_sec_vulnerability_modify",
@@ -2358,12 +2453,14 @@
     {
       "name": "snow_studio_scoped_app_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_app"
     },
     {
       "name": "snow_studio_scoped_app_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_app"
     },
     {
       "name": "snow_studio_scoped_app_read",
@@ -2383,12 +2480,14 @@
     {
       "name": "snow_tsk_task_complete",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "task"
     },
     {
       "name": "snow_tsk_task_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "task"
     },
     {
       "name": "snow_tsk_task_read",
@@ -2471,12 +2570,14 @@
     {
       "name": "snow_usr_user_group_assign",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_user_grmember"
     },
     {
       "name": "snow_usr_user_group_unassign",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_user_grmember"
     },
     {
       "name": "snow_usr_user_modify",
@@ -2507,12 +2608,14 @@
     {
       "name": "snow_va_va_topic_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "unsupported": true
     },
     {
       "name": "snow_va_va_topic_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_cb_topic"
     },
     {
       "name": "snow_va_va_topic_read",
@@ -2527,12 +2630,14 @@
     {
       "name": "snow_ws_uib_component_add",
       "gate": "scripting",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_macroponent"
     },
     {
       "name": "snow_ws_uib_component_modify",
       "gate": "scripting",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_macroponent"
     },
     {
       "name": "snow_ws_uib_components_index",
@@ -2542,7 +2647,8 @@
     {
       "name": "snow_ws_uib_data_broker_add",
       "gate": "scripting",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_data_broker_transform"
     },
     {
       "name": "snow_ws_uib_data_brokers_index",
@@ -2552,12 +2658,14 @@
     {
       "name": "snow_ws_uib_page_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_page"
     },
     {
       "name": "snow_ws_uib_page_modify",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_page"
     },
     {
       "name": "snow_ws_uib_page_read",
@@ -2567,7 +2675,8 @@
     {
       "name": "snow_ws_uib_page_remove",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_page"
     },
     {
       "name": "snow_ws_uib_pages_index",
@@ -2577,22 +2686,26 @@
     {
       "name": "snow_ws_ux_app_route_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_app_route"
     },
     {
       "name": "snow_ws_ux_experience_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_ux_app_config"
     },
     {
       "name": "snow_ws_workspace_add",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_aw_workspace"
     },
     {
       "name": "snow_ws_workspace_list_configure",
       "gate": "write",
-      "mutates": true
+      "mutates": true,
+      "table": "sys_aw_list"
     },
     {
       "name": "snow_ws_workspace_read",
@@ -2642,5 +2755,5 @@
   "toolPackage": "full",
   "storeSchemaVersion": 1,
   "maxRecordsDefault": 100,
-  "toolCount": 399
+  "toolCount": 400
 }

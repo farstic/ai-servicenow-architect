@@ -41,6 +41,36 @@ export declare function loadStore(path: string): {
     error: StoreError;
 };
 /**
+ * What a writer starts from (ARC-09-C307):
+ *
+ *   new      nothing is at the path, so a new store is the right start; the write makes the folder if it must
+ *   loaded   the store, as the loader reads it
+ *   refused  something IS at the path and it did not load, with the loader's own error; a writer says so and stops
+ *
+ * THE DEFECT THIS NAMES. `instance add`, `instance add --replace`, the 1.x import and the installer each called `loadStore` and took ANY error
+ * for "there is no store yet": a file with a typo in it, a file at the wrong mode, a file a newer build wrote, a file the account could not
+ * read. They built a store of one instance and saved it over the file, with no backup: every saved instance and its password, gone. The loader
+ * answers an error for a reader's sake, and a reader should stop; a writer that goes on destroys what the reader could not see.
+ *
+ * Only a path that is NOT THERE is nothing (`standsAt`): a link that points nowhere, a folder that cannot be searched, a path that runs through a
+ * file are all somebody's store that cannot be seen, and the loader refuses them.
+ *
+ * The one writer that replaces a store that did not load is `store restore`: the user names the backup and answers Proceed?, and what stood there
+ * is kept beside it (ARC-09-C323).
+ */
+export type StoreForWrite = {
+    state: 'new';
+    store: Store;
+} | {
+    state: 'loaded';
+    store: Store;
+    warning?: string;
+} | {
+    state: 'refused';
+    error: StoreError;
+};
+export declare function openStoreForWrite(path: string): StoreForWrite;
+/**
  * Atomic write: temp file in the same directory, fsync, rename over the target.
  *
  * Same directory because rename is only atomic within a filesystem. fsync before rename
@@ -120,4 +150,18 @@ export interface SaveStoreOptions {
 export interface SaveStoreResult {
     acl: StoreAclOutcome;
 }
-export declare function saveStore(path: string, store: Store, options?: SaveStoreOptions): SaveStoreResult;
+/**
+ * Take away a file that may hold the saved passwords, and say whether it is gone (ARC-09-C323). A scanner that looks at a file which was just written
+ * refuses it for a moment on Windows, so it is tried again, for a second in all. By hand: `rmSync` has a `retryDelay`, but Node 24 cuts it to whole
+ * seconds, and 100 ms is no wait at all (measured).
+ */
+export declare function takeAway(file: string): boolean;
+/** What is said of such a file that is still there. */
+export declare const stillThere: (file: string) => string;
+/** A save that failed and could not take its own new file away: `left` is the sentence that names it, and `code` is that of what failed first. */
+export declare class StoreFileLeft extends Error {
+    readonly code: string;
+    readonly left: string;
+    constructor(cause: unknown, file: string);
+}
+export declare function saveStore(at: string, store: Store, options?: SaveStoreOptions): SaveStoreResult;

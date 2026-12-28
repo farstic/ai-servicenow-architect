@@ -8,13 +8,15 @@
 // refused command has done nothing at all — no log file, no state file, no network — when it says so.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { symlinkSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { COMMANDS, main } from '../lib/cli.mjs';
 import { EXIT_OK, EXIT_PREREQ } from '../lib/exit.mjs';
 import { CLI_ALLOWED, REFUSED, refusesCommand } from '../lib/licence/state.mjs';
 import { useStateRoot } from './helpers/state-root.mjs';
 
-useStateRoot();
+const STATE_ROOT = useStateRoot();
 
 function sink() {
   let text = '';
@@ -52,6 +54,27 @@ test('ARC-11-C6 — with no licence: mode is refused with the state and the reme
   assert.equal(r.out, '', 'a refused command printed its own output');
   assert.match(r.err, /^snowarch mode: licence missing — this command does not run without a valid licence\n/);
   assert.match(r.err, /licence check to see why/);
+});
+
+// ARC-09-C323 — the licence is read before anything else, so with the whole `.local` out of reach every command said "licence missing" to somebody who has one.
+test('ARC-09-C323 — a .local that cannot be reached: the same refusal and exit, and the text says that the licence cannot be read; licence check and show say where', async (t) => {
+  const local = join(STATE_ROOT, '.local');
+  symlinkSync(join(STATE_ROOT, 'not-connected'), local, 'junction');
+  t.after(() => unlinkSync(local));
+  for (const argv of [['mode'], ['instance', 'list'], ['store', 'backups']]) {
+    const r = await run(argv);
+    assert.equal(r.code, EXIT_PREREQ, argv.join(' '));
+    assert.equal(r.out, '', argv.join(' '));
+    assert.match(r.err, new RegExp(`^snowarch ${argv[0]}: licence cannot be read \\(ENOENT\\) — this command does not run without a valid licence\\n`));
+    assert.match(r.err, /licence check to see why/);
+    assert.doesNotMatch(r.err, /licence missing/);
+  }
+  const check = await run(['licence', 'check']);
+  assert.match(check.out, /Licence: missing · cannot be read \(ENOENT\)\n/);
+  assert.match(check.out, /why: \.local\/licence\.json cannot be read \(ENOENT\)\n/);
+  const show = await run(['licence', 'show']);
+  assert.match(show.out, /the licence cannot be read \(ENOENT\): /);
+  assert.doesNotMatch(show.out, /no licence is installed/);
 });
 
 test('ARC-11-C6 — with no licence: mode design reaches the command; mode live is refused', async () => {

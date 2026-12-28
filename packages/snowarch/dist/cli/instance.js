@@ -28,15 +28,16 @@ import { remedyFor } from '../errors/codes.js';
 import { wrapFields, wrapRow, applyingLine, COLUMNS, dependencyViolation, ENTRY_DEFAULTS, labelOf, prodRefusal, resolveFlags, wrapText, toggleFlag, } from './preset-ui.js';
 import { combinedListJson, listAllTable, listJson, listTable, otherStoreFooter, precedenceNote, probesJson, storeLabelFor, } from './format.js';
 import { appendAudit } from '../audit/writer.js';
-import { CORE_TOOLS_UNCONFIGURED } from '../tools/status.js';
-import { detectCloudSync, globalStorePath, maskPath, maskUsername, } from '../store/paths.js';
+import { accessClause, detectCloudSync, globalStorePath, maskPath, maskUsername, standsAt, } from '../store/paths.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
-import { probeAll, PROBE_FIELDS, probeFieldText, toLastProbe } from '../servicenow/probes.js';
+import { basicNoteFor, probeAll, PROBE_FIELDS, probeFieldText, toLastProbe } from '../servicenow/probes.js';
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
 import { nameList } from '../store/acl.js';
-import { loadStore, projectStorePath, resolveStorePath, saveStore } from '../store/index.js';
+import { storeRefusalLine2 } from '../store/refusal.js';
+import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore } from '../store/index.js';
 import { STORE_VERSION, completeFlags } from '../store/schema.js';
+import { startOfStore } from '../store/start.js';
 import { FLAG_NAMES, matchPreset } from '../utils/permissions.js';
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -77,6 +78,28 @@ export const labelExists = (label) => {
     const remedy = remedyFor('LABEL_EXISTS').remedy;
     return `LABEL_EXISTS — "${label}" already exists. ${remedy.charAt(0).toUpperCase()}${remedy.slice(1)}.`;
 };
+/**
+ * What a command says when the store is there and did not load (ARC-09-C307, ARC-09-C316): two lines, and the second is what makes the first
+ * a refusal. The first is the store's own error, as `instance list` prints it; the second says that nothing was done, and what to do for
+ * THAT class: restore a backup only if one is listed, the permission fix for a file this account cannot read, the upgrade for a schema from
+ * a newer release, `store migrate` for an older one. `nothing` is the command's own word for "it did not do what it was for" (`Nothing saved`,
+ * `Nothing imported`, `Nothing changed`); `cli` is the launcher as this platform spells it, and `platform` is what the run says it is (a
+ * Windows run is told no POSIX command).
+ *
+ * WHAT A STORE THAT CANNOT BE READ MAY HOLD is the reason for the long sentences: saved passwords. So the file is left alone, and the way
+ * forward that costs nothing is a backup, if there is one. The one that starts again (moving the file aside) is named for what it does, an
+ * empty store, because a person who does it believing the instances are still there finds out later.
+ *
+ * The words are the architect's, 2026-11-22 and 2026-12-19, and are in `store/refusal.ts`, which imports nothing, because the installer says
+ * them too. They are not in the error registry: the registry holds the store's own errors, which this line quotes, and one more code for
+ * "a writer refused" would have to be explained in `docs/TROUBLESHOOTING.md` next to the ones it quotes.
+ */
+export function storeRefusalLines(error, path, nothing, cli, platform = process.platform) {
+    return [
+        `${error.code} — ${error.message}`,
+        storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path) }),
+    ];
+}
 /**
  * The 401 re-entry question, with its REASON rendered from the registry.
  *
@@ -156,8 +179,36 @@ export const authFailedReason = () => remedyFor('AUTHENTICATION_FAILED').meaning
  */
 export const LABEL_EXHAUSTED = `No valid label after ${MAX_ATTEMPTS} attempts — nothing saved. The rule is ${LABEL_RULE_WORDS}; `
     + 'run the command again when you have one.';
-export const AUTH_EXHAUSTED = `AUTHENTICATION_FAILED after ${MAX_ATTEMPTS} attempts — nothing saved. Check the account in the `
-    + 'instance (System Security › Users) and run the command again.';
+export const AUTH_EXHAUSTED = `AUTHENTICATION_FAILED after ${MAX_ATTEMPTS} attempts — nothing saved.`;
+/**
+ * ARC-09-C313 — the whole line, by how the account signed in. It used to name "System Security › Users", a path that the documentation does not have, and the
+ * user's record is not where a RIGHT password that is refused gets repaired: after a Basic sign-in it names the page of the restriction too. The note with the
+ * way out stands under the first refusal of the run and is not repeated here.
+ */
+export const authExhausted = (method) => `${AUTH_EXHAUSTED} Check the account in the instance (All › User Administration › Users`
+    + `${method === 'basic' ? '; if its password is right, All › Basic Auth Restriction › Properties' : ''}) and run the command again.`;
+/**
+ * ARC-09-C313 — the registry's note for a refused Basic sign-in, each of its two forms ONCE A RUN: a reader who has read it and tries again is not told the
+ * same under the next question. It reads the answer that is already there and asks the instance nothing.
+ */
+const noteOnceARun = () => {
+    const said = new Set();
+    return (auth, method) => {
+        const note = basicNoteFor(auth, method);
+        if (note === undefined || said.has(note))
+            return undefined;
+        said.add(note);
+        return note;
+    };
+};
+/** The role hint of a 403, and after it the sentence on Basic authentication where it applies. */
+const roleMissingText = (auth, note) => [auth.hint ?? 'the account cannot read sys_user over REST', note].filter((s) => s !== undefined).join(' ');
+/** What a run that cannot ask says of a refused sign-in. */
+const refusalText = (auth, note) => (auth.status === 'role missing'
+    ? roleMissingText(auth, note)
+    : `AUTHENTICATION_FAILED — ${authFailedReason()}${note === undefined ? '' : `\n${note}`}`);
+/** What stands at the end of the last attempt (ARC-09-C313). A role that is missing is said as one: that password was right. */
+const lastAnswer = (auth, method, noteOnce) => (auth.status === 'role missing' ? `${refusalText(auth, noteOnce(auth, method))}\n${NOTHING_SAVED}` : authExhausted(method));
 /** `"production" is not one of [1] pdi  [2] dev  [3] test  [4] prod` */
 export const notOneOf = (answer, options) => `"${answer}" is not one of ${options.map((o, i) => `[${i + 1}] ${o.key}`).join('  ')}`;
 /**
@@ -659,12 +710,17 @@ export async function runAdd(options, terminal, deps = {}) {
             ? resolveStorePath({ global: true }).path
             : resolveStorePath().path ?? projectStorePath());
     const label = options.label;
-    // The store is read FIRST, so a duplicate label costs nobody a password.
-    const existing = loadStore(storePath);
-    const store = 'store' in existing
-        ? existing.store
-        : { version: STORE_VERSION, instances: {} };
-    if ('store' in existing && store.instances[label] && !options.replace) {
+    // The store is read FIRST, so a duplicate label costs nobody a password, and a store that is there and does not load costs nobody every
+    // password they had saved (ARC-09-C307). Only a path with NOTHING at it is a new store: an error from the loader used to be read as
+    // that, and the save below replaced the file, whatever it was, with a store of one instance.
+    const opened = openStoreForWrite(storePath);
+    if (opened.state === 'refused') {
+        const message = storeRefusalLines(opened.error, storePath, 'Nothing saved', cliSpelling(platform, env), platform).join('\n');
+        io.write(`${message}\n`);
+        return { saved: false, exitCode: EXIT_FAILED, message };
+    }
+    const store = opened.store;
+    if (opened.state === 'loaded' && store.instances[label] && !options.replace) {
         io.write(`${labelExists(label)}\n`);
         return { saved: false, exitCode: EXIT_USAGE, message: labelExists(label) };
     }
@@ -919,6 +975,7 @@ export async function runAdd(options, terminal, deps = {}) {
     let prior;
     let auth = null;
     let probeResult = null;
+    const noteOnce = noteOnceARun();
     for (;;) {
         io.write(`${stepHeader('credentials')}\n`);
         const credentials = await readCredentials(method, options, io, attempt, prior);
@@ -963,16 +1020,16 @@ export async function runAdd(options, terminal, deps = {}) {
         if (options.passwordStdin || options.yes) {
             // No re-entry without a terminal: the same wrong credential sent again is noise in the
             // instance's audit log and, on some configurations, a lockout.
-            io.write(`${all.auth.status === 'role missing' ? all.auth.hint : `AUTHENTICATION_FAILED — ${authFailedReason()}`}\n${NOTHING_SAVED}\n`);
+            io.write(`${refusalText(all.auth, noteOnce(all.auth, method))}\n${NOTHING_SAVED}\n`);
             return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
         }
         if (attempt >= MAX_ATTEMPTS) {
             // ARC-07-W11 — every non-secret answer this run collected, so nothing is retyped.
-            io.write(`${AUTH_EXHAUSTED}\n${resumeLines({
+            io.write(`${lastAnswer(all.auth, method, noteOnce)}\n${resumeLines({
                 label: options.label, url: instanceUrl, environment: environment.environment,
                 auth: method, username: auth.username,
             })}\n`);
-            return { saved: false, exitCode: EXIT_FAILED, message: AUTH_EXHAUSTED };
+            return { saved: false, exitCode: EXIT_FAILED, message: all.auth.status === 'role missing' ? NOTHING_SAVED : authExhausted(method) };
         }
         // ARC-07-W10 — THREE ANSWERS, because there are three things a user might want. `[Y/n]` could
         // express two of them, and `Y` then asked for the username from blank — so the account name just
@@ -980,12 +1037,14 @@ export async function runAdd(options, terminal, deps = {}) {
         // a refusal rather than a shortcut. The role-missing branch keeps its own question: a role is not
         // a wrong password, and `askRoleMissing` asks about the ACCOUNT, which is the right question there.
         let again;
+        // ARC-09-C313 — between the refusal and the choice: a reader whose password works in the browser must not type it a second time.
+        const note = noteOnce(all.auth, method);
         if (all.auth.status === 'role missing') {
-            again = await askRoleMissing(io, all.auth);
+            again = await askRoleMissing(io, all.auth, note);
             prior = again ? { username: auth.username, reuse: false } : undefined;
         }
         else {
-            const chosen = await askOption(io, authFailedRetry(attempt + 1), AUTH_RETRY_CHOICES, { defaultKey: 'password', ack: () => '' });
+            const chosen = await askOption(io, `${authFailedRetry(attempt + 1)}${note === undefined ? '' : `\n${note}`}`, AUTH_RETRY_CHOICES, { defaultKey: 'password', ack: () => '' });
             again = chosen !== null && chosen.key !== 'abort';
             // `[1]` keeps the account without asking; `[2]` asks with it as the default.
             prior = again ? { username: auth.username, reuse: chosen?.key === 'password' } : undefined;
@@ -1148,8 +1207,8 @@ async function askMenu(io) {
     const answer = ((await io.ask('> ')) ?? '').trim();
     return menu[Number(answer) - 1]?.key ?? 'abort';
 }
-async function askRoleMissing(io, auth) {
-    io.write(`${auth.hint ?? 'the account cannot read sys_user over REST'}\n`);
+async function askRoleMissing(io, auth, note) {
+    io.write(`${roleMissingText(auth, note)}\n`);
     // Default N: the account may be exactly the one the user meant, and the answer is a role change
     // in the instance rather than a different password.
     const answer = ((await io.ask('Try a different account? [y/N] ')) ?? '').trim().toLowerCase();
@@ -1282,16 +1341,43 @@ export const CONFIRM_PROMPT = 'Type the instance label to confirm: ';
 export const credentialsUpdated = (label) => `Credentials updated for "${label}".`;
 export const removeQuestion = (label, storePath) => `Remove instance "${label}"? This deletes its stored credentials from `
     + `${maskPath(storePath)}. [y/N] `;
-export const WAS_DEFAULT = (label) => `"${label}" was the default instance; the server will start unconfigured until you run set-default.`;
 /**
- * The `set-default` sentence, with the reload tool named from the CONTRACT's own list.
+ * What `instance remove` says when the instance it removed was the default (ARC-09-C308, the architect's words of 2026-11-22).
  *
- * A retyped tool token is what L01 exists to catch: the name appears in the contract, in
- * `governance/`, in the rule file and here, and four spellings of it is three chances to be
- * wrong on the day a name changes.
+ * It said "the server will start unconfigured until you run set-default". With other instances left the server starts on the first saved instance that
+ * loads, in the order the store holds them (`store/start.ts`, the loader's rule), which can be a production instance, and it is unconfigured only when none
+ * loads or none is left (and then set-default cannot help). `left.start` is what a new session starts on once the instance is gone: the loader's answer,
+ * not a guess, and `left.count` how many instances the store still holds.
  */
-export const defaultChanged = (label) => `Default instance is now "${label}". The running server picks it up after `
-    + `${CORE_TOOLS_UNCONFIGURED[1]} (or /snowarch setup-instance --resume).`;
+export const WAS_DEFAULT = (label, left) => {
+    const cli = cliSpelling();
+    if (left.count === 0)
+        return `"${label}" was the default instance and the last one saved, so the server will start unconfigured until you add an instance.`;
+    if (left.start === null) {
+        return `"${label}" was the default instance. No default is set now, and none of the saved instances loads, so the server will start unconfigured. Run ${cli} instance list to see why.`;
+    }
+    return `"${label}" was the default instance. No default is set now, so a new session starts on "${left.start.label}" (${left.start.environment}), `
+        + `the first saved instance that loads. Choose one with ${cli} instance set-default <label>.`;
+};
+/**
+ * The `set-default` sentence (ARC-09-C308, the architect's words of 2026-11-22).
+ *
+ * It said the running server picks the new default up after a reload. A reload keeps an open session on its own instance (ARC-09-C245, `tools/status.ts`),
+ * so what is true is: new sessions start on it, an open one stays where it is, and a person moves it by asking it to switch, or by restarting. `start` is what
+ * a new session starts on now (the loader's rule): the instance itself when it loads, and when it does not (a production instance raised without the
+ * acknowledgement) the one it falls back to, or nothing.
+ */
+export const defaultChanged = (label, start) => {
+    const cli = cliSpelling();
+    if (start !== null && start.label === label) {
+        return `Default instance is now "${label}". New sessions start on it. A session that is already open stays on its own instance: ask it to switch to "${label}", or restart Claude.`;
+    }
+    if (start !== null) {
+        return `Default instance is now "${label}", but it does not load, so a new session starts on "${start.label}" (${start.environment}), `
+            + `the first saved instance that loads. Run ${cli} instance list to see why.`;
+    }
+    return `Default instance is now "${label}", but none of the saved instances loads, so the server will start unconfigured. Run ${cli} instance list to see why.`;
+};
 /**
  * The store schema types `lastProbe` as `{ at: string }` PLUS anything (ARC-07-S03 chose
  * passthrough so probe keys could be added without a schema version bump). `LastProbe` is the
@@ -1334,14 +1420,18 @@ export function targetStore(deps, options = {}) {
         source: storeLabelFor(resolution.path === null ? 'project' : resolution.source),
     };
 }
-function openStore(deps, options = {}) {
+function openStore(deps, options = {}, nothing = 'Nothing saved') {
     const { path, source } = targetStore(deps, options);
-    if (!existsSync(path)) {
+    if (standsAt(path).state === 'missing') {
         return { ok: true, opened: { path, source, store: { version: STORE_VERSION, instances: {} } } };
     }
     const loaded = loadStore(path);
     if ('error' in loaded) {
-        return { ok: false, message: `${loaded.error.code} — ${loaded.error.message}`, exitCode: EXIT_USAGE };
+        // ARC-09-C316 — the first line is the loader's, as it was, and the exit code is the usage code it always was; the second says what to do for
+        // this class (`list` says "Nothing listed" and `test` "Nothing changed": neither had anything to save, and `list` never changes anything).
+        const platform = deps.platform ?? process.platform;
+        const lines = storeRefusalLines(loaded.error, path, nothing, cliSpelling(platform, deps.env ?? process.env), platform);
+        return { ok: false, message: lines.join('\n'), exitCode: EXIT_USAGE };
     }
     return { ok: true, opened: { path, source, store: loaded.store } };
 }
@@ -1365,7 +1455,7 @@ function audit(entry) {
 }
 // ── list ──────────────────────────────────────────────────────────────────────────────────
 export function runList(options, io, deps = {}) {
-    const opened = openStore(deps, options);
+    const opened = openStore(deps, options, 'Nothing listed');
     if (!opened.ok) {
         io.write(`${opened.message}\n`);
         return opened.exitCode;
@@ -1405,8 +1495,6 @@ export function runList(options, io, deps = {}) {
 function bothStores(opened) {
     const globalPath = globalStorePath();
     const load = (path) => {
-        if (!existsSync(path))
-            return null;
         const loaded = loadStore(path);
         return 'store' in loaded ? loaded.store : null;
     };
@@ -1414,7 +1502,7 @@ function bothStores(opened) {
         // THE FIRST STORE IS THE ONE THE RESOLVER RETURNED — the per-checkout file, the one
         // `SNOW_STORE` names, or the global one when there is nothing else. Never re-derived here.
         first: { path: opened.path, source: opened.source,
-            store: existsSync(opened.path) ? opened.store : null },
+            store: standsAt(opened.path).state === 'missing' ? null : opened.store },
         global: { path: globalPath, store: globalPath === opened.path ? opened.store : load(globalPath) },
     };
 }
@@ -1428,7 +1516,7 @@ function bothStores(opened) {
  */
 export async function runTest(options, io, deps = {}) {
     const env = deps.env ?? process.env;
-    const opened = openStore(deps, options);
+    const opened = openStore(deps, options, 'Nothing changed');
     if (!opened.ok) {
         io.write(`${opened.message}\n`);
         return opened.exitCode;
@@ -1484,6 +1572,13 @@ export async function runTest(options, io, deps = {}) {
         writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
         if (!quiet) {
             io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
+            // ARC-09-C313 — the line above says `auth failed` or `role missing`, and neither word suggests that a Basic sign-in may be blocked for the account.
+            const note = basicNoteFor(all.auth, entry.auth.method);
+            if (note !== undefined)
+                io.write(`${all.auth.status === 'role missing' ? roleMissingText(all.auth, note) : note}\n`);
+            // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
+            if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail)
+                io.write(`${all.auth.detail}\n`);
         }
     }
     if (quiet)
@@ -1516,11 +1611,14 @@ export async function runSetCredentials(options, io, deps = {}) {
         io.write(`${verboseStoreLine(opened.opened.path)}\n`);
     const entry = found.entry;
     const method = options.auth ?? entry.auth.method;
+    const noteOnce = noteOnceARun();
+    // `--username` names the account until the reader answers that they want a different one.
+    let named = options.username;
     let attempt = 1;
     for (;;) {
         // `Username [a***]:` — Enter keeps the current account. The mask is the store's, so what is
         // shown here and what `list` shows cannot disagree.
-        const username = options.username
+        const username = named
             ?? (((await io.ask(`Username [${maskUsername(entry.auth.username)}]: `)) ?? '').trim()
                 || entry.auth.username);
         const fromStdin = options.passwordStdin && attempt === 1
@@ -1570,14 +1668,28 @@ export async function runSetCredentials(options, io, deps = {}) {
             return EXIT_FAILED;
         }
         if (options.passwordStdin || options.yes) {
-            io.write(`${all.auth.status === 'role missing' ? all.auth.hint : `AUTHENTICATION_FAILED — ${authFailedReason()}`}\n${NOTHING_SAVED}\n`);
+            io.write(`${refusalText(all.auth, noteOnce(all.auth, method))}\n${NOTHING_SAVED}\n`);
             return EXIT_FAILED;
         }
         if (attempt >= MAX_ATTEMPTS) {
-            io.write(`${AUTH_EXHAUSTED}\n`);
+            io.write(`${lastAnswer(all.auth, method, noteOnce)}\n`);
             return EXIT_FAILED;
         }
-        if (isNo(await io.ask(authFailedRetry(attempt + 1)))) {
+        const note = noteOnce(all.auth, method);
+        let again;
+        if (all.auth.status === 'role missing') {
+            // ARC-09-C313 — a missing role was told as "the instance rejected the credentials" here, which is false and hides the hint. The wizard's question, about
+            // the ACCOUNT: the same password again cannot help.
+            again = await askRoleMissing(io, all.auth, note);
+            if (again)
+                named = undefined;
+        }
+        else {
+            if (note !== undefined)
+                io.write(`${note}\n`);
+            again = !isNo(await io.ask(authFailedRetry(attempt + 1)));
+        }
+        if (!again) {
             io.write(`${NOTHING_SAVED}\n`);
             return EXIT_FAILED;
         }
@@ -1789,12 +1901,13 @@ export function runSetDefault(options, io, deps = {}) {
     }
     if (options.verbose)
         io.write(`${verboseStoreLine(opened.opened.path)}\n`);
-    saveStore(opened.opened.path, { ...opened.opened.store, defaultInstance: label });
+    const next = { ...opened.opened.store, defaultInstance: label };
+    saveStore(opened.opened.path, next);
     mirrorDefault(configFor(opened.opened.path, deps), label);
     audit({ ts: (deps.now ?? (() => new Date().toISOString()))(), instance: label,
         environment: found.entry.environment, tool: null, actor: 'cli', action: 'set-default',
         result: 'ok' });
-    io.write(`${defaultChanged(label)}\n`);
+    io.write(`${defaultChanged(label, startOfStore(next))}\n`);
     return EXIT_OK;
 }
 // ── remove ────────────────────────────────────────────────────────────────────────────────
@@ -1834,6 +1947,6 @@ export async function runRemove(options, io, deps = {}) {
         environment: found.entry.environment, tool: null, actor: 'cli', action: 'remove', result: 'ok' });
     io.write(`Removed instance "${label}".\n`);
     if (wasDefault)
-        io.write(`${WAS_DEFAULT(label)}\n`);
+        io.write(`${WAS_DEFAULT(label, { start: startOfStore(next), count: Object.keys(next.instances).length })}\n`);
     return EXIT_OK;
 }

@@ -1,22 +1,40 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * MCP Resources — @ mentions that users can reference in conversation.
+ *
+ * Resources appear as @mention completions in clients that support them
+ * (Claude Desktop, Cursor, etc.). Each resource returns live ServiceNow data.
+ *
+ * Available mentions:
+ *   @my-incidents    — active incidents assigned to the account that this server signs in as
+ *   @open-changes    — change requests in Assess, Authorize or Scheduled
+ *   @sla-breaches    — SLAs that have breached while the work goes on
+ *   @instance:info   — current active instance metadata
+ *   @ci:<name>       — CMDB CI by name
+ *   @kb:<title>      — Knowledge article by title
+ */
+import { inQuery } from '../utils/query-value.js';
+import { STATES } from '../tools/states.js';
 /** Static resource list exposed to AI clients. */
 export function getResources() {
     return [
         {
             uri: 'servicenow://my-incidents',
             name: 'my-incidents',
-            description: 'Open incidents currently assigned to me',
+            description: 'Active incidents assigned to the account that this server signs in as',
             mimeType: 'application/json',
         },
         {
             uri: 'servicenow://open-changes',
             name: 'open-changes',
-            description: 'Change requests pending approval or scheduled this week',
+            description: 'Change requests in Assess, Authorize or Scheduled',
             mimeType: 'application/json',
         },
         {
             uri: 'servicenow://sla-breaches',
             name: 'sla-breaches',
-            description: 'Records currently breaching or about to breach SLA',
+            description: 'SLAs that have breached while the work goes on',
             mimeType: 'application/json',
         },
         {
@@ -34,7 +52,7 @@ export function getResources() {
         {
             uri: 'servicenow://kb:{title}',
             name: 'kb:<title>',
-            description: 'Knowledge Base article by title (e.g. @kb:VPN-setup)',
+            description: 'Knowledge articles with these words in the title or the text, each with its state (e.g. @kb:VPN-setup)',
             mimeType: 'application/json',
         },
         {
@@ -48,17 +66,19 @@ export function getResources() {
 /** Read a resource URI and return live data from ServiceNow. */
 export async function readResource(client, uri) {
     if (uri === 'servicenow://my-incidents') {
+        // The instance puts in the account that has signed in (markdown/api-reference/rest-apis/c_TableAPI.md, sysparm_query).
         return client.queryRecords({
             table: 'incident',
-            query: 'active=true',
+            query: 'active=true^assigned_to=javascript:gs.getUserID()',
             limit: 20,
             fields: 'number,short_description,priority,state,assigned_to,sys_created_on,sys_updated_on',
         });
     }
     if (uri === 'servicenow://open-changes') {
+        const { Assess, Authorize, Scheduled } = STATES.change_request;
         return client.queryRecords({
             table: 'change_request',
-            query: 'state=assess^ORstate=authorize^ORstate=scheduled',
+            query: `stateIN${Assess},${Authorize},${Scheduled}`,
             limit: 20,
             fields: 'number,short_description,state,start_date,end_date,assigned_to,approval',
         });
@@ -85,7 +105,7 @@ export async function readResource(client, uri) {
         const ciName = decodeURIComponent(ciMatch[1]);
         return client.queryRecords({
             table: 'cmdb_ci',
-            query: `nameLIKE${ciName}`,
+            query: `nameLIKE${inQuery(ciName)}`,
             limit: 5,
             fields: 'name,sys_class_name,operational_status,install_status,ip_address,sys_id',
         });
@@ -95,9 +115,9 @@ export async function readResource(client, uri) {
         const kbTitle = decodeURIComponent(kbMatch[1]);
         return client.queryRecords({
             table: 'kb_knowledge',
-            query: `short_descriptionLIKE${kbTitle}^ORtextLIKE${kbTitle}`,
+            query: `short_descriptionLIKE${inQuery(kbTitle)}^ORtextLIKE${inQuery(kbTitle)}`,
             limit: 5,
-            fields: 'number,short_description,text,category,sys_id',
+            fields: 'number,short_description,workflow_state,text,category,sys_id',
         });
     }
     if (uri === 'servicenow://query-syntax') {

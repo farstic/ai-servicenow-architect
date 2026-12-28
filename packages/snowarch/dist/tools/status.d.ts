@@ -12,8 +12,11 @@ export { NO_INSTANCE_MESSAGE } from '../no-instance.js';
  * instances, they are in the file, and the remedy is one command that the generic sentence does not
  * name. A schema `configError` therefore speaks for itself — its own code, its own message — and
  * everything else keeps the sentence it always had.
+ *
+ * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
+ * several, so it names the command that prints the one for the case.
  */
-export declare const SCHEMA_CONFIG_ERRORS: readonly ["STORE_SCHEMA_OUTDATED", "STORE_SCHEMA_NEWER"];
+export declare const STORE_ERRORS_THAT_SPEAK: readonly ["STORE_SCHEMA_OUTDATED", "STORE_SCHEMA_NEWER", "STORE_UNREADABLE"];
 export declare function unconfiguredRefusal(configErrors: readonly {
     code: string;
     message: string;
@@ -24,11 +27,17 @@ export declare function unconfiguredRefusal(configErrors: readonly {
 export declare function setAdvertisedCount(n: number): void;
 export declare function getAdvertisedCount(): number;
 export declare function setToolListChangedNotifier(fn: (() => void) | null): void;
-/** The precedence as a reader needs to see it: the override, then the two file locations. */
+/**
+ * The precedence as a reader needs to see it: the override, then the two file locations. All three, whatever is set: with SNOW_STORE,
+ * `resolveStorePath` reports only it, and the other two are still the places that would have been tried.
+ *
+ * `unreachable` stands beside `exists: false` for a place that could not be looked at, with the system's code (ARC-09-C323).
+ */
 export declare function storeCandidates(): Array<{
     source: string;
     path: string | null;
     exists: boolean;
+    unreachable?: string;
 }>;
 export declare function serverStatus(): Record<string, unknown>;
 export declare function currentCapabilities(): Record<string, unknown>;

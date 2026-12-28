@@ -21,12 +21,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { remedyFor } from '../errors/codes.js';
-import { cliSpelling, bootstrapSpelling } from '../cli/tty.js';
+import { cliSpelling, bootstrapSpelling, npmSpelling } from '../cli/tty.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { PRODUCT_KEYS } from './keys.js';
 import { ensureIntegrity } from './integrity.js';
 import { refreshList, LIVE_BUDGET_MS } from './refresh.js';
-import { daysLeftPhrase, licenceLine, licenceStatus, projectRoot, readLicenceText, REFUSED, } from './state.js';
+import { daysLeftPhrase, licenceLine, licenceStatus, projectRoot, readLicenceText, REFUSED, stateWords, } from './state.js';
 let session = null;
 /** Read the licence and the cached list, and hold the result for this process. */
 export function initLicence({ root = projectRoot(), env = process.env, keys = PRODUCT_KEYS, now = () => new Date() } = {}) {
@@ -40,13 +40,13 @@ export function currentLicence() {
 }
 /** Test seam: forget the session. Never called by the server. */
 export function resetLicenceForTests() { session = null; }
-const spell = () => ({ cli: cliSpelling(), bootstrap: bootstrapSpelling() });
+const spell = () => ({ cli: cliSpelling(), bootstrap: bootstrapSpelling(), npm: npmSpelling() });
 /** Throws LICENCE_NOT_VALID when this licence does not cover a live call. */
 export function assertLicensed() {
     const s = currentLicence();
     const { remedy } = remedyFor('LICENCE_NOT_VALID', spell());
     if (REFUSED.includes(s.state)) {
-        throw new ServiceNowError(`licence ${s.state}${s.signatureValid ? ` (${s.id})` : ''} — no tool runs without a valid `
+        throw new ServiceNowError(`licence ${stateWords(s)}${s.signatureValid ? ` (${s.id})` : ''} — no tool runs without a valid `
             + `licence. ${remedy}`, 'LICENCE_NOT_VALID');
     }
     if (s.scope === 'design-only') {
@@ -60,7 +60,7 @@ function noticeWhy(s) {
     if (s.state === 'expiring')
         return daysLeftPhrase(s.daysLeft);
     if (s.state === 'missing')
-        return 'this checkout has no licence';
+        return s.unreadable === undefined ? 'this checkout has no licence' : 'the licence file is out of reach';
     return s.reason;
 }
 /**

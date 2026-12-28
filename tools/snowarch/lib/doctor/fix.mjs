@@ -363,6 +363,9 @@ const firstClause = (detail) => {
   return cut === -1 ? text : `${text.slice(0, cut)} …`;
 };
 
+/** What stands under the plan where a person can answer (ARC-09-C321). The answer is read as `lib/ask.mjs` says: Enter or `y`. */
+export const APPLY_QUESTION = 'Apply this plan? Enter = yes · n = no';
+
 /** The screen, in the story's layout. Principle 10: propose, review, then apply. */
 export function renderPlan({ actions, refused }) {
   const lines = [`FIX PLAN (${actions.length} action${actions.length === 1 ? '' : 's'})`];

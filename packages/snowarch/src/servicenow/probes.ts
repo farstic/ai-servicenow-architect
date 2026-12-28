@@ -19,9 +19,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
+import { remedyFor } from '../errors/codes.js';
 import { FLAG_NAMES, type FlagName } from '../utils/permissions.js';
+import { npmSpelling } from '../utils/shell.js';
 import { classifyNetworkError } from './net-errors.js';
 
 /**
@@ -35,7 +37,7 @@ export const HONESTY_NOTE =
   'Probes confirm the account can reach each table family; write ACLs are still evaluated per call.';
 
 export type ProbeStatus = 'ok' | 'auth failed' | 'role missing' | 'unreachable' | 'error'
-  | 'not licensed' | 'not installed' | 'skipped';
+  | 'not licensed' | 'not installed' | 'not known' | 'skipped';
 
 export interface AuthProbe {
   status: ProbeStatus;
@@ -116,6 +118,7 @@ export const statusWords = (status: string | undefined): string => {
     case 'role missing': return 'role missing';
     case 'not licensed': return 'no licence detected';
     case 'not installed': return 'ServiceNow SDK not installed';
+    case 'not known': return 'npm gave no answer';
     case undefined: return 'not run';
     default: return String(status);
   }
@@ -151,6 +154,17 @@ export const ROLE_MISSING_HINT =
   + 'admin account; elsewhere ask for a role that grants sys_user read (itil or admin).';
 
 export const ROLES_UNREADABLE_HINT = 'could not read roles';
+
+/**
+ * ARC-09-C313 — the registry's note for a refused BASIC sign-in, or nothing.
+ *
+ * `auth failed` and `role missing` of an auth probe are both the answer to its FIRST request, so the sign-in itself was refused. A role that a later request
+ * misses is a capability's status, never this one. OAuth gets no note: the restriction is on Basic authentication.
+ */
+export function basicNoteFor(auth: AuthProbe, method: 'basic' | 'oauth_ropc'): string | undefined {
+  if (method !== 'basic' || auth.code === undefined) return undefined;
+  return auth.status === 'auth failed' || auth.status === 'role missing' ? remedyFor(auth.code)?.basicNote : undefined;
+}
 
 /**
  * ServiceNow's OAuth error bodies, as DATA.
@@ -277,7 +291,14 @@ export const CAPABILITY_TABLE: Readonly<Record<FlagName, {
   FLUENT_ENABLED: { local: 'fluent' },
 });
 
-export interface FluentCheck { installed: boolean; where?: string; version?: string }
+/** What npm said: where its global programs are; nothing, when it is not on PATH; or `silent`, a clause that says how it failed to say it. */
+export type NpmAnswer = string | null | { silent: string };
+
+/**
+ * `notKnown` is the third answer beside installed and not installed (ARC-09-C330): npm is there and did not say where to look. It is the
+ * sentence that the tool, the doctor and the wizard's probe print.
+ */
+export interface FluentCheck { installed: boolean; where?: string; version?: string; notKnown?: string }
 
 /**
  * The SDK's version, from the `package.json` the resolver already found.
@@ -308,47 +329,68 @@ function sdkVersion(packageJson: string, read = readFileSync): string | undefine
  *
  * The spawn is injected, so CI never runs the real `npm root -g` — which would be a network-shaped
  * dependency in a unit test and slow on every cell.
+ *
+ * In the checkout the FOLDERS are looked in, where Node itself would look, and the package is not resolved (ARC-09-C311): the
+ * real one lists what may be imported from it, its package.json is not in the list, and to resolve that file therefore says
+ * "not found" about a package that is there.
  */
 export function checkFluent({
   from = import.meta.url,
-  runNpm = defaultNpmRoot,
+  runNpm = npmRoot,
   exists = existsSync,
 }: Partial<{
   from: string;
-  runNpm: () => string | null;
+  runNpm: () => NpmAnswer;
   exists: (p: string) => boolean;
 }> = {}): FluentCheck {
-  try {
-    const resolved = createRequire(from).resolve('@servicenow/sdk/package.json');
-    return { installed: true, where: resolved, version: sdkVersion(resolved) };
-  } catch { /* not in the checkout; try the global root */ }
-
-  const root = runNpm();
-  if (!root) return { installed: false };
-  const candidate = join(root, '@servicenow', 'sdk', 'package.json');
-  return exists(candidate)
-    ? { installed: true, where: candidate, version: sdkVersion(candidate) }
-    : { installed: false };
+  const inside = (root: string): string => join(root, '@servicenow', 'sdk', 'package.json');
+  let found = (createRequire(from).resolve.paths('@servicenow/sdk') ?? []).map(inside).find((p) => exists(p));
+  if (!found) {
+    const root = runNpm();
+    if (root !== null && typeof root === 'object') {
+      return { installed: false, notKnown: `${root.silent}, so it is not known whether the ServiceNow SDK is installed` };
+    }
+    if (root && exists(inside(root))) found = inside(root);
+  }
+  return found ? { installed: true, where: found, version: sdkVersion(found) } : { installed: false };
 }
 
-/** `npm root -g`, with a 5 s deadline, or null. Never throws: this is a hint, not a dependency. */
-function defaultNpmRoot(): string | null {
-  const npm = locate('npm');
+/**
+ * `npm root -g`. Never throws. An npm that is on PATH and is too slow, fails or prints nothing has not said that anything is missing, so
+ * that is an answer of its own. The 5 seconds are for the wizard and the doctor, where the answer is a hint; a tool that needs the SDK
+ * waits longer.
+ *
+ * On Windows Node starts the program that lies behind `npm.cmd`, as the installer does (tools/snowarch/lib/steps/B04.mjs): `cmd /c` drops
+ * the quotes of a path that holds a parenthesis or an `&`, so `C:\Program Files (x86)\nodejs` was cut at its first space.
+ */
+export function npmRoot(timeout = 5_000, {
+  env = process.env,
+  platform = process.platform,
+}: Partial<{ env: NodeJS.ProcessEnv; platform: NodeJS.Platform }> = {}): NpmAnswer {
+  const npm = locate('npm', env, platform);
   if (!npm) return null;
-  let result: SpawnSyncReturns<string>;
+  const shim = npm.toLowerCase().endsWith('.cmd');
+  const program = join(dirname(npm), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  const [file, ...first] = !shim ? [npm] : existsSync(program) ? [process.execPath, program] : ['cmd', '/c', npm];
+  const asked = 'when it was asked where its global programs are';
+  let result: Pick<SpawnSyncReturns<string>, 'error' | 'status' | 'signal' | 'stdout'>;
   try {
-    result = npm.toLowerCase().endsWith('.cmd')
-      ? spawnSync('cmd', ['/c', npm, 'root', '-g'], { encoding: 'utf8', timeout: 5_000 })
-      : spawnSync(npm, ['root', '-g'], { encoding: 'utf8', timeout: 5_000 });
-  } catch { return null; }
+    result = spawnSync(file!, [...first, 'root', '-g'], { encoding: 'utf8', timeout });
+  } catch (error) { result = { error: error as Error, status: null, signal: null, stdout: '' }; }
+  if (result.error) {
+    const code = (result.error as NodeJS.ErrnoException).code ?? result.error.message;
+    return { silent: code === 'ETIMEDOUT' ? `npm did not say within ${timeout / 1000} seconds where its global programs are`
+      : `npm could not be started (${code}) ${asked}` };
+  }
+  if (result.status !== 0) return { silent: `npm ended with ${result.signal ?? `exit ${result.status}`} ${asked}` };
   const out = String(result.stdout ?? '').trim();
-  return result.status === 0 && out !== '' ? out : null;
+  return out === '' ? { silent: `npm printed nothing ${asked}` } : out;
 }
 
 /** The absolute path of an executable on PATH, or null. Windows decides by PATHEXT. */
-function locate(name: string, env: NodeJS.ProcessEnv = process.env): string | null {
+function locate(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
   const path = env.PATH ?? env.Path ?? '';
-  const exts = process.platform === 'win32'
+  const exts = platform === 'win32'
     ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
     : [''];
   for (const dir of path.split(delimiter).filter(Boolean)) {
@@ -363,16 +405,18 @@ function locate(name: string, env: NodeJS.ProcessEnv = process.env): string | nu
 /** One capability. Read-only, one request, and `skipped` is never inferred here. */
 export async function probeCapability(client: ProbeClient, flag: FlagName, {
   env = process.env,
+  platform = process.platform,
   fluent = checkFluent,
-}: Partial<{ env: NodeJS.ProcessEnv; fluent: typeof checkFluent }> = {}): Promise<CapabilityProbe> {
+}: Partial<{ env: NodeJS.ProcessEnv; platform: NodeJS.Platform; fluent: typeof checkFluent }> = {}): Promise<CapabilityProbe> {
   const row = CAPABILITY_TABLE[flag];
   if (!row) return { flag, status: 'error', detail: `no probe defined for ${flag}` };
 
   if (row.local === 'fluent') {
     const found = fluent();
+    if (found.notKnown) return { flag, status: 'not known', detail: found.notKnown };
     return found.installed
       ? { flag, status: 'ok', detail: '@servicenow/sdk found' }
-      : { flag, status: 'not installed', detail: '@servicenow/sdk not found — npm i -g @servicenow/sdk' };
+      : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform, env)} i -g @servicenow/sdk` };
   }
 
   try {
@@ -477,7 +521,7 @@ function fromClientError(err: unknown, env: NodeJS.ProcessEnv): AuthProbe {
   }
   if (httpStatus !== undefined) {
     return { status: 'error', ...(e.code ? { code: e.code } : {}), httpStatus,
-      detail: `the instance answered ${httpStatus}` };
+      detail: `the instance answered ${httpStatus}${httpStatus < 300 ? ' without data' : ''}` };
   }
   return unreachable(err, env);
 }
@@ -485,5 +529,7 @@ function fromClientError(err: unknown, env: NodeJS.ProcessEnv): AuthProbe {
 /** A network failure: S02's classification, not a second opinion. */
 function unreachable(err: unknown, env: NodeJS.ProcessEnv): AuthProbe {
   const diagnosis = classifyNetworkError(err, env);
-  return { status: 'unreachable', code: diagnosis.code, detail: diagnosis.remedy };
+  // ARC-09-C322 — the remedy of `NETWORK_ERROR` says that the message carries the cause, and the client's message does: so that is what is handed on.
+  const { code, message } = (err ?? {}) as { code?: string; message?: string };
+  return { status: 'unreachable', code: diagnosis.code, detail: code === 'NETWORK_ERROR' && message ? message : diagnosis.remedy };
 }

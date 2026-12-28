@@ -24,6 +24,7 @@
  *                DNS, TLS or a refused connection must stop and hand over as it does for a wrong
  *                password
  *   httpStatus   the status the instance returned, where the code maps to one
+ *   basicNote    what to add when it was a Basic sign-in that was refused with this code (ARC-09-C313)
  *   warning      a warning on a write that succeeded, not an error; with `showInRule` it gets its own
  *                section in the rule file, apart from the runtime errors (ARC-09-C101)
  */
@@ -41,9 +42,10 @@
  * attempt at this used `{cli}`, which was a second convention AND printed literally to users because
  * the engine's reader substituted nothing — the reason C32 became a row instead of a fix.
  *
- * Note the two KINDS of `<…>` here, because they read alike and behave oppositely: `<cli>` and
- * `<bootstrap>` are substituted by the code, while `<label>` and `<preset>` are meant to SURVIVE for
- * the reader to fill in. A new placeholder belongs to one group or the other, never both.
+ * Note the two KINDS of `<…>` here, because they read alike and behave oppositely: `<cli>`,
+ * `<bootstrap>` and `<npm>` are substituted by the code, while `<label>` and `<preset>` are meant to
+ * SURVIVE for the reader to fill in. A new placeholder belongs to one group or the other, never both.
+ * `<npm>` is `npm.cmd` in a Windows shell, where the bare name is a script that PowerShell blocks (ARC-09-C311).
  */
 export interface ErrorCode {
   code: string;
@@ -70,7 +72,19 @@ export interface ErrorCode {
   ruleLineWith?: string;
   /** The HTTP status the instance returned, where this code maps to one. */
   httpStatus?: number;
+  /**
+   * ARC-09-C313 — what to add when the FIRST request of a BASIC sign-in was refused with this code: the instance may block Basic authentication for the
+   * account, and then a right password is refused (vendor/ServiceNowDocs/markdown/platform-security/authentication/basic-auth-restriction.md). That page names
+   * no HTTP status, so the two codes that such a refusal can end in both have it. A field of its own and no part of `remedy`: the remedy is in the rule file
+   * that every session loads, where it speaks to the model, and it is printed for an OAuth sign-in too, where this would be wrong. `basicNoteFor` in
+   * `servicenow/probes.ts` decides when it applies.
+   */
+  basicNote?: string;
 }
+
+/** The way out of the restriction, once for the two notes that give it. */
+const BASIC_WAY_OUT = 'open All › Basic Auth Restriction › Properties and set "Maintain current login" for the account (this needs the security_admin role), '
+  + 'or connect with OAuth instead.';
 
 // `as const satisfies` and not `: ErrorCode[]`. The annotation would widen every `code` to
 // `string`, and `ErrorCodeName` — the whole point of the narrowing — would come out as `string`
@@ -171,15 +185,28 @@ export const ERROR_CODES = [
     showInRule: false,
   },
   {
+    // ARC-09-C307 — two forms of one error, and neither quotes what the file held (a store holds passwords, and a parser's own sentence quotes
+    // the first characters of a file that is not JSON; an operating system's error carries an absolute path). The wizard, `instance add`, the
+    // 1.x import and the installer refuse a store like this before they write, and say so with this code.
     code: 'STORE_UNREADABLE',
-    meaning: "The store exists but is not valid JSON.",
-    remedy: "repair or recreate it; the message names the parse error",
+    meaning: "The store file is there and cannot be used as a store: either it is not valid JSON, or the file cannot be read at all. "
+      + "The message says which: `<path> is not valid JSON`, or `<path> cannot be read (<error code>)` with the operating system's own "
+      + "error code, for example `EACCES`. It never quotes what the file held.",
+    // ARC-09-C316: two problems, two remedies, and the second line of every command that refuses the store says the one for the case.
+    remedy: "if the message says `is not valid JSON`: restore a backup if the `store backups` command lists one (only `store migrate` and `store restore` write them; "
+      + "`store restore` with its file name), or move the file aside, which starts an empty store, and add the instances again. If it says "
+      + "`cannot be read`: give this account read access to the file (on macOS and Linux `chmod 600` on the store file, `.local/instances.json` in the checkout or `~/.config/snowarch/instances.json` for the global store, as the account that owns "
+      + "it; on Windows ask the owner or an administrator), and a backup is not the fix. `ENOENT` means that the store, or a folder on the way to it, is a "
+      + "link to a place that is not there now: connect the drive or repair the link. Any other code (`EISDIR`) means something else is at that path. "
+      + "No command that adds an instance saves over a store that cannot be read",
+    command: "<cli> store backups",
     showInRule: false,
   },
   {
     code: 'STORE_SCHEMA_INVALID',
     meaning: "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.",
-    remedy: "the message names the field path; correct it in the store",
+    remedy: "the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one "
+      + "(`store restore` with its file name), or move the file aside and add the instances again",
     showInRule: false,
   },
   {
@@ -227,6 +254,8 @@ export const ERROR_CODES = [
     // ARC-05's own test asserts both the count and the absence of a literal. A second, hard-coded
     // copy here would fail that test and would be wrong the day the key changes.
     remedy: "If a ServiceNow tool returns AUTHENTICATION_FAILED: stop immediately. Do not retry that call or make any other call to the same instance — repeated failed logins can lock the account. Tell the user to run <cli> instance test <label> and, if it fails, <cli> instance set-credentials <label>. Continue only after the user says the credentials were fixed — and then call snow_core_instances_reload before you retry, because this server still holds the credentials it read at startup and a retry without it is a second failed login",
+    basicNote: 'If the same user name and password work in the browser, do not type them again. The instance may block Basic authentication for this account. '
+      + `Ask its administrator to ${BASIC_WAY_OUT}`,
     showInRule: true,
     httpStatus: 401,
   },
@@ -234,6 +263,7 @@ export const ERROR_CODES = [
     code: 'INSUFFICIENT_PRIVILEGES',
     meaning: "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.",
     remedy: "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it",
+    basicNote: `Or the instance blocks Basic authentication for this account: ask its administrator to ${BASIC_WAY_OUT}`,
     showInRule: true,
     httpStatus: 403,
   },
@@ -300,6 +330,13 @@ export const ERROR_CODES = [
     showInRule: true,
   },
   {
+    // ARC-09-C322. Not in the rule file: the message of the client carries this remedy already.
+    code: 'INSTANCE_SENT_WEB_PAGE',
+    meaning: "The instance answered with a web page and not with data. A developer instance that is asleep does this.",
+    remedy: "open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com",
+    showInRule: false,
+  },
+  {
     code: 'NETWORK_ERROR',
     meaning: "The instance was unreachable and the cause did not match a more specific classification.",
     remedy: "the message carries the underlying cause",
@@ -307,8 +344,8 @@ export const ERROR_CODES = [
   },
   {
     code: 'UNSUPPORTED_ON_THIS_INSTANCE',
-    meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance. The two script-execution stubs stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
-    remedy: "take the other route: run the script in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning",
+    meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance, it is a command that the ServiceNow SDK does not have (`snow_fluent_validate`), or this server does not offer it. These tools stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
+    remedy: "take the route that the message names. For a server-side script: run it in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning. For `snow_fluent_validate` there is `snow_fluent_build`: it reports the errors, writes into the project and needs WRITE_ENABLED",
     showInRule: false,
   },
   {
@@ -391,8 +428,8 @@ export const ERROR_CODES = [
   },
   {
     code: 'ATTACHMENT_UPLOAD_FAILED',
-    meaning: "The attachment was not stored.",
-    remedy: "check the file size and that the target record exists",
+    meaning: "The instance did not confirm that the attachment is stored. A plain refusal has a code of its own.",
+    remedy: "look in sys_attachment before you send the file again: a second upload makes a second attachment",
     showInRule: false,
   },
   {
@@ -421,9 +458,9 @@ export const ERROR_CODES = [
   },
   {
     code: 'FLUENT_NOT_INSTALLED',
-    meaning: "The ServiceNow SDK is not on `PATH`.",
-    remedy: "install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there",
-    command: "npm i -g @servicenow/sdk",
+    meaning: "The ServiceNow SDK was not found, or npm did not say where its global programs are.",
+    remedy: "install it for your user",
+    command: "<npm> i -g @servicenow/sdk",
     showInRule: true,
   },
   {
@@ -563,7 +600,7 @@ export const ERROR_CODES = [
   },
   {
     code: 'FIELD_NOT_STORED',
-    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the platform's response (for `snow_scr_business_rule_add`: `filter_condition` or `advanced`), or, for the ATF authoring tools, in the record read back after the write — a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result.",
+    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent is not shown as set in the record that came back — the table has no such column (the message says so where the dictionary could be read), the instance did not store it, or this account may not read it. For the ATF authoring tools it is the record read back after the write, a step input that no row attaches to the step included. The record exists without it — a Business Rule without its filter runs on every matching operation. It arrives as `warnings[].code` on the tool's result (or as a note on the error of a tool that failed after it wrote).",
     remedy: "read the record back; if the field is not set, set it with a modify rather than adding the record again, and if the record is active set `active` to false first. If it is set, the response did not echo it: the column names are not documented in the bundled corpus, so check them on the instance",
     showInRule: true,
     warning: true,
@@ -576,7 +613,7 @@ export const ERROR_CODES = [
   },
   {
     code: 'VALUE_NOT_AS_SENT',
-    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent reads back with a different value — neither missing nor a cut prefix — once line endings are normalised (the ATF authoring tools, ARC-09-C95). It names the field, the first differing offset and both lengths, never the values. Also raised when more than one row holds a step input that should be held once.",
+    meaning: "A WARNING on a write that succeeded, not an error: a field the tool sent holds a different value in the record that came back — neither missing nor cut at its column. A rule of the instance set it, the write to that field was not taken, or a reference was given a text that is no sys_id. Values that are the same in another form (`true` and `1`, `1.50` and `1.5`, line endings) are not told, and journal, password, date and HTML columns are not compared. The message has both values, or for long ones both lengths and where they first differ; for the ATF authoring tools never the values. Also raised when more than one row holds a step input that should be held once.",
     remedy: "the record exists with the stored value: read it back and, if that value is wrong, correct it with a modify — do not add it again, which would make a second record",
     showInRule: true,
     warning: true,
@@ -632,16 +669,16 @@ export type ErrorCodeName = (typeof ERROR_CODES)[number]['code'];
  * an import here would make `./snowarch bootstrap --mode design` fail on a fresh clone —
  * `tools/snowarch/tests/b04-deps.test.mjs` asserts `dist/errors/codes.js` has zero imports, and it
  * is what caught my first version importing `cli/tty.js`. So the caller resolves the shell with
- * `cliSpelling`/`bootstrapSpelling` and hands the answers in; this does pure string work.
+ * `cliSpelling`/`bootstrapSpelling`/`npmSpelling` and hands the answers in; this does pure string work.
  *
  * ABSENT means unfilled rather than guessed: a caller that supplies nothing gets the placeholder
  * back and `tests/contract/launcher-placeholder.test.mjs` fails on it, which is better than this
  * module inventing a shell it has no way to know.
  */
-export interface LauncherSpelling { cli: string; bootstrap: string }
+export interface LauncherSpelling { cli: string; bootstrap: string; npm: string }
 
 const fillLaunchers = (text: string, spell?: LauncherSpelling): string =>
-  (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap) : text);
+  (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm) : text);
 
 export function remedyFor(code: ErrorCodeName, spell?: LauncherSpelling): ErrorCode;
 export function remedyFor(code: string, spell?: LauncherSpelling): ErrorCode | undefined;

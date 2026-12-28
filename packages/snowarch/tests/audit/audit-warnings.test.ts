@@ -170,6 +170,24 @@ afterEach(async () => {
   try { await reapServerChildren(); } finally { removeTempDir(base); }
 });
 
+describe('ARC-09-C338 - the words under a cut answer, through the real handler', () => {
+  it('a batch that wrote says not to send it again; a batch that only read says to ask for less', async () => {
+    const answered = (id: string) => ({ id, status_code: 200, headers: [], body: Buffer.from(JSON.stringify({ result: { note: 'x'.repeat(400) } })).toString('base64') });
+    postAnswer = () => ({ status: 200, body: { batch_request_id: '1', serviced_requests: ['1', '2', '3', '4'].map(answered), unserviced_requests: [] } });
+    const client = await connect('pdi-developer');
+    const batch = async (method: string): Promise<string> => textOf(await client.callTool({
+      name: 'snow_fluent_request_batch',
+      arguments: { operations: ['1', '2', '3', '4'].map((id) => ({ id, method, url: '/api/now/table/u_note', ...(method === 'POST' ? { body: { note: 'x'.repeat(400) } } : {}) })) },
+      _meta: { 'anthropic/maxResultSizeChars': 1500 },
+    }));
+    const wrote = await batch('POST');
+    expect(wrote).toContain('do not send the call again');
+    const read = await batch('GET');
+    expect(read).toContain('Narrow the query');
+    expect(read).not.toContain('do not send the call again');
+  });
+});
+
 describe('ARC-09-C101 (b) - the audit line carries the warning, not just `ok`', () => {
   it('a Business Rule whose name was cut: result ok, and the line names the code, table, field and count', async () => {
     postAnswer = (_t, body) => ({ status: 201, body: { result: { ...cutName(body), advanced: 'true' } } });
@@ -185,7 +203,7 @@ describe('ARC-09-C101 (b) - the audit line carries the warning, not just `ok`', 
     const lines = auditLines();
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({
-      tool: 'snow_scr_business_rule_add', result: 'ok', table: 'incident', sysId: SYS_ID,
+      tool: 'snow_scr_business_rule_add', result: 'ok', table: 'sys_script', sysId: SYS_ID,
       warnings: [{ code: 'VALUE_TRUNCATED', table: 'sys_script', fields: ['name'], count: 1 }],
     });
   });

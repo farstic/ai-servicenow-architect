@@ -21,12 +21,15 @@
  * warning; a failure after the first record rethrows naming the step it stopped at and every record created
  * (ARC-09-C174), and nothing is deleted — a delete is a write that needs its own approval.
  */
+import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import type { ServiceNowRecord } from '../servicenow/types.js';
-import { ServiceNowError } from '../utils/errors.js';
+import { mayBeDone, ServiceNowError } from '../utils/errors.js';
 import { assertMandatory } from '../servicenow/stored-values.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
+import { pageOf } from '../utils/list-page.js';
 import { plain, write, type Progress } from './atf-author.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 
 const AGENT = 'sn_aia_agent';
@@ -192,7 +195,7 @@ async function mustExist(client: ServiceNowClient, table: string, sysId: string,
 async function listedModes(client: ServiceNowClient, table: string): Promise<Set<string>> {
   let rows: ServiceNowRecord[];
   try {
-    rows = (await client.queryRecords({ table: 'sys_choice', query: `name=${table}^element=execution_mode^inactive=false`,
+    rows = (await client.queryRecords({ table: 'sys_choice', query: `name=${inQuery(table)}^element=execution_mode^inactive=false`,
       fields: 'value', limit: 100 })).records;
   } catch (e) {
     return refuse(`execution_mode cannot be checked: the choice list could not be read (${codeOf(e)}).`);
@@ -212,7 +215,7 @@ function checkMode(mode: string, listed: Set<string>, table: string): void {
 async function hasColumn(client: ServiceNowClient, table: string, column: string): Promise<void> {
   let rows: ServiceNowRecord[];
   try {
-    rows = (await client.queryRecords({ table: 'sys_dictionary', query: `name=${table}^element=${column}`,
+    rows = (await client.queryRecords({ table: 'sys_dictionary', query: `name=${inQuery(table)}^element=${column}`,
       fields: 'element', limit: 1 })).records;
   } catch (e) {
     return refuse(`${column} cannot be checked: the dictionary could not be read (${codeOf(e)}).`);
@@ -232,7 +235,11 @@ async function first(client: ServiceNowClient, table: string, query: string, pro
  * created, with the error's own code. Nothing is deleted. A failure of the first insert wrote nothing, and passes
  * through unchanged.
  */
-function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: string): unknown {
+/** Whether the write of this step reached the instance, or may have: the step reads back what it stored, or the write got no answer. */
+const wasSent = (error: unknown, progress: Progress, table: string): boolean =>
+  progress.step.startsWith(`reading back ${table} `) || (progress.step.startsWith(`updating ${table} `) && mayBeDone(error));
+
+function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: string, stillActive = false): unknown {
   const [head, ...rest] = progress.created;
   if (!head) return error;
   const also = rest.length === 0 ? '' : `, as were ${rest.map((c) => `${c.table} ${c.sysId}`).join(', ')}`;
@@ -241,6 +248,10 @@ function leftBehind(error: unknown, progress: Progress, warnings: Row[], retry: 
   const message = error instanceof Error ? error.message : String(error);
   return new ServiceNowError(`${message} — while ${progress.step}; ${head.table} ${head.sysId} was created, but the call `
     + `did not finish${also}. `
+    // ARC-09-C334: an inserted agent is active at once (PN-17), so an unfinished build leaves it on.
+    + (!stillActive ? '' : wasSent(error, progress, CONFIG)
+      ? `The switch-off was sent and could not be confirmed: read active on its ${CONFIG} record (agent=${head.sysId}). `
+      : `The agent is ACTIVE, although active: false was asked, until active is false on its ${CONFIG} record (agent=${head.sysId}). `)
     + `Read them before trying again, and ${retry}. Nothing was deleted.${readBackNote}`,
   error instanceof ServiceNowError ? error.code : 'CREATE_FAILED', error instanceof ServiceNowError ? error.details : undefined);
 }
@@ -304,6 +315,7 @@ async function addAgent(client: ServiceNowClient, args: Row): Promise<Row> {
   let agent: Awaited<ReturnType<typeof write>>;
   let config: ServiceNowRecord | null;
   let version: ServiceNowRecord | null;
+  let stillActive = args.active === false;
   try {
     agent = await write(client, AGENT, sent, args.active !== false, undefined, progress);
     warnings.push(...agent.warnings);
@@ -319,10 +331,11 @@ async function addAgent(client: ServiceNowClient, args: Row): Promise<Row> {
       const done = await write(client, CONFIG, { active: false }, false, String(plain(config.sys_id)), progress);
       warnings.push(...done.warnings);
       config = done.stored;
+      stillActive = false;
     }
     version = await first(client, VERSION, `target_id=${agent.sysId}`, progress);
   } catch (error) {
-    throw leftBehind(error, progress, warnings, 'do not add the agent a second time');
+    throw leftBehind(error, progress, warnings, 'do not add the agent a second time', stillActive);
   }
   if (!config) {
     warnings.push({ table: CONFIG, message: `configuration record not found; the agent may be active. No ${CONFIG} row has `
@@ -417,7 +430,7 @@ async function indexAgents(client: ServiceNowClient, args: Row): Promise<Row> {
   if (recordType !== undefined && recordType !== '' && !(typeof recordType === 'string' && CHOICE_VALUE.test(recordType))) {
     throw new ServiceNowError('record_type must be a plain choice value (letters and underscores)', 'INVALID_REQUEST');
   }
-  const query = recordType ? `record_type=${recordType}` : undefined;
+  const query = recordType ? `record_type=${inQuery(recordType)}` : undefined;
   const resp = await client.queryRecords({ table: AGENT, query, limit,
     fields: 'sys_id,name,description,agent_type,record_type,sys_scope,sys_updated_on' });
   const ids = resp.records.map((r) => plain(r.sys_id)).filter((v): v is string => Boolean(v));
@@ -427,29 +440,33 @@ async function indexAgents(client: ServiceNowClient, args: Row): Promise<Row> {
   const activeOf = new Map(configs.map((c) => [plain(c.agent), plain(c.active)]));
   let agents = resp.records.map((r) => ({ ...r, active: activeOf.get(plain(r.sys_id)) ?? 'unknown' }));
   if (args.active !== undefined) agents = agents.filter((a) => a.active === String(args.active));
-  return {
-    count: agents.length, total: resp.total ?? null, truncated: resp.count >= limit, agents,
-  };
+  const page = pageOf(resp);
+  // The filter is applied to the rows that were read, so the page keeps its own number in the sentence.
+  const summary = args.active === undefined ? page.summary : `${agents.length} of the rows read have active=${args.active}. ${page.summary}`;
+  return { ...page, count: agents.length, summary, agents };
 }
 
 async function readAgent(client: ServiceNowClient, args: Row): Promise<Row> {
   const sysId = args.sys_id;
-  if (typeof sysId !== 'string' || !SYS_ID.test(sysId)) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
+  if (typeof sysId !== 'string' || sysId === '') throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
+  onlySysId(sysId, 'sys_id');
   const agent = await client.getRecord(AGENT, sysId);
   if (!plain(agent?.sys_id)) throw new ServiceNowError(`${sysId} is not a ${AGENT} record on this instance`, 'NOT_FOUND');
   const config = await first(client, CONFIG, `agent=${sysId}`);
-  const versions = (await client.queryRecords({ table: VERSION, query: `target_id=${sysId}`, limit: 20,
-    fields: 'sys_id,version_name,version_number,state,active,sys_created_on' })).records;
-  const links = (await client.queryRecords({ table: LINK, query: `agent=${sysId}`, limit: 50,
-    fields: 'sys_id,name,tool,execution_mode,active,display_output' })).records;
+  const versions = await client.queryRecords({ table: VERSION, query: `target_id=${inQuery(sysId)}`, limit: 20,
+    fields: 'sys_id,version_name,version_number,state,active,sys_created_on' });
+  const linked = await client.queryRecords({ table: LINK, query: `agent=${inQuery(sysId)}`, limit: 50,
+    fields: 'sys_id,name,tool,execution_mode,active,display_output' });
+  const links = linked.records;
   const toolIds = [...new Set(links.map((l) => plain(l.tool)).filter((v): v is string => Boolean(v)))];
   const tools = toolIds.length === 0 ? [] : (await client.queryRecords({ table: TOOL, query: `sys_idIN${toolIds.join(',')}`,
     fields: 'sys_id,name,type,target_document_table', limit: toolIds.length })).records;
   const toolOf = new Map(tools.map((t) => [plain(t.sys_id), t]));
   const route = agentRoute(sysId);
   return {
-    agent, config, active: config ? (plain(config.active) ?? 'unknown') : 'unknown', versions,
-    tool_links: links.map((l) => ({ ...l, tool_record: toolOf.get(plain(l.tool)) ?? null })),
+    agent, config, active: config ? (plain(config.active) ?? 'unknown') : 'unknown',
+    versions_read: pageOf(versions), versions: versions.records,
+    tool_links_read: pageOf(linked), tool_links: links.map((l) => ({ ...l, tool_record: toolOf.get(plain(l.tool)) ?? null })),
     access_rules: accessNotRead(route), studio_route: route, studio_route_note: ROUTE_NOTE,
   };
 }

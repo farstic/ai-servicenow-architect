@@ -8,6 +8,7 @@
  * printing: a doctor that only prints has to be re-implemented to be composed.
  */
 import { instanceManager } from '../servicenow/instances.js';
+import type { FluentCheck } from '../servicenow/probes.js';
 import { maskUsername } from '../store/paths.js';
 import { getPackageVersion } from '../utils/version.js';
 import { ALL_CHECKS, resetHandshakeCache } from './checks.js';
@@ -22,7 +23,9 @@ export interface DoctorOptions {
   cwd?: string;
   probes?: Probes;
   /** The SDK resolver, injected in tests so no cell spawns `npm root -g` (ARC-08-S04). */
-  fluent?: () => { installed: boolean; where?: string; version?: string };
+  fluent?: () => FluentCheck;
+  /** ARC-09-C322 — told the label of an instance that has not answered for ten seconds; the server package prints nothing itself. */
+  onWaiting?: (label: string) => void;
   /** Reserved for ARC-08's merged report; only `server` exists today. */
   section?: 'server';
   /**
@@ -56,6 +59,7 @@ export async function runServerDoctor(opts: DoctorOptions = {}): Promise<DoctorR
     env,
     probes: opts.probes ?? (configured ? makeProbes({ platform, env }) : stubProbesFor({ platform, env })),
     ...(opts.fluent ? { fluent: opts.fluent } : {}),
+    ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}),
   };
 
   const checks: CheckResult[] = [];
@@ -90,19 +94,29 @@ export async function runServerDoctor(opts: DoctorOptions = {}): Promise<DoctorR
     // `lastProbe` — the four fields ARC-07-S09's `--resume` branches on. The username is masked
     // HERE as well as by the engine's runner: this report is returned to callers that are not the
     // engine, and a shape that is only safe downstream is not a safe shape.
-    instances: instanceManager.listAll().map((i) => {
-      const stored = storeEntry(i.name);
-      return {
-        label: i.name,
-        environment: i.environment,
-        preset: i.preset,
-        status: i.status,
-        ...(stored?.auth?.username ? { username: maskUsername(stored.auth.username) } : {}),
-        ...(stored?.lastProbe ? { lastProbe: stored.lastProbe } : {}),
-        ...(i.reason ? { reason: i.reason } : {}),
-      };
-    }),
+    instances: doctorInstances(),
   };
+}
+
+/**
+ * The instances the report lists (ARC-09-C309): what the manager loaded, in store order, then what it refused, each with `active` — the one the server is
+ * on, which a new session starts on (`store/start.ts`). The engine's Mode line names it; it used to name the first of the list, which is not the default
+ * when the default is not first.
+ */
+export function doctorInstances(): DoctorReport['instances'] {
+  return instanceManager.listAll().map((i) => {
+    const stored = storeEntry(i.name);
+    return {
+      label: i.name,
+      environment: i.environment,
+      preset: i.preset,
+      status: i.status,
+      active: i.active,
+      ...(stored?.auth?.username ? { username: maskUsername(stored.auth.username) } : {}),
+      ...(stored?.lastProbe ? { lastProbe: stored.lastProbe } : {}),
+      ...(i.reason ? { reason: i.reason } : {}),
+    };
+  });
 }
 
 /** 0 = nothing failed, 1 = at least one FAIL, 3 = the run itself could not complete. */

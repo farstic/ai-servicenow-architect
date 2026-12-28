@@ -11,13 +11,14 @@
 
 export interface ColumnSchema {
   element: string;
-  internal_type: string;
+  /** null: the dictionary did not say it. */
+  internal_type: string | null;
   label: string;
   /** The dictionary's limit, or null when it states none (blank, 0, not a number): unknown, never 255. */
   max_length: number | null;
-  mandatory: boolean;
+  mandatory: boolean | null;
   reference?: string;
-  read_only: boolean;
+  read_only: boolean | null;
   default_value?: string;
 }
 

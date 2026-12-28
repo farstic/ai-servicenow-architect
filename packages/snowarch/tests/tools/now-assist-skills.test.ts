@@ -48,7 +48,7 @@ describe('dispatchNowAssistSkillsAction', () => {
       (mockClient.queryRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
         count: 2,
         records: [
-          { sys_id: 'sk1', name: 'Summarizer', active: true },
+          { sys_id: 'a'.repeat(32), name: 'Summarizer', active: true },
           { sys_id: 'sk2', name: 'Classifier', active: true },
         ],
       });
@@ -91,18 +91,18 @@ describe('dispatchNowAssistSkillsAction', () => {
   describe('snow_nas_now_assist_skill_read', () => {
     it('fetches a skill by sys_id', async () => {
       (mockClient.getRecord as ReturnType<typeof vi.fn>).mockResolvedValue({
-        sys_id: 'sk1',
+        sys_id: 'a'.repeat(32),
         name: 'Summarizer',
         description: 'Summarizes text',
       });
 
       const result = await dispatchNowAssistSkillsAction(mockClient, 'snow_nas_now_assist_skill_read', {
-        sys_id: 'sk1',
+        sys_id: 'a'.repeat(32),
       });
 
-      expect(result.skill.sys_id).toBe('sk1');
+      expect(result.skill.sys_id).toBe('a'.repeat(32));
       expect(result.skill.name).toBe('Summarizer');
-      expect(mockClient.getRecord).toHaveBeenCalledWith('sn_now_assist_skill', 'sk1');
+      expect(mockClient.getRecord).toHaveBeenCalledWith('sn_now_assist_skill', 'a'.repeat(32));
     });
 
     it('throws when sys_id is missing', async () => {
@@ -169,15 +169,15 @@ describe('dispatchNowAssistSkillsAction', () => {
       });
 
       const result = await dispatchNowAssistSkillsAction(mockClient, 'snow_nas_now_assist_skill_test', {
-        skill_sys_id: 'sk1',
+        skill_sys_id: 'a'.repeat(32),
         test_input: { text: 'Long article...' },
       });
 
-      expect(result.skill_sys_id).toBe('sk1');
+      expect(result.skill_sys_id).toBe('a'.repeat(32));
       expect(result.test_input).toEqual({ text: 'Long article...' });
       expect(result.result.output).toBe('Summarized text here');
       expect(mockClient.callNowAssist).toHaveBeenCalledWith('/api/sn_assist/skill/invoke', {
-        skill: 'sk1',
+        skill: 'a'.repeat(32),
         input: { text: 'Long article...' },
       });
     });
@@ -193,7 +193,7 @@ describe('dispatchNowAssistSkillsAction', () => {
     it('throws when test_input is missing', async () => {
       await expect(
         dispatchNowAssistSkillsAction(mockClient, 'snow_nas_now_assist_skill_test', {
-          skill_sys_id: 'sk1',
+          skill_sys_id: 'a'.repeat(32),
         })
       ).rejects.toThrow('test_input is required');
     });

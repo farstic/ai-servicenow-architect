@@ -1537,12 +1537,12 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "q4": "[4/7] Authentication\nAuthentication?\n  [1] basic — username + password (recommended for PDI; no instance-side setup) · Enter picks this\n  [2] oauth_ropc — OAuth password grant (legacy; needs client id + secret AND a user password;\n                   instances can disable it)\n> [[1]]\nAuthentication → basic",
   "q5": "[5/7] Credentials\nUsername (a ServiceNow user on this instance — admin on a PDI): [[admin]]\nPassword (nothing is shown while you type):",
   "q6": "[6/7] Checking the login and what this account may do (read-only, a few seconds) …\n~ [INFO] Querying ServiceNow table: sys_user\n~ [INFO] Querying ServiceNow table: sys_user_has_role\n~ [INFO] Querying ServiceNow table: sys_update_set\n~ … four more lines like these",
-  "q7": "[7/7] Permissions\nPermissions for instance \"{label}\" (environment pdi) — what Claude's tools may do there.\nProposed: full (everything on)\n  1  [x] WRITE        probe: ok\n  2  [x] CMDB_WRITE   probe: ok\n  3  [x] SCRIPTING    probe: ok\n  4  [x] ATF          probe: ok\n  5  [x] NOW_ASSIST   probe: ok\n  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6)\n                      npm i -g @servicenow/sdk\n~ Enter = apply as shown · a number opens that flag · \"preset <name>\" switches · \"?\" explains",
+  "q7": "[7/7] Permissions\nPermissions for instance \"{label}\" (environment pdi) — what Claude's tools may do there.\nProposed: full (everything on)\n  1  [x] WRITE        probe: ok\n  2  [x] CMDB_WRITE   probe: ok\n  3  [x] SCRIPTING    probe: ok\n  4  [x] ATF          probe: ok\n  5  [x] NOW_ASSIST   probe: ok\n  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6), unless your\n                      projects have their own\n                      npm i -g @servicenow/sdk\n~ Enter = apply as shown · a number opens that flag · \"preset <name>\" switches · \"?\" explains",
   "saved": "Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off\nSaved instance \"{label}\" (pdi · basic · preset custom · default).\nProbes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok\nFLUENT: off.\nSaved to .local/instances.json in this folder — readable only by you (0600).\n[B06/09] instance … ok (92 s)",
   "end": "[B07/09] Claude settings … ok (0.3 s)\n[B08/09] verify … ok (12 s)\n[B09/09] summary … ok (4 s)\nHealth check (quick): 16 ok · 1 warn (E-31 the licence) · 0 fail · 26 more run with ./snowarch doctor\nMode: live — instance={label} (pdi) preset=custom\nNext: run `claude` in this folder: /Users/you/AI-Arch\n      You will see one workspace-trust dialog — answer Yes.\n      (If you are already inside Claude Code in this folder: exit it and start `claude` again.)\n      In Claude, /mcp should show: servicenow ✔ connected · /snowarch status quotes the Mode line above.\n~ … a short list of commands for changing settings later …\nyou@MacBook-Air AI-Arch %",
   "lic": "Licence: ok · {licId} · until 2026-12-31\n  valid until:  2026-12-31 (UTC, 43 days)\n  revocation list: none held\n  nothing is refused while the licence is in force",
-  "mcp": "Project MCPs (/Users/you/AI-Arch/.mcp.json)\n✔   servicenow                  399 tools",
-  "status": "Mode: live — {label} (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 399 tools (contract)\nLicence: ok · {licId} · until 2026-12-31\nIntegrity: verified · v2.2.5 · 473 files\nDocs: vendor/ServiceNowDocs @ 92a1e74e8a71 (australia) · full",
+  "mcp": "Project MCPs (/Users/you/AI-Arch/.mcp.json)\n✔   servicenow                  400 tools",
+  "status": "Mode: live — {label} (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 400 tools (contract)\nLicence: ok · {licId} · until 2026-12-31\nIntegrity: verified · v2.2.5 · 473 files\nDocs: vendor/ServiceNowDocs @ 92a1e74e8a71 (australia) · full",
   "dl-node": "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\n                                 Dload  Upload   Total   Spent    Left  Speed\n100 55.6M  100 55.6M    0     0  31.6M      0  0:00:01  0:00:01 --:--:-- 31.6M",
   "dl-drawio": "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\n                                 Dload  Upload   Total   Spent    Left  Speed\n  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\n100  151M  100  151M    0     0  14.8M      0  0:00:10  0:00:10 --:--:-- 17.2M",
   "dl-libreoffice": "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\n                                 Dload  Upload   Total   Spent    Left  Speed\n  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\n100  286M  100  286M    0     0  3213k      0  0:01:31  0:01:31 --:--:-- 3478k",
@@ -2206,6 +2206,22 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "b08 verify timed out timeout 15 s remedy none recorded slow instance pdi asleep hibernating vpn network bootstrap logs"
   },
   {
+   "id": "b08-no-answer",
+   "see": "WARN B08: \"pdi\" did not answer in time. The installation is complete.",
+   "do": "Nothing has to be installed again. A developer instance (PDI) that was asleep wakes when you sign in at developer.servicenow.com and needs a minute or two: open it in a browser, sign in and wait for its home page. Then run ./snowarch instance test pdi with your label, the name in the message, in place of pdi. When it says auth: ok, the instance answers. When the message also says \"or the proxy did not connect\", check the address of your company's proxy as well.",
+   "href": "#step-6e",
+   "link": "Step 6e",
+   "k": "b08 verify warn warning did not answer in time slow instance pdi asleep hibernating vpn network instance test label"
+  },
+  {
+   "id": "b08-start",
+   "see": "FAIL B08: the server did not finish starting within 165 s on this computer.",
+   "do": "The computer was too busy. Close other programs, then run ./bootstrap.sh again: it continues at B08, and nothing is installed again. If B08 fails again, send the newest file in .local/logs/ with your message (see \"Asking for help\").",
+   "href": "#step-6e",
+   "link": "Step 6e",
+   "k": "b08 verify fail server did not finish starting within 165 s slow computer busy bootstrap logs"
+  },
+  {
    "id": "downloads-denied",
    "see": "Operation not permitted, or no matches found although the licence file is in Downloads, when a command reads your Downloads folder",
    "do": "Terminal is not allowed into Downloads. Allow it as described in Step 5b, then quit and reopen Terminal. If the switch is missing or cannot be turned on, ask your IT team.",
@@ -2315,6 +2331,8 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "basic-auth",
    "cloud-sync",
    "b08-timeout",
+   "b08-no-answer",
+   "b08-start",
    "unexpected"
   ],
   "step-7": [

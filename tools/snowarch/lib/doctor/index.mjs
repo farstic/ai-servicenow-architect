@@ -31,8 +31,9 @@ import { askOnce } from '../ask.mjs';
 import { versionInfo } from '../version-info.mjs';
 import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
+import { stillWaiting } from './checks/server.mjs';
 import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
-import { applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
+import { APPLY_QUESTION, applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
 import { contractSha, root as configRoot, version as engineVersion } from '../config.mjs';
 import { collectPrereqs } from './prereqs.mjs';
@@ -42,7 +43,7 @@ import { effectiveDocsMode } from '../docs/sync.mjs';
 import { renderText, useColour } from './report-text.mjs';
 import { exitCodeFor, runChecks, selectSections } from './runner.mjs';
 import { maskForJson, storeMaskValues } from './json-boundary.mjs';
-import { readStoreSummaries } from '../../../../packages/snowarch/dist/store/label.js';
+import { readDefaultLabel, readStoreSummaries } from '../../../../packages/snowarch/dist/store/label.js';
 
 /**
  * ARC-07-W17 — A FUNCTION, and the reason is a cycle rather than a preference.
@@ -187,13 +188,25 @@ function storeSummaries(root, config) {
   }
 }
 
+/** The store's default instance, from the same store `storeSummaries` reads (ARC-09-C309): what the Mode line needs to name the instance a new session starts on. */
+function storeDefault(root) {
+  const path = process.env.SNOW_STORE || storePath(root);
+  try {
+    return readDefaultLabel(path)?.label ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runDoctor({ root, config, registry = engineRegistry(), sections = null,
   quick = false, noNetwork = false, fix = false, section = null, writeCache = 'auto', exclude = [],
   env = process.env, home = '', now = () => Date.now(), started = null,
   // ARC-07-W17 — the PLATFORM, so the Mode line's spelling is the one this run was TOLD about rather
   // than the machine's. A fixture capture pins it (`make-status-fixtures.mjs` passes `linux`), which is
   // what stops a committed fixture depending on the shell that captured it.
-  platform = process.platform } = {}) {
+  platform = process.platform,
+  // ARC-09-C322 — called with the instance's label when SV-04 has waited ten seconds for it.
+  onWaiting = null } = {}) {
   const startedAt = started ?? now();
   const options = { quick, noNetwork: noNetwork || quick, fix, section, sections, exclude };
 
@@ -236,6 +249,7 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
      * not wrapped, in both directions.
      */
     now,
+    ...(onWaiting ? { onWaiting } : {}),
   };
 
   const checks = registry.all();
@@ -261,6 +275,7 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
   const derived = deriveMode({
     toggles: { enabled: serverEnabled(root, config) },
     instances: probed ? instances : fromStore,
+    defaultInstance: storeDefault(root),
     probed,
     bootstrapped: existsSync(statePath(root)),
     // ARC-08-C16 — which entry carries the server. Our own record, read from
@@ -409,12 +424,14 @@ export async function fixCommand({ root, config, registry, options, env, home, n
     return { applied: [], report: first.report, checks: first.checks, skipped: true };
   }
   if (!yes) {
+    // `ask` is null where nobody can answer: then nobody is asked, and the plan ends with the way to apply it.
+    if (ask) write(APPLY_QUESTION);
     const answer = ask ? await ask() : null;
     // Enter applies (principle 10: propose → review → apply); anything else, including a closed
     // stdin, is a no. A non-interactive caller that means yes says `--yes`.
     const said = String(answer ?? '').trim().toLowerCase();
     if (answer === null || !(said === '' || said === 'y' || said === 'yes')) {
-      write('nothing applied.');
+      write(ask ? 'nothing applied.' : 'nothing applied. Add --yes to apply this plan without a question.');
       return { applied: [], report: first.report, checks: first.checks, declined: true };
     }
   }
@@ -544,6 +561,8 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     section: options.section,
     writeCache: flags['no-cache'] === true ? false : 'auto',
     started,
+    // On stderr, with and without `--json`: stdout carries the report and nothing else.
+    onWaiting: (label) => err.write(`${stillWaiting(label)}\n`),
   };
 
   let report;
@@ -556,10 +575,14 @@ export async function doctorCommand({ flags = {}, log, out = process.stdout, env
     // Under `--json`, stdout carries ONE thing: the object. The plan, the prompt and the per-fix
     // lines are prose, so they follow every other human line to stderr — a caller piping this into
     // `jq` must not have to strip them, and `JSON.parse(stdout)` is the assertion that proves it.
-    const narrate = flags.json ? (text) => err.write(`${text}\n`) : write;
+    // ARC-09-C321: so they do when a person at a terminal sends stdout to a file and still sees stderr. The question would wait in that file.
+    const typing = Boolean(input?.isTTY);
+    const toErr = Boolean(flags.json) || (typing && !out.isTTY && Boolean(err.isTTY) && flags.yes !== true);
+    const narrate = toErr ? (text) => err.write(`${text}\n`) : write;
     // A plan a nobody can answer is a plan nobody asked for: without a TTY and without `--yes`,
-    // `--fix` prints what it would do and stops, which is the safe half of the interaction.
-    const interactive = Boolean(input?.isTTY) || Boolean(ask);
+    // `--fix` prints what it would do and stops, which is the safe half of the interaction. A question
+    // that goes to a file (`--fix > file 2>&1`) is one that nobody sees, so nobody can answer it either.
+    const interactive = Boolean(ask) || (typing && Boolean((toErr ? err : out).isTTY));
     const outcome = await fixCommand({
       root, config, registry, options: runOptions, env, home, now, write: narrate, platform,
       yes: flags.yes === true,

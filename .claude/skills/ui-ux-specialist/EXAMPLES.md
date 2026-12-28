@@ -8,7 +8,7 @@ Two examples: a configurable-workspace design (Verdict A, configuration) and a �
 
 ### Context
 
-CSM gateway confirmed the agent surface is the **CRM Workspace (formerly CSM Configurable Workspace)** (not the portal) and the data model is baseline `sn_customerservice_case`. Technical Designer set the field/ACL model. Now design the agent experience.
+CSM gateway confirmed the agent surface is the **CSM Configurable Workspace (CRM Workspace)** (not the portal) and the data model is baseline `sn_customerservice_case`. Technical Designer set the field/ACL model. Now design the agent experience.
 
 ### Output
 
@@ -24,12 +24,12 @@ Home (my work) → Case list → Case record page → (resolve) → back to list
 
 ## Per-surface design — Configurable Workspace
 - **Landing / home:** "My Cases" + team queue lists; SLA-at-risk highlighted.
-- **List:** baseline `sn_customerservice_case` configurable list — columns: number, account, priority, state, assigned_to, SLA %, opened. Filters: my open / awaiting info / breaching. Configurable-list inline edit for state/assignment. *(citation: markdown/platform-user-interface/administer-lists-configurable-workspace.md)*
+- **List:** baseline `sn_customerservice_case` configurable list — columns: number, account, priority, state, assigned_to, SLA %, opened. Filters: my open / awaiting info / breaching. Inline edit for state/assignment needs `glide.lists.inline_editing_enabled` (printed for Service Operations Workspace; test it in CSM). *(citation: markdown/it-service-management/service-operations-workspace/customize-the-incident-record-page.md)*
 - **Record page:** configurable form with sections — *Details* (account, contact, product, priority, short description), *Resolution* (resolution code/notes), *Related* (case tasks, related incidents via the shared service layer). Tabs keep the form lean (progressive disclosure). *(citation: markdown/platform-user-interface/administer-forms-configurable-workspace.md)*
-- **Contextual side panel:** customer 360 — account tier, active contracts/entitlements, **install base** (the product the case is about), recent cases. Lets the agent see context without leaving the record. *(citation: markdown/platform-user-interface/c_set-up-configurable-workspace.md)*
+- **Contextual side panel:** customer 360 — account tier, active contracts/entitlements, **install base** (the product the case is about), recent cases. Lets the agent see context without leaving the record. *(citation: markdown/platform-user-interface/contextual-sidebar-configurable-workspace.md)*
 - **Agent assist:** baseline knowledge + similar-cases panel; AI summarisation placement flagged to **Now Assist Specialist** (capability is theirs). *(citation: markdown/platform-user-interface/agent-assist-configurable-workspace.md)*
-- **Declarative actions on the record:** Resolve, Escalate, Create related incident (references the shared `cmdb_ci_service_*` layer, per the CSDM envelope). *(citation: markdown/platform-user-interface/creating-declarative-actions.md)*
-- **Unified navigation:** Cases, Accounts, Knowledge. *(citation: markdown/platform-user-interface/add-workspace-unified-navigation.md)*
+- **Declarative actions on the record:** Resolve, Escalate, Create related incident (references the shared services and offerings, per the CSDM envelope); a reused UI action needs its form action. *(citation: markdown/platform-user-interface/creating-declarative-actions.md)*
+- **Navigation:** the workspace itself goes into the Unified Navigation **Workspaces** menu *(citation: markdown/platform-user-interface/add-workspace-unified-navigation.md)*; inside it agents open **Cases**, **Customer > Accounts** and **Knowledge** from the lists (the last needs the Knowledge Management Advanced Installer plugin) *(citation: markdown/customer-service-management/installed-with-cust-serv-workspace.md)*.
 - **Components:** all baseline (configurable list/form, side panel, agent assist) — no custom components.
 
 ## Accessibility & performance notes
@@ -37,7 +37,7 @@ Home (my work) → Case list → Case record page → (resolve) → back to list
 - Performance: side-panel data brokers (contracts, install base) should lazy-load on record open, not on list render; cap the related-cases query. Flag to Performance & Scale if case volume is high.
 
 ## §1.1 verdict
-**Configuration-only — PROCEED.** Baseline CRM Workspace configured in UI Builder; baseline components only. No new UX scope, no custom component.
+**Configuration-only — PROCEED.** Baseline CSM Configurable Workspace configured in UI Builder; baseline components only. No new UX scope, no custom component.
 
 ## Handoffs
 - Now Assist Specialist — the AI summarisation/agent-assist capability.
@@ -70,9 +70,9 @@ OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1 blocking)
    Falls short only on the "bespoke animated carousel" styling — a presentation preference, not a capability gap.
 2. Custom object proposed: a custom Service Portal widget (HTML/CSS/AngularJS + client/server script).
 3. Consequences: custom widget code to maintain and security-review (Code Reviewer), upgrade-path exposure, accessibility risk (custom animation).
-4. Alternatives if rejected: use the baseline cases widget with brand theming; achieve visual differentiation via the theme/CSS, not a new widget.
+4. Alternatives if rejected: use the Simple List widget with brand theming; achieve visual differentiation via the theme/CSS, not a new widget.
 
-Recommendation: REJECT the custom carousel; use the baseline cases widget + theme. If the animated layout is a hard requirement, Chief Architect approval needed before Developer builds the widget (then Code Reviewer + WCAG review mandatory).
+Recommendation: REJECT the custom carousel; use the Simple List widget + theme. If the animated layout is a hard requirement, Chief Architect approval needed before Developer builds the widget (then Code Reviewer + WCAG review mandatory).
 ```
 
 ---

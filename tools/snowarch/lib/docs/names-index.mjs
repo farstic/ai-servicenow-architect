@@ -27,7 +27,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MODE } from './sync.mjs';
 
-export const NAMES_INDEX_VERSION = 2;
+// 3 since ARC-09-C319. The files have the same shape as in 2, but more pages have a title, and without a new version an install whose pin did not move
+// would keep the old titles.
+export const NAMES_INDEX_VERSION = 3;
 export const FILES = Object.freeze({ meta: 'meta.json', pages: 'pages.txt', names: 'names.tsv', labels: 'labels.tsv', titles: 'titles.txt' });
 // `full` is the docs mode's own word for "the whole corpus is on disk" (sync.mjs MODE.full, ARC-09-C244): one spelling, not two.
 export const COVERAGE = Object.freeze({ full: MODE.full, disk: 'disk' });

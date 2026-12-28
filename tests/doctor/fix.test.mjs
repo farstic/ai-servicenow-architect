@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync,
   realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
 import { applyPlan, buildPlan, FIXERS, fixesBlock, KINDS, logFix,
@@ -223,6 +224,77 @@ test('without --yes the plan is printed and nothing is applied until Enter', asy
   const accepted = await doctorAt(root, { fix: true }, { ask: async () => '' });
   assert.match(accepted.text, /F4 {2}applied/);
   assert.equal(Object.keys(readJson(root, '.local/instances.json').instances.pdi.flags).length, 6);
+});
+
+// ARC-09-C321. The plan ended without a question, and a terminal that only waits looks like a program that hangs.
+const QUESTION = 'Apply this plan? Enter = yes · n = no';
+const times = (text) => text.split(QUESTION).length - 1;
+
+/**
+ * The doctor at a terminal whose person types `n`: what stood on the screen, and what stood there when the line was read (null: nobody read one). No `ask`
+ * of the test's own, so the reader is the one that the product makes. With `toFile` the output of the command goes to a file and only its errors to the screen;
+ * with `allToFile` its errors go to that file as well.
+ */
+async function atTerminal(root, flags, { toFile = false, allToFile = false } = {}) {
+  const screen = [];
+  const file = [];
+  let whenRead = null;
+  const input = Object.assign(new Readable({ read() { whenRead ??= screen.join(''); this.push('n\n'); this.push(null); } }), { isTTY: true });
+  const shown = { isTTY: true, write: (x) => screen.push(x) };
+  const kept = { write: (x) => file.push(x) };
+  await doctorAt(root, flags, { input, err: allToFile ? kept : shown, out: toFile || allToFile ? kept : shown });
+  return { screen: screen.join(''), file: file.join(''), whenRead };
+}
+
+for (const toFile of [false, true]) {
+  test(`ARC-09-C321 — at a terminal the plan ends with the question, before the answer is read${toFile ? ', also when the output goes to a file' : ''}`, async (t) => {
+    const { root } = driftedTree(t);
+    const before = readJson(root, '.local/instances.json');
+    const r = await atTerminal(root, { fix: true }, { toFile });
+    assert.ok(r.whenRead?.trimEnd().endsWith(QUESTION), `on the screen when the answer was read:\n${r.whenRead}`);
+    assert.match(r.whenRead, /FIX PLAN \([1-9]\d* actions?\)/);
+    assert.equal(times(r.screen), 1, 'asked more than once');
+    assert.match(r.screen, /nothing applied\./, 'n is a no');
+    assert.equal(r.file, '', 'the file is for the report, and a declined plan has none');
+    assert.deepEqual(readJson(root, '.local/instances.json'), before);
+  });
+}
+
+const NOT_ASKED = /^nothing applied\. .*--yes/m;
+
+test('ARC-09-C321 — nobody is asked when the question itself would stand in a file', async (t) => {
+  const { root } = driftedTree(t);
+  const before = readJson(root, '.local/instances.json');
+  const r = await atTerminal(root, { fix: true }, { allToFile: true });
+  assert.equal(r.whenRead, null, 'it waited for the answer to a question that nobody saw');
+  assert.deepEqual([r.screen, times(r.file)], ['', 0]);
+  assert.match(r.file, /FIX PLAN \([1-9]\d* actions?\)/);
+  assert.match(r.file, NOT_ASKED, 'the file says how the plan is applied');
+  const object = await atTerminal(root, { fix: true, json: true }, { allToFile: true });
+  assert.equal(object.whenRead, null, 'under --json the question goes to stderr, and that is the file too');
+  assert.deepEqual(readJson(root, '.local/instances.json'), before);
+});
+
+test('ARC-09-C321 — nobody is asked where nobody can answer, or where there is nothing to answer', async (t) => {
+  const { root } = driftedTree(t);
+  const without = await doctorAt(root, { fix: true });
+  assert.equal(times(without.text), 0, 'without a terminal');
+  assert.match(without.text, NOT_ASKED, 'and it says how the plan is applied');
+  const yes = await atTerminal(root, { fix: true, yes: true });
+  assert.deepEqual([times(yes.screen), yes.whenRead], [0, null], 'with --yes, at a terminal that would say no');
+  assert.match(yes.screen, /F4 {2}applied/);
+  let asked = 0;
+  // One section, the one that was repaired: a runner without the documentation has F2 in every whole plan.
+  const repaired = await doctorAt(root, { fix: true, section: 'server' }, { ask: async () => { asked += 1; return 'n'; } });
+  assert.match(repaired.text, /FIX PLAN \(0 actions\)/);
+  assert.deepEqual([times(repaired.text), asked], [0, 0], 'with nothing to repair');
+});
+
+test('ARC-09-C321 — under --json the question goes where the plan goes, and stdout stays one object', async (t) => {
+  const { root } = driftedTree(t);
+  const r = await doctorAt(root, { fix: true, json: true }, { ask: async () => 'n' });
+  JSON.parse(r.text);
+  assert.equal(times(r.err), 1);
 });
 
 test('a closed stdin is not a yes', async (t) => {

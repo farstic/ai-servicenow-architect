@@ -1,8 +1,8 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
- * One JSON line per mutating call, in a file inside the checkout, and one per call the licence refused
- * (`LicenceRefusalEntry`).
+ * One JSON line per mutating call, in a file inside the checkout, one for each write that a playbook or a batch makes
+ * (`calledBy`), and one per call the licence refused (`LicenceRefusalEntry`). `audit/line.ts` builds them.
  *
  * §2.1 says a write needs "write approved" from the user. Before this, that was provable only
  * from a conversation transcript — which the reviewer asking the question does not have. The

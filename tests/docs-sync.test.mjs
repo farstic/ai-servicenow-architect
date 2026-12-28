@@ -565,6 +565,9 @@ test('a proxy is not blamed when none is configured, and DNS is not blamed when 
 
 test('maskProxy keeps the address and drops the credentials', () => {
   assert.equal(maskProxy('http://user:pw@proxy.corp:8080'), 'http://***@proxy.corp:8080');
+  // ARC-09-C330: an address is read up to the last @ before its first slash, so a password with an @ in it works, and goes whole.
+  assert.equal(maskProxy(`http://${['user', 'p@ss@w0rd'].join(':')}@proxy.corp:8080/`), 'http://***@proxy.corp:8080/');
+  assert.equal(maskProxy('http://proxy.corp:8080/a@b'), 'http://proxy.corp:8080/a@b');
   assert.equal(maskProxy('http://proxy.corp:8080'), 'http://proxy.corp:8080');
   assert.equal(maskProxy(null), null);
 });

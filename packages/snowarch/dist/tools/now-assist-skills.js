@@ -1,5 +1,16 @@
+// Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
+// snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+/**
+ * Now Assist Skills management tools — create, list, get, and test Now Assist skills.
+ * All tools require NOW_ASSIST_ENABLED=true (Tier AI).
+ * Write tools additionally require WRITE_ENABLED=true (Tier 1).
+ */
+import { onlySysId } from './one-record.js';
+import { inEveryPart } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireNowAssist, requireWrite } from '../utils/permissions.js';
+import { listAnswer } from '../utils/list-page.js';
+import { inQuery } from '../utils/query-value.js';
 export function nowAssistSkillsToolManifest() {
     return [
         {
@@ -19,6 +30,7 @@ export function nowAssistSkillsToolManifest() {
             },
             gate: 'now_assist',
             mutates: true,
+            table: 'sn_now_assist_skill',
             alsoRequires: 'write',
         },
         {
@@ -101,17 +113,15 @@ export async function dispatchNowAssistSkillsAction(client, name, args) {
         case 'snow_nas_now_assist_skills_index': {
             const parts = [];
             if (args.active !== undefined)
-                parts.push(`active=${args.active}`);
-            if (args.query)
-                parts.push(args.query);
-            const query = parts.length > 0 ? parts.join('^') : undefined;
+                parts.push(`active=${inQuery(args.active)}`);
             const resp = await client.queryRecords({
                 table: 'sn_now_assist_skill',
-                query,
+                query: inEveryPart(args.query, parts),
+                asked: args.query,
                 limit: args.limit || 25,
                 fields: 'sys_id,name,description,active,model,sys_updated_on',
             });
-            return { count: resp.count, skills: resp.records };
+            return listAnswer(resp, 'skills');
         }
         case 'snow_nas_now_assist_skill_read': {
             if (!args.sys_id)
@@ -120,10 +130,13 @@ export async function dispatchNowAssistSkillsAction(client, name, args) {
             return { skill: record };
         }
         case 'snow_nas_now_assist_skill_test': {
+            if (args.skill_sys_id)
+                onlySysId(args.skill_sys_id, 'skill_sys_id', 'Nothing was sent.');
             if (!args.skill_sys_id)
                 throw new ServiceNowError('skill_sys_id is required', 'INVALID_REQUEST');
             if (!args.test_input)
                 throw new ServiceNowError('test_input is required', 'INVALID_REQUEST');
+            // A skill that is tried may write, so this counts as a change and is not sent twice.
             const result = await client.callNowAssist('/api/sn_assist/skill/invoke', {
                 skill: args.skill_sys_id,
                 input: args.test_input,

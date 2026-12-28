@@ -1,7 +1,7 @@
 {
   "$schema": "./required-tools.schema.json",
   "contractVersion": 1,
-  "contractSha256": "28f22f806d90db56a6a505ef87a5734833fbe90dcd697aa091eff11c2cea6788",
+  "contractSha256": "cda2a459953f780e210fcf3c6ece611d97cb42f8cde2ffaa1fbcd2112235ab12",
   "serverKey": "servicenow",
   "tools": [
     {
@@ -272,7 +272,7 @@
     },
     {
       "name": "snow_rpt_scheduled_job_add",
-      "gate": "write",
+      "gate": "scripting",
       "mutates": true,
       "used_by": [
         "§2.1",

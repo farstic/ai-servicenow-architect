@@ -19,21 +19,21 @@ A Script Include will compute SLA-breach risk per incident from assignment-group
 Access: read-heavy aggregate over a large historical window. Freshness: daily is fine.
 
 ## Query constraints
-- Group history via a **single `GlideAggregate`** (COUNT + AVG(business_percentage), GROUP BY assignment_group), windowed to the last 90 days — NOT a GlideRecord loop over 3M rows.
-- Window on an **indexed** date column; confirm an index on (assignment_group, the date column).
+- Group history via a **single `GlideAggregate`** on `task_sla` (COUNT + AVG(business_percentage), GROUP BY `task.assignment_group`), windowed to the last 90 days — NOT a GlideRecord loop over 3M rows.
+- Window on an **indexed** date column; confirm an index on it (one index cannot span `task_sla` and `task`).
 - No leading-wildcard LIKE; bounded result.
 
 ## Async/batch constraints
-- Do **not** compute the 90-day aggregate synchronously on every incident open. **Precompute** per-group scores on a **nightly scheduled job**; store the result in a PA indicator — never a system property, since each property change flushes the cache on every node *(citation: `markdown/platform-administration/t_AddAPropertyUsingSysPropsList.md`)* — and read the stored value at open. Idempotent re-run.
+- Do **not** compute the 90-day aggregate synchronously on every incident open. **Precompute** the per-group scores: a PA indicator on `task_sla` with a group breakdown, its own nightly **data collection job**, read through the `PAScorecard` API — never a system property, since by default each change flushes all server-side caches *(citation: `markdown/platform-administration/t_AddAPropertyUsingSysPropsList.md`)* — and read the stored value at open. Idempotent re-run.
 
 ## Data-lifecycle constraints
-- 3M+ incidents: confirm Table Rotation/Archive so the 90-day window query stays fast as history grows.
+- 3M+ incidents: an **archive rule** for old closed incidents, with their Task SLA records added as related records (Table Rotation is not possible on Task tables), so the window query on `task_sla` stays fast.
 
 ## Reporting-at-scale constraints
 - If this also drives a dashboard, use a **PA indicator**, not a live aggregate per page load.
 
 ## §1.1 verdict
-**Design/config — PROCEED.** GlideAggregate + scheduled precompute + index + (optional) PA indicator. The "cache" is a PA indicator, not a system property; a keyed store would be a custom table — a §1.1 OPEN QUESTION, not a default.
+**Design/config — PROCEED.** PA indicator with its nightly collection job (the precompute) + index. The "cache" is that indicator, not a system property; a keyed store would be a custom table — a §1.1 OPEN QUESTION, not a default.
 
 ## Validation
 Stats Tools (**Slow Transactions**, **Slow Queries**) on the nightly job (citation: markdown/platform-administration/c_StatsToolsDiagnosticsPlugin.md); load-test the aggregate at full history before go-live.
@@ -59,11 +59,11 @@ precompute; read the cached value in the BR (per the Constraint Note).
 
 ### [QUERY][fix-before-prod] Counting via .next()
 **Issue:** Breach count derived by iterating and incrementing.
-**Recommendation:** `GlideAggregate` COUNT with `has_breached=true`.
+**Recommendation:** `GlideAggregate` COUNT on `task_sla` with `has_breached=true`.
 
 ### [DATA][consider] No archival assumption
 **Issue:** Window query degrades as `incident` grows past 3 years.
-**Recommendation:** Confirm Table Rotation/Archive policy.
+**Recommendation:** Confirm an archive rule for old closed incidents and their Task SLA records.
 
 ## Verdict rationale
 The synchronous 3M-row scan in an interactive transaction is a hard production blocker — rework to the

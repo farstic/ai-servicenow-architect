@@ -72,6 +72,27 @@ export function pageNames(raw, wantWords = null) {
   return { tokens, plain, dotted: dottedNames };
 }
 
+/** The short words a label may end in (`Qualys CI`, `Policy host ID`). */
+const SHORT_LABELS = new Set(['ci', 'id']);
+
+/**
+ * The index names that are `name` with the last word of its label run into it, for a name the corpus never prints on its own (ARC-09-C320). Some "installed with"
+ * tables have nothing between the two: `Severity Calculatorsn\_si\_severity\_calculator` is one token, `calculatorsn_si_severity_calculator`. Only for a name that
+ * starts with `sn_`: in front of any other, letters are part of another name (`system_owner` is not `em_owner`). A word is three letters or more, or one of
+ * SHORT_LABELS: one or two other letters make a name of another system (`usn_created`, `dsn_name`, `xxsn_ap_integration_pkg`). At the 92a1e74 pin that takes the
+ * 81 names of that kind and none of the 20 others. `index` is a names index; one that cannot list its names has none.
+ */
+export function gluedForms(name, index) {
+  if (!/^sn_[a-z0-9]/.test(name) || typeof index?.nameKeys !== 'function') return [];
+  const forms = [];
+  for (const key of index.nameKeys()) {
+    if (key.length <= name.length || !key.endsWith(name)) continue;
+    const word = key.slice(0, -name.length);
+    if (/^[a-z]+$/.test(word) && (word.length > 2 || SHORT_LABELS.has(word))) forms.push(key);
+  }
+  return forms;
+}
+
 /**
  * Is this dotted name looked up WHOLE? `com.`, `glide.` and a namespace the corpus uses for NAMESPACE_MIN or more dotted names
  * are; anything else is a table written with a field (`sn_hr_core_case.state`) and is looked up by its parts.

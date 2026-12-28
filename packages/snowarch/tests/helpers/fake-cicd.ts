@@ -3,6 +3,9 @@
 /**
  * ARC-09-C94 — a fake of the CI/CD API, at the one HTTP seam.
  *
+ * ARC-09-C312 adds the two the batch install speaks to besides progress: `POST /sn_cicd/app/batch/install` and
+ * `GET /sn_cicd/app/batch/results/{result_id}`.
+ *
  * The ATF exec tools speak to three endpoints of
  * vendor/ServiceNowDocs/markdown/api-reference/rest-apis/cicd-api.md: `POST /sn_cicd/testsuite/run`,
  * `GET /sn_cicd/progress/{progress_id}` and `GET /sn_cicd/testsuite/results/{result_id}`, and the test
@@ -31,13 +34,20 @@ export interface CicdCall {
 
 export interface CicdAnswer {
   status: number;
+  /** Sent as JSON; a string is sent as it stands, for an answer that is no JSON (a web page). */
   body: unknown;
+  /** X-Total-Count, when the instance sends it. */
+  total?: number;
 }
 
 export interface CicdState {
   calls: CicdCall[];
   /** The answer to `POST /api/sn_cicd/testsuite/run`. */
   run?: CicdAnswer;
+  /** The answer to `POST /api/sn_cicd/app/batch/install` (ARC-09-C312). */
+  install?: CicdAnswer;
+  /** The answer to `GET /api/sn_cicd/app/batch/results/<id>` (ARC-09-C312). */
+  batchResults?: CicdAnswer;
   /** Successive answers to `GET /api/sn_cicd/progress/<id>`; the last one repeats. */
   progress: CicdAnswer[];
   /** The answer to `GET /api/sn_cicd/testsuite/results/<id>`. */
@@ -99,13 +109,15 @@ export function resetCicd(state: CicdState): void {
   state.calls.length = 0;
   state.progress.length = 0;
   state.run = undefined;
+  state.install = undefined;
   state.results = undefined;
+  state.batchResults = undefined;
   for (const k of Object.keys(state.tables)) delete state.tables[k];
   state.db = undefined;
 }
 
 /** `{ result: ... }`, the envelope every one of these endpoints answers in. */
-export const ok = (result: unknown): CicdAnswer => ({ status: 200, body: { result } });
+export const ok = (result: unknown, total?: number): CicdAnswer => ({ status: 200, body: { result }, total });
 
 /** A refusal in the platform's error shape, which the client reads `error.message` from. */
 export const refused = (status: number, message: string): CicdAnswer =>
@@ -195,6 +207,8 @@ function answerFor(state: CicdState, method: string, path: string, query: Record
   const record = /^\/api\/now\/table\/([A-Za-z0-9_]+)(?:\/([0-9a-f]{32}))?$/.exec(path);
   if (state.db && record) return dbAnswer(state.db, method, record[1], record[2], query, body);
   if (method === 'POST' && path === '/api/sn_cicd/testsuite/run') return state.run ?? refused(400, ABSENT_MESSAGE);
+  if (method === 'POST' && path === '/api/sn_cicd/app/batch/install') return state.install ?? refused(400, ABSENT_MESSAGE);
+  if (method === 'GET' && path.startsWith('/api/sn_cicd/app/batch/results/')) return state.batchResults ?? refused(404, ABSENT_MESSAGE);
   if (method === 'GET' && path.startsWith('/api/sn_cicd/progress/')) {
     const next = state.progress.length > 1 ? state.progress.shift() : state.progress[0];
     return next ?? refused(404, ABSENT_MESSAGE);
@@ -219,12 +233,12 @@ export function fakeCicdModule(state: CicdState): Record<string, unknown> {
       const delay = delayTable ? state.db?.delayMs?.(method, delayTable) ?? 0 : 0;
       if (delay > 0) await new Promise((resolve) => { setTimeout(resolve, delay); });
       const answer = answerFor(state, method, u.pathname, query, body);
-      const text = JSON.stringify(answer.body);
+      const text = typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body);
       return {
         ok: answer.status >= 200 && answer.status < 300,
         status: answer.status,
         statusText: '',
-        headers: { get: () => null },
+        headers: { get: (name: string) => (answer.total !== undefined && name.toLowerCase() === 'x-total-count' ? String(answer.total) : null) },
         text: async () => text,
         json: async () => answer.body,
       };

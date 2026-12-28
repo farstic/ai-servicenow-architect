@@ -183,7 +183,7 @@ test('criterion 5 — the ask count is the union of mutates and sessionMutates',
       { name: 'snow_d_read', gate: 'none', mutates: false },
       // Every real contract has at least one, and the rule file refuses to render without one —
       // its "not a substitute" sentence would otherwise name nothing.
-      { name: 'snow_e_exec', gate: 'scripting', mutates: true, unsupported: true },
+      { name: 'snow_e_exec', gate: 'scripting', mutates: true, unsupported: true, runsServerScript: true },
     ];
   });
   try {
@@ -355,6 +355,35 @@ test('ARC-05-S06 criterion 2 — one section per code, each with a remedy', () =
   }
 });
 
+test('ARC-09-C313 — the note on Basic authentication is on the troubleshooting page, and the file every session loads does not change by it', () => {
+  // The rule file and the protocols page carry the hash of the contract in their first line, so a new field moves that line. Every other byte must stay: the
+  // rule is read by every session, and its remedy for a refused sign-in is addressed to the model, not to the person whose account is blocked.
+  const noted = (c) => c.errorCodes.filter((e) => e.basicNote);
+  const codes = noted(realContract()).map((e) => e.code);
+  assert.deepEqual([...codes].sort(), ['AUTHENTICATION_FAILED', 'INSUFFICIENT_PRIVILEGES']);
+  const withNote = tree();
+  const without = tree(({ contract }) => { for (const e of noted(contract)) delete e.basicNote; });
+  try {
+    assert.equal(run(withNote).code, 0);
+    assert.equal(run(without).code, 0);
+    const lines = (dir, rel) => readFileSync(join(dir, rel), 'utf8').split('\n');
+    for (const rel of [RULE, 'governance/mcp-protocols.md']) {
+      const [a, b] = [lines(withNote, rel), lines(without, rel)];
+      assert.notEqual(a[0], b[0], `${rel}: the header does not carry the contract's hash`);
+      assert.deepEqual(a.slice(1), b.slice(1), `${rel} changed below its header`);
+    }
+    // The page: one paragraph under each of the two codes, after the remedy, and nowhere else.
+    const page = readFileSync(join(withNote, 'docs/TROUBLESHOOTING.md'), 'utf8');
+    for (const e of noted(realContract())) {
+      const section = page.slice(page.indexOf(`### ${e.code}\n`)).split('\n### ')[0];
+      const at = section.indexOf(`**When a Basic sign-in is refused.** ${e.basicNote}`);
+      assert.ok(at > section.indexOf('**Remedy.**') && at < section.indexOf('**Also reported by:**'), `${e.code}: the note is not between the remedy and the last line`);
+    }
+    assert.equal(page.split('**When a Basic sign-in is refused.**').length - 1, codes.length);
+    assert.equal(readFileSync(join(without, 'docs/TROUBLESHOOTING.md'), 'utf8').includes('When a Basic sign-in is refused'), false);
+  } finally { cleanup(withNote); cleanup(without); }
+});
+
 test('ARC-05-S06 criteria 4 and 5 — the tool table, and no retired vocabulary', () => {
   const doc = readFileSync(join(root, 'governance/mcp-protocols.md'), 'utf8');
   const pin = JSON.parse(readFileSync(join(root, 'packages/contract/required-tools.json'), 'utf8'));
@@ -376,12 +405,20 @@ test('the two unsupported stubs come from the contract, not from a literal', () 
   // ARC-05-S06 added `unsupported` to the tool entry precisely so this sentence stops being a
   // claim about the server made from outside the contract. A fixture that marks a THIRD tool
   // proves the renderer reads the flag rather than remembering the two names.
+  // ARC-09-C335: both sentences are about a script that would write past the capture. A tool that refuses and runs no
+  // script, such as one that starts a discovery, is no substitute anybody would think of, and is not named in them.
   const dir = tree((s) => {
-    s.contract.tools.find((t) => t.name === 'snow_core_records_query').unsupported = true;
+    const of = (name) => s.contract.tools.find((t) => t.name === name);
+    Object.assign(of('snow_core_records_query'), { unsupported: true, runsServerScript: true });
+    Object.assign(of('snow_core_record_add'), { unsupported: true });
   });
   try {
     run(dir);
-    assert.match(ruleOf(dir), /`snow_core_records_query`/);
+    const sentences = [ruleOf(dir).match(/^Not a substitute: .*$/m), readFileSync(join(dir, 'governance/mcp-protocols.md'), 'utf8').match(/^\*\*Not substitutes\.[\s\S]*?\n\n/m)];
+    for (const [sentence] of sentences) {
+      assert.match(sentence, /`snow_core_records_query`/);
+      assert.doesNotMatch(sentence, /`snow_core_record_add`/);
+    }
   } finally { cleanup(dir); }
 
   const none = tree((s) => { for (const t of s.contract.tools) delete t.unsupported; });

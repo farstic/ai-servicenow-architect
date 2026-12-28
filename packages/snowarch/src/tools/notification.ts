@@ -5,10 +5,23 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  * Inspired by servicenow-helper's direct script deployment and snow-flow's artifact management.
  */
+import { USER, refersTo } from './references.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
+
 import { requireWrite } from '../utils/permissions.js';
+import { oneByName, onlySysId, nameOrNone } from './one-record.js';
+import { word } from './states.js';
+import { inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
+import { notOverRest, notOverRestText } from './not-over-rest.js';
+import { listOf, nothingSent, queueMail } from './recipients.js';
+
+/**
+ * What became of a mail is its Type (`markdown/api-reference/rest-apis/email-api.md:225-231`). Its State only says
+ * Error, Ignored, Processed or Ready (`markdown/platform-administration/r_EmailLogs.md:41`).
+ */
+const MAIL_TYPES = ['sent', 'send-failed', 'send-ignored', 'send-ready', 'received', 'received-ignored'];
 
 export function notificationToolManifest(): ToolDefinition[] {
   return [
@@ -32,11 +45,11 @@ export function notificationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ntf_notification_read',
-      description: 'Get full details of an email notification definition including template and conditions',
+      description: 'Get the record of an email notification by its exact name or its sys_id, with its own conditions and texts. A template that it uses is a record of its own and is not read',
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Notification sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Notification sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -65,6 +78,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysevent_email_action',
     },
     {
       name: 'snow_ntf_notification_modify',
@@ -82,15 +96,16 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sysevent_email_action',
     },
     // ── Email Log ────────────────────────────────────────────────────────────
     {
       name: 'snow_ntf_email_logs_index',
-      description: 'List outbound email log entries to track sent/failed emails',
+      description: 'List the email log, newest first: what was sent, what failed and what came in, with the type, the recipients and the error of each',
       inputSchema: {
         type: 'object',
         properties: {
-          state: { type: 'string', description: 'Filter by state: sent, failed, ready, sending, ignored' },
+          state: { type: 'string', description: `What became of the email: ${MAIL_TYPES.join(', ')}; failed means send-failed` },
           recipient: { type: 'string', description: 'Filter by recipient email address' },
           subject: { type: 'string', description: 'Filter emails by subject (partial match)' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
@@ -102,7 +117,7 @@ export function notificationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ntf_email_log_read',
-      description: 'Get full details of an email log entry including body and headers',
+      description: 'Get the record of an email, sent or received, with all columns that this account may read',
       inputSchema: {
         type: 'object',
         properties: {
@@ -154,6 +169,8 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_attachment',
+      recordArgument: 'attachment_sys_id',
     },
     {
       name: 'snow_ntf_attachment_upload',
@@ -180,6 +197,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_attachment',
     },
     // ── Notification Templates ────────────────────────────────────────────────
     {
@@ -214,23 +232,24 @@ export function notificationToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ntf_emergency_broadcast_send',
-      description: '[Write] Send emergency broadcast notification to users or groups',
+      description: '[Write] Queue an emergency e-mail for users and for the members of groups. It goes to every active one with an address; the answer names who is not reached.',
       inputSchema: {
         type: 'object',
         properties: {
           subject: { type: 'string', description: 'Broadcast subject' },
           body: { type: 'string', description: 'Message body' },
-          recipients: { type: 'string', description: 'Comma-separated user/group sys_ids' },
-          channels: { type: 'string', description: 'Delivery channels: email,sms,push' },
+          recipients: { type: 'string', description: 'Comma-separated: the sys_ids of users and of groups, and e-mail addresses' },
+          channels: { type: 'string', description: 'Only "email", which is the default: this tool sends no sms and no push message' },
         },
         required: ['subject', 'body', 'recipients'],
       },
       gate: 'write',
       mutates: true,
+      table: 'sys_email',
     },
     {
       name: 'snow_ntf_notification_schedule',
-      description: '[Write] Schedule a notification for future delivery',
+      description: notOverRestText('snow_ntf_notification_schedule'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -242,6 +261,7 @@ export function notificationToolManifest(): ToolDefinition[] {
       },
       gate: 'write',
       mutates: true,
+      unsupported: true,
     },
   ];
 }
@@ -255,10 +275,10 @@ export async function dispatchNotificationAction(
     // ── Email Notifications ──────────────────────────────────────────────────
     case 'snow_ntf_notifications_index': {
       const parts: string[] = [];
-      if (args.active !== undefined) parts.push(`active=${args.active}`);
-      if (args.table) parts.push(`collection=${args.table}`);
-      if (args.event) parts.push(`event_name=${args.event}`);
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.active !== undefined) parts.push(`active=${inQuery(args.active)}`);
+      if (args.table) parts.push(`collection=${inQuery(args.table)}`);
+      if (args.event) parts.push(`event_name=${inQuery(args.event)}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sysevent_email_action',
         query: parts.join('^') || undefined,
@@ -268,16 +288,7 @@ export async function dispatchNotificationAction(
     }
     case 'snow_ntf_notification_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sysevent_email_action', args.sys_id_or_name);
-      }
-      const resp = await client.queryRecords({
-        table: 'sysevent_email_action',
-        query: `name=${args.sys_id_or_name}`,
-        limit: 1,
-      });
-      if (resp.count === 0) throw new ServiceNowError(`Notification not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
-      return resp.records[0];
+      return await oneByName(client, args.sys_id_or_name, { table: 'sysevent_email_action', what: 'notification', by: ['name'], apart: ['collection', 'active'] });
     }
     case 'snow_ntf_notification_add': {
       requireWrite();
@@ -304,15 +315,21 @@ export async function dispatchNotificationAction(
     // ── Email Log ────────────────────────────────────────────────────────────
     case 'snow_ntf_email_logs_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(`state=${args.state}`);
-      if (args.recipient) parts.push(`receiverCONTAINS${args.recipient}`);
-      if (args.subject) parts.push(`subjectCONTAINS${args.subject}`);
+      if (args.state) {
+        const type = word(args.state) === 'failed' ? 'send-failed' : MAIL_TYPES.find((t) => word(t) === word(args.state));
+        if (!type) {
+          throw new ServiceNowError(`No email has the state "${args.state}": use ${MAIL_TYPES.join(', ')}. Nothing was read.`, 'INVALID_REQUEST');
+        }
+        parts.push(`type=${inQuery(type)}`);
+      }
+      if (args.recipient) parts.push(`recipientsCONTAINS${inQuery(args.recipient)}`);
+      if (args.subject) parts.push(`subjectCONTAINS${inQuery(args.subject)}`);
       return await client.queryRecords({
         table: 'sys_email',
         query: parts.join('^') || undefined,
         limit: args.limit ?? 25,
         orderBy: '-sys_created_on',
-        fields: 'sys_id,state,subject,receiver,sys_created_on,error_string',
+        fields: 'sys_id,type,state,subject,recipients,sys_created_on,error_string',
       });
     }
     case 'snow_ntf_email_log_read': {
@@ -326,7 +343,7 @@ export async function dispatchNotificationAction(
       }
       return await client.queryRecords({
         table: 'sys_attachment',
-        query: `table_name=${args.table}^table_sys_id=${args.record_sys_id}`,
+        query: `table_name=${inQuery(args.table)}^table_sys_id=${onlySysId(args.record_sys_id, 'record_sys_id')}`,
         limit: args.limit ?? 25,
         fields: 'sys_id,file_name,content_type,size_bytes,table_name,table_sys_id,sys_created_on',
       });
@@ -343,6 +360,7 @@ export async function dispatchNotificationAction(
     }
     case 'snow_ntf_attachment_upload': {
       requireWrite();
+      if (args.record_sys_id) onlySysId(args.record_sys_id, 'record_sys_id', 'Nothing was sent.');
       if (!args.table || !args.record_sys_id || !args.file_name || !args.content_type || !args.content_base64) {
         throw new ServiceNowError(
           'table, record_sys_id, file_name, content_type, and content_base64 are required',
@@ -358,13 +376,13 @@ export async function dispatchNotificationAction(
       );
       return {
         ...result,
-        summary: `Uploaded attachment "${args.file_name}" to ${args.table}:${args.record_sys_id}`,
+        summary: `Uploaded attachment "${result.file_name ?? args.file_name}" to ${args.table}:${args.record_sys_id}`,
       };
     }
     // ── Templates ────────────────────────────────────────────────────────────
     case 'snow_ntf_email_templates_index': {
       const parts: string[] = [];
-      if (args.query) parts.push(`nameCONTAINS${args.query}`);
+      if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
       return await client.queryRecords({
         table: 'sysevent_email_template',
         query: parts.join('^') || undefined,
@@ -375,37 +393,28 @@ export async function dispatchNotificationAction(
     // ── Subscriptions ────────────────────────────────────────────────────────
     case 'snow_ntf_notification_subscriptions_index': {
       const parts: string[] = [];
-      if (args.user_sys_id) parts.push(`user=${args.user_sys_id}`);
-      if (args.notification_sys_id) parts.push(`notification=${args.notification_sys_id}`);
-      return await client.queryRecords({
+      if (args.user_sys_id) parts.push(refersTo('user', args.user_sys_id, USER));
+      if (args.notification_sys_id) parts.push(`notification=${onlySysId(args.notification_sys_id, 'notification_sys_id')}`);
+      const resp = await client.queryRecords({
         table: 'sys_notif_subscription',
         query: parts.join('^') || undefined,
         limit: args.limit ?? 25,
         fields: 'sys_id,user,notification,receive_emails,sys_updated_on',
       });
+      await nameOrNone(client, resp, args.user_sys_id, USER);
+      return resp;
     }
     case 'snow_ntf_emergency_broadcast_send': {
       requireWrite();
       if (!args.subject || !args.body || !args.recipients)
         throw new ServiceNowError('subject, body, and recipients are required', 'INVALID_REQUEST');
-      const result = await client.createRecord('sys_email', {
-        type: 'send-ready',
-        subject: args.subject,
-        body_text: args.body,
-        recipients: args.recipients,
-        importance: 'high',
-      });
-      return { ...result, summary: `Sent emergency broadcast: "${args.subject}" to ${args.recipients}` };
+      const others = listOf(args.channels).filter((channel) => channel.toLowerCase() !== 'email');
+      if (others.length) throw nothingSent(`This tool can send e-mail only, not ${others.join(' or ')}.`);
+      return await queueMail(client, listOf(args.recipients), { type: 'send-ready', subject: args.subject, body_text: args.body, importance: 'high' });
     }
     case 'snow_ntf_notification_schedule': {
       requireWrite();
-      if (!args.notification_id || !args.schedule)
-        throw new ServiceNowError('notification_id and schedule are required', 'INVALID_REQUEST');
-      const result = await client.updateRecord('sysevent_email_action', args.notification_id, {
-        schedule: args.schedule,
-        active: args.active !== false ? 'true' : 'false',
-      });
-      return { ...result, summary: `Scheduled notification ${args.notification_id} with schedule: ${args.schedule}` };
+      throw notOverRest('snow_ntf_notification_schedule');
     }
     default:
       return null;

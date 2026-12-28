@@ -2,12 +2,16 @@ markdown/acct-lifecycle-events
 markdown/api-reference
 markdown/application-development
 markdown/build-workflows
+markdown/conversational-interfaces
 markdown/core-business-suite
 markdown/customer-relationship-management
 markdown/customer-service-management
+markdown/delta-washingtondc-australia
 markdown/delta-xanadu-australia
+markdown/delta-zurich-australia
 markdown/employee-service-management
 markdown/financial-services-operations
+markdown/glossary
 markdown/governance-risk-compliance
 markdown/healthcare-life-sciences
 markdown/integrate-applications
@@ -21,4 +25,5 @@ markdown/platform-administration
 markdown/platform-security
 markdown/platform-user-interface
 markdown/release-notes
+markdown/security-management
 markdown/servicenow-platform

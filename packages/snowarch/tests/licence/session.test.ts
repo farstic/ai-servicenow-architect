@@ -125,7 +125,7 @@ describe('ARC-11-C1 — the server\'s licence session', () => {
 
   it('carries the remedy the CLI prints, and keeps the code out of the always-loaded rule file', () => {
     // Placeholders, not a shell: what is under test is the sentence, and the launcher is filled in by the caller.
-    const entry = remedyFor('LICENCE_NOT_VALID', { cli: '<cli>', bootstrap: '<bootstrap>' });
+    const entry = remedyFor('LICENCE_NOT_VALID', { cli: '<cli>', bootstrap: '<bootstrap>', npm: '<npm>' });
     expect(entry.remedy.startsWith('Run <cli> licence check to see why')).toBe(true);
     expect(entry.command).toBe('<cli> licence check');
     expect(entry.showInRule).toBe(false);

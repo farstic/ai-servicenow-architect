@@ -6,14 +6,19 @@
  * (ARC-09-C94, `atf-cicd.ts`).
  * Latest release added: Failure Insight (get_atf_failure_insight) showing metadata diffs.
  */
-import type { ServiceNowClient } from '../servicenow/client.js';
+import { countBeside } from '../utils/beside.js';
+import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireAtf, requireWrite } from '../utils/permissions.js';
+import { listAnswer, pageOf } from '../utils/list-page.js';
 import { addStep, addTest } from './atf-author.js';
 import {
   CICD_PAGE, DEFAULT_BUDGET_SECONDS, MAX_BUDGET_SECONDS, budgetArg, listSuiteTests, runSuite, suiteNames, suitesHolding,
   sysIdArg,
 } from './atf-cicd.js';
+import { oneByName, onlySysId } from './one-record.js';
+import { pointsTo } from './other-tables.js';
+import { textOf } from '../utils/record-values.js';
 import type { ToolDefinition } from './types.js';
 
 const BUDGET_PROPERTY = {
@@ -41,11 +46,11 @@ export function atfToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_atf_atf_suite_read',
-      description: 'Get details of a test suite including test count',
+      description: 'Get a test suite by its exact name or its sys_id, with the number of its own tests and of the suites below it',
       inputSchema: {
         type: 'object',
         properties: {
-          sys_id_or_name: { type: 'string', description: 'Test suite sys_id or name' },
+          sys_id_or_name: { type: 'string', description: 'Test suite sys_id or exact name' },
         },
         required: ['sys_id_or_name'],
       },
@@ -130,6 +135,7 @@ export function atfToolManifest(): ToolDefinition[] {
       },
       gate: 'atf',
       mutates: true,
+      table: 'sys_atf_test',
       alsoRequires: 'write',
     },
     {
@@ -207,19 +213,23 @@ export async function dispatchAtfAction(
 ): Promise<any> {
   switch (name) {
     case 'snow_atf_atf_suites_index': {
-      let query = args.active !== false ? 'active=true' : '';
-      if (args.query) query = query ? `${query}^${args.query}` : args.query;
-      const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query: query || undefined, limit: args.limit || 20, fields: 'sys_id,name,active,description,sys_updated_on' });
-      return { count: resp.count, suites: resp.records };
+      const query = inEveryPart(args.query, args.active !== false ? 'active=true' : '');
+      const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,active,description,sys_updated_on' });
+      return listAnswer(resp, 'suites');
     }
     case 'snow_atf_atf_suite_read': {
       if (!args.sys_id_or_name) throw new ServiceNowError('sys_id_or_name is required', 'INVALID_REQUEST');
-      if (/^[0-9a-f]{32}$/i.test(args.sys_id_or_name)) {
-        return await client.getRecord('sys_atf_test_suite', args.sys_id_or_name);
+      const suite = await oneByName(client, args.sys_id_or_name, { table: 'sys_atf_test_suite', what: 'test suite', by: ['name'], apart: ['sys_scope', 'active'] });
+      const id = textOf(suite.sys_id);
+      const tests = await countBeside(client, 'sys_atf_test_suite_test', `test_suite=${id}`);
+      let below: number | null = null;
+      try {
+        const [parent] = await pointsTo(client, 'sys_atf_test_suite', ['sys_atf_test_suite'], '') as [string];
+        below = await countBeside(client, 'sys_atf_test_suite', `${parent}=${id}`);
+      } catch (e) {
+        if (!(e instanceof ServiceNowError) || e.code === 'AUTHENTICATION_FAILED') throw e;
       }
-      const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query: `name=${args.sys_id_or_name}`, limit: 1 });
-      if (resp.count === 0) throw new ServiceNowError(`Test suite not found: ${args.sys_id_or_name}`, 'NOT_FOUND');
-      return resp.records[0];
+      return { ...suite, own_tests: tests, child_suites: below, summary: `${tests === null ? 'Its own tests could not be counted' : tests === 0 ? 'No tests of its own' : `${tests} test(s) of its own`}; ${below === null ? 'whether there are suites below it could not be read' : `${below} suite(s) below it`}.` };
     }
     case 'snow_atf_atf_suite_exec': {
       requireAtf();
@@ -232,7 +242,7 @@ export async function dispatchAtfAction(
       // ARC-09-C113: a suite's tests are its sys_atf_test_suite_test rows, not a column on sys_atf_test.
       if (args.suite_sys_id) return await listSuiteTests(client, sysIdArg(args.suite_sys_id, 'suite_sys_id'), activeOnly, limit);
       const resp = await client.queryRecords({ table: 'sys_atf_test', query: activeOnly ? 'active=true' : undefined, limit });
-      return { count: resp.count, tests: resp.records };
+      return listAnswer(resp, 'tests');
     }
     case 'snow_atf_atf_test_read': {
       if (!args.sys_id) throw new ServiceNowError('sys_id is required', 'INVALID_REQUEST');
@@ -287,19 +297,22 @@ export async function dispatchAtfAction(
     }
     case 'snow_atf_atf_test_results_index': {
       let query = '';
-      if (args.suite_result_sys_id) query = `test_suite_result=${args.suite_result_sys_id}`;
+      if (args.suite_result_sys_id) query = `test_suite_result=${onlySysId(args.suite_result_sys_id, 'suite_result_sys_id')}`;
       const resp = await client.queryRecords({ table: 'sys_atf_result', query: query || undefined, limit: args.limit || 50, fields: 'sys_id,test,status,message,test_suite_result,sys_updated_on' });
-      return { count: resp.count, results: resp.records };
+      return listAnswer(resp, 'results');
     }
     case 'snow_atf_atf_failure_insight_read': {
       if (!args.result_sys_id) throw new ServiceNowError('result_sys_id is required', 'INVALID_REQUEST');
       // ATF Failure Insight: query sys_atf_failure_insight table
-      const resp = await client.queryRecords({ table: 'sys_atf_failure_insight', query: `test_suite_result=${args.result_sys_id}` });
+      const resp = await client.queryRecords({ table: 'sys_atf_failure_insight', query: `test_suite_result=${onlySysId(args.result_sys_id, 'result_sys_id')}` });
+      const page = pageOf(resp);
+      const whole = page.truncated === false && !page.rows_left_out;
       return {
         result_sys_id: args.result_sys_id,
-        failure_insight: resp.records,
-        summary: `Found ${resp.count} metadata change(s) between last passing and failing run`,
+        ...page,
+        summary: `Found ${resp.count} metadata change(s) between last passing and failing run${whole ? '' : `. ${page.summary}`}`,
         note: 'Failure Insight (latest release) surfaces role changes, field value changes, and configuration diffs that caused test failures',
+        failure_insight: resp.records,
       };
     }
     default:

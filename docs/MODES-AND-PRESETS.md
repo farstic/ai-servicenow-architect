@@ -46,20 +46,28 @@ sub-command changes these two; edit the store entry if you need a different `max
 ## 3. The six flags in plain language (in brackets, the key as written in the store and the environment)
 
 - **WRITE** (`WRITE_ENABLED`) — create, update and delete records (incidents, catalog items, users, agile work, update
-  sets). Without it everything is read-only.
+  sets), and install a batch of applications and plugins through the CI/CD API (`snow_deploy_app_batch_install`; the
+  account needs the `sn_cicd.sys_ci_automation` or `admin` role). An install is captured in **no update set**, so the
+  update-set capture cannot apply to it, and its result says how to roll the batch back. Without WRITE everything is
+  read-only.
 - **CMDB_WRITE** (`CMDB_WRITE_ENABLED`) — additionally, CI and relationship reconciliation writes into the CMDB.
 - **SCRIPTING** (`SCRIPTING_ENABLED`) — unlocks *writing* Script Includes, Business Rules, Client Scripts, ACLs, UI
   Actions and update-set changes. ***Reading* them is always allowed.**
-- **ATF** (`ATF_ENABLED`) — *execute* ATF tests and suites; listing and reading tests, suites and
-  results is always allowed. There is no ATF authoring tool: creating or editing a test record goes
-  through the generic record tools and needs WRITE.
+- **ATF** (`ATF_ENABLED`) — *execute* ATF tests and suites, and create tests and steps with the two ATF tools (these need
+  WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is
+  always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and
+  ATF.
 - **NOW_ASSIST** (`NOW_ASSIST_ENABLED`) — the Now Assist / generative-AI tools; needs a Now Assist licence on the
   instance.
-- **FLUENT** (`FLUENT_ENABLED`) — the ServiceNow SDK (Fluent) build and deploy tools; needs `@servicenow/sdk` on `PATH`
-  (install it globally: `npm i -g @servicenow/sdk` — the doctor checks `PATH`, so a checkout-local install does not
-  count; see `docs/TROUBLESHOOTING.md`), and deploys also need WRITE. On Windows npm puts a global tool in `%APPDATA%\npm`,
-  which has to be on `PATH` for `now-sdk` to be found, and a window sees a changed `PATH` only once it is reopened
+- **FLUENT** (`FLUENT_ENABLED`) — the ServiceNow SDK (Fluent) build and deploy tools; needs the ServiceNow SDK, in the
+  project that is built or installed for your user (`npm i -g @servicenow/sdk`; see `docs/TROUBLESHOOTING.md`), and
+  deploys also need WRITE. On Windows npm puts a global tool in `%APPDATA%\npm`, which has to be on `PATH` when you type
+  `now-sdk` yourself, and a window sees a changed `PATH` only once it is reopened
   ([INSTALL-WINDOWS.md](INSTALL-WINDOWS.md), Step 2b, adds the folder).
+
+A flag holds for the table, whichever tool writes it: the generic record tools, the imports, the note tools and a batch
+ask for the flag of the table as well. With SCRIPTING off none of them writes a business rule, and with NOW_ASSIST off,
+as in `pdi-developer`, none of them writes an AI agent.
 
 **The dependency rule**, enforced in the wizard and again in the server: `SCRIPTING_ENABLED` and `CMDB_WRITE_ENABLED`
 are writes, so declaring either without `WRITE_ENABLED` is a contradiction, resolved towards *less* access — the
@@ -92,7 +100,8 @@ Proposed: full (everything on)
   4  [x] ATF          probe: ok
   5  [x] NOW_ASSIST   probe: no Now Assist licence detected — tools will fail until licensed —
                       recommend: off (type 5)
-  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6)
+  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6), unless your
+                      projects have their own
                       npm i -g @servicenow/sdk
 Enter = apply as shown · a number opens that flag · "preset <name>" switches · "?" explains
 ```
@@ -156,11 +165,11 @@ Instance "prod" is tagged prod and capped at read-only.
 Raising it requires: ./snowarch instance set-preset prod <preset> --ack-prod
 ```
 
-Every mutating call is recorded in the audit log, `audit.jsonl`, written beside the store the server reads (the
-§6 order): `.local/audit.jsonl` for a per-checkout store, `~/.config/snowarch/audit.jsonl`
-(`%APPDATA%\snowarch\audit.jsonl` on Windows) for a `--global` one, next to the file `SNOW_STORE` names when that
-is set, and `.local/audit.jsonl` when the instances come from the environment and no store exists.
-`SNOW_AUDIT_FILE=<path>` moves it; `SNOW_AUDIT_FILE=off` disables it — the server then prints
+Every mutating call, and each write that a playbook or a batch makes, is recorded in the audit log, `audit.jsonl`,
+written beside the store the server reads (the §6 order): `.local/audit.jsonl` for a per-checkout store,
+`~/.config/snowarch/audit.jsonl` (`%APPDATA%\snowarch\audit.jsonl` on Windows) for a `--global` one, next to the
+file `SNOW_STORE` names when that is set, and `.local/audit.jsonl` when the instances come from the environment and
+no store exists. `SNOW_AUDIT_FILE=<path>` moves it; `SNOW_AUDIT_FILE=off` disables it — the server then prints
 `[WARN] audit trail disabled` at start-up, and otherwise its start-up line `audit trail: …` names the file.
 
 A call the licence refuses is recorded too, a read or a write alike (ARC-11-C1). Each refused call writes one
@@ -179,11 +188,12 @@ unanswerable.
 | 2 | per-checkout | `<CLAUDE_PROJECT_DIR or cwd>/.local/instances.json` (0600, gitignored, one per checkout) |
 | 3 | global | `~/.config/snowarch/instances.json`, or `%APPDATA%\snowarch\instances.json` on Windows |
 
-`SNOW_STORE` pointing at a missing file is an **error, not a fallback**: silently loading an instance other than the
-one named is the failure an explicit override has to avoid. **Env-defined instances win over all three** — with
-`SERVICENOW_INSTANCE_URL` or any `SN_INSTANCE_<NAME>_URL` set, those are the instances and no store is read. That is
-the CI path, and the server says so: `instance source: env (SERVICENOW_*/SN_INSTANCE_*); store ignored: …`. The
-variable names — per-instance `SN_INSTANCE_<NAME>_*`, the **bare** flag and tuning variables that apply to every env
+`SNOW_STORE` pointing at a missing file is an **error, not a fallback**: silently loading an instance other than the one named is the
+failure an explicit override has to avoid. The same holds for the checkout's own store when it cannot be reached (a link that points
+nowhere, a folder this account may not search): the server starts unconfigured with `STORE_UNREADABLE`, and the global store is not taken
+in its stead. **Env-defined instances win over all three** — with `SERVICENOW_INSTANCE_URL` or any `SN_INSTANCE_<NAME>_URL` set, those are
+the instances and no store is read. That is the CI path, and the server says so: `instance source: env (SERVICENOW_*/SN_INSTANCE_*); store
+ignored: …`. The variable names — per-instance `SN_INSTANCE_<NAME>_*`, the **bare** flag and tuning variables that apply to every env
 instance at once, and the legacy set — are in `docs/ARCHITECTURE.md`, *Env-defined instances*.
 
 **What protects the file.** It holds a password, so on macOS and Linux the *file* is refused — not warned about — if
@@ -226,8 +236,7 @@ This folder is inside Dropbox — the saved password file would sync with it.
 Enterprise "Known Folder Move" — `Documents` redirected into OneDrive with the word OneDrive nowhere in the path — is
 caught by the `%OneDrive%` variables, the only detector that exists for it.
 
-**What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed
-into a transcript.
+**What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed into a transcript.
 
 ## 7. Typing secrets safely
 

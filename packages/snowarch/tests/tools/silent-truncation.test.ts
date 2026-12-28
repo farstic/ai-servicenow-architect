@@ -208,11 +208,15 @@ describe('ARC-09-C93 - what the platform changes without cutting is not a warnin
     ['booleans and numbers returned as strings', { active: true, priority: 2 }, { active: 'true', priority: '2' }],
     ['a date the platform completed', { u_due: '2026-10-04' }, { u_due: '2026-10-04 00:00:00' }],
     ['a field the response does not carry at all', { u_hidden: 'value' }, {}],
-    ['a stored value that is not a prefix of what was sent', { u_note: 'one two three' }, { u_note: 'ONE TWO' }],
   ])('%s', async (_label, sent, stored) => {
     const { result, client } = await fields(sent, stored);
     expect(Object.prototype.hasOwnProperty.call(result, 'warnings')).toBe(false);
     // and none of them cost a dictionary lookup
     expect(client.sequenceWithoutPrecheck).toEqual(['create u_thing']);
+  });
+
+  it('a stored value that is not a prefix of what was sent is no cut: it is told as another value (ARC-09-C336)', async () => {
+    const { result } = await fields({ u_note: 'one two three' }, { u_note: 'ONE TWO' });
+    expect(result.warnings).toMatchObject([{ code: 'VALUE_NOT_AS_SENT', table: 'u_thing', field: 'u_note' }]);
   });
 });

@@ -413,7 +413,7 @@ export function classifyGitFetchError(stderr = '', { remote = 'origin' } = {}) {
 // `sortTags is not defined`. Import, then export: one statement for the module's own use, one for
 // the importers that already read these names from here.
 import { compareSemver, parseSemver, sortTags } from '../semver.mjs';
-import { allowedPhrase, bannerLine, licenceStatus, REFUSED, REMEDY } from '../licence/state.mjs';
+import { allowedPhrase, bannerLine, licenceStatus, REFUSED, REMEDY, stateWords } from '../licence/state.mjs';
 import { LAST_UNENFORCED_RELEASE } from '../doctor/checks/licence.mjs';
 import { spellings } from '../launcher-spelling.mjs';
 
@@ -1023,7 +1023,7 @@ export function refusesTarget({ licence, target }) {
 
 /** The refusal, in the shape of every other licence refusal: the state and the code, then the remedy, and no reason. */
 export const targetRefusalLines = ({ licence, target, cli }) => [
-  `snowarch upgrade: licence ${licence.state}${licence.signatureValid ? ` (${licence.id})` : ''} (Code: LICENCE_NOT_VALID) `
+  `snowarch upgrade: licence ${stateWords(licence)}${licence.signatureValid ? ` (${licence.id})` : ''} (Code: LICENCE_NOT_VALID) `
     + `— upgrade --to ${target} does not run without a valid licence; nothing was changed`,
   REMEDY(cli),
 ];

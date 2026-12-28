@@ -16,11 +16,19 @@
  */
 
 /**
+ * ARC-09-C323 — the state as a refusal says it: its own word, or, for a licence that is there and cannot be read, that and the system's code. The state is
+ * `missing` then too, and every rule goes by the state. The server's `stateWords` is the twin.
+ */
+export const stateWords = (s) => (s.unreadable === undefined ? s.state : `cannot be read (${s.unreadable})`);
+
+/**
  * The line. `ok` and `expiring` name the licence and its term. Enforcement is on every build (ARC-11-C6),
- * so no state carries a word for it: the state alone decides whether the session may go on.
+ * so no state carries a word for it: the state alone decides whether the session may go on. It is the first word
+ * in every case, for a licence that cannot be read as well: CLAUDE.md stops at the word `missing`.
  */
 export function bannerLine(s) {
   const parts = [`Licence: ${s.state}`];
+  if (s.unreadable !== undefined) parts.push(stateWords(s));
   if (s.state === 'ok' || s.state === 'expiring') {
     parts.push(s.id);
     if (s.scope === 'design-only') parts.push('design-only');
