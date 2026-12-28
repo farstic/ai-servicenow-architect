@@ -1,7 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, readFileSync, symlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,6 +121,44 @@ const runCheck = async (id: string, opts: { fluent?: () => { installed: boolean;
 beforeEach(() => { home = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-sv-'))); });
 afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
+describe('SV-02 — a store that does not load says what to do for its own case (ARC-09-C316)', () => {
+  const doctorAgain = /then run \S*snowarch doctor again$/;
+  const sv02 = async (write: (path: string) => void) => {
+    write(writeStore({ pdi: entry() }));
+    const result = await runCheck('SV-02');
+    expect(result.status).toBe('fail');
+    expect(result.remedy).not.toContain('correct the store file');
+    return result;
+  };
+
+  it('one that a newer release wrote: upgrade', async () => {
+    const { detail, remedy } = await sv02((p) => writeFileSync(p, JSON.stringify({ version: 99, instances: {} }), { mode: 0o600 }));
+    expect(detail).toContain('STORE_SCHEMA_NEWER');
+    expect(remedy).toMatch(/^run \S*snowarch upgrade, then run/);
+    expect(remedy).toMatch(doctorAgain);
+  });
+
+  it('one that is not JSON: a backup, if there is one', async () => {
+    const { detail, remedy } = await sv02((p) => writeFileSync(p, '{ "version": 1, ', { mode: 0o600 }));
+    expect(detail).toContain('STORE_UNREADABLE');
+    expect(remedy).toContain('store backups lists a backup');
+    expect(remedy).toMatch(doctorAgain);
+    expect(remedy, 'the words of the installer').not.toContain('mode live');
+  });
+
+  it.skipIf(process.platform === 'win32')('a link to a drive that is not connected: connect it, and never an empty store', async () => {
+    const { remedy } = await sv02((p) => { rmSync(p); symlinkSync(join(home, 'not-connected', 'instances.json'), p); });
+    expect(remedy).toContain('connect the drive or repair the link');
+    expect(remedy).toMatch(doctorAgain);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('one that this account may not read: access, named as a path the reader can paste', async () => {
+    const { remedy } = await sv02((p) => chmodSync(p, 0o000));
+    expect(remedy).toContain(`chmod 600 ${join('.local', 'instances.json')} (from the checkout)`);
+    expect(remedy).toMatch(doctorAgain);
+  });
+});
+
 describe('SV-03 — the flag matrix', () => {
   // AC 4, first half.
   it('names the flags that are not stated, and marks itself fixable', async () => {
@@ -152,6 +190,7 @@ describe('SV-03 — the flag matrix', () => {
     expect(sv03.detail).toContain('FLAG_DEPENDENCY_VIOLATION');
     expect(sv03.detail).toContain(scripting);
     expect(sv03.detail).toContain(write);
+    expect(sv03.remedy).toMatch(/^set every flag explicitly: \S*snowarch instance set-preset <label> <preset>$/);
     // Which of the two the user meant is not in the file, so this is never repaired.
     expect(sv03.data?.fixes ?? []).not.toContainEqual(
       expect.objectContaining({ kind: 'flag-dependency' }));
@@ -180,6 +219,8 @@ describe('SV-03 — the flag matrix', () => {
     // ARC-09-C311: this looks in the checkout and at what is installed for the user. A build takes the project's own SDK first, so the line says that too.
     expect(missing.detail).toContain('the ServiceNow SDK is not installed for your user; a project that has its own can still be built');
     expect(remedyFor('FLUENT_NOT_INSTALLED')?.command).toContain('@servicenow/sdk');
+    // The remedy is the one of this warning: rewriting the flags, all of which are stated, would leave it.
+    expect(missing.remedy).toBe('install it for your user: npm i -g @servicenow/sdk');
 
     // B08-03: AC 5's second clause is "with the SDK present it is ok and prints its VERSION", and
     // the check printed only the location until the acceptance pass. Both now — the version is what
@@ -214,6 +255,22 @@ describe('SV-03 — the flag matrix', () => {
       + 'so it is not known whether the ServiceNow SDK is installed. Run the doctor once more');
     expect(sv03.detail).not.toContain('is not installed for your user');
     expect(sv03.status).toBe('warn');
+    expect(sv03.remedy).toMatch(/^run \S*snowarch doctor once more$/);
+  });
+
+  it('two warnings of two kinds have both remedies, and a subset of the tools is not a matter of flags', async () => {
+    const write = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;
+    const fluent = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
+    writeStore({ pdi: entry({ preset: 'custom', flags: { [write]: 'true', [fluent]: 'true' } }) });
+    const both = (await runCheck('SV-03')).remedy;
+    expect(both).toContain('set every flag explicitly');
+    expect(both).toContain('npm i -g @servicenow/sdk');
+
+    writeStore({ pdi: entry({ preset: 'custom', flags: allFlags('false'), toolPackage: 'itsm' }) });
+    const subset = await runCheck('SV-03');
+    expect(subset.detail).toContain('toolPackage itsm');
+    expect(subset.remedy).toContain('"toolPackage" to "full"');
+    expect(subset.remedy).not.toContain('set-preset');
   });
 
   it('does not ask about the SDK when the entry does not use it', async () => {
