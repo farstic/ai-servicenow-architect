@@ -105,6 +105,10 @@ after any answer but no; Enter, `y` and `yes` go on now, and any other word chan
 **A company proxy that asks for a sign-in no longer stops the installer.** Its network check said that it could not reach the proxy.
 With a name in the proxy address it now warns and goes on; without one it says to put the name and password into `HTTPS_PROXY`.
 
+**The documentation is that of 22 December 2026.** ServiceNow changed the words of over 7,000 pages. The weightiest change: many of its own AI
+skills, AI agents and agentic workflows are off by default since the December 2026 release. The Architect says so now, and says where
+they are switched on; what you already use stays on.
+
 ### Added
 
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
