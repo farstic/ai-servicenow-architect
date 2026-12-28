@@ -54,7 +54,7 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
     ['a tool that the CI/CD API could do and this server does not', { tool_name: 'snow_deploy_deployment_rollback', args_template: { update_set_sys_id: 'x' } }, /steps\[1\]: .*does not back out an update set\. .*Release date.*update_set\/back_out/],
     ['an argument that the tool does not declare', { tool_name: 'snow_core_record_add', args_template: { table: 'u_note', fields: {}, values: {} } }, /steps\[1\]: snow_core_record_add takes no `values`/],
     ['arguments that are no object', { tool_name: 'snow_core_record_add', args_template: 'x' }, /args_template must be an object/],
-    ['a word that a step does not have', { ...add({ x: 1 }), conditions: 'context.go' }, /steps\[1\] takes tool_name, args_template, condition, on_error, and not conditions/],
+    ['a word that a step does not have', { ...add({ x: 1 }), conditions: 'context.go' }, /takes no `playbook\.steps\[1\]\.conditions`.*an item of `playbook\.steps` takes tool_name, args_template, condition, on_error\./],
     ['another word in on_error', add({ x: 1 }, { on_error: 'ignore' }), /on_error is stop, skip, continue, and not "ignore"/],
     ['a step that is no object', 'snow_core_record_add', /`playbook\.steps\[1\]` takes an object/],
   ])('%s: refused, and nothing is sent', async (_what, step, says) => {
@@ -115,6 +115,18 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
   it('no steps', async () => {
     for (const steps of [[], undefined]) expect((await run(steps)).error?.message).toBe('steps must be a list with at least one step. Nothing was sent.');
     expect((await run('x')).error?.message).toMatch(/`playbook\.steps` takes a list, and not "x"\. Nothing was sent\.$/);
+  });
+});
+
+describe('ARC-09-C374 — with preset custom only the switches that are off are named', () => {
+  it('NOW_ASSIST is on, or this tool had refused, so it is not in the command', async () => {
+    const own: Flags = { ...expandPreset('full'), SCRIPTING_ENABLED: 'false' };
+    const playbook = { steps: [{ tool_name: 'snow_scr_script_include_add', args_template: { name: 'X', script: 'var X;' } }] };
+    let said = '';
+    try {
+      await runWithInstance({ ...runtime(own), preset: 'custom' }, () => routeToolInvocation(new FakeRestClient().asClient(), 'snow_orch_playbook_exec', { playbook, dry_run: false }));
+    } catch (e) { said = (e as ServiceNowError).message; }
+    expect(said).toMatch(/instance set-flags pdi SCRIPTING=on$/);
   });
 });
 

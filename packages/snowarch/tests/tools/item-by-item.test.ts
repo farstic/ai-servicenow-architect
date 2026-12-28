@@ -521,6 +521,12 @@ describe('ARC-09-C340 — a figure from all of them, and an error that is told',
     expect(await tool('snow_devops_devops_insights_read', {})).toMatchObject({ total_deployments: 1_500, successful: 1_200, failed: 300, success_rate: '80%' });
     for (const row of instance.tables.sn_devops_deploy_task!) delete row.status;
     expect((await refusal('snow_devops_devops_insights_read', {})).message).toContain('ignored the field "status"');
+    // The other setting of the instance answers what it cannot read with no rows: 1,500 deployments, and 0 % of each kind.
+    instance.strict = true;
+    expect((await refusal('snow_devops_devops_insights_read', {})).message).toContain('finds nothing with the field "status"');
+    // Neither kind is no error where the column is there.
+    for (const row of instance.tables.sn_devops_deploy_task!) row.status = 'running';
+    expect(await tool('snow_devops_devops_insights_read', {})).toMatchObject({ total_deployments: 1_500, success_rate: '0%', failure_rate: '0%' });
   });
 
   it('snow_devops_devops_insights_read has no figure of one pipeline where the table does not name the pipeline', async () => {

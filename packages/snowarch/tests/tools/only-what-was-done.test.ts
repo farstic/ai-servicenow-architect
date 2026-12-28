@@ -41,7 +41,7 @@ const NOT_OVER_REST: Array<[string, Record<string, unknown>, RegExp]> = [
   ['snow_deploy_deployment_rollback', { update_set_sys_id: ID, reason: 'broken' }, /Back Out on the form.*Local Update Sets.*Release date, never the Default set.*children.*update_set\/back_out/],
   ['snow_ml_anomaly_detector_train', { table: 'incident', field: 'priority' }, /Metric Intelligence.*daily job.*snow_ml_anomalies_detect/],
   ['snow_core_discovery_scan_exec', { schedule_id: ID, mid_server: 'mid-1' }, /discovery schedule.*Discover now/],
-  ['snow_intg_transform_map_exec', { transform_map_sys_id: ID, import_set_sys_id: OTHER }, /Run Transform.*Import Set API/],
+  ['snow_intg_transform_map_exec', { transform_map_sys_id: ID, import_set_sys_id: OTHER }, /Run Transform.*Import Set API.*can call it when SCRIPTING and CMDB_WRITE are on\.$/],
   ['snow_va_va_topic_add', { name: 'Reset my VPN' }, /Virtual Agent > Designer/],
   ['snow_ntf_notification_schedule', { notification_id: ID, schedule: '2027-01-15 09:00:00' }, /scheduled job or a flow/],
   ['snow_rpt_scheduled_job_trigger', { sys_id: ID }, /Scheduled Jobs.*Execute Now/],

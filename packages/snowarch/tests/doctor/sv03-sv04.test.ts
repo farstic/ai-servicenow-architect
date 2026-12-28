@@ -90,7 +90,7 @@ const runDoctor = async (opts: Parameters<typeof runServerDoctor>[0] = {}) => {
  * paid for that twice hit the suite timeout, and it was paying for a handshake nobody was
  * asserting. The rules under test are SV-03's, so SV-03 is what runs.
  */
-const runCheck = async (id: string, opts: { fluent?: () => { installed: boolean; where?: string; version?: string } } = {}) => {
+const runCheck = async (id: string, opts: { env?: Record<string, string>; fluent?: () => { installed: boolean; where?: string; version?: string } } = {}) => {
   const saved = { ...process.env };
   process.env.HOME = home;
   process.env.USERPROFILE = home;
@@ -100,6 +100,7 @@ const runCheck = async (id: string, opts: { fluent?: () => { installed: boolean;
   for (const k of ['SERVICENOW_INSTANCE_URL', 'SERVICENOW_BASIC_USERNAME',
     'SERVICENOW_BASIC_PASSWORD', 'SERVICENOW_OAUTH_USERNAME', 'SERVICENOW_OAUTH_PASSWORD',
     'SNOW_ENV_FILE']) delete process.env[k];
+  Object.assign(process.env, opts.env);
   try {
     instanceManager.reload();
     return await ALL_CHECKS.find((c) => c.id === id)!.run({
@@ -216,6 +217,18 @@ describe('SV-03 — the flag matrix', () => {
   });
 
   // AC 5.
+  it('ARC-09-C376 — an instance from variables that did not load: the reason, and the variable to correct', async () => {
+    writeStore({});
+    for (const [more, word] of [[{ SN_INSTANCE_ACME_URL: 'http://acme.service-now.com' }, 'is not https'],
+      [{ SN_INSTANCE_ACME_URL: 'https://acme.service-now.com', SN_INSTANCE_ACME_ENVIRONMENT: 'production', WRITE_ENABLED: 'true' }, 'SN_INSTANCE_ACME_PROD_WRITE_ACK=true']] as const) {
+      const r = await runCheck('SV-03', { env: more });
+      expect(r.status).toBe('fail');
+      expect(r.detail).toContain(word);
+      expect(r.remedy).toContain('correct the variable');
+      expect(`${r.detail} ${r.remedy}`).not.toMatch(/instance list|set-preset/);
+    }
+  });
+
   it('warns when the SDK is not resolvable and the entry says it is used', async () => {
     const fluent = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
     const write = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;

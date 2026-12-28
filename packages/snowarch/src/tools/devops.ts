@@ -232,6 +232,7 @@ export async function dispatchDevopsAction(
       if (total === 0 && args.pipeline_sys_id) await client.confirmNothing(table, 'pipeline', 'So the figures of one pipeline cannot be told from those of all.');
       const success = await client.countRecords(table, `${query}^status=success`);
       const failed = await client.countRecords(table, `${query}^status=failed`);
+      if (total > 0 && success === 0 && failed === 0) await client.confirmNothing(table, 'status', 'So there is no share of successful deployments to tell.');
       return {
         period_days: days,
         total_deployments: total,

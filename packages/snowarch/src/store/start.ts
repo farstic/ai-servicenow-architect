@@ -12,7 +12,7 @@
  *
  * NO ZOD, for the reason `label.ts` gives: the Mode line is built where nothing was installed. This module reads the permission rules only.
  *
- * "Loads" is the loader's refusal: a production instance raised above read-only without the acknowledgement does not load (`checkProdPosture`). The one
+ * "Loads" is the loader's refusal: a production instance raised above read-only without the acknowledgement does not load (`checkProdPosture`), and neither does one whose address holds a sign-in. The one
  * way an instance can fail to load that this cannot see is a client that will not build, which a store the schema accepted does not do; the test that holds
  * this module to the loader (`tests/store/start-instance.test.ts`) runs both over every shape of store it can generate.
  */
@@ -36,14 +36,25 @@ export function startInstance(defaultInstance: string | null | undefined, entrie
 
 /** What the loader reads of a store entry to decide whether it loads. */
 export interface LoadableEntry {
+  url?: string;
   environment: string;
   preset: string;
   flags?: Partial<Record<string, string>>;
   prodWriteAck?: boolean;
 }
 
-/** The loader's refusal, asked without building a client: the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). */
+/**
+ * ARC-09-C371 — whether an address holds a user name or a password. No address of an instance has an `@`, and a password with a `/` in it does not parse,
+ * so the character decides and not the parser. Such an instance never worked: the fetch library refuses the address, with the address in its message.
+ */
+export const holdsSignIn = (url: string): boolean => url.includes('@');
+
+/** An address for a screen or an answer. */
+export const shownUrl = (url: string): string => (holdsSignIn(url) ? '(not shown: it holds a user name or a password)' : url);
+
+/** The loader's refusal, asked without building a client: an address that holds no sign-in, and the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). */
 export function entryLoads(label: string, entry: LoadableEntry): boolean {
+  if (entry.url !== undefined && holdsSignIn(entry.url)) return false;
   const declared = expandPreset(entry.preset as PresetName, entry.flags as Partial<Flags> | undefined);
   const { effective } = applyDependencyRule(declared, label);
   return checkProdPosture({
