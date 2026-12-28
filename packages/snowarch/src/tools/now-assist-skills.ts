@@ -65,7 +65,8 @@ export function nowAssistSkillsToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_nas_now_assist_skill_test',
-      description: 'Invoke a Now Assist skill with test input to verify behavior (requires NOW_ASSIST_ENABLED)',
+      description: 'Invoke a Now Assist skill with test input to verify behavior (requires NOW_ASSIST_ENABLED). A skill can have a script, a subflow or a flow action as a tool, '
+        + 'so trying it may write on the instance.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -75,7 +76,7 @@ export function nowAssistSkillsToolManifest(): ToolDefinition[] {
         required: ['skill_sys_id', 'test_input'],
       },
       gate: 'now_assist',
-      mutates: false,
+      mutates: true,
     },
   ];
 }
