@@ -60,6 +60,10 @@ export const proxyWantsSignIn = (proxy) =>
   + 'of HTTPS_PROXY as they stand';
 export const PROXY_AUTH_MISSING = 'the proxy demanded authentication (407) — put the credentials in HTTPS_PROXY, or ask for an exception '
   + 'for this host (docs/TROUBLESHOOTING.md#proxy_auth_required)';
+/** With a name in the address, a 407 is a refusal of that name and password: they are there already. */
+export const PROXY_AUTH_REFUSED = 'the proxy refused the name and password of HTTPS_PROXY (407) — check them, and write characters such as @ : / # in them as '
+  + '%40 %3A %2F %23; NTLM and Kerberos proxies are not supported (docs/TROUBLESHOOTING.md#proxy_auth_required)';
+export const proxyAuthReason = (proxy) => (proxy && proxyHasName(proxy) ? PROXY_AUTH_REFUSED : PROXY_AUTH_MISSING);
 
 /** Whether a proxy address carries a name to sign in with. The answer is a yes or a no; nothing of the address leaves here. */
 export function proxyHasName(url) {

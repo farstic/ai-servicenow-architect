@@ -391,7 +391,7 @@ export function nextBlock({ mode, dialogs = EXPECTED_DIALOGS, serverKey, root = 
 }
 
 /** The whole closing block, as one string — what `--json`'s `next` field carries verbatim. */
-export function summaryBlock({ mode, instance = null, counts = {}, nodeUsable = true,
+export function summaryBlock({ mode, instance = null, qualifier = null, counts = {}, nodeUsable = true,
   dialogs = EXPECTED_DIALOGS, serverKey, root = ROOT_SLOT, platform, env, warnings = [], failures = [],
   licenceInForce = true } = {}) {
   const lines = [
@@ -401,7 +401,7 @@ export function summaryBlock({ mode, instance = null, counts = {}, nodeUsable = 
     // the full doctor the failure was gone: a count with nothing named is a number nobody can act
     // on, and the one run that saw the failure is the one run that should have said what it was.
     ...failures.map((f) => `      ${f}`),
-    modeLine({ mode, instance }),
+    modeLine({ mode, instance, qualifier }),
     nextBlock({ mode, dialogs, serverKey, root, platform, env, licenceInForce }),
   ];
   // ARC-07-W12 — LIVE ONLY, and not for tidiness: four of the five rows name an instance, and in

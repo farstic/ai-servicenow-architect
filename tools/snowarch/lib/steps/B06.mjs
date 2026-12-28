@@ -380,6 +380,7 @@ function refusedRemedy({ code, status }) {
     return `${status === 403 ? 'give the account a role that can read sys_user, or name another account in the file' : 'correct the user name or the password in the file'}, `
       + `${again}. ${note}`;
   }
+  if (status === 429) return `wait a few minutes, ${again}`;   // the address is right: another try at once is one more sign-in
   return !code || code === TIMED_OUT
     ? `wait until the instance is up, ${again}`
     : `check the address in the file, and the network, ${again}`;
@@ -398,7 +399,7 @@ export async function fromInstanceFile(ctx) {
 
   const file = await readInstanceFile(ctx.instanceFile, { root: ctx.root, contract,
     ...(ctx.plat ? { plat: ctx.plat } : {}), ...(ctx.gitRun ? { gitRun: ctx.gitRun } : {}) });
-  if (!file.ok) return { status: 'fail', detail: file.reason, remedy: null };
+  if (!file.ok) return { status: 'fail', detail: file.reason, remedy: `correct the instance file as the line above says, then run ${SPELL.bootstrap} again` };
 
   for (const note of file.notes) ctx.line?.(note);
   if (file.modeNote) ctx.line?.(`note: ${file.modeNote}`);

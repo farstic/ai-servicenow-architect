@@ -160,12 +160,19 @@ test('AC 1 — the design-only block, and the Node-absent first line', async () 
   assert.equal(noNode.next.split('\n')[1], 'Mode: design-only');
 });
 
+/** The store that B06 left: a live run that has one names its instance. */
+const savePdi = (root) => {
+  mkdirSync(join(root, '.local'), { recursive: true });
+  writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'pdi', instances: { pdi: { environment: 'pdi', preset: 'full' } } }));
+};
+
 test('AC 2 — the live block names the instance and one dialog per expected dialog', async () => {
   const root = makeCheckout();
   const state = stateWith({
     B01: { status: 'ok' },
     B08: { status: 'ok', data: { instance: { label: 'pdi', environment: 'pdi', preset: 'full' } } },
   });
+  savePdi(root);
   // ARC-09-C235 — with a licence in force, as a live run that reaches B08 has one: without, the block says how to finish.
   const r = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
   const lines = r.next.split('\n');
@@ -380,6 +387,7 @@ test('ARC-09-C235 — B09 reads the licence from the run, end to end', async () 
     B01: { status: 'ok' },
     B08: { status: 'ok', data: { instance: { label: 'pdi', environment: 'pdi', preset: 'full' } } },
   });
+  savePdi(root);
   const key = config(root).mcp.serverKey;
   const missing = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'missing' } }));
   assert.ok(missing.next.includes(FINISH(spellings({ platform: 'linux', env: {} }).bootstrap, key).join('\n')), missing.next);
