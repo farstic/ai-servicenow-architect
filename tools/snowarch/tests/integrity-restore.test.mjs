@@ -97,6 +97,14 @@ test('C141 — a tree as signed is verified, and the next run says so from stat 
   assert.ok(ensure(root, { full: true }).hashed > 0);
 });
 
+test('ARC-09-C392 — a verdict that cannot be put in its place leaves no half-done file in .local', (t) => {
+  const root = release(t);
+  mkdirSync(verdictPath(root), { recursive: true });          // a folder there: no rename goes over it, on any system
+  writeFileSync(join(verdictPath(root), 'x'), '');
+  assert.equal(ensure(root).state, 'verified');
+  assert.deepEqual(readdirSync(join(root, '.local')).filter((f) => f.includes('.tmp-')), []);
+});
+
 test('C141 — a stamp that moved with the bytes unchanged re-hashes that one file, and stays verified', (t) => {
   const root = release(t);
   ensure(root);

@@ -29,6 +29,7 @@ import { whyNotJson } from '../../redact.mjs';
 import { credentialKeys, credentialLines, CREDENTIAL_EXT } from './credential-shape.mjs';
 import { fail, ok, skip, warn } from './result.mjs';
 import { spellFor } from '../spell.mjs';
+import { parseJson } from '../../files.mjs';
 import { checkoutTrouble } from '../../git.mjs';
 
 /** The four files that make a directory this checkout rather than any directory. */
@@ -46,7 +47,7 @@ const gitIn = (ctx) => {
   return (args) => exec('git', ['-C', ctx.root, ...args], { env: ENGLISH_ENV });
 };
 
-const readJson = (root, rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'));
+const readJson = (root, rel) => parseJson(readFileSync(join(root, rel), 'utf8'));
 
 /**
  * Committed-and-unmodified, as git sees it. `null` when git could not answer: it is not there, it does not trust the folder (E-05 says that), or it failed.

@@ -35,7 +35,7 @@
 import { createHash } from 'node:crypto';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import {
-  closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync,
+  closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
   rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
@@ -46,6 +46,7 @@ import { makePrivateDir } from '../store/acl.js';
 import { isFolder } from '../store/cloud-files.js';
 import { verifyBody, type KeyRole, type ProductKey } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
+import { renameOver } from '../utils/files.js';
 import { takeAway } from '../utils/take-away.js';
 
 export const MANIFEST_FORMAT = 'snowarch-manifest/1';
@@ -442,13 +443,13 @@ function writeVerdict(root: string, local: string | undefined, tag: string, mani
   const files: Record<string, string> = {};
   for (const p of coveredOnDisk(root, coverage)) files[p] = stampOf(join(root, ...p.split('/'))) ?? '';
   const path = verdictPath(root, local);
+  const tmp = `${path}.tmp-${process.pid}`;
   try {
     makePrivateDir(dirname(path));
-    const tmp = `${path}.tmp-${process.pid}`;
     writeFileSync(tmp, `${JSON.stringify({ format: VERDICT_FORMAT, tag, manifest: stampOf(manifestCachePath(root, local)) ?? '',
       coverage, files })}\n`, { mode: 0o600 });
-    renameSync(tmp, path);
-  } catch { /* a verdict that cannot be written costs the next run a hash, never a wrong answer */ }
+    renameOver(tmp, path);
+  } catch { takeAway(tmp); /* a verdict that cannot be written costs the next run a hash, never a wrong answer */ }
 }
 
 /**
@@ -519,7 +520,7 @@ const shown = (root: string, p: string): string => {
 /** Move `from` to `to`, across file systems if it must: a state root elsewhere is a test seam, and is still honoured. */
 function moveFile(from: string, to: string): void {
   mkdirSync(dirname(to), { recursive: true });
-  try { renameSync(from, to); } catch (e) {
+  try { renameOver(from, to); } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
     copyFileSync(from, to);
     unlinkSync(from);
