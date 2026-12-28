@@ -20,6 +20,7 @@ import { npmCommand } from '../../steps/B04.mjs';
 import { loadState, loadStateOrReason } from '../../state.mjs';
 import { meetsFloor, formatVersion } from '../../versions.mjs';
 import { which } from '../../which.mjs';
+import { envValue } from '../../env-name.mjs';
 import { remedyFor } from '../../remedies.mjs';
 import { defineCheck } from '../registry.mjs';
 
@@ -77,8 +78,8 @@ const withHome = (fixed, inHome, { platform, env }) =>
  */
 export function drawioCandidates({ platform, env }) {
   if (platform !== 'win32') return withHome(DRAWIO_CANDIDATES.posix, DRAWIO_IN_HOME, { platform, env });
-  const local = env.LOCALAPPDATA;
-  const files = env.PROGRAMFILES;
+  const local = envValue(env, 'LOCALAPPDATA');
+  const files = envValue(env, 'PROGRAMFILES');
   return [
     ...(local ? [winPath.join(local, 'Programs', 'drawio', 'draw.io.exe'), winPath.join(local, 'Programs', 'draw.io', 'draw.io.exe')] : []),
     ...(files ? [winPath.join(files, 'draw.io', 'draw.io.exe')] : []),
@@ -99,10 +100,12 @@ export function sofficeCandidates({ platform, env }) {
 
 /**
  * Word, in the folders where Office puts it: `render-pdf-pages.ps1` needs a PDF that was saved in it, and PowerShell alone, which every Windows has, was
- * reported as `pdf yes` (ARC-09-C399). Click-to-Run (`root`) before the older installer, 64-bit before 32-bit.
+ * reported as `pdf yes` (ARC-09-C399). Click-to-Run (`root`) before the older installer, 64-bit before 32-bit. The folders of the variables, then
+ * the two usual ones, as for draw.io.
  */
 export function wordCandidates({ env }) {
-  return [env.PROGRAMFILES, env['PROGRAMFILES(X86)']].filter(Boolean)
+  const named = [envValue(env, 'PROGRAMFILES'), envValue(env, 'PROGRAMFILES(X86)')].filter(Boolean);
+  return [...new Set([...named, 'C:\\Program Files', 'C:\\Program Files (x86)'])]
     .flatMap((dir) => [['root', 'Office16'], ['Office16'], ['Office15']].map((at) => winPath.join(dir, 'Microsoft Office', ...at, 'WINWORD.EXE')));
 }
 
@@ -322,7 +325,7 @@ export function enginePrereqChecks() {
           missing,
           hint: missing.length === 0 ? null
             : (ctx.platform === 'win32'
-              ? 'winget install drawio.drawio · winget install TheDocumentFoundation.LibreOffice'
+              ? 'winget install drawio.drawio · for pdf: Microsoft Word'
               : `brew install --cask drawio libreoffice${ctx.platform === 'darwin' ? ', or without Homebrew: docs/INSTALL-MACOS.md, steps 2f and 2g' : ''}`),
         });
       },

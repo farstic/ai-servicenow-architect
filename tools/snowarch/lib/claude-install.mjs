@@ -12,9 +12,11 @@
 import { existsSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 
+import { envValue } from './env-name.mjs';
+
 /** The file the native installer makes, or null when the platform's home variable is not set. */
 export function nativeClaudePath({ env = process.env, plat = process.platform } = {}) {
-  const home = plat === 'win32' ? env.USERPROFILE : env.HOME;
+  const home = plat === 'win32' ? envValue(env, 'USERPROFILE') : env.HOME;
   if (!home) return null;
   return plat === 'win32'
     ? win32.join(home, '.local', 'bin', 'claude.exe')

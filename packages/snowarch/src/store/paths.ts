@@ -9,6 +9,7 @@
 import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
+import { envValue } from '../utils/env-name.js';
 
 export type StoreSource = 'env' | 'project' | 'global' | 'none';
 
@@ -437,7 +438,7 @@ export function detectCloudSync(absPath: string, { env = process.env, realpath =
   const segments = split(resolved);
 
   for (const name of ONEDRIVE_ENV_ROOTS) {
-    const root = env[name];
+    const root = envValue(env, name);
     if (!root) continue;
     const rootSegments = split(realpath(root));
     const under = rootSegments.length > 0

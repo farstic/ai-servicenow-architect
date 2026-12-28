@@ -456,7 +456,7 @@ test('a launcher that names a sentence the generator does not have is an error, 
   try {
     mkdirSync(join(dir, 'tools/snowarch/lib'), { recursive: true });
     // ARC-09-C270: claude-install.mjs is the generator's fifth input, the sentence for a Claude Code whose folder is not on PATH.
-    for (const f of ['net-sentences.mjs', 'size.mjs', 'remedies.json', 'text.json', 'claude-install.mjs']) {
+    for (const f of ['net-sentences.mjs', 'size.mjs', 'remedies.json', 'text.json', 'claude-install.mjs', 'env-name.mjs']) {
       copyFileSync(join(root, 'tools/snowarch/lib', f), join(dir, 'tools/snowarch/lib', f));
     }
     copyFileSync(join(root, 'engine.config.json'), join(dir, 'engine.config.json'));

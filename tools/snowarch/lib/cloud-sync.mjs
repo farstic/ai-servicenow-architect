@@ -17,6 +17,7 @@ import { isUnderCloudSyncFolder } from '../../../packages/snowarch/dist/store/pa
 import { detectIcloudFolders, finderKeyReader } from '../../../packages/snowarch/dist/store/icloud.js';
 // ARC-09-C386 — the same for a folder that a sync program of Windows manages (a library synced from Teams or SharePoint). `node:` modules only as well.
 import { detectWindowsSync, mountPointReader } from '../../../packages/snowarch/dist/store/cloud-files.js';
+import { envValue } from './env-name.mjs';
 
 /**
  * Segment → provider name. Ordered, and `Mobile Documents` sits first because macOS spells iCloud
@@ -81,7 +82,7 @@ export function cloudSyncProvider(p, { env = process.env } = {}) {
   const segments = split(p);
 
   for (const name of ONEDRIVE_ENV_ROOTS) {
-    const root = env?.[name];
+    const root = envValue(env, name);
     if (!root) continue;
     const rootSegments = split(root);
     const under = rootSegments.length > 0
