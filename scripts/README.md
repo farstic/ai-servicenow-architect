@@ -97,14 +97,14 @@ On **Windows**, swap steps 3–4 for the PowerShell equivalents. `render-pdf-pag
 in Word and save it as PDF in the same folder before the second line.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\md-to-docx.ps1 -Src clients\<client>\designs\MyDesign.md -Out clients\<client>\designs\MyDesign.docx -FooterText "<Client> | Commercial in confidence"
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-pdf-pages.ps1 -Pdf clients\<client>\designs\MyDesign.pdf -OutDir clients\<client>\designs
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/md-to-docx.ps1 -Src clients/<client>/designs/MyDesign.md -Out clients/<client>/designs/MyDesign.docx -FooterText "<Client> | Commercial in confidence"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/render-pdf-pages.ps1 -Pdf clients/<client>/designs/MyDesign.pdf -OutDir clients/<client>/designs
 ```
 
 `powershell` is the Windows PowerShell 5.1 that every Windows 10 and 11 has, so PowerShell 7 (`pwsh`) is not a requirement.
 `md-to-docx.ps1` was checked under 5.1 on 12 November 2026 (a 12 KB document written without error, and the same document under 7.7
 was 12,222 bytes against 12,331 under 5.1). `render-pdf-pages.ps1` needs a PDF that was saved in Word, and runs under 5.1 only: PowerShell 7 cannot load
-the Windows classes it uses. It makes a picture of the first page; `-Pages '0,2'`, in quotes and counted from 0, names others.
+the Windows classes it uses. It makes a picture of the first page; `-Pages "0,2"`, in quotes and counted from 0, names others.
 
 ---
 

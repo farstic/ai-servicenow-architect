@@ -16,14 +16,14 @@
   Directory to write pageN.png files into.
 
 .PARAMETER Pages
-  Zero-based page indices to render, as one text in quotes (default: '0'). Example: -Pages '0,2,3'
-  In quotes, because -File hands every argument on as plain text: 0,2 without them is two arguments, or the number 2.
+  Zero-based page indices to render, as one text in quotes (default: '0'). Example: -Pages "0,2,3"
+  In double quotes, which PowerShell, cmd and Git Bash all take off: -File hands every argument on as plain text, and 0,2 without them is two arguments, or the number 2.
 
 .PARAMETER Width
   Output pixel width per page (default 1100; height keeps aspect).
 
 .EXAMPLE
-  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-pdf-pages.ps1 -Pdf preview.pdf -OutDir . -Pages '0,2' -Width 1100
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-pdf-pages.ps1 -Pdf preview.pdf -OutDir . -Pages "0,2" -Width 1100
 
 .NOTES
   Windows PowerShell 5.1, which every Windows 10 and 11 has: PowerShell 7 (pwsh) cannot load the Windows classes used here. Author: ServiceNow Architecture Engine.
@@ -32,7 +32,7 @@
 param([Parameter(Mandatory=$true)][string]$Pdf, [Parameter(Mandatory=$true)][string]$OutDir, [string]$Pages = '0', [uint32]$Width = 1100)
 $ErrorActionPreference = 'Stop'
 # ARC-09-C399: a text, split here. As numbers, '0,2' became 2 and '0,1,2' became 12, because PowerShell reads the comma as a sign of thousands.
-if ($Pages -notmatch '^\s*\d+\s*(,\s*\d+\s*)*$') { Write-Output ("ERROR: -Pages takes page numbers from 0 with commas between them, in quotes: -Pages '0,2'. It was: {0}" -f $Pages); exit 2 }
+if ($Pages -notmatch '^\s*\d+\s*(,\s*\d+\s*)*$') { Write-Output ('ERROR: -Pages takes page numbers from 0 with commas between them, in double quotes: -Pages "0,2". It was: {0}' -f $Pages); exit 2 }
 $wanted = @($Pages -split ',' | ForEach-Object { [int]$_.Trim() })
 if ([System.IO.Path]::GetExtension($Pdf) -ne '.pdf') { Write-Output ("ERROR: {0} is not a PDF. Open the document in Word, save it as PDF, and give that file." -f $Pdf); exit 2 }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null

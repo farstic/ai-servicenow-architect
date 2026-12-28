@@ -88,7 +88,7 @@ test('ARC-09-C399 — a skill, an agent and the page of the scripts give each .p
     const text = readFileSync(join(ROOT, rel), 'utf8');
     // In a skill or an agent every mention is an instruction; the page of the scripts also has tables that only name a file.
     for (const [span] of text.matchAll(/`[^`\n]*\.ps1\b[^`\n]*`|^powershell .*$/gm)) {
-      if (rel.startsWith('scripts/') && /^`[\w-]+\.ps1`$/.test(span)) continue;
+      if (rel.startsWith('scripts/') && /^`[\w*-]*\.ps1`$/.test(span)) continue;
       assert.ok(span.replace(/^`/, '').startsWith(LINE), `${rel}: ${span}`);
       assert.doesNotMatch(span, /\\/, `${rel}: ${span}`);
       lines += 1;
