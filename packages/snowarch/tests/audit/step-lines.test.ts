@@ -221,6 +221,12 @@ describe('ARC-09-C342: the items of a batch', () => {
     ]);
   });
 
+  it('ARC-09-C377 — a row that goes to an import table has the name of that table on its line', async () => {
+    const operations = ['/api/now/import/u_server_load', 'api/now/v1/import/u_server_load/insertMultiple?x=1'].map((url, i) => ({ id: `${i}`, method: 'POST', url, body: {} }));
+    await call(BATCH, { operations }, answered(operations.map(({ id }) => ({ id, status_code: 201, body: { result: [{ transform_map: 'x' }] } }))));
+    expect(lines()).toEqual(operations.map(() => item({ table: 'u_server_load', sysId: null, note: 'POST' })));
+  });
+
   it.each<[number, unknown, string]>([
     [400, { error: { message: 'Invalid table' } }, 'INVALID_REQUEST'],
     [401, { error: { message: 'User Not Authenticated' } }, 'AUTHENTICATION_FAILED'],
