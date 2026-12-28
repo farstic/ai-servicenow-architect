@@ -12,6 +12,7 @@ import { parseStore, STORE_VERSION } from './schema.js';
 import { errnoName, maskPath, pathToGiveBack, realStorePath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
 export * from './paths.js';
+export * from './icloud.js';
 export * from './schema.js';
 const isWindows = process.platform === 'win32';
 /**

@@ -15,6 +15,7 @@
  *   @kb:<title>      — Knowledge article by title
  */
 import { inQuery } from '../utils/query-value.js';
+import { RELEASE_PROPERTIES, releaseFrom, releaseWords } from '../servicenow/release.js';
 import { STATES } from '../tools/states.js';
 /** Static resource list exposed to AI clients. */
 export function getResources() {
@@ -94,11 +95,11 @@ export async function readResource(client, uri) {
     if (uri === 'servicenow://instance:info') {
         const props = await client.queryRecords({
             table: 'sys_properties',
-            query: 'nameLIKEglide.buildTag^ORnameINglide.version,instance.name',
-            limit: 5,
+            query: `nameIN${[...RELEASE_PROPERTIES, 'instance.name'].join(',')}`,
+            limit: RELEASE_PROPERTIES.length + 1,
             fields: 'name,value',
         });
-        return { instance_properties: props };
+        return { release: releaseWords(releaseFrom(props.records)), instance_properties: props };
     }
     const ciMatch = uri.match(/^servicenow:\/\/ci:(.+)$/);
     if (ciMatch) {

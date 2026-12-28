@@ -80,7 +80,7 @@ export declare const recordedSuffix: (at: string | null | undefined) => string;
 export declare const annotationCommand: (status: ProbeStatus | undefined, npm: string) => string | null;
 export declare function annotate(status: ProbeStatus | undefined, hint?: string, recordedAt?: string | null, row?: number): string;
 /** The `LastProbe` field that carries a flag's result. One mapping, used by the screen and S05. */
-export declare const PROBE_FIELD: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth'>>>;
+export declare const PROBE_FIELD: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth' | 'release'>>>;
 export interface ScreenInput {
     /**
      * The launcher spelling this screen should print (ARC-07-C1, second Windows round).

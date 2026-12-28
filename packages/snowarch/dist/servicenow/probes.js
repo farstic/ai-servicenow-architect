@@ -24,6 +24,7 @@ import { remedyFor } from '../errors/codes.js';
 import { FLAG_NAMES } from '../utils/permissions.js';
 import { npmSpelling } from '../utils/shell.js';
 import { classifyNetworkError } from './net-errors.js';
+import { readRelease } from './release.js';
 /**
  * The sentence every review screen prints ONCE, above the probe lines.
  *
@@ -356,13 +357,17 @@ export async function probeAll(client, { username, authMethod = 'basic', tokenPr
             })),
         };
     }
-    const capabilities = await Promise.all(FLAG_NAMES.map((flag) => probeCapability(client, flag, { env, fluent })));
-    return { at: now().toISOString(), auth, capabilities };
+    // The release is read beside the capabilities, so it adds a request and no time of its own (ARC-09-C297).
+    const [release, ...capabilities] = await Promise.all([
+        readRelease(client),
+        ...FLAG_NAMES.map((flag) => probeCapability(client, flag, { env, fluent })),
+    ]);
+    return { at: now().toISOString(), auth, capabilities, release };
 }
 /**
  * The store shape.
  *
- * STATUSES ONLY. No username, no role list, no hint text — the store is read by the banner, the
+ * STATUSES ONLY, and the build that the instance runs. No username, no role list, no hint text — the store is read by the banner, the
  * doctor and `/snowarch status`, and a probe record that carried an account name would put it in
  * every one of them.
  */
@@ -377,6 +382,7 @@ export function toLastProbe(result) {
         atf: status('ATF_ENABLED'),
         nowAssist: status('NOW_ASSIST_ENABLED'),
         fluent: status('FLUENT_ENABLED'),
+        ...(result.release === undefined ? {} : { release: result.release }),
     };
 }
 /** A client error, mapped to a probe status — the client's own code, never re-derived. */

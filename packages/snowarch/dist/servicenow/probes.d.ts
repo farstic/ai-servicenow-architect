@@ -30,6 +30,8 @@ export interface LastProbe {
     atf: ProbeStatus;
     nowAssist: ProbeStatus;
     fluent: ProbeStatus;
+    /** ARC-09-C297 — the build that the instance runs, `null` when it was asked for and not read. Absent after a refused sign-in, and in a record of 2.2.7 and earlier. */
+    release?: string | null;
 }
 /**
  * ARC-07-C6 — THE ORDER AND THE NAMES OF A PROBE RECORD, once, for every renderer.
@@ -46,12 +48,12 @@ export interface LastProbe {
  * capability — it is the question the other six presuppose, and a reader scanning a row wants the
  * answer to "did it log in" before the answer to "may it write".
  */
-export declare const PROBE_FIELD_OF: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth'>>>;
+export declare const PROBE_FIELD_OF: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth' | 'release'>>>;
 export interface ProbeField {
     /** How it is written for a reader: the flag's own name, lower-cased. `auth` is its own. */
     label: string;
     /** The key in the stored record. */
-    key: keyof Omit<LastProbe, 'at'>;
+    key: keyof Omit<LastProbe, 'at' | 'release'>;
     /** The flag that turns the capability on — `null` for `auth`, which no flag gates. */
     flag: FlagName | null;
 }
@@ -199,6 +201,8 @@ export declare function probeCapability(client: ProbeClient, flag: FlagName, { e
 export interface ProbeAll {
     auth: AuthProbe;
     capabilities: CapabilityProbe[];
+    /** ARC-09-C297 — see `LastProbe`. */
+    release?: string | null;
 }
 /**
  * Auth first; capabilities only if it passed.
@@ -220,7 +224,7 @@ export declare function probeAll(client: ProbeClient, { username, authMethod, to
 /**
  * The store shape.
  *
- * STATUSES ONLY. No username, no role list, no hint text — the store is read by the banner, the
+ * STATUSES ONLY, and the build that the instance runs. No username, no role list, no hint text — the store is read by the banner, the
  * doctor and `/snowarch status`, and a probe record that carried an account name would put it in
  * every one of them.
  */
