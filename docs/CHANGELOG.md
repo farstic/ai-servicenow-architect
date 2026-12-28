@@ -157,6 +157,10 @@ fails, the wizard gives you the command with all your answers but the password.
 
 ### Changed
 
+- Claude can no longer open the file with your saved passwords with its file tools, and it asks before the commands that open or change
+  something, such as `instance set-preset`, `mode live` and `upgrade`. In PowerShell `docs lookup` asks as well (ARC-09-C371).
+- Trying a Now Assist skill asks first, because it can write something. A change that got no answer is looked up on the instance before it
+  is sent again, and the pattern for a deployment (PP-19) no longer holds a ready approval (ARC-09-C297, ARC-09-C252).
 - The pages about modes, permissions and errors say more plainly what happens and what to type: what each permission allows, that a change
   without an answer may have been done, and how to switch one permission without a preset (ARC-09-C415).
 - Seven statements in six skills follow the current documentation, among them the score of a demand, the SQL Server driver that a MID

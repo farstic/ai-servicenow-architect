@@ -50,22 +50,42 @@ export const WEB_TOOLS = ['WebFetch', 'WebSearch'];
  * (`status` runs the quick doctor in-process with `noNetwork` and `fix` fixed, and writes only its cache under `.local/`) and each is a command
  * that the instructions tell a SESSION to run; the commands a person types in a terminal are not here.
  *
- * TWO ENTRIES FOR EACH, ONE PER SHELL TOOL, because a `Bash` rule does not cover the `PowerShell` tool: Claude Code gives each its own
+ * ONE ENTRY PER SHELL TOOL, because a `Bash` rule does not cover the `PowerShell` tool: Claude Code gives each its own
  * rule namespace, and on Windows the model types `.\snowarch.cmd`, which only the PowerShell tool runs. Each launcher is read
  * from the one definition (`launcher-spelling.mjs`) with its platform PINNED, like every other generator that spells one: this
  * file is committed, so its bytes are the same on every runner, and it renders both shells on purpose.
  *
  * THE SHAPE is the documented one: a trailing ` *` after the subcommand, which also matches the bare command and does not match
  * `docs lookupx` or `statusx` (the `ls *` / `lsof` row of Claude Code's permissions page). Claude Code's own "don't ask again" writes the same
- * form. Compound commands are split and every part is judged on its own, so a rule for this command lets nothing else through.
+ * form. A command that is compound for its own shell is split and every part judged on its own.
  */
 export const READ_ONLY_COMMANDS = Object.freeze(['docs lookup', 'status']);
 const POSIX_CLI = spellings({ platform: 'linux', env: {} }).cli;
 const WINDOWS_CLI = spellings({ platform: 'win32', env: {} }).cli;
-export const READ_ONLY_ALLOW = Object.freeze(READ_ONLY_COMMANDS.flatMap((command) => [
-  `Bash(${POSIX_CLI} ${command} *)`,
-  `PowerShell(${WINDOWS_CLI} ${command} *)`,
-]));
+/**
+ * ARC-09-C379 — PowerShell has `status` alone, and without words after it. The Windows launcher is a batch file: PowerShell puts quotes only around an
+ * argument that holds a space, so `docs lookup "R&D"` reached cmd.exe as two commands, and the second one ran without a question. A lookup asks there.
+ */
+export const READ_ONLY_ALLOW = Object.freeze([...READ_ONLY_COMMANDS.map((command) => `Bash(${POSIX_CLI} ${command} *)`), `PowerShell(${WINDOWS_CLI} status)`]);
+/** What an earlier release wrote and this one takes out of a settings file. */
+const NO_LONGER_ALLOWED = Object.freeze(READ_ONLY_COMMANDS.map((command) => `PowerShell(${WINDOWS_CLI} ${command} *)`));
+
+/**
+ * ARC-09-C373 — the commands that open a permission, change which instance is written to, or replace the store, the mode or the release. Whoever types
+ * them, Claude Code asks the user first. Not `instance list`, `instance test`, `doctor`, `status`: they change nothing.
+ */
+export const ASKED_COMMANDS = Object.freeze([
+  ...['set-preset', 'set-flags', 'add', 'import', 'remove', 'set-default', 'set-credentials'].map((sub) => `instance ${sub}`),
+  'mode live', 'mode design', 'store restore', 'store migrate', 'upgrade', 'doctor --fix']);
+export const COMMAND_ASK = Object.freeze(ASKED_COMMANDS.flatMap((command) => [`Bash(${POSIX_CLI} ${command} *)`, `PowerShell(${WINDOWS_CLI} ${command} *)`]));
+
+/**
+ * ARC-09-C372 — the files with the saved passwords and their backups. `/x` starts at the project's folder and `~/x` at the home folder (Claude Code's
+ * permissions page, "How path patterns match"). It holds for the file tools and for commands such as `cat` that Claude Code reads, not for a script.
+ */
+export const SECRET_FILES = Object.freeze(['/.local/instances.json*', '~/.config/snowarch/instances.json*', '~/AppData/Roaming/snowarch/instances.json*',
+  '~/.config/servicenow-mcp/instances.json*']);
+export const SECRET_DENY = Object.freeze(SECRET_FILES.flatMap((path) => [`Read(${path})`, `Edit(${path})`]));
 
 export function render(ctx) {
   const { contract, serverKey, config, current, retired } = ctx;
@@ -112,13 +132,14 @@ export function render(ctx) {
 
   // A user's own entries keep the head of the list; the entries of the read-only commands are written once after them, so a file that already has
   // them (the committed one, on every regeneration) does not gain a second copy; the MCP entries follow.
-  settings.permissions.allow = [...keep(settings.permissions.allow).filter((e) => !READ_ONLY_ALLOW.includes(e)),
+  settings.permissions.allow = [...keep(settings.permissions.allow).filter((e) => !READ_ONLY_ALLOW.includes(e) && !NO_LONGER_ALLOWED.includes(e)),
     ...READ_ONLY_ALLOW, ...entries(reads, prefix, style.allowStyle)];
-  settings.permissions.ask = [...keep(settings.permissions.ask), ...entries(writes, prefix, style.askStyle)];
+  settings.permissions.ask = [...keep(settings.permissions.ask).filter((e) => !COMMAND_ASK.includes(e)),
+    ...COMMAND_ASK, ...entries(writes, prefix, style.askStyle)];
   // ARC-09-C123: the main thread is denied the web tools, as ARC-09-C115 took them from the sub-agents. A user's own
   // deny entries keep their place at the head; these two are written once, after them.
   const own = Array.isArray(settings.permissions.deny) ? settings.permissions.deny : [];
-  settings.permissions.deny = [...own.filter((e) => !WEB_TOOLS.includes(e)), ...WEB_TOOLS];
+  settings.permissions.deny = [...own.filter((e) => !WEB_TOOLS.includes(e) && !SECRET_DENY.includes(e)), ...WEB_TOOLS, ...SECRET_DENY];
 
   // Two spaces and a trailing newline, like every other JSON in the repository.
   return `${JSON.stringify(settings, null, 2)}\n`;

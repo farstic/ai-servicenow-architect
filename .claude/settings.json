@@ -2,9 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(./snowarch docs lookup *)",
-      "PowerShell(.\\snowarch.cmd docs lookup *)",
       "Bash(./snowarch status *)",
-      "PowerShell(.\\snowarch.cmd status *)",
+      "PowerShell(.\\snowarch.cmd status)",
       "mcp__servicenow__snow_agile_epics_index",
       "mcp__servicenow__snow_agile_scrum_tasks_index",
       "mcp__servicenow__snow_agile_stories_index",
@@ -243,6 +242,32 @@
       "mcp__servicenow__snow_ws_workspaces_index"
     ],
     "ask": [
+      "Bash(./snowarch instance set-preset *)",
+      "PowerShell(.\\snowarch.cmd instance set-preset *)",
+      "Bash(./snowarch instance set-flags *)",
+      "PowerShell(.\\snowarch.cmd instance set-flags *)",
+      "Bash(./snowarch instance add *)",
+      "PowerShell(.\\snowarch.cmd instance add *)",
+      "Bash(./snowarch instance import *)",
+      "PowerShell(.\\snowarch.cmd instance import *)",
+      "Bash(./snowarch instance remove *)",
+      "PowerShell(.\\snowarch.cmd instance remove *)",
+      "Bash(./snowarch instance set-default *)",
+      "PowerShell(.\\snowarch.cmd instance set-default *)",
+      "Bash(./snowarch instance set-credentials *)",
+      "PowerShell(.\\snowarch.cmd instance set-credentials *)",
+      "Bash(./snowarch mode live *)",
+      "PowerShell(.\\snowarch.cmd mode live *)",
+      "Bash(./snowarch mode design *)",
+      "PowerShell(.\\snowarch.cmd mode design *)",
+      "Bash(./snowarch store restore *)",
+      "PowerShell(.\\snowarch.cmd store restore *)",
+      "Bash(./snowarch store migrate *)",
+      "PowerShell(.\\snowarch.cmd store migrate *)",
+      "Bash(./snowarch upgrade *)",
+      "PowerShell(.\\snowarch.cmd upgrade *)",
+      "Bash(./snowarch doctor --fix *)",
+      "PowerShell(.\\snowarch.cmd doctor --fix *)",
       "mcp__servicenow__snow_agile_epic_add",
       "mcp__servicenow__snow_agile_epic_modify",
       "mcp__servicenow__snow_agile_scrum_task_add",
@@ -410,7 +435,15 @@
     ],
     "deny": [
       "WebFetch",
-      "WebSearch"
+      "WebSearch",
+      "Read(/.local/instances.json*)",
+      "Edit(/.local/instances.json*)",
+      "Read(~/.config/snowarch/instances.json*)",
+      "Edit(~/.config/snowarch/instances.json*)",
+      "Read(~/AppData/Roaming/snowarch/instances.json*)",
+      "Edit(~/AppData/Roaming/snowarch/instances.json*)",
+      "Read(~/.config/servicenow-mcp/instances.json*)",
+      "Edit(~/.config/servicenow-mcp/instances.json*)"
     ]
   },
   "env": {

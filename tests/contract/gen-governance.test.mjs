@@ -438,8 +438,8 @@ test('ARC-05-S07 criterion 1 — every read tool allowed, every mutating tool as
     run(dir, ['--only', 'permissions']);
     // ARC-09-C268: the product's own `docs lookup` pair heads the generated entries and has its own test below; this one is
     // about the tools of the contract, so it reads the MCP entries.
-    const { allow: allowAll, ask } = settingsOf(dir).permissions;
-    const allow = allowAll.filter((e) => e.startsWith('mcp__'));
+    const { allow: allowAll, ask: askAll } = settingsOf(dir).permissions;
+    const [allow, ask] = [allowAll, askAll].map((list) => list.filter((e) => e.startsWith('mcp__')));
     const c = realContract();
     const reads = c.tools.filter((t) => !t.mutates && !t.sessionMutates);
     const writes = c.tools.filter((t) => t.mutates || t.sessionMutates);
@@ -490,7 +490,7 @@ test('ARC-05-S07 criterion 2 — everything that is not ours survives byte for b
     assert.deepEqual(after.env, { SNOW_STORE: '' });
     assert.deepEqual(after.hooks, { SessionStart: [{ matcher: '*', hooks: [] }] });
     // A user's own deny entry keeps its place at the head; ARC-09-C123's web tools follow it.
-    assert.deepEqual(after.permissions.deny, ['Bash(curl *)', 'WebFetch', 'WebSearch']);
+    assert.deepEqual(after.permissions.deny, ['Bash(curl *)', ...DENIED]);
     // Non-MCP rules and another server's rules keep their place at the head of each list.
     assert.equal(after.permissions.allow[0], 'Bash(./snowarch doctor*)');
     assert.equal(after.permissions.allow[1], 'mcp__other__thing');
@@ -502,13 +502,18 @@ test('ARC-05-S07 criterion 2 — everything that is not ours survives byte for b
   } finally { cleanup(dir); }
 });
 
+// ARC-09-C372 — beside the web tools stand the files with the saved passwords, their backups included. Spelled out: a list that is computed proves nothing.
+const DENIED = ['WebFetch', 'WebSearch', 'Read(/.local/instances.json*)', 'Edit(/.local/instances.json*)', 'Read(~/.config/snowarch/instances.json*)',
+  'Edit(~/.config/snowarch/instances.json*)', 'Read(~/AppData/Roaming/snowarch/instances.json*)', 'Edit(~/AppData/Roaming/snowarch/instances.json*)',
+  'Read(~/.config/servicenow-mcp/instances.json*)', 'Edit(~/.config/servicenow-mcp/instances.json*)'];
+
 test('ARC-09-C123 — the web tools are denied to every session, once, after a user\'s own deny entries', () => {
   // C115 took WebFetch off the sub-agents; the main thread could still fetch, because nothing denied it. The
   // generator writes the deny beside the ask list, so it cannot be dropped by a regeneration.
   const fresh = tree();
   try {
     run(fresh, ['--only', 'permissions']);
-    assert.deepEqual(settingsOf(fresh).permissions.deny, ['WebFetch', 'WebSearch']);
+    assert.deepEqual(settingsOf(fresh).permissions.deny, DENIED);
   } finally { cleanup(fresh); }
 
   const owned = tree(({ write }) => {
@@ -516,13 +521,13 @@ test('ARC-09-C123 — the web tools are denied to every session, once, after a u
   });
   try {
     run(owned, ['--only', 'permissions']);
-    assert.deepEqual(settingsOf(owned).permissions.deny, ['Bash(curl *)', 'WebFetch', 'WebSearch'],
+    assert.deepEqual(settingsOf(owned).permissions.deny, ['Bash(curl *)', ...DENIED],
       'a user\'s entry kept at the head, the web tools written once, after it');
   } finally { cleanup(owned); }
 
   // And the committed file says so, so a session in this checkout has no web tool at all.
   const committed = JSON.parse(readFileSync(join(root, SETTINGS), 'utf8'));
-  assert.deepEqual(committed.permissions.deny, ['WebFetch', 'WebSearch']);
+  assert.deepEqual(committed.permissions.deny, DENIED);
 });
 
 // ARC-09-C268 phase B and ARC-09-C288 — the product's non-MCP allow entries: the read-only commands of the launcher that the instructions tell a SESSION to
@@ -534,23 +539,28 @@ const READ_ONLY_COMMANDS = ['docs lookup', 'status'];
 const LOOKUP_RULES = () => {
   const posix = spellings({ platform: 'linux', env: {} });
   const windows = spellings({ platform: 'win32', env: {} });
-  const want = READ_ONLY_COMMANDS.flatMap((command) => [`Bash(${posix.cli} ${command} *)`, `PowerShell(${windows.cli} ${command} *)`]);
-  return { posix, windows, want };
+  // ARC-09-C379 — in PowerShell the bare status alone: words after a batch file reach cmd.exe, which runs what follows an `&`.
+  const want = [...READ_ONLY_COMMANDS.map((command) => `Bash(${posix.cli} ${command} *)`), `PowerShell(${windows.cli} status)`];
+  // ARC-09-C373 — asked whoever types them.
+  const asked = ['instance set-preset', 'instance set-flags', 'instance add', 'instance import', 'instance remove', 'instance set-default', 'instance set-credentials',
+    'mode live', 'mode design', 'store restore', 'store migrate', 'upgrade', 'doctor --fix']
+    .flatMap((command) => [`Bash(${posix.cli} ${command} *)`, `PowerShell(${windows.cli} ${command} *)`]);
+  return { posix, windows, want, asked };
 };
 const notMcp = (list) => list.filter((e) => !e.startsWith('mcp__'));
 
 test('ARC-09-C268 and C288 — the generator writes the entries of the lookup and of status for each shell, once, after a user\'s own entries, and a hand edit is found', () => {
-  const { want } = LOOKUP_RULES();
-  assert.equal(want.length, 4, 'two commands, two shells');
+  const { want, asked, windows } = LOOKUP_RULES();
+  assert.equal(want.length, 3, 'two commands for Bash, one for PowerShell');
 
-  // A fresh file carries the four entries and no other command, and the deny list is the web tools alone.
+  // A fresh file carries the three entries and no other command.
   const fresh = tree();
   try {
     run(fresh, ['--only', 'permissions']);
     const { allow, ask, deny } = settingsOf(fresh).permissions;
     assert.deepEqual(notMcp(allow), want);
-    assert.deepEqual(notMcp(ask), [], 'a shell command is on the ask list');
-    assert.deepEqual(deny, ['WebFetch', 'WebSearch']);
+    assert.deepEqual(notMcp(ask), asked);
+    assert.deepEqual(deny, DENIED);
     // Over its own output the entries are not written twice, and the check says the file is current.
     run(fresh, ['--only', 'permissions']);
     assert.deepEqual(notMcp(settingsOf(fresh).permissions.allow), want);
@@ -558,17 +568,19 @@ test('ARC-09-C268 and C288 — the generator writes the entries of the lookup an
   } finally { cleanup(fresh); }
 
   // A user's own entries keep the head of the list. A file that already has some of the entries, in another place and the other way round, ends
-  // with all four once, after them. (`Bash(git status)` is the user's own, and is not ours.)
+  // with all of them once, after them, and without the one that an earlier release allowed. (`Bash(git status)` is the user's own, and is not ours.)
   const owned = tree(({ write }) => {
-    write(SETTINGS, `${JSON.stringify({ permissions: { allow: [want[3], want[1], 'Bash(git status)', want[0], 'mcp__other__thing'], ask: [], deny: [] } }, null, 2)}\n`);
+    write(SETTINGS, `${JSON.stringify({ permissions: { allow: [want[2], want[1], 'Bash(git status)', want[0], `PowerShell(${windows.cli} docs lookup *)`, 'mcp__other__thing'], ask: [asked[1]], deny: [DENIED[3]] } }, null, 2)}\n`);
   });
   try {
     run(owned, ['--only', 'permissions']);
     assert.deepEqual(notMcp(settingsOf(owned).permissions.allow), ['Bash(git status)', ...want]);
+    assert.deepEqual(notMcp(settingsOf(owned).permissions.ask), asked);
+    assert.deepEqual(settingsOf(owned).permissions.deny, DENIED);
     assert.equal(settingsOf(owned).permissions.allow[1], 'mcp__other__thing', 'a stranger\'s MCP rule kept its place at the head');
   } finally { cleanup(owned); }
 
-  // The committed file with one of the four entries cut out is stale, and the diff names the entry.
+  // The committed file with one of the entries cut out is stale, and the diff names the entry.
   for (const [i, entry] of want.entries()) {
     const edited = tree(({ write }) => {
       const committed = JSON.parse(readFileSync(join(root, SETTINGS), 'utf8'));
@@ -584,13 +596,25 @@ test('ARC-09-C268 and C288 — the generator writes the entries of the lookup an
 });
 
 test('ARC-09-C268 and C288 — the committed settings allow the lookup and status and only them, for the launcher each shell types', () => {
-  const { posix, windows, want } = LOOKUP_RULES();
+  const { posix, windows, want, asked } = LOOKUP_RULES();
   const { allow, ask, deny } = JSON.parse(readFileSync(join(root, SETTINGS), 'utf8')).permissions;
   assert.deepEqual(notMcp(allow), want, 'the committed settings file does not carry the generated entries: run npm run gen');
-  assert.deepEqual(notMcp(ask), []);
-  assert.deepEqual(deny, ['WebFetch', 'WebSearch']);
+  assert.deepEqual(notMcp(ask), asked);
+  assert.deepEqual(deny, DENIED);
 
-  const [bash, powershell, statusBash, statusPowershell] = want;
+  const [bash, statusBash, statusPowershell] = want;
+  // ARC-09-C379 — what a name in a document can hold must not run: in PowerShell the bare status is allowed, and a lookup, or any word after, is asked about.
+  for (const typed of [`${windows.cli} docs lookup "R&D"`, `${windows.cli} docs lookup incident`, `${windows.cli} status x`, `${windows.cli} status&calc`]) {
+    assert.ok(!allow.some((rule) => ruleAllows(rule, 'PowerShell', typed)), `PowerShell runs this without a question: ${typed}`);
+  }
+  assert.ok(ruleAllows(statusPowershell, 'PowerShell', `${windows.cli} status`));
+  // ARC-09-C373 — and what only looks is not asked about.
+  for (const typed of ['instance list', 'instance test pdi', 'doctor', 'status', 'mode', 'store backups']) {
+    assert.ok(!asked.some((rule) => ruleAllows(rule, 'Bash', `${posix.cli} ${typed}`)), `asked about: ${typed}`);
+  }
+  for (const typed of ['instance set-preset x full --ack-prod --confirm-label x --yes', 'doctor --fix --yes', 'upgrade']) {
+    assert.ok(asked.some((rule) => ruleAllows(rule, 'Bash', `${posix.cli} ${typed}`)), `not asked about: ${typed}`);
+  }
   // What a session types for each command: the command, the words or names after it, flags after them, and the bare command (it prints its
   // usage or, for status, the panel). A compound is split by Claude Code and every part judged; the matcher here is not that, so a compound
   // (`status && touch x`) is the sitting's probe and not a case of this file.
@@ -598,9 +622,9 @@ test('ARC-09-C268 and C288 — the committed settings allow the lookup and statu
     'docs lookup': (cli) => [`${cli} docs lookup requested item`, `${cli} docs lookup sc_req_item --json`, `${cli} docs lookup incident.assigned_to --names 5`, `${cli} docs lookup`],
     status: (cli) => [`${cli} status`, `${cli} status --json`, `${cli} status 2>&1`],
   };
-  const rulesOf = { 'docs lookup': [bash, powershell], status: [statusBash, statusPowershell] };
-  for (const [command, [bashRule, powershellRule]] of Object.entries(rulesOf)) {
-    for (const [tool, rule, cli] of [['Bash', bashRule, posix.cli], ['PowerShell', powershellRule, windows.cli]]) {
+  const rulesOf = { 'docs lookup': bash, status: statusBash };
+  for (const [command, bashRule] of Object.entries(rulesOf)) {
+    for (const [tool, rule, cli] of [['Bash', bashRule, posix.cli]]) {
       for (const typed of typedFor[command](cli)) {
         assert.ok(ruleAllows(rule, tool, typed), `${rule} does not cover what a session types: ${typed}`);
       }
@@ -617,8 +641,8 @@ test('ARC-09-C268 and C288 — the committed settings allow the lookup and statu
     const windowsTyped = `${windows.cli} ${command} x`;
     const posixTyped = `${posix.cli} ${command} x`;
     assert.ok(!ruleAllows(bashRule, 'Bash', windowsTyped), `the Bash rule for ${command} covers the Windows launcher`);
-    assert.ok(!ruleAllows(powershellRule, 'PowerShell', posixTyped), `the PowerShell rule for ${command} covers the POSIX launcher`);
-    assert.ok(!ruleAllows(powershellRule, 'Bash', windowsTyped), `a PowerShell rule for ${command} is read as a Bash rule`);
+    assert.ok(!ruleAllows(statusPowershell, 'PowerShell', posixTyped), 'the PowerShell rule covers the POSIX launcher');
+    assert.ok(!ruleAllows(statusPowershell, 'Bash', `${windows.cli} status`), 'a PowerShell rule is read as a Bash rule');
   }
   // The entry for status is for the command CLAUDE.md §2 tells a session to run when the user types Status (a rule for a command the
   // instruction no longer names would be an allowance nobody asked for).
