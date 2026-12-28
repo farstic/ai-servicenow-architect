@@ -35,8 +35,8 @@ test('ARC-09-C260 — a failed docs sync says what the documentation takes, and 
   assert.equal(NPM.NPM_SENTENCE.disk, NPM_TEXT);
   assert.notEqual(NPM.NPM_SENTENCE.disk, SENTENCE.noDiskSpaceDocs, 'the two failures still read the same');
   // npm's sentence is the one B04 prints, by the path B04 reads it.
-  assert.equal(NPM.classifyNpmFailure('npm ERR! code ENOSPC'), NPM.NPM_SENTENCE.disk);
-  assert.equal(NPM.classifyNpmFailure('npm ERR! ENOSPC: no space left on device, write'), NPM.NPM_SENTENCE.disk);
+  assert.equal(NPM.classifyNpmFailure('npm ERR! code ENOSPC').detail, NPM.NPM_SENTENCE.disk);
+  assert.equal(NPM.classifyNpmFailure('npm ERR! ENOSPC: no space left on device, write').detail, NPM.NPM_SENTENCE.disk);
 });
 
 test('ARC-09-C260 — neither sentence carries the old figures or a flag, the docs one no need and no re-run, and npm\'s names nothing of the documentation', () => {
