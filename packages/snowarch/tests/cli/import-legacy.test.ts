@@ -228,6 +228,14 @@ describe('AC 2 — the import itself', () => {
   });
 });
 
+describe('ARC-09-C322 — an instance that answers 503 during the import', () => {
+  it('is skipped with the status it answered, and not with the bare word "error"', async () => {
+    const { terminal, result } = run({ path: legacy, yes: true }, [], { 'https://acme.service-now.com': 503 });
+    expect((await result).imported).toBe(1);
+    expect(terminal.written()).toContain('skipped: the instance answered 503 — add it fresh with:');
+  });
+});
+
 describe('ARC-09-C305 — an import into a checkout in Documents that iCloud copies', () => {
   it('asks what `add` asks, and Enter imports nothing', async () => {
     const dir = join(base, 'Documents', 'repo', '.local');

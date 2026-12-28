@@ -1142,6 +1142,23 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
     } finally { w.cleanup(); }
   });
 
+  it('ARC-09-C322 — an instance that answers 503 says nothing about the password: the status is told, and no second password is asked', async () => {
+    const w = workspace();
+    try {
+      for (const options of [baseOptions, { ...baseOptions, yes: true }]) {
+        const terminal = io([]);
+        const c = client([503]);
+        const result = await runAdd({ ...options }, terminal, { storePath: w.store, makeClient: c.make, reachability: reachable, env: {} });
+        expect(result).toMatchObject({ saved: false, exitCode: EXIT_FAILED });
+        expect(terminal.written()).toContain(`the instance answered 503\n${NOTHING_SAVED}\n`);
+        expect(terminal.written()).not.toContain('AUTHENTICATION_FAILED');
+        expect(terminal.asked()).toEqual([]);
+        expect(c.calls).toEqual([503]);
+        expect(existsSync(w.store)).toBe(false);
+      }
+    } finally { w.cleanup(); }
+  });
+
   it('...and the RETRY path probes again without printing the network line twice', async () => {
     // The one path that could break "once per run", and the reason the count is asserted at all:
     // the menu re-probes, and a second `describeNetworkEnv` beside the second probe would look
