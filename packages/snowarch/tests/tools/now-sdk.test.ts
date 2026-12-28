@@ -105,7 +105,8 @@ describe('ARC-09-C311 — a build takes the SDK that the project itself has', ()
   const says = (word: string) => `process.stdout.write(${JSON.stringify(word)});\n`;
   const build = async (directory: string) => (await call('snow_fluent_build', { directory })).output;
   let project = '';
-  beforeEach(() => { project = join(prefix, 'work', 'an app'); mkdirSync(join(project, 'src'), { recursive: true }); });
+  // Beside npm's folder and not in it: on Windows the packages of the user stand in `<prefix>/node_modules`, above every folder in the prefix, and would be the project's own.
+  beforeEach(() => { project = join(trackTempDir(mkdtempSync(join(tmpdir(), 'a workspace-'))), 'an app'); mkdirSync(join(project, 'src'), { recursive: true }); });
 
   it('although no SDK is installed for the user, and from a folder inside the project too', async () => {
     install(join(project, 'node_modules'), NAMES, says('the project'));
