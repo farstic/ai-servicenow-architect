@@ -107,6 +107,7 @@ const withLongPaths = (args) => (isWindows() ? ['-c', 'core.longpaths=true', ...
  */
 import * as SENTENCE from '../net-sentences.mjs';
 import { needSpell, spellings } from '../launcher-spelling.mjs';
+import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 export { maskProxy, upstreamHost } from '../net-sentences.mjs';
 
@@ -747,6 +748,7 @@ export function syncCorpus({ root = process.cwd(), config, mode: requestedMode, 
 function areaCountOf(corpus, mode, areas) {
   if (mode !== MODE.full) return areas.length;
   try {
-    return readdirSync(join(corpus, 'markdown'), { withFileTypes: true }).filter((e) => e.isDirectory()).length;
+    const md = join(corpus, 'markdown');
+    return readdirSync(md, { withFileTypes: true }).filter((e) => isFolder(e, join(md, e.name))).length;
   } catch { return areas.length; }
 }

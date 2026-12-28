@@ -48,6 +48,7 @@ import {
   MARKER, PROPOSED, DECLARED, PLATFORM_PREFIXES, NAMESPACE_MIN, TOKEN, DOTTED, CUSTOM, PLACEHOLDER, bare, dotted, candidate,
   pageNames, qualifiesWhole, markedAbsent, nameSpans,
 } from './name-rules.mjs';
+import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 // ARC-09-C263 — the definitions moved to name-rules.mjs, a leaf; what this file exported it still does.
 export { MARKER, PROPOSED, PLATFORM_PREFIXES, NAMESPACE_MIN };
@@ -93,7 +94,7 @@ const NOT_A_NAME = new Set(['md', 'json', 'mjs', 'js', 'ts', 'yml', 'html', 'css
   'sh', 'pdf', 'docx', 'py', 'io', 'net', 'ink', 'com', 'org']);
 const FENCE = /^\s*```/;
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
-  e.isDirectory() ? walk(join(d, e.name)) : (e.name.endsWith('.md') ? [join(d, e.name)] : []));
+  isFolder(e, join(d, e.name)) ? walk(join(d, e.name)) : (e.name.endsWith('.md') ? [join(d, e.name)] : []));
 
 /** `{ allow, glued }` — the tier-2 entries and the declared corpus-glued names. */
 export function readAllowList() {

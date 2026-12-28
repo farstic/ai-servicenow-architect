@@ -23,6 +23,7 @@ import { FILE, TEXT } from './inputs.mjs';
 import { INPUTS } from '../inputs.mjs';
 import { spellings } from '../launcher-spelling.mjs';
 import { MB, megabytes } from '../size.mjs';
+import { isFolder, isPlainFile, isRealLink } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 export const id = 'B04';
 export const title = 'deps';
@@ -67,9 +68,9 @@ export function directorySize(dir) {
   const walk = (d) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
-      if (e.isSymbolicLink()) continue;
-      if (e.isDirectory()) walk(p);
-      else if (e.isFile()) bytes += statSync(p).size;
+      if (isRealLink(e, p)) continue;
+      if (isFolder(e, p)) walk(p);
+      else if (isPlainFile(e, p)) bytes += statSync(p).size;
     }
   };
   try { walk(dir); } catch { return null; }

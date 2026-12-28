@@ -242,7 +242,9 @@ This folder is inside Dropbox — the saved password file would sync with it.
 ```
 
 Enterprise "Known Folder Move" — `Documents` redirected into OneDrive with the word OneDrive nowhere in the path — is
-caught by the `%OneDrive%` variables, the only detector that exists for it.
+caught by the `%OneDrive%` variables. A library synced from Teams or SharePoint lies outside those folders, under the name
+of the organisation: it is caught by the list OneDrive keeps in the registry, and by the mark Windows puts on the folders a
+sync program manages.
 
 **What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed into a transcript.
 

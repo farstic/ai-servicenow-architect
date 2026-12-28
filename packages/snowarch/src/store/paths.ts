@@ -365,7 +365,7 @@ export function maskUsername(u: string): string {
  * use than saying nothing. ARC-06-S05's engine module already worded it that way.
  */
 export type CloudProvider = 'OneDrive' | 'Dropbox' | 'iCloud Drive' | 'Google Drive'
-| 'CloudStorage (unknown provider)';
+| 'CloudStorage (unknown provider)' | 'a synced folder of Windows (unknown provider)';
 
 export interface CloudSyncHit {
   provider: CloudProvider;
@@ -418,7 +418,8 @@ function ancestor(original: string, segments: string[], upTo: number): string {
  * that is a documented limit rather than an oversight. iCloud Drive's own "Desktop & Documents
  * Folders" is the exception, and it is not in the path either: `store/icloud.ts` (ARC-09-C305) reads
  * that setting from Finder's preferences, and `findCloudSync` asks it after this function, which is
- * left as it is.
+ * left as it is. A library synced from Teams or SharePoint is outside `%OneDrive%` as well, and
+ * `store/cloud-files.ts` (ARC-09-C386) finds it, asked in the same place.
  *
  * Symlinks are resolved first, because a link into a synced folder is a path into a synced folder.
  * A path that does not exist — every path in the unit tests, and any path being planned rather than

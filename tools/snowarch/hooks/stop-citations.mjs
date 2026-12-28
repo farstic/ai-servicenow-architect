@@ -39,6 +39,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MB } from '../lib/size.mjs';
+import { isFolder, isPlainFile } from '../../../packages/contract/lib/dir-entry.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -148,17 +149,17 @@ async function deadCitations(message, { root, load }) {
 
 /** Everything the grounding check needs from the checkout, read lazily: the roster, the always-loaded text, the docs pin, the tool names. */
 function checkoutFacts(root) {
-  const names = (dir, keep) => { try { return readdirSync(join(root, dir), { withFileTypes: true }).filter(keep).map((e) => e.name); } catch { return []; } };
+  const names = (dir, keep) => { try { return readdirSync(join(root, dir), { withFileTypes: true }).filter((e) => keep(e, join(root, dir, e.name))).map((e) => e.name); } catch { return []; } };
   let tools = null;
   const toolSet = () => {
     if (tools) return tools;
     try { tools = new Set(JSON.parse(readFileSync(join(root, 'packages/snowarch/dist/contract.json'), 'utf8')).tools.map((t) => String(t.name).toLowerCase())); } catch { tools = new Set(); }
     return tools;
   };
-  const text = (dir, ext) => names(dir, (e) => e.isFile() && e.name.endsWith(ext)).sort().map((f) => { try { return readFileSync(join(root, dir, f), 'utf8'); } catch { return ''; } }).join('\n');
+  const text = (dir, ext) => names(dir, (e, p) => isPlainFile(e, p) && e.name.endsWith(ext)).sort().map((f) => { try { return readFileSync(join(root, dir, f), 'utf8'); } catch { return ''; } }).join('\n');
   return {
-    builders: new Set(names('.claude/agents', (e) => e.isFile() && e.name.endsWith('.md')).map((f) => f.slice(0, -3))),
-    rosterSkills: new Set(names('.claude/skills', (e) => e.isDirectory())),
+    builders: new Set(names('.claude/agents', (e, p) => isPlainFile(e, p) && e.name.endsWith('.md')).map((f) => f.slice(0, -3))),
+    rosterSkills: new Set(names('.claude/skills', (e, p) => isFolder(e, p))),
     isToolName: (n) => n.startsWith('snow_') && toolSet().has(n),
     named: () => {
       let claude = '';

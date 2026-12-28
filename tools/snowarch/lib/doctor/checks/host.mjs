@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { bootstrapOf, cliOf } from '../spell.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 
-import { cloudSyncProvider, icloudFoldersHit, icloudProviderLabel } from '../../cloud-sync.mjs';
+import { cloudSyncProvider, icloudFoldersHit, icloudProviderLabel, windowsSyncHit } from '../../cloud-sync.mjs';
 import { maskProxy } from '../../net-sentences.mjs';
 import { get as claudeGet, resolveClaude } from '../../registration-claude.mjs';
 import { loadStateOrReason } from '../../state.mjs';
@@ -146,7 +146,10 @@ export function hostChecks() {
         // ARC-08-C2: `ctx.env` is passed, and E-25 had it all along without looking at it. On a
         // Windows machine with Known Folder Move the path names no provider and `%OneDrive%` is
         // the only detector there is.
-        const provider = cloudSyncProvider(ctx.root, { env: ctx.env });
+        // ARC-09-C386: a library synced from Teams or SharePoint names none either, and no variable points at it. Its folders are cloud
+        // placeholders, which a listing shows; OneDrive's own list takes a process to read, and is E-34's.
+        const provider = cloudSyncProvider(ctx.root, { env: ctx.env })
+          ?? windowsSyncHit(ctx.root, { platform: ctx.platform, windows: ctx.windowsSync, ask: false })?.provider;
         if (!provider) return ok('not under a cloud-sync folder', { provider: null });
         // Reported in design-only too: `clients/` holds engagement content, and a synced folder
         // copies that as readily as it copies a credential file.
@@ -175,7 +178,21 @@ export function hostChecks() {
       fixable: false,
       run: async (ctx) => {
         // `ctx.icloud` is the seams of the rule, for a case that is not a Mac; its platform wins, as it does inside the rule.
-        if ((ctx.icloud?.platform ?? ctx.platform ?? process.platform) !== 'darwin') {
+        const platform = ctx.icloud?.platform ?? ctx.platform ?? process.platform;
+        // ARC-09-C386: Windows' half of the same question, what no path shows and a process must be asked: the folders OneDrive says it synchronises.
+        // Quiet where E-25 has spoken already.
+        if (platform === 'win32' && !cloudSyncProvider(ctx.root, { env: ctx.env })
+          && !windowsSyncHit(ctx.root, { platform, windows: ctx.windowsSync, ask: false })) {
+          const synced = windowsSyncHit(ctx.root, { platform, windows: ctx.windowsSync, exec: ctx.exec });
+          if (synced) {
+            return warn(`checkout is under a cloud-sync folder (${synced.provider}) — .local/instances.json (0600) will still be synced; `
+              + 'move the checkout outside the synced tree or keep this instance read-only', {
+              remedy: 'move the checkout to a local path such as ~/work/ (D-04)',
+              data: { provider: synced.provider },
+            });
+          }
+        }
+        if (platform !== 'darwin') {
           // `ok`, not `skip`: the snapshots hold every platform to the same answer for the same install (tests/doctor/snapshot.test.mjs), and a system
           // that has no such setting has nothing to warn about, as E-25 has nothing to warn about outside a synced tree.
           return ok('only a Mac has Desktop & Documents Folders', { provider: null });
