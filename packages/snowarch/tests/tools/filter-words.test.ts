@@ -380,6 +380,11 @@ describe('ARC-09-C346 — the ready mentions', () => {
     expect((await mention('servicenow://kb:VPN')).records[0]).toMatchObject({ number: 'KB1', workflow_state: 'retired' });
   });
 
+  it('a mention of articles looks for one phrase, and says so', async () => {
+    const { getResources } = await import('../../src/resources/index.js');
+    expect(getResources().map((r) => r.description).find((d) => /^Knowledge articles/.test(d ?? ''))).toMatch(/with this phrase in the title or the text/);
+  });
+
   it('a mention promises nothing that it does not ask for', async () => {
     const { getResources } = await import('../../src/resources/index.js');
     const texts = getResources().map((r) => `${r.name}: ${r.description}`).join('\n');
