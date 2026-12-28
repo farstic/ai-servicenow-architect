@@ -255,6 +255,20 @@ describe('ARC-09-C375 — a change does not go to another instance than the appr
       }
     });
 
+  it('no instance from variables loaded: the answer has the reason, and not that none is configured', async () => {
+    const client = await connect({ ...variables({ ENVIRONMENT: 'production' }), SN_INSTANCE_LAB_URL: '' });
+    try {
+      const refusal = texts(await client.callTool(ADD))[0]!;
+      expect(refusal).toContain('SN_INSTANCE_ACME_PROD_WRITE_ACK=true');
+      expect(refusal).toContain('Correct the variable');
+      expect(refusal).toContain('(Code: PROD_WRITE_NOT_ACKNOWLEDGED)');
+      expect(refusal).not.toMatch(/No ServiceNow instance is configured|set-preset/);
+      await expect(client.readResource({ uri: 'servicenow://open-changes' })).rejects.toThrow(/SN_INSTANCE_ACME_PROD_WRITE_ACK/);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('a package of tools has the read that lifts the refusal', async () => {
     writeStore(reachable('pdi', 'x'));
     const client = await connect({ MCP_TOOL_PACKAGE: 'service_desk' });

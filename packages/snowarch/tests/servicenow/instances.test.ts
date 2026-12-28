@@ -4,6 +4,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { currentCapabilities, unconfiguredRefusal } from '../../src/tools/status.js';
 import { instanceManager } from '../../src/servicenow/instances.js';
 import { NO_INSTANCE_MESSAGE } from '../../src/no-instance.js';
 import { cliSpelling } from '../../src/cli/tty.js';
@@ -165,6 +166,46 @@ describe('ARC-09-C376 - an instance from variables', () => {
     delete process.env.SERVICENOW_INSTANCE_URL;
     process.env.SN_INSTANCE_ALPHA_URL = 'http://alpha.service-now.com';
     expect(instanceManager.reload().notLoaded[0].message).toContain('SN_INSTANCE_ALPHA_URL');
+  });
+
+  it.each([['http://dev12345.service-now.com', 'dev', 'URL_NOT_HTTPS'], ['https://acme.service-now.com', 'production', 'PROD_WRITE_NOT_ACKNOWLEDGED'],
+    ['https://acme.service-now.com', 'staging', 'PROD_WRITE_NOT_ACKNOWLEDGED']])(
+    'one that was refused is told as what it is, with the variable to correct: %s, %s', (url, word, code) => {
+      Object.assign(process.env, { SN_INSTANCE_ALPHA_URL: url, SN_INSTANCE_ALPHA_ENVIRONMENT: word, WRITE_ENABLED: 'true' });
+      const caps = currentCapabilities() as { mode: string; remedy: string; notLoaded: Array<{ label: string; code: string; message: string }> };
+      expect(caps.mode).toBe('unconfigured');
+      expect(caps.remedy).toContain('correct the variable');
+      expect(caps.notLoaded.map((n) => [n.label, n.code])).toEqual([['alpha', code]]);
+      const refusal = unconfiguredRefusal(instanceManager.getReport());
+      expect(refusal.code).toBe(code);
+      expect(refusal.message).toContain(caps.notLoaded[0].message);
+      expect(refusal.message).toMatch(/SN_INSTANCE_ALPHA_/);
+      expect(refusal.message).not.toMatch(/No ServiceNow instance is configured|set-preset/);
+      if (code === 'PROD_WRITE_NOT_ACKNOWLEDGED') expect(refusal.message).toContain('SN_INSTANCE_ALPHA_PROD_WRITE_ACK=true');
+    });
+
+  it('an address with a user name or a password is not loaded, and is not told', () => {
+    const secret = ['Win', 'ter2026'].join('/');
+    for (const url of [`https://admin:${secret}@dev12345.service-now.com`, 'https://admin@dev12345.service-now.com', `http://admin:12${secret}@dev12345.service-now.com`]) {
+      process.env.SN_INSTANCE_ALPHA_URL = url;
+      const r = instanceManager.reload();
+      expect(r.loaded).toEqual([]);
+      expect(r.notLoaded.map((n) => n.code)).toEqual(['URL_HAS_CREDENTIALS']);
+      expect(r.notLoaded[0].message).toContain('SN_INSTANCE_ALPHA_URL');
+      const told = JSON.stringify([r, instanceManager.listAll(), currentCapabilities(), unconfiguredRefusal(instanceManager.getReport())]);
+      expect(told.includes('admin') || told.includes(secret)).toBe(false);
+    }
+  });
+
+  it('and one in the store is not loaded either, while the others are', () => {
+    const two = JSON.parse(JSON.stringify(STORE));
+    const word = ['Win', 'ter2026'].join('');
+    two.instances.acme = { ...two.instances.pdi, url: `https://admin:${word}@acme.service-now.com` };
+    writeStore(join(tmp, '.local', 'instances.json'), two);
+    const r = instanceManager.reload();
+    expect(r.loaded).toEqual(['pdi']);
+    expect(r.notLoaded.map((n) => [n.label, n.code])).toEqual([['acme', 'URL_HAS_CREDENTIALS']]);
+    expect(JSON.stringify(r).includes(word)).toBe(false);
   });
 
   it('an https address loads as it did, with a slash at the end or a path too', () => {

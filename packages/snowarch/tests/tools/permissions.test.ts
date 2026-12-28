@@ -175,6 +175,14 @@ describe('checkProdPosture — D-05, criterion 2', () => {
     expect(r.message).toContain('PROD_WRITE_NOT_ACKNOWLEDGED');
   });
 
+  it('ARC-09-C376 — an instance from variables is told its variables: no command changes it', () => {
+    const r = checkProdPosture({ ...base, label: 'acme', preset: 'custom', effectiveFlags: expandPreset('full'), fromVariables: true }, SERVER_CLI);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('SN_INSTANCE_ACME_PROD_WRITE_ACK=true');
+    expect(r.message).toContain('SN_INSTANCE_ACME_ENVIRONMENT');
+    expect(r.message).not.toContain('set-preset');
+  });
+
   it('ANY flag counts, not only WRITE — an ATF-only custom instance still runs tests against production', () => {
     const r = checkProdPosture({
       ...base, preset: 'custom', effectiveFlags: flags({ ATF_ENABLED: 'true' }),

@@ -1,5 +1,6 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
+import { inspect } from 'node:util';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { logger } from '../../src/utils/logging.js';
 
@@ -55,6 +56,19 @@ describe('logger — LOG_LEVEL gating + REDACT_SENSITIVE_DATA', () => {
    * that protects nobody stays in place: the suite recorded the behaviour rather than judging
    * it. The opt-out is still tested below, because it is a real feature for local debugging.
    */
+  it('ARC-09-C371 — of an error only its stack and its code: a property of a foreign one can hold an address with a password', () => {
+    const word = ['Win', 'ter2026'].join('/');
+    let thrown: unknown;
+    try { new URL(`http://joe:${word}@proxy:8080`); } catch (e) { thrown = e; }
+    const outer = Object.assign(new Error('the call failed', { cause: thrown }), { input: word });
+    for (const data of [thrown, outer, { error: thrown }, [outer]]) logger.error('Tool execution error', data);
+    const shown = spy.mock.calls.map((c) => inspect(c, { depth: 9 })).join('\n');
+    expect(shown.includes(word)).toBe(false);
+    expect(shown).toContain('ERR_INVALID_URL');
+    expect(shown).toContain('the call failed');
+    expect(shown).toContain('logging.test.ts');
+  });
+
   it('criterion 5 - redacts by default, with REDACT_SENSITIVE_DATA unset', () => {
     process.env.LOG_LEVEL = 'info';
     delete process.env.REDACT_SENSITIVE_DATA;
