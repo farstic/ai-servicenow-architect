@@ -11,6 +11,7 @@
  *                    sn_devops_change_request
  */
 import { onlySysId } from './one-record.js';
+import { refuseStandard } from './change.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
 import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
@@ -187,11 +188,7 @@ export async function dispatchDevopsAction(
       if (!args.short_description || !args.environment) {
         throw new ServiceNowError('short_description and environment are required', 'INVALID_REQUEST');
       }
-      // ARC-09-C334: a standard change is pre-approved and comes from its template (`change-types.md`).
-      if (String(args.type ?? '').trim().toLowerCase() === 'standard') {
-        throw new ServiceNowError('A standard change comes from its approved template. Made here, without one, it would go ahead without assessment or approval. '
-          + 'Use type normal or emergency, or order the standard change from its catalog. Nothing was sent.', 'INVALID_REQUEST');
-      }
+      refuseStandard(args.type);
       const payload: Record<string, any> = {
         short_description: args.short_description,
         type: args.type || 'normal',

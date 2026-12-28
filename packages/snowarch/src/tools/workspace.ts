@@ -41,8 +41,8 @@ export function workspaceToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_ws_uib_page_add',
-      description: 'Create a new UI Builder page with route registration. **[Write]**',
-      inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Page title' }, path: { type: 'string', description: 'URL path segment' }, app: { type: 'string', description: 'Parent UX app sys_id' }, layout: { type: 'string', description: 'Layout type: single, sidebar, tabbed (default single)' } }, required: ['title', 'path'] },
+      description: 'Create a new UI Builder page, as an empty record with its title and path: its layout and elements are made in UI Builder. **[Write]**',
+      inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Page title' }, path: { type: 'string', description: 'URL path segment' }, app: { type: 'string', description: 'Parent UX app sys_id' } }, required: ['title', 'path'] },
       gate: 'write',
       mutates: true,
       table: 'sys_ux_page',

@@ -94,12 +94,11 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_performance_analytics_read',
-      description: 'Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id})',
+      description: 'Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id}), for the widget\'s own time range',
       inputSchema: {
         type: 'object',
         properties: {
           widget_sys_id: { type: 'string', description: 'sys_id of the PA widget' },
-          time_range: { type: 'string', description: 'Time range (e.g., "last_30_days", "last_quarter")' },
         },
         required: ['widget_sys_id'],
       },
