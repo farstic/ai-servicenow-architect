@@ -256,9 +256,9 @@ password read from an unexpected stdin is a password in a CI log — and prints 
 Windows console turn out not to support masked input (spike S-04),
 that console gets the same `--password-stdin` line instead of a prompt that cannot work.
 
-**A password manager, if you use one.** Each of these is optional and none of them is required to use the wizard; the
-point is that the secret goes from the manager to the command's stdin without passing through a shell history, a
-transcript or a file:
+**A password manager, if you use one.** Each of these is optional. The secret goes from the manager to the command's stdin without passing through a
+shell history, a transcript or a file. The first part of the PowerShell line is needed in Windows PowerShell 5.1, which writes to a program in ASCII: `é`
+or `ü` arrives as a question mark, the instance refuses a right password, and a few refusals can lock the account:
 
 ```sh
 op read "op://Vault/PDI/password" | ./snowarch instance add pdi --url https://dev12345.service-now.com --env pdi --auth basic --username admin --preset full --password-stdin --yes
@@ -268,9 +268,6 @@ pass show snow/pdi | ./snowarch instance add pdi --url https://dev12345.service-
 ```powershell
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-Secret -Name snow-pdi -AsPlainText | .\snowarch.cmd instance add pdi --url https://dev12345.service-now.com --env pdi --auth basic --username admin --preset full --password-stdin --yes
 ```
-
-The first part of the PowerShell line is needed in Windows PowerShell 5.1, which writes to a program in ASCII: a letter such as `é` or `ü`
-arrives as a question mark, the instance refuses a right password, and a few refusals can lock the account.
 
 `--password-stdin` reads stdin to its end, so every later question — the review screen and make-default — has
 nothing to read and the run saves nothing. (The cloud-sync question is no longer among them: ARC-07-W6 moved it
