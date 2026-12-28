@@ -6,7 +6,7 @@
  */
 import {
   chmodSync, closeSync, existsSync, fsyncSync, openSync, readFileSync,
-  renameSync, rmSync, statSync, writeFileSync,
+  renameSync, statSync, writeFileSync,
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -14,6 +14,7 @@ import { isProductFolder, makePrivateDir, realAclTools, type AclTools, type Ensu
 import { parseStore, STORE_VERSION, type Store, type StoreError } from './schema.js';
 import { errnoName, maskPath, pathToGiveBack, realStorePath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
+import { takeAway } from '../utils/take-away.js';
 
 export * from './paths.js';
 export * from './icloud.js';
@@ -268,17 +269,8 @@ const worst = (a: StoreAclOutcome, b: StoreAclOutcome): StoreAclOutcome => (SEVE
 const fromEnsure = (e: EnsureResult): StoreAclOutcome => (e.state === 'locked' ? { state: 'locked', was: e.was }
   : e.state === 'failed' ? { state: 'failed', reason: e.reason } : { state: 'private' });
 
-/**
- * Take away a file that may hold the saved passwords, and say whether it is gone (ARC-09-C323). A scanner that looks at a file which was just written
- * refuses it for a moment on Windows, so it is tried again, for a second in all. By hand: `rmSync` has a `retryDelay`, but Node 24 cuts it to whole
- * seconds, and 100 ms is no wait at all (measured).
- */
-export function takeAway(file: string): boolean {
-  for (let n = 1; ; n += 1) {
-    try { rmSync(file, { force: true }); return true; } catch { if (n === 5) return false; }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, n * 100);
-  }
-}
+/** For a file that may hold the saved passwords; its caller says so when it is still there (ARC-09-C323). */
+export { takeAway };
 
 /** What is said of such a file that is still there. */
 export const stillThere = (file: string): string => `A file that may hold the saved passwords could not be removed: delete ${pathToGiveBack(file)}`;

@@ -27,7 +27,7 @@
  *   hook reads it. A banner that could fetch would be a banner that could hang a session start.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 
 import { CACHE_FILE } from '../doctor-cache.mjs';
 import { tmpdir } from 'node:os';
@@ -54,6 +54,7 @@ import { DISTRIBUTION_FROM, MANIFESTS_FROM, archiveDiffers, checkTree, distribut
   from '../licence/manifest.mjs';
 import { hashFor, INPUTS, STEP_IDS } from '../inputs.mjs';
 import { MODE, effectiveDocsMode } from '../docs/sync.mjs';
+import { takeAway } from '../../../../packages/snowarch/dist/utils/take-away.js';
 
 /**
  * What U7 says about a doctor report — the tally AND the checks it counted, as one list.
@@ -585,7 +586,7 @@ export function rerunAtTag(root, tag, { ctx, state, run = spawnSync, keepWorktre
   if (!added) {
     // The worktree failed, so the directory made for it is rubbish. Removed HERE rather than in
     // the `finally` below, which the early return never reaches.
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    if (scratch) takeAway(scratch, { folder: true });
     return null;
   }
 
@@ -637,9 +638,9 @@ export function rerunAtTag(root, tag, { ctx, state, run = spawnSync, keepWorktre
       run('git', ['worktree', 'remove', '--force', at], { cwd: root, encoding: 'utf8', stdio: 'pipe' });
       // AND THE DIRECTORY THAT HELD IT. Removing the worktree leaves the `mkdtemp` behind, so
       // every real plan left one empty `snowarch-plan-*` in the OS temp directory — measured at
-      // five after one test file. `rmSync` after `worktree remove`, in the same `finally`, so an
+      // five after one test file. Taken away after `worktree remove`, in the same `finally`, so an
       // exception between them still cleans up.
-      if (scratch) rmSync(scratch, { recursive: true, force: true });
+      if (scratch) takeAway(scratch, { folder: true });
     }
   }
 }
@@ -754,14 +755,14 @@ function addTagWorktree(root, tag, run) {
   const at = join(scratch, 'at-tag');
   if (run('git', ['worktree', 'add', '--detach', '--quiet', at, tag],
     { cwd: root, encoding: 'utf8', stdio: 'pipe' })?.status === 0) return { at, scratch };
-  rmSync(scratch, { recursive: true, force: true });
+  takeAway(scratch, { folder: true });
   return null;
 }
 
 /** ARC-09-C241 — the worktree, and the temp directory that held it, both gone. */
 function removeTagWorktree(root, { at, scratch }, run) {
   run('git', ['worktree', 'remove', '--force', at], { cwd: root, encoding: 'utf8', stdio: 'pipe' });
-  rmSync(scratch, { recursive: true, force: true });
+  takeAway(scratch, { folder: true });
 }
 
 /** The same directory, by its real path: git records a temp directory as macOS's /private/var, node as /var. */

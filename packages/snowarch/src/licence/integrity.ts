@@ -36,7 +36,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import {
   closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync,
-  rmdirSync, rmSync, statSync, unlinkSync, writeFileSync,
+  rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 
@@ -46,6 +46,7 @@ import { makePrivateDir } from '../store/acl.js';
 import { isFolder } from '../store/cloud-files.js';
 import { verifyBody, type KeyRole, type ProductKey } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
+import { takeAway } from '../utils/take-away.js';
 
 export const MANIFEST_FORMAT = 'snowarch-manifest/1';
 
@@ -659,14 +660,14 @@ function restoreTree(root: string, tag: string, manifest: ManifestBody, modified
       copyFileSync(join(root, ...d.path.split('/')), to);
     }
   } catch (e) {
-    rmSync(folder, { recursive: true, force: true });
+    takeAway(folder, { folder: true });
     return refused(tag, `the replaced files could not be kept in ${shown(root, folder)}/ (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`,
       repair(cli), hashed, null);
   }
   if (put.length > 0) {
     const out = git(['--literal-pathspecs', 'checkout', tag, '--pathspec-from-file=-', '--pathspec-file-nul'], `${put.join('\0')}\0`);
     if (out.status !== 0) {
-      rmSync(folder, { recursive: true, force: true });
+      takeAway(folder, { folder: true });
       return refused(tag, `git could not restore ${put.length} file${put.length === 1 ? '' : 's'}: ${gitReason(out)}`, repair(cli), hashed, null);
     }
     const still = checkPaths(root, manifest, put);
