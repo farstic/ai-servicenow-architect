@@ -39,7 +39,8 @@ after(() => { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, ret
 function project() {
   const w = makeWorkspace({ scratch, pin: upstream.pin, upstreamUrl });
   syncCorpus({ ...w, mode: 'sparse', log: () => {} });
-  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks']) {
+  // The engine takes the masking of a proxy address from the server's build (ARC-09-C371); package.json says that it is a module.
+  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks', ...['packages/snowarch/package.json', 'packages/snowarch/dist/servicenow/proxy-values.js']]) {
     cpSync(join(REPO, ...dir.split('/')), join(w.root, ...dir.split('/')), { recursive: true });
   }
   return w.root;
