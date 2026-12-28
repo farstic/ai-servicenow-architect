@@ -10,16 +10,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import { applyToggles, hookEntry, isOurPostWriteHook, SETTINGS_LOCAL } from '../../tools/snowarch/lib/settings-local.mjs';
 import { syncCorpus } from '../../tools/snowarch/lib/docs/sync.mjs';
+import { copyEngine } from '../../tools/snowarch/tests/helpers/engine-copy.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 import { UNCITED, buildUpstream, makeWorkspace } from '../helpers/docs-fixture.mjs';
 
-const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const SCRIPT = 'tools/snowarch/hooks/post-write.mjs';
 
 const put = (root, path, text) => {
@@ -39,10 +39,7 @@ after(() => { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, ret
 function project() {
   const w = makeWorkspace({ scratch, pin: upstream.pin, upstreamUrl });
   syncCorpus({ ...w, mode: 'sparse', log: () => {} });
-  // The engine takes the masking of a proxy address from the server's build (ARC-09-C371); package.json says that it is a module.
-  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks', 'packages/contract/lib', ...['packages/snowarch/package.json', 'packages/snowarch/dist/servicenow/proxy-values.js']]) {
-    cpSync(join(REPO, ...dir.split('/')), join(w.root, ...dir.split('/')), { recursive: true });
-  }
+  copyEngine(w.root);
   return w.root;
 }
 
