@@ -17,7 +17,7 @@
 "snow_core_health_dashboard_read": {"cmdb_ci_network_adapter":{"filter":{"ip_address":[],"mac_address":[]}},"cmdb_ci_server":{"filter":{"ip_address":[],"os":[],"serial_number":[]}}},
 "snow_core_service_mapping_summary_read": {"cmdb_ci_service":{},"cmdb_rel_ci":{"filter":{"child":[],"parent":[]},"read":{"child":[],"parent":[],"type":[]}},"svc_ci_assoc":{},"sys_dictionary":{"filter":{"internal_type":["reference"],"name":["svc_ci_assoc"]},"read":{"element":[],"reference":[]}}},
 "snow_core_natural_language_query": "refuses every call: UNSUPPORTED_ON_THIS_INSTANCE",
-"snow_core_natural_language_modify": "refuses every call: NOT_IMPLEMENTED",
+"snow_core_natural_language_modify": "refuses every call: UNSUPPORTED_ON_THIS_INSTANCE",
 "snow_core_status_read": "asks the instance nothing",
 "snow_core_capabilities_read": "asks the instance nothing",
 "snow_core_instances_reload": "asks the instance nothing",
