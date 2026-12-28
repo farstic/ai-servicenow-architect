@@ -54,7 +54,7 @@ import { nameList, type AclTools } from '../store/acl.js';
 import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js';
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
 import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
-import { startOfStore, type StartsOn } from '../store/start.js';
+import { holdsSignIn, shownUrl, startOfStore, type StartsOn } from '../store/start.js';
 import { FLAG_NAMES, expandPreset, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
 
 export const EXIT_OK = 0;
@@ -519,7 +519,7 @@ export { maskUsername };
 
 export function maskEntry(entry: StoreInstance): MaskedEntry {
   return {
-    url: entry.url,
+    url: shownUrl(entry.url),
     environment: entry.environment,
     preset: entry.preset,
     flags: completeFlags(entry.flags),
@@ -1747,6 +1747,10 @@ function bothStores(opened: OpenStore): {
 
 // ── test ──────────────────────────────────────────────────────────────────────────────────
 
+const addressHoldsSignIn = (label: string): string =>
+  `URL_HAS_CREDENTIALS — the address of "${label}" holds a user name or a password, which does not belong there, so nothing was asked. `
+  + `Save it again: ${cliSpelling()} instance add ${label} --replace --url https://<host>`;
+
 /**
  * Re-probe one instance or all of them. `lastProbe` is the only field this writes, ever.
  *
@@ -1789,6 +1793,12 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
   let failed = false;
   for (const label of labels) {
     const entry = opened.opened.store.instances[label] as StoreInstance;
+    if (holdsSignIn(entry.url)) {
+      if (!quiet) io.write(`${addressHoldsSignIn(label)}\n`);
+      probes[label] = toLastProbe({ auth: { status: 'error' }, capabilities: [], at: (deps.now ?? (() => new Date().toISOString()))() });
+      failed = true;
+      continue;
+    }
     if (!quiet) io.write(`${describeNetworkEnv(env)}\n`);
     const reach = await (deps.reachability ?? probeReachability)(entry.url, { env });
     if (!reach.ok && !quiet) for (const line of formatFailure(reach)) io.write(`${line}\n`);
@@ -1840,6 +1850,7 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
   if (options.verbose) io.write(`${verboseStoreLine(opened.opened.path)}\n`);
 
   const entry = found.entry;
+  if (holdsSignIn(entry.url)) { io.write(`${addressHoldsSignIn(label)}\n${NOTHING_SAVED}\n`); return EXIT_FAILED; }
   const method = options.auth ?? entry.auth.method;
   const noteOnce = noteOnceARun();
   // `--username` names the account until the reader answers that they want a different one.

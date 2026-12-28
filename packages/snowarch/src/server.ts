@@ -150,7 +150,7 @@ export function createServer(): Server {
       if (!runtime) {
         // The refusal carries the STORE's reason when the store had one (ARC-09-S06): a v1 file
         // against a v2 build is not "no instance configured", it is one command away from working.
-        const refusal = unconfiguredRefusal(instanceManager.getReport().configErrors);
+        const refusal = unconfiguredRefusal(instanceManager.getReport());
         throw new ServiceNowError(refusal.message, refusal.code);
       }
 
@@ -210,7 +210,7 @@ export function createServer(): Server {
 
     try {
       if (instanceManager.loadedCount() === 0) {
-        const refusal = unconfiguredRefusal(instanceManager.getReport().configErrors);
+        const refusal = unconfiguredRefusal(instanceManager.getReport());
         throw new ServiceNowError(refusal.message, refusal.code);
       }
       const runtime = instanceManager.current();

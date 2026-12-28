@@ -33,6 +33,11 @@ export { NO_INSTANCE_MESSAGE } from '../no-instance.js';
 import { NO_INSTANCE_MESSAGE } from '../no-instance.js';
 import { cliSpelling } from '../cli/tty.js';
 
+/** What to do where instances are configured and none loaded. */
+const refusedRemedy = (report: Pick<LoadReport, 'source'>): string => (report.source === 'env-instances'
+  ? 'correct the variable where this server gets it, and start the server again'
+  : `read the reason in ${cliSpelling()} instance list`);
+
 /**
  * Why an instance tool is refusing, in the words of the ACTUAL reason.
  *
@@ -44,12 +49,19 @@ import { cliSpelling } from '../cli/tty.js';
  *
  * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
  * several, so it names the command that prints the one for the case.
+ *
+ * ARC-09-C376 — and so does an instance that is configured and was refused: a pipeline that worked must read why it stopped.
  */
 export const STORE_ERRORS_THAT_SPEAK = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER', 'STORE_UNREADABLE'] as const;
 
-export function unconfiguredRefusal(configErrors: readonly { code: string; message: string }[]):
+export function unconfiguredRefusal(report: Pick<LoadReport, 'source' | 'configErrors' | 'notLoaded'>):
 { code: ErrorCodeName; message: string } {
-  const own = configErrors.find((e) => (STORE_ERRORS_THAT_SPEAK as readonly string[]).includes(e.code));
+  const own = report.configErrors.find((e) => (STORE_ERRORS_THAT_SPEAK as readonly string[]).includes(e.code));
+  if (!own && report.notLoaded.length > 0) {
+    const reasons = report.notLoaded.map((n) => `Instance "${n.label}" is not loaded — ${n.message}`).join('; ');
+    const remedy = refusedRemedy(report);
+    return { code: report.notLoaded[0]!.code as ErrorCodeName, message: `${reasons}. ${remedy[0]!.toUpperCase()}${remedy.slice(1)}.` };
+  }
   if (!own) return { code: 'NO_INSTANCE_CONFIGURED', message: NO_INSTANCE_MESSAGE(cliSpelling()) };
   const more = own.code === 'STORE_UNREADABLE' ? ` — run ${cliSpelling()} instance list in a terminal: it says what to do` : '';
   return { code: own.code as ErrorCodeName, message: `${own.message}${more}` };
@@ -225,7 +237,10 @@ export function currentCapabilities(): Record<string, unknown> {
     return {
       instance: null,
       mode: 'unconfigured',
-      remedy: '/snowarch setup-instance',
+      ...(report.notLoaded.length === 0 ? { remedy: '/snowarch setup-instance' } : {
+        remedy: refusedRemedy(report),
+        notLoaded: report.notLoaded.map((n) => ({ label: n.label, code: n.code, message: n.message })),
+      }),
       storePath: report.path,
       configErrors: report.configErrors.map((e) => ({ code: e.code, message: e.message })),
       ...moved,

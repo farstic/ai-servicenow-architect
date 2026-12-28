@@ -151,17 +151,22 @@ export interface ProdPosture {
 /** `cli` REQUIRED: five product callers, and the rule is a count rather than a judgement. */
 export function checkProdPosture(entry: {
   label: string; environment: string; preset: string; effectiveFlags: Flags; prodWriteAck: boolean;
+  /** ARC-09-C376 — it stands in SN_INSTANCE_ variables, which no command changes: the refusal names them. */
+  fromVariables?: boolean;
 }, cli: string): ProdPosture {
   needCli(cli, 'checkProdPosture');
   if (entry.environment !== 'prod') return { ok: true };
   const raised = FLAG_NAMES.filter((f) => entry.effectiveFlags[f] === 'true');
   if (raised.length === 0 || entry.prodWriteAck === true) return { ok: true };
+  const variable = `SN_INSTANCE_${entry.label.toUpperCase()}`;
   return {
     ok: false,
     code: 'PROD_WRITE_NOT_ACKNOWLEDGED',
     message: `instance "${entry.label}": environment=prod with preset ${entry.preset} but prodWriteAck `
-      + `is not true — not loaded. Raise it deliberately with: `
-      + `${cli} instance set-preset ${entry.label} ${entry.preset} --ack-prod `
+      + 'is not true — not loaded. '
+      + (entry.fromVariables
+        ? `For a production instance that may be changed set ${variable}_PROD_WRITE_ACK=true; for another one say which it is: ${variable}_ENVIRONMENT=pdi, dev or test `
+        : `Raise it deliberately with: ${cli} instance set-preset ${entry.label} ${entry.preset} --ack-prod `)
       + `(code PROD_WRITE_NOT_ACKNOWLEDGED)`,
   };
 }
