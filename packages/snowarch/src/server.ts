@@ -19,8 +19,8 @@ import dotenv from 'dotenv';
 import { instanceManager } from './servicenow/instances.js';
 import { runWithInstance } from './servicenow/context.js';
 import {
-  CORE_TOOLS_UNCONFIGURED, assertInstanceConfirmed, setAdvertisedCount, setFullCatalogueSize, takeInstanceNotice, unconfiguredRefusal,
-  setToolListChangedNotifier,
+  CORE_TOOLS_UNCONFIGURED, assertInstanceConfirmed, readStoreBeforeChange, setAdvertisedCount, setFullCatalogueSize,
+  setToolListChangedNotifier, takeInstanceNotice, unconfiguredRefusal,
 } from './tools/status.js';
 import { findCloudSync, maskPath } from './store/index.js';
 import { collectToolCatalog, routeToolInvocation } from './tools/index.js';
@@ -93,7 +93,9 @@ export function createServer(): Server {
    * the answer is; `content[0]` is never touched, so a caller that parses it reads what it always read.
    * Nothing is added when a live licence is in force.
    */
-  const withNotice = (content: Array<{ type: 'text'; text: string }>, from: string | null = null): Array<{ type: 'text'; text: string }> => {
+  const withNotice = (
+    content: Array<{ type: 'text'; text: string }>, from: string | null = null,
+  ): Array<{ type: 'text'; text: string }> => {
     // ARC-11-C141 — and a restore's line, once, the same way: the start put the signed files back, and the session's
     // first answer is where a reader of this server learns it.
     // ARC-09-C375 — and which instance the first answer from one came from, where several are loaded. A switch names it itself.
@@ -112,7 +114,7 @@ export function createServer(): Server {
     // ARC-09-C342: the instance of this call, read once: the call runs on it and its line names it. They were two reads
     // with an `await` between them, and a switch that arrived at the same time made the line name the instance that the
     // session had just left. For the switch itself this is where the session came FROM, the one fact that its line needs.
-    const runtime = instanceManager.loadedCount() > 0 ? instanceManager.current() : null;
+    let runtime = instanceManager.loadedCount() > 0 ? instanceManager.current() : null;
     // One line in the audit trail for a call that ended, a refusal as well as a success (`audit/line.ts` says which calls
     // have one). A name that exists in no configuration has none: it reached no instance and changed nothing, there is no
     // declaration to say what it would have done, and a line for it would record a typo as an attempted write.
@@ -146,11 +148,14 @@ export function createServer(): Server {
         throw new ServiceNowError(refusal.message, refusal.code);
       }
 
-      if (tool.mutates) {
+      if (tool.mutates || tool.sessionMutates) {
         // The router's two refusals first: an unlicensed session is told that, and nothing else.
         assertLicensed();
         assertIntegrity();
-        assertInstanceConfirmed();
+        readStoreBeforeChange();
+        runtime = instanceManager.current();
+        // A switch names its instance itself.
+        if (tool.mutates) assertInstanceConfirmed();
       }
 
       // The CURRENT instance, always. A per-call `instance` argument used to route here, and
@@ -160,7 +165,8 @@ export function createServer(): Server {
       // ARC-04-S08 ignored an `instance` argument silently, because it was never advertised.
       // ARC-09-C121 refuses it in the router, with its own message: a write the caller believes
       // goes to another instance would land on this one, which is worse than a refusal.
-      const result = await runWithInstance(runtime, () => routeToolInvocation(runtime.client, name, args));
+      const { client, label } = runtime;
+      const result = await runWithInstance(runtime, () => routeToolInvocation(client, name, args));
       audit({ answer: result });
 
       // P-27: capped HERE rather than in each tool. A per-tool cap is a rule 397 authors have
@@ -171,7 +177,7 @@ export function createServer(): Server {
         logger.warn(`${name}: result truncated to ${cap} chars (${capped.strategy})`);
       }
 
-      return { content: withNotice([{ type: 'text' as const, text: capped.text }], tool.sessionMutates ? null : runtime.label) };
+      return { content: withNotice([{ type: 'text' as const, text: capped.text }], tool.sessionMutates ? null : label) };
     } catch (error) {
       logger.error(`Tool execution error: ${name}`, error);
 

@@ -54,7 +54,7 @@ import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
 import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
 import { startOfStore, type StartsOn } from '../store/start.js';
-import { FLAG_NAMES, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
+import { FLAG_NAMES, expandPreset, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -2031,7 +2031,8 @@ export async function runSetFlags(options: ManageOptions, io: AddIo, deps: Manag
   const gate = await prodGate(label, entry, raising, options, io);
   if (!gate.ok) { io.write(`${gate.message}\n`); return gate.exitCode; }
 
-  let flags = completeFlags(entry.flags);
+  // ARC-09-C374 — from the flags in force, as the server takes them: beside a preset the stored ones can be missing or old.
+  let flags = expandPreset(entry.preset, entry.flags);
   for (const [flag, value] of parsed.changes) {
     if (flags[flag] === value) continue;
     flags = options.yes
@@ -2042,7 +2043,7 @@ export async function runSetFlags(options: ManageOptions, io: AddIo, deps: Manag
   const violation = dependencyViolation(flags);
   if (violation) { io.write(`${violation}\n`); return EXIT_USAGE; }
 
-  // Production without an acknowledgement cannot arrive here with a flag on — `prodGate` refused —
+  // Production without an acknowledgement cannot have a flag RAISED here — `prodGate` refused —
   // but a `--yes` run that turned everything OFF is legitimate and lands as `read-only`.
   const preset = matchPreset(flags);
   // ARC-07-W16 — 90 columns bare and 144 once two probes explain themselves, on the `--yes` path
@@ -2061,7 +2062,10 @@ function applyPermissions(opened: OpenStore, label: string, entry: StoreInstance
   // The acknowledgement follows the FLAGS, not the command: dropping a production instance back to
   // read-only clears it, so the next raise has to be acknowledged again rather than inheriting a
   // "yes" from a decision taken weeks ago.
-  const prodWriteAck = entry.environment === 'prod' && anyOn;
+  //
+  // ARC-09-C374 — and it is written only when it was given now or was there: switching one flag off asks for none, and it
+  // acknowledged an instance that the server had rightly refused to load.
+  const prodWriteAck = entry.environment === 'prod' && anyOn && (confirmedVia !== undefined || entry.prodWriteAck === true);
   const at = (deps.now ?? (() => new Date().toISOString()))();
   writeEntry(opened, label, { ...entry, preset, flags, prodWriteAck });
   audit({ ts: at, instance: label, environment: entry.environment, tool: null, actor: 'cli',
