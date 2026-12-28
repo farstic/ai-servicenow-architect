@@ -428,3 +428,25 @@ test('ARC-09-C310 — the record says that the .cmd names rest on something othe
   assert.equal(bullets[4], '- **`npm.cmd` and `now-sdk.cmd`** (step 2e, Optional tools). The two installs typed `npm` and `now-sdk`, which ran on those computers. '
     + 'A reader whose PowerShell blocked scripts reported the failure, and the `.cmd` names are the ones that need no change to that setting.');
 });
+
+test('the Node.js that step 2b installs is above the floor of engine.config.json, and one of the versions CI tests on Windows', () => {
+  const [, version] = /nodejs\.org\/dist\/v(\d+\.\d+\.\d+)\//.exec(page) ?? [];
+  assert.ok(version, 'the page downloads no Node.js');
+  const parts = (v) => v.split('.').map(Number);
+  const floor = JSON.parse(read('engine.config.json')).floors.node;
+  const [a, b] = [parts(version), parts(floor)];
+  assert.ok((a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) >= 0, `the guide installs ${version}, below the floor ${floor}`);
+  assert.ok(JSON.stringify(JSON.parse(read('tests/fixtures/required-contexts.json'))).includes(`test (windows-latest, node ${a[0]})`), `no CI cell tests Node.js ${a[0]} on Windows`);
+});
+
+test('ARC-09-C384 — where the lock on the password file is described, the page says where the folder belongs', () => {
+  // The installer locks `.local`, not the folder with the program: directly under the drive any account may change what the user starts there.
+  const said = 'Choose a folder inside your user folder. In a folder made directly under C:\\ every account of this computer can change the program, '
+    + 'and a changed program can read the password.';
+  for (const file of ['INSTALL-WINDOWS.md', 'AI-Architect-Windows-Install-Guide.html']) {
+    const text = readFileSync(join(root, 'docs', file), 'utf8').replace(/<[^>]+>|`/g, '');
+    const locks = text.split('\n').filter((line) => line.includes('so that only your account and the system can read them'));
+    assert.equal(locks.length, 2, `${file} describes the lock in ${locks.length} places`);
+    for (const line of locks) assert.ok(line.includes(said), `${file}: ${line.slice(0, 80)}`);
+  }
+});

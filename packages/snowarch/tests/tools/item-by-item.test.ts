@@ -11,7 +11,7 @@ import { useLicensedSession } from '../helpers/licensed-session.js';
 import { ref, type SmallInstance } from '../helpers/small-instance.js';
 import { runWithInstance, type InstanceRuntime } from '../../src/servicenow/context.js';
 import { ServiceNowClient } from '../../src/servicenow/client.js';
-import { resetColumnLimits } from '../../src/servicenow/stored-values.js';
+import { carryWarningsOnError, describeCutsOnError, resetColumnLimits } from '../../src/servicenow/stored-values.js';
 import { expandPreset } from '../../src/utils/permissions.js';
 import { capResult } from '../../src/utils/result-size.js';
 
@@ -164,6 +164,7 @@ describe('ARC-09-C340 — snow_cmdb_reconcile, merge_duplicates', () => {
     instance.rule = (table, record) => { if (table === 'cmdb_rel_ci' && record.sys_id === id(11)) record.parent = ref('cmdb_ci', DOUBLE); };
     const answer = await tool(RECONCILE, merge([KEPT, DOUBLE]));
     expect(answer.results[1]).toMatchObject({ status: 'not retired', moved: 1, not_moved: [{ sys_id: id(11), code: 'VALUE_NOT_AS_SENT' }] });
+    expect(answer.warnings).toMatchObject([{ code: 'VALUE_NOT_AS_SENT', count: 1, table: 'cmdb_rel_ci', field: 'parent' }]);
     expect(stateOf(DOUBLE)).toBe('1');
   });
 
@@ -211,6 +212,19 @@ describe('ARC-09-C340 — snow_cmdb_reconcile, the CIs one by one', () => {
     expect(answer.results[1]).toMatchObject({ sys_id: DOUBLE, status: 'failed', code: 'VALUE_NOT_AS_SENT' });
     expect(answer.results[1].error).toContain('kept operational_status=1');
     expect(answer.done).toBe(2);
+    // Told once: the check behind every write finds the same field.
+    expect(answer.warnings).toEqual([{ code: 'VALUE_NOT_AS_SENT', count: 1, table: 'cmdb_ci', field: 'operational_status', message: expect.stringContaining('is not retired') }]);
+  });
+
+  it('the only target, whose state a rule puts back: the error tells it, and no note tells it a second time', async () => {
+    instance.rule = (table, record) => { if (table === 'cmdb_ci' && record.sys_id === DOUBLE) record.operational_status = '1'; };
+    const error = await refusal(RECONCILE, retire({ targets: [DOUBLE] }));
+    expect(error).toMatchObject({ code: 'VALUE_NOT_AS_SENT', message: expect.stringContaining('is not retired') });
+    expect(describeCutsOnError(error)).toBe('');
+    // Another field, and a cut of the same one, are still told.
+    const warning = { code: 'VALUE_NOT_AS_SENT', table: 'cmdb_ci', field: 'name', sys_id: DOUBLE };
+    carryWarningsOnError(error, [warning, { ...warning, code: 'VALUE_TRUNCATED', field: 'operational_status', sent_length: 9, stored_length: 1 }] as never);
+    expect(describeCutsOnError(error)).toMatch(/cmdb_ci\.operational_status .*9 characters sent, 1 stored.*cmdb_ci\.name/s);
   });
 
   it('a target that is no sys_id, and one that nobody has, are refused before the first write', async () => {
@@ -507,6 +521,29 @@ describe('ARC-09-C340 — a figure from all of them, and an error that is told',
     expect(await tool('snow_devops_devops_insights_read', {})).toMatchObject({ total_deployments: 1_500, successful: 1_200, failed: 300, success_rate: '80%' });
     for (const row of instance.tables.sn_devops_deploy_task!) delete row.status;
     expect((await refusal('snow_devops_devops_insights_read', {})).message).toContain('ignored the field "status"');
+    // The other setting of the instance answers what it cannot read with no rows: 1,500 deployments, and 0 % of each kind.
+    instance.strict = true;
+    expect((await refusal('snow_devops_devops_insights_read', {})).message).toContain('finds nothing with the field "status"');
+    // Neither kind is no error where the column is there.
+    for (const row of instance.tables.sn_devops_deploy_task!) row.status = 'running';
+    expect(await tool('snow_devops_devops_insights_read', {})).toMatchObject({ total_deployments: 1_500, success_rate: '0%', failure_rate: '0%' });
+  });
+
+  it('snow_devops_devops_insights_read has no figure of one pipeline where the table does not name the pipeline', async () => {
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    instance.tables = { sn_devops_deploy_task: [1, 2].map((n) => ({ sys_id: id(n), sys_created_on: now, status: 'success', pipeline: id(n) })) };
+    expect(await tool('snow_devops_devops_insights_read', { pipeline_sys_id: id(1) })).toMatchObject({ total_deployments: 1 });
+    // A pipeline without a deployment is no error, on either kind of instance.
+    for (const strict of [false, true]) {
+      instance.strict = strict;
+      expect(await tool('snow_devops_devops_insights_read', { pipeline_sys_id: id(7) })).toMatchObject({ total_deployments: 0 });
+    }
+    instance.strict = false;
+    for (const row of instance.tables.sn_devops_deploy_task!) delete row.pipeline;
+    expect((await refusal('snow_devops_devops_insights_read', { pipeline_sys_id: id(1) })).message).toContain('ignored the field "pipeline"');
+    // The other setting of the instance answers what it cannot read with no rows.
+    instance.strict = true;
+    expect((await refusal('snow_devops_devops_insights_read', { pipeline_sys_id: id(1) })).message).toContain('finds nothing with the field "pipeline"');
   });
 
   const TRAIN: Array<[string, Record<string, string>]> = [

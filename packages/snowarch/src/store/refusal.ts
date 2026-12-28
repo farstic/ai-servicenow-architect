@@ -52,6 +52,10 @@ export interface StoreRefusalDetail {
   errno?: string | undefined;
   /** `process.platform`, or what a test says it is: Windows is told no POSIX command. */
   platform?: string | undefined;
+  /** What to run when it is repaired, as a clause. The installer's step when absent; the doctor names itself. */
+  again?: string | undefined;
+  /** Claude Code started the command (`CLAUDECODE`): with its sandbox on, a rule that keeps the store from Claude keeps it from the command too (ARC-09-C372). */
+  inClaude?: boolean | undefined;
 }
 
 /** The part of an error that decides the second line. */
@@ -77,6 +81,8 @@ export interface StoreRefusalOptions {
   platform: string;
   /** Where to run the chmod, as a clause: `from the checkout run chmod 600 .local/instances.json`. */
   chmod: string;
+  /** As in `StoreRefusalDetail`. */
+  inClaude?: boolean | undefined;
 }
 
 export interface StoreRefusalWords {
@@ -129,6 +135,10 @@ export function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptio
       return `${nothing}: ${kept} If ${cli} store backups lists a backup, run ${cli} store restore with its file name `
         + `(only ${cli} store migrate and store restore write backups, so there may be none). If it lists none, move the file aside, which starts an empty store, and ${addAgain}.`;
     case 'permission':
+      if (o.inClaude) {
+        return `${nothing}: ${kept} Claude Code started this command, and its sandbox may keep the file closed: run the command in your own terminal. `
+          + 'If it is refused there too, that message says what to do.';
+      }
       return platform === 'win32'
         ? `${nothing}: ${kept} This account cannot read it: give this account read access to the file, or ask the account that owns it or an administrator to do so. A backup is not the fix.`
         : `${nothing}: ${kept} This account cannot read it: ${chmod} as the account that owns the file; `
@@ -139,7 +149,7 @@ export function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptio
       return `${nothing}: ${kept} The system could not read it (${error.errno}), so it is not a permissions problem: `
         + `look at what is at that path, move it aside, which starts an empty store, and ${addAgain}.`;
     case 'invalid':
-      return `${nothing}: ${kept} The first line names the field that is wrong: correct it in the file, or ${restore}, or move the file aside and ${addAgain}.`;
+      return `${nothing}: ${kept} The first line names the field that is wrong: correct it in the file yourself, in an editor and not through Claude, or ${restore}, or move the file aside and ${addAgain}.`;
     case 'no-migration':
       return `${nothing}: ${kept} This build has no migration for it: ${restore}, or move the file aside and ${addAgain}.`;
     case 'too-open':
@@ -154,17 +164,21 @@ export function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptio
 }
 
 /**
- * The words for one of the store's errors, for the installer. `cli` is the launcher as this platform spells it and `file` the store as the step
+ * The words for one of the store's errors, for the installer and for the doctor's SV-02. `cli` is the launcher as this platform spells it and `file` the store as the step
  * shows it (`.local/instances.json`, relative: an absolute path names the account). A code this does not know is spoken of as a file that cannot
  * be read. Each remedy ends in how to run the step again, and has no full stop.
  */
 export function storeRefusalWords(code: string, cli: string, file: string, detail: StoreRefusalDetail = {}): StoreRefusalWords {
-  const again = `run ${cli} mode live again`;
+  const again = detail.again ?? `run ${cli} mode live again`;
   const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
   const notJson = `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate and store restore write backups, so there may be none) and ${again}; `
     + `if it lists none, move the file aside, which starts an empty store, and ${again}`;
   switch (kindOf(code, detail.reason, detail.errno)) {
     case 'permission':
+      if (detail.inClaude) {
+        return { code: 'STORE_UNREADABLE', what: 'cannot be read',
+          remedy: 'run it in your own terminal: Claude Code started it, and its sandbox may keep the file closed' };
+      }
       return { code: 'STORE_UNREADABLE', what: 'cannot be read', remedy: detail.platform === 'win32'
         ? `give this account read access to the file, or ask the account that owns it or an administrator to do so, then ${again}; a backup is not the fix`
         : `give this account read access: run chmod 600 ${file} (from the checkout) as the account that owns the file, or ask that account or an administrator `
@@ -176,7 +190,7 @@ export function storeRefusalWords(code: string, cli: string, file: string, detai
         + `look at what is at that path, move it aside, which starts an empty store, and ${again}` };
     case 'invalid':
       return { code: 'STORE_SCHEMA_INVALID', what: 'is not a store this release understands',
-        remedy: `run ${cli} instance list, which names the field that is wrong, then correct it in the file, or ${restore}, or move the file aside, and ${again}` };
+        remedy: `run ${cli} instance list, which names the field that is wrong, then correct it in the file yourself, in an editor and not through Claude, or ${restore}, or move the file aside, and ${again}` };
     case 'too-open':
       return { code: 'STORE_PERMISSIONS_TOO_OPEN', what: 'can be read by other accounts', remedy: `run chmod 600 ${file} (from the checkout), then ${again}` };
     case 'newer':

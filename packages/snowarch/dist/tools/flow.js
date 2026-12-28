@@ -1,9 +1,11 @@
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { plain } from './atf-author.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
 import { oneByName, onlySysId } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
+import { filterByLabel } from './states.js';
 /** Activate has its own checks and conditions (`build-workflows/workflow-studio/flow-activate.md`); no page says that the field alone does the same. */
 const NOT_CHECKED = 'Whether that does what Activate in Workflow Studio does was not checked.';
 export function flowToolManifest() {
@@ -72,7 +74,7 @@ export function flowToolManifest() {
                 type: 'object',
                 properties: {
                     flow_sys_id: { type: 'string', description: 'sys_id of the parent flow' },
-                    status: { type: 'string', description: 'Filter by status: running, complete, error, cancelled' },
+                    status: { type: 'string', description: 'Filter by the state of the run: its label on this instance (for example Running, Complete, Error, Cancelled), or the value that is stored' },
                     limit: { type: 'number', description: 'Max records to return (default 25)' },
                 },
                 required: ['flow_sys_id'],
@@ -172,13 +174,12 @@ export function flowToolManifest() {
         },
         {
             name: 'snow_flow_subflow_add',
-            description: 'Create a new reusable subflow. **[Write]**',
+            description: 'Create a new reusable subflow, as an empty record: its inputs, outputs and steps are made in Workflow Studio. **[Write]**',
             inputSchema: {
                 type: 'object',
                 properties: {
                     name: { type: 'string', description: 'Subflow name' },
                     description: { type: 'string', description: 'Subflow description' },
-                    inputs: { type: 'array', items: { type: 'object' }, description: 'Input variable definitions [{name, type, mandatory}]' },
                     scope: { type: 'string', description: 'Application scope' },
                 },
                 required: ['name'],
@@ -189,14 +190,12 @@ export function flowToolManifest() {
         },
         {
             name: 'snow_flow_flow_action_add',
-            description: 'Create a custom Flow Designer action. **[Scripting]**',
+            description: 'Create a custom Flow Designer action, as an empty record or with its script: its inputs and outputs are made in Workflow Studio. **[Scripting]**',
             inputSchema: {
                 type: 'object',
                 properties: {
                     name: { type: 'string', description: 'Action name' },
                     description: { type: 'string', description: 'Action description' },
-                    inputs: { type: 'array', items: { type: 'object' }, description: 'Input definitions [{name, type, mandatory}]' },
-                    outputs: { type: 'array', items: { type: 'object' }, description: 'Output definitions [{name, type}]' },
                     script: { type: 'string', description: 'Action script body' },
                 },
                 required: ['name'],
@@ -251,6 +250,11 @@ export function flowToolManifest() {
         },
     ];
 }
+/**
+ * The runs. A record of it stores the state of the run (`markdown/build-workflows/workflow-studio/flow-reporting.md`); that the column is called `state` is on no page and
+ * waits for an instance (scripts/read-table-facts.mjs, ARC-09-C343). So it is asked for before a filter goes by it.
+ */
+const RUNS = 'sys_flow_context';
 /** `markdown/build-workflows/workflow-studio/flow-reporting.md:47-54` */
 const RUNS_KEPT = 'By default the instance keeps a completed run for two weeks and one in error or cancelled for six: an older run is not here, and that is no proof that there was none.';
 export async function dispatchFlowAction(client, name, args) {
@@ -263,7 +267,7 @@ export async function dispatchFlowAction(client, name, args) {
                 parts.push(`category=${inQuery(args.category)}`);
             if (args.query)
                 parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
-            return await client.queryRecords({ table: 'sys_hub_flow', query: parts.join('^') || '', limit: args.limit ?? 50 });
+            return await client.queryRecords({ table: 'sys_hub_flow', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 50 });
         }
         case 'snow_flow_flow_read': {
             if (!args.name_or_sysid)
@@ -283,13 +287,14 @@ export async function dispatchFlowAction(client, name, args) {
             if (!args.flow_sys_id)
                 throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
             const parts = [`flow=${onlySysId(args.flow_sys_id, 'flow_sys_id')}`];
+            const unsure = [];
             if (args.status)
-                parts.push(`status=${inQuery(args.status)}`);
+                await client.checkField(RUNS, 'state', 'Leave status out.');
             if (args.status)
-                await client.checkField('sys_flow_context', 'status', 'Leave status out.');
-            const runs = await client.queryRecords({ table: 'sys_flow_context', query: parts.join('^'), orderBy: '-sys_created_on', limit: args.limit ?? 25 });
+                parts.push(await filterByLabel(client, RUNS, 'state', args.status, unsure));
+            const runs = await client.queryRecords({ table: RUNS, query: parts.join('^'), unsure, orderBy: '-sys_created_on', limit: args.limit ?? 25 });
             if (args.status && runs.count === 0 && !runs.rows_left_out)
-                await client.confirmNothing('sys_flow_context', 'status', 'Leave status out.');
+                await client.confirmNothing(RUNS, 'state', 'Leave status out.');
             return { ...runs, kept: RUNS_KEPT };
         }
         case 'snow_flow_subflows_index': {
@@ -298,7 +303,7 @@ export async function dispatchFlowAction(client, name, args) {
                 parts.push('active=true');
             if (args.query)
                 parts.push(`nameCONTAINS${inQuery(args.query)}`);
-            return await client.queryRecords({ table: 'sys_hub_subflow', query: parts.join('^') || '', limit: args.limit ?? 50 });
+            return await client.queryRecords({ table: 'sys_hub_subflow', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 50 });
         }
         case 'snow_flow_subflow_read': {
             if (!args.name_or_sysid)
@@ -324,7 +329,7 @@ export async function dispatchFlowAction(client, name, args) {
                 parts.push('active=true');
             if (args.query)
                 parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
-            return await client.queryRecords({ table: 'pa_process', query: parts.join('^') || '', limit: args.limit ?? 50 });
+            return await client.queryRecords({ table: 'pa_process', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 50 });
         }
         case 'snow_flow_flow_add': {
             requireWrite();
@@ -367,10 +372,12 @@ export async function dispatchFlowAction(client, name, args) {
                 throw new ServiceNowError('flow_sys_id is required', 'INVALID_REQUEST');
             const days = args.days || 7;
             const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
-            await client.checkField('sys_flow_context', 'status', 'So the runs that failed cannot be told from the others: read all of them with snow_flow_flow_executions_index.');
-            const runs = await client.queryRecords({ table: 'sys_flow_context', query: `flow=${onlySysId(args.flow_sys_id, 'flow_sys_id')}^status=error^sys_created_on>=${since}`, orderBy: '-sys_created_on', limit: args.limit ?? 25 });
+            await client.checkField(RUNS, 'state', 'So the runs that failed cannot be told from the others: read all of them with snow_flow_flow_executions_index.');
+            const unsure = [];
+            const failed = await filterByLabel(client, RUNS, 'state', 'error', unsure, 'Which of them is a run that failed is not known: read all runs with snow_flow_flow_executions_index.');
+            const runs = await client.queryRecords({ table: RUNS, query: `flow=${onlySysId(args.flow_sys_id, 'flow_sys_id')}^${failed}^sys_created_on>=${since}`, unsure, orderBy: '-sys_created_on', limit: args.limit ?? 25 });
             if (runs.count === 0 && !runs.rows_left_out)
-                await client.confirmNothing('sys_flow_context', 'status', 'So it is not known whether a run failed.');
+                await client.confirmNothing(RUNS, 'state', 'So it is not known whether a run failed.');
             return { ...runs, kept: RUNS_KEPT };
         }
         default:

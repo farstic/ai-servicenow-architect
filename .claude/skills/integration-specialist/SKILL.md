@@ -34,7 +34,7 @@ ServiceNow's integration surface, by direction and tier:
 1. **Scripted REST API** (`sys_ws_definition` / `sys_ws_operation`) — the canonical inbound primitive.
 2. **Web Services (legacy)** — deprecated. Migrate.
 3. **Webhooks** — to start a flow, first an **external trigger**: an event source in Workflow Studio is the endpoint, checks Basic, OAuth, hash (HMAC) or token, and starts flows; the Jira, GitHub, Docusign and Azure DevOps Boards spokes bring one; needs External Trigger Builder and an Integration Hub subscription *(citations: `markdown/build-workflows/workflow-studio/manage-external-event-sources.md`, `markdown/build-workflows/workflow-studio/create-saved-external-trigger.md`)*. Else external systems calling Scripted REST endpoints; security enforced via HMAC signature verification + IP allowlist + role gate.
-4. **REST API trigger** — an inbound call or webhook starts a flow without code; asynchronous, returns an execution ID, needs an Integration Hub subscription *(citation: `markdown/integrate-applications/integration-hub/rest-trigger.md`)*.
+4. **REST API trigger** — an inbound call or webhook starts a flow without code; asynchronous, returns an execution ID, needs an Integration Hub subscription (`flow-triggers.md` says Enterprise; verify against the subscription) *(citations: `markdown/integrate-applications/integration-hub/rest-trigger.md`, `markdown/build-workflows/workflow-studio/flow-triggers.md`)*.
 
 ### Async / queued
 1. **ECC Queue** — back channel for MID Server probes and sensors. Inputs validated; never blindly processed.

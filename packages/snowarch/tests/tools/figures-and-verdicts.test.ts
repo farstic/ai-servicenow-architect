@@ -433,6 +433,21 @@ describe('ARC-09-C349 — similar incidents, a suggested category and unusual va
     expect(answer.based_on).toMatch(/shared words/);
   });
 
+  it('ARC-09-C382 — a category or a word that every object has as a property is counted like any other', async () => {
+    const before = Object.getOwnPropertyNames(Object.prototype);
+    try {
+      for (const name of ['__proto__', 'constructor', 'toString']) {
+        instance.tables.incident = many(3, (i) => incident(i + 1, 'the constructor drops', { category: name }));
+        const answer = await tool('snow_ml_auto_categorize', { short_description: 'constructor drops' });
+        // `constructor` twice over: as the category, and as the word whose count became a text.
+        expect(answer, name).toMatchObject({ suggested_category: name, top_categories: [{ category: name, score: 6, record_count: 3 }] });
+      }
+      expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(before);
+    } finally {
+      for (const key of Object.getOwnPropertyNames(Object.prototype)) if (!before.includes(key)) delete (Object.prototype as Record<string, unknown>)[key];
+    }
+  });
+
   it('a value that is missing is not 0', async () => {
     instance.tables.incident = [...many(20, (i) => incident((i % 20) + 1, 'x', { reassignment_count: i % 2 ? '10' : '11' })), ...many(5, () => incident(9, 'x', { reassignment_count: '' }))];
     expect(await tool('snow_ml_anomalies_detect', { table: 'incident', field: 'reassignment_count' }))

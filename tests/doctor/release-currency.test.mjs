@@ -1008,3 +1008,13 @@ test('ARC-09-C261 — mutation control: with the lookup step turned off, a silen
   assert.equal(result.detail, 'origin did not answer within 15 s',
     'without the lookup step the case does not read as the remote again: the case above cannot tell the step from none');
 });
+
+test('ARC-09-C371 — E-28 shows no piece of the password of a proxy that an older git takes for the proxy itself', async (t) => {
+  const env = { HTTPS_PROXY: `http://joe:${['p@ss', 'w0rd'].join('/')}@proxy.example:8080` };
+  const git = remoteGit({ ls: () => { throw Object.assign(new Error('git failed'), { status: 128, stdout: '',
+    stderr: "fatal: unable to access 'https://github.com/x/y/': Could not resolve proxy: ss\n" }); } });
+  const result = await E28.run({ root: tempDir('snowarch-c371-', t), flags: { noNetwork: false }, now: realClock, env, exec: git.exec, lookup: resolver({ ok: true }).lookup });
+  assert.equal(result.status, 'warn', result.detail);
+  assert.match(result.detail, /Could not resolve proxy: proxy\.example:8080/);
+  assert.doesNotMatch(result.detail, /\bss\b|w0rd|joe/);
+});

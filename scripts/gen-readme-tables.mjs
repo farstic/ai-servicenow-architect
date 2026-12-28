@@ -108,8 +108,9 @@ function presetsBlock() {
     '',
     header, sep, ...rows,
     '',
-    '`CMDB_WRITE`, `SCRIPTING`, `ATF` and `NOW_ASSIST` additionally require `WRITE`: a tool',
-    'gated on one of them is refused while `WRITE` is off, and the refusal names `WRITE` first.',
+    '`CMDB_WRITE` and `SCRIPTING` additionally require `WRITE`: a tool gated on one of them is',
+    'refused while `WRITE` is off, and the refusal names `WRITE` first. `ATF` and `NOW_ASSIST` do',
+    'not: with `WRITE` off a test run and an agentic playbook can still start.',
   ].join('\n');
 }
 
@@ -133,6 +134,9 @@ function errorCodesBlock() {
   ].join('\n');
 }
 
+/** The core tools that `selectPackage` adds to every bundle (`CORE_TOOLS_UNCONFIGURED`); tests/tools/router.test.ts holds the number. */
+const CORE_IN_EVERY_BUNDLE = 5;
+
 function bundlesBlock() {
   // From ROLE_BUNDLE_MAP, not from a table someone maintained. The doc this replaces listed
   // eight bundles where the code has thirteen, and gave every one a hand-counted tool count
@@ -142,11 +146,12 @@ function bundlesBlock() {
 
   const rows = Object.entries(ROLE_BUNDLE_MAP)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, list]) => `| \`${name}\` | ${list.length} |`);
+    .map(([name, list]) => `| \`${name}\` | ${new Set(list).size + CORE_IN_EVERY_BUNDLE} |`);
 
   return [
     '`MCP_TOOL_PACKAGE` selects a subset of the catalogue. The default is `full`, and **`full` is',
     'what the AI ServiceNow Architect needs** — a bundle hides tools the engine cites by name.',
+    'Every bundle has the five core tools that need no instance, and they are in the numbers.',
     '',
     '| `MCP_TOOL_PACKAGE` | Tools |',
     '|---|---:|',

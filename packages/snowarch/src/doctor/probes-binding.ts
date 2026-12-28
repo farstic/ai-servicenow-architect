@@ -15,6 +15,7 @@
  */
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
 import { probeAll, toLastProbe } from '../servicenow/probes.js';
+import { releaseWords } from '../servicenow/release.js';
 import { withLogLevel } from '../utils/logging.js';
 import type { ProbeClient, ProbeAll } from '../servicenow/probes.js';
 import type { StoreInstance } from '../store/schema.js';
@@ -33,6 +34,7 @@ export function describeProbes(result: ProbeAll): string {
     // at a glance and `WRITE_ENABLED ok · CMDB_WRITE_ENABLED ok` is six words of noise.
     parts.push(`${c.flag.replace(/_ENABLED$/, '').toLowerCase()} ${c.status}`);
   }
+  if (result.release !== undefined) parts.push(`release ${releaseWords(result.release)}`);
   return parts.join(' · ');
 }
 

@@ -18,7 +18,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { cliSpelling, needCli, promptLine } from './tty.js';
+import { cliSpelling, isYesOrEnter, needCli, promptLine, startedByClaude } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
 import type { AclTools } from '../store/acl.js';
 import { loadStore, type StoreAclOutcome } from '../store/index.js';
@@ -91,10 +91,9 @@ function storePath(io: StoreIo, cli: string): string | null {
   return res.path;
 }
 
-/** `[Y/n]`, defaulting to yes, with anything but a no meaning yes. */
+/** `[Y/n]`: Enter, `y` and `yes` go on, and anything else is a no (ARC-09-C364): a typed `q` or `cancel` replaced the store with its passwords. */
 async function confirm(io: StoreIo, question: string): Promise<boolean> {
-  const answer = (await io.ask(`${question} [Y/n]`)).trim().toLowerCase();
-  return answer !== 'n' && answer !== 'no';
+  return isYesOrEnter(await io.ask(`${question} [Y/n]`));
 }
 
 /**
@@ -111,7 +110,7 @@ function refusalLines(command: StoreSubCommand, e: unknown, path: string, cli: s
   const first = err.ofStore && err.reason === 'cannot-read' ? `${code} — ${err.message}` : `${code}: ${err.message}`;
   if (!err.ofStore) return [first];
   return [first, storeRefusalLine2({ code, reason: err.reason, errno: err.errno },
-    { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: accessClause(path) })];
+    { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: accessClause(path), inClaude: startedByClaude() })];
 }
 
 /**

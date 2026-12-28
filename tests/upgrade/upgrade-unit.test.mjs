@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
-  classifyGitFetchError, doctorLines, licenceNotice, parseSemver, refusesTarget, renderPlan, returnRef, sortTags,
+  blockedLine, classifyGitFetchError, fetchFailLine, doctorLines, licenceNotice, parseSemver, refusesTarget, renderPlan, returnRef, sortTags,
   targetRefusalLines, upgradeCommand,
 } from '../../tools/snowarch/lib/commands/upgrade.mjs';
 import { LAST_UNENFORCED_RELEASE } from '../../tools/snowarch/lib/doctor/checks/licence.mjs';
@@ -1301,4 +1301,27 @@ test('ARC-09-C201 — an origin URL that carries a credential prints neither it 
   for (const leak of ['tok3n-c201', 'someone', 'git.example.invalid']) {
     assert.equal(r.text.includes(leak), false, `the origin URL reached the output (${leak}):\n${r.text}`);
   }
+});
+
+test('ARC-09-C366 — `upgrade --quiet` without --yes is refused before anything is read from the network', async () => {
+  const lines = []; const ran = [];
+  const log = { step: (l) => lines.push(l), fail: (l) => lines.push(`FAIL ${l}`), warn: (l) => lines.push(l), ok: (l) => lines.push(String(l)) };
+  const run = (cmd, args) => { ran.push([cmd, ...args].join(' ')); return { status: 1, stdout: '', stderr: '' }; };
+  const ask = async () => { throw new Error('it asked a question that nobody could see'); };
+  assert.equal(await upgradeCommand({ flags: { quiet: true }, log, run, ask }), 2);
+  assert.deepEqual(lines, ['FAIL --quiet hides the plan and the question: use it together with --yes']);
+  assert.deepEqual(ran, []);
+  // With --yes, and with --check, which asks nothing, it goes on.
+  for (const flags of [{ quiet: true, yes: true }, { quiet: true, check: true }]) {
+    lines.length = 0; await upgradeCommand({ flags, log, run, ask });
+    assert.ok(!lines.some((l) => l.includes('--quiet hides')), lines.join('\n'));
+  }
+});
+
+test('ARC-09-C366 — under --quiet --yes the reason stands in the error line, not only in a line that nobody sees', () => {
+  assert.equal(blockedLine({ line: 'store: .local/instances.json is not valid JSON' }), 'upgrade: store: .local/instances.json is not valid JSON; nothing was changed');
+  assert.equal(blockedLine({}), 'upgrade: nothing was changed');
+  assert.equal(fetchFailLine('fatal: something new\nand more'), 'upgrade: git could not fetch the release tags (fatal: something new); nothing was changed');
+  assert.match(fetchFailLine('Received HTTP code 407 from proxy after CONNECT'), /\(407\)/);
+  assert.match(fetchFailLine('Received HTTP code 407 from proxy after CONNECT', { env: { HTTPS_PROXY: 'http://u:p@h:1' } }), /refused the name and password/);
 });

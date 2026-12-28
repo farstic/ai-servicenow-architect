@@ -22,7 +22,9 @@ import { pathToFileURL } from 'node:url';
 
 import { COVERAGE, manifestFromArchive, signManifest, writeManifestCache } from '../../tools/snowarch/lib/licence/manifest.mjs';
 import { licenceFixture } from '../../tools/snowarch/tests/helpers/licence-hook/index.mjs';
-import { bootstrapUser, buildEnforcementWorld, buildManifestWorld, buildWorld, git, snowarch } from './harness.mjs';
+import {
+  bootstrapUser, buildEnforcementWorld, buildManifestWorld, buildPreviousReleaseWorld, buildRefusedWorld, buildWorld, git, snowarch,
+} from './harness.mjs';
 
 const MINUTES = 10 * 60 * 1000;
 
@@ -397,3 +399,46 @@ test('ARC-09-C194 — after a move from a release, the way back named is upgrade
   const e32 = (report.checks ?? []).find((c) => c.id === 'E-32');
   assert.match(e32?.detail ?? '', /^Integrity: verified · v9\.0\.0 · \d+ files$/, JSON.stringify(e32));
 }, 2 * MINUTES);
+
+// ── ARC-09-C191 — the previous release's own `upgrade`, onto this one ───────────────────────────────────────────────
+//
+// Every other move above starts from this tree's code or from an old release chosen once. A user starts from the release
+// before this one, and it is THAT release's U1 to U5 that read this one's manifest, coverage and tags: a 2.2.0 install
+// refused 2.2.1 for exactly this (ARC-09-C192), and the owner was the first to run the pair.
+
+/** The doctor's checks as the last run wrote them, by id. */
+const lastChecks = (user) => Object.fromEntries((JSON.parse(readFileSync(join(user, '.local/doctor-last.json'), 'utf8')).checks ?? [])
+  .map((c) => [c.id, c]));
+
+test('ARC-09-C191 — the previous final release upgrades to this one with its own code, across the move of the documentation', async (t) => {
+  const w = await buildPreviousReleaseWorld(t);
+  const corpus = join(w.user, 'vendor', 'ServiceNowDocs');
+  bootstrapUser(w.user, { store: false });
+  // The start is what a user of that release has: its tag, its documentation with the `legal/` folder, its own files verified.
+  assert.equal(git(w.user, ['describe', '--tags', '--exact-match']), w.from);
+  assert.equal(git(corpus, ['rev-parse', 'HEAD']), w.pins.from);
+  assert.ok(existsSync(join(corpus, 'legal')), 'the old release has no legal/ folder: this world does not cross the move');
+  assert.equal(lastChecks(w.user)['E-32']?.status, 'ok', JSON.stringify(lastChecks(w.user)['E-32']));
+
+  const up = snowarch(w.user, ['upgrade', '--yes'], { bin: w.bin });
+  t.diagnostic(`${w.from} to ${w.to}: exit ${up.status}; ${up.text.split('\n').filter((l) => /\[U[4-7]\/7\]/.test(l)).join(' | ')}`);
+  assert.equal(git(w.user, ['describe', '--tags', '--exact-match']), w.to, up.text);
+  assert.ok(up.text.includes('[U7/7]'), up.text);
+  assert.equal(git(corpus, ['rev-parse', 'HEAD']), w.pins.to, up.text);
+  assert.equal(existsSync(join(corpus, 'legal')), false, 'the legal/ folder of the old documentation is still there');
+  // The record is that of the whole doctor at U7 (ARC-09-C409), and not the quick one of the installer's last step, which has no E-12.
+  const checks = lastChecks(w.user);
+  for (const id of ['E-12', 'E-32']) assert.equal(checks[id]?.status, 'ok', `${id}: ${JSON.stringify(checks[id])}\n${up.text}`);
+  assert.equal(git(w.user, ['status', '--porcelain']), '', up.text);
+}, MINUTES);
+
+test('ARC-09-C191 — control: 2.2.0 still refuses the manifest of 2.2.1 at U4, so a release that refuses the next one is seen here', async (t) => {
+  const w = await buildRefusedWorld(t);
+  bootstrapUser(w.user, { store: false });
+  const up = snowarch(w.user, ['upgrade', '--yes'], { bin: w.bin });
+  t.diagnostic(`exit ${up.status}; ${up.text.split('\n').find((l) => l.includes('published manifest')) ?? 'no line names the manifest'}`);
+  assert.notEqual(up.status, 0, up.text);
+  assert.match(up.text, /\d+ files in the published manifest differ from v2\.2\.1's own/, up.text);
+  assert.doesNotMatch(up.text, /\[U5\/7\]/, up.text);
+  assert.equal(git(w.user, ['describe', '--tags', '--exact-match']), 'v2.2.0', up.text);
+}, MINUTES);

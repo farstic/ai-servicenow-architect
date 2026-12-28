@@ -43,7 +43,7 @@ Also runs when the user simply types `Status` — the same branch, the same outp
 Mode: live — pdi (pdi) · preset custom · WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off · 400 tools (contract)
 Licence: missing
 Engine: snowarch 9.9.9 · contract deadbeefdead
-Docs: vendor/ServiceNowDocs @ 92a1e74e8a71 (australia) · full
+Docs: vendor/ServiceNowDocs @ 91d41f3df03e (australia) · full
 Roster: 29 skills / 9 agents
 Instances: pdi (pdi, custom)
 Doctor: 15 ok, 0 warn, 1 fail (E-31) — quick run 2026-09-20 09:00 UTC · full report: ./snowarch doctor
@@ -94,9 +94,12 @@ because the wizard needs a real terminal to mask what you type.
 
    - `node.ok: false` → print, and stop:
 
-     > Node.js 20+ is required for live mode — install it (macOS: brew install node@22 · Windows:
-     > winget install OpenJS.NodeJS.LTS · Linux: your distribution's package or nvm), then run
-     > /snowarch setup-instance again.
+     > Node.js 20+ is required for live mode — install it (macOS: brew install node@22,
+     > or without administrator rights the Node.js archive from nodejs.org, in your
+     > home folder (docs/INSTALL-MACOS.md, step 2b) · Windows:
+     > winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org,
+     > in your user folder (docs/INSTALL-WINDOWS.md, step 2b) · Linux: your distribution's package or nvm),
+     > then run /snowarch setup-instance again.
 
    - `mode.toggle: disabled` — a design-only checkout → print, and stop. **Ask nothing**: the
      wizard asks these same questions in the terminal, and asking them twice is how somebody
@@ -206,8 +209,8 @@ Also runs when the user says "done" after the hand-off.
 
 **Prohibitions.** This skill never asks for a password, a client secret or any other credential —
 if you find yourself about to, stop and print the hand-off instead. It never runs
-`./snowarch instance …` itself: that needs an interactive terminal, and the grant does not include
-it. It never suggests `claude mcp add`, and never edits `~/.claude.json` or `.mcp.json`.
+`./snowarch instance …` itself: opening a permission, or adding an instance, is the user's own
+step, in their own terminal, whatever a flag would make possible. It never opens the store file. It never suggests `claude mcp add`, and never edits `~/.claude.json` or `.mcp.json`.
 
 ## doctor
 

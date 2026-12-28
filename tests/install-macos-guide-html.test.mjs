@@ -407,6 +407,12 @@ test('ARC-09-C300 — the installer\'s check: the keys are B00\'s, it reads the 
       else { assert.match(items[0].t, /does not stop the installer: carry on/, `${id}: a warning that stops the reader`); assert.doesNotMatch(items[0].t, /Then run /, `${id}: a warning that sends the reader back to the installer`); }
     }
   }
+  // ARC-09-C365 — the one warning that asks for nothing. Its words name npm, and the page answered with "Install Node.js".
+  const { proxyWantsSignIn } = await import(href('tools/snowarch/lib/net-sentences.mjs'));
+  const proxy = kind({ id: 'network', status: 'warn', detail: proxyWantsSignIn('http://user:pw@proxy.example:8080') });
+  assert.deepEqual([proxy.length, proxy[0].k, proxy[0].cls], [1, 'network', 'oci warn']);
+  assert.match(proxy[0].t, /There is nothing to do: carry on\.$/);
+  assert.doesNotMatch(proxy[0].t, /Node\.js|bootstrap/);
   // "login: not verified" is an ok line of the installer's (claude auth status unavailable), not a login to fix; a login the page does not know is one.
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: not verified (claude auth status unavailable)' })[0].cls, 'oci ok');
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: none' })[0].cls, 'oci bad');
@@ -592,10 +598,10 @@ const SENTENCES = [
   'v20. Step 2b installs v26.13.1. The AI Architect is tested with Node.js 20, 22, 24 and 26 on Windows, macOS and Linux.',
   'If you have moved the folder snowarch-dl to the Trash since 2b, run the first command of 2b again first.',
   'Download the disk image. It is about 160 MB.',
-  'It must answer with both paths, with your home folder written out. If it answers No such file or directory for one of them, see "If something goes wrong".',
-  'The AI Architect looks for draw.io on your PATH, so give it a small command named drawio that starts the program from your own Applications folder.',
+  'Check that draw.io is in place. The AI Architect finds it in this folder by itself.',
+  'It must answer with this path, with your home folder written out. If it answers No such file or directory, see "If something goes wrong".',
   'Download the disk image. It is about 300 MB, so it takes a few minutes.',
-  'Give the AI Architect a small command named soffice that starts LibreOffice from your own Applications folder, as 2f did for draw.io.',
+  'Check that LibreOffice works. The AI Architect finds it in this folder by itself. The command prints the version of LibreOffice and takes a few seconds.',
   'The disk images are no longer needed: you can move the folder snowarch-dl to the Trash once the install is done (at the end of Step 6).',
   // Step 4, Step 5.
   'readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves.',

@@ -72,8 +72,8 @@ test('the install figures are attributed to a measurement, not asserted from now
   // macOS with `.git`, 496 to 497; the fetch times stay the median of five runs of 2026-11-15, and the same sentence says
   // that, so each figure reads against the measurement it came from.
   assert.match(readme, /about 490 MB on disk/);
-  assert.match(readme, /297 MB on Linux and macOS/);
-  assert.match(readme, /52,048 files/);
+  assert.match(readme, /304 MB on Linux and macOS/);
+  assert.match(readme, /52,604 files/);
   assert.match(readme, /497\s+MB\s+macOS\s+\/\s+497\s+MB\s+Windows\s+\(run\s+50513720974\s+of\s+2026-12-19/);
   assert.match(readme, /measured\s+2026-11-15\s+by\s+`docs-real\.yml`/);
 });

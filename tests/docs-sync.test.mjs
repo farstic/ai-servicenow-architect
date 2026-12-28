@@ -539,7 +539,7 @@ test('failure mapping — every row, and the proxy password never appears', () =
     // ARC-09-C260: a docs sync that fills the disk says what the documentation takes. It names no flag (`--mode full` is `docs sync`'s, and the
     // bootstrap's own is `--docs`), so it is true in `docs sync` and in B02's FAIL alike.
     ['fatal: write error: No space left on device', {},
-      'insufficient disk space: the whole documentation (the default) takes about 490 MB on disk, a sparse checkout about 365 MB'],
+      'insufficient disk space: the whole documentation (the default) takes about 490 MB on disk, a sparse checkout about 440 MB'],
     ['fatal: something nobody predicted\nand a second line', {},
       'git failed: fatal: something nobody predicted'],
   ];
@@ -567,7 +567,10 @@ test('maskProxy keeps the address and drops the credentials', () => {
   assert.equal(maskProxy('http://user:pw@proxy.corp:8080'), 'http://***@proxy.corp:8080');
   // ARC-09-C330: an address is read up to the last @ before its first slash, so a password with an @ in it works, and goes whole.
   assert.equal(maskProxy(`http://${['user', 'p@ss@w0rd'].join(':')}@proxy.corp:8080/`), 'http://***@proxy.corp:8080/');
-  assert.equal(maskProxy('http://proxy.corp:8080/a@b'), 'http://proxy.corp:8080/a@b');
+  // ARC-09-C371: one rule, up to the last @ of the whole value. An @ in a path has the shape of a password with a slash in it, so it is cut too.
+  assert.equal(maskProxy('http://proxy.corp:8080/a@b'), 'http://***@b');
+  assert.equal(maskProxy(`http://${['joe', '20/26pw'].join(':')}@proxy:8080`), 'http://***@proxy:8080');
+  assert.equal(maskProxy(`${['joe', 'Win#ter'].join(':')}@proxy:8080`), '***@proxy:8080');
   assert.equal(maskProxy('http://proxy.corp:8080'), 'http://proxy.corp:8080');
   assert.equal(maskProxy(null), null);
 });

@@ -229,8 +229,8 @@ checkout.
 ```sh
 { [ -e vendor/ServiceNowDocs/.git ] || git clone --filter=blob:none --no-checkout --depth 1 --sparse --branch australia https://github.com/ServiceNow/ServiceNowDocs.git vendor/ServiceNowDocs ; } && \
 git -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/conversational-interfaces markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-washingtondc-australia markdown/delta-xanadu-australia markdown/delta-zurich-australia markdown/employee-service-management markdown/financial-services-operations markdown/glossary markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/security-management markdown/servicenow-platform && \
-git -C vendor/ServiceNowDocs fetch --depth 1 origin 92a1e74e8a71b17685629cd03000742aef09a1af && \
-git -C vendor/ServiceNowDocs checkout --detach 92a1e74e8a71b17685629cd03000742aef09a1af && \
+git -C vendor/ServiceNowDocs fetch --depth 1 origin 91d41f3df03e1c1883a946f06a1847d1f675eb48 && \
+git -C vendor/ServiceNowDocs checkout --detach 91d41f3df03e1c1883a946f06a1847d1f675eb48 && \
 { git submodule absorbgitdirs vendor/ServiceNowDocs || true ; } && \
 { git submodule init -- vendor/ServiceNowDocs || true ; } && \
 echo "docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE"
@@ -1085,8 +1085,9 @@ buys is a single protocol surface to reason about, and a production install that
 With `SERVICENOW_INSTANCE_URL` or any `SN_INSTANCE_<NAME>_URL` set, those are the instances and no
 store is read (the CI path). Per instance `<NAME>`, whose label is `<NAME>` lower-cased:
 `SN_INSTANCE_<NAME>_URL`, `_AUTH` (`oauth` for the password grant, anything else basic), `_USERNAME`,
-`_PASSWORD`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_ENVIRONMENT` (`pdi|dev|test|prod`, default `dev`) and
-`_PROD_WRITE_ACK` (`true` raises a prod instance).
+`_PASSWORD`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_ENVIRONMENT` (`pdi|dev|test|prod`, default `dev`; any other
+word counts as `prod`, with a warning) and `_PROD_WRITE_ACK` (`true` raises a prod instance). An address
+that is not `https` is not loaded (`URL_NOT_HTTPS`).
 
 The six flags are read from the **bare** process variables — `WRITE_ENABLED=true` …
 `FLUENT_ENABLED=true`, byte-exact `true`, anything else false — and so are `MAX_RECORDS` (default
@@ -1095,7 +1096,8 @@ env-defined instance at once. The preset is always `custom`.
 
 The legacy single-instance names are `SERVICENOW_INSTANCE_URL`, `SERVICENOW_AUTH_METHOD`,
 `SERVICENOW_BASIC_USERNAME` / `_PASSWORD` and `SERVICENOW_OAUTH_CLIENT_ID` / `_CLIENT_SECRET` /
-`_USERNAME` / `_PASSWORD`; that instance is labelled `default`.
+`_USERNAME` / `_PASSWORD`; that instance is labelled `default`, and its environment is
+`SN_INSTANCE_DEFAULT_ENVIRONMENT`.
 
 ### The audit trail
 
@@ -1304,6 +1306,7 @@ about one registry rather than several:
 | `E-24` | legacy | legacy wizard store | yes | — |
 | `E-30` | legacy | MCP registrations under folders that no longer exist | — | — |
 | `E-25` | host | cloud-sync folder | yes | — |
+| `E-34` | host | iCloud Desktop & Documents | — | — |
 | `E-26` | host | proxy and CA environment | yes | — |
 | `E-27` | host | Claude Code registration status | — | — |
 | `E-28` | host | release currency | — | — |
@@ -1702,5 +1705,5 @@ of `engine.config.json` |
 | D36 | `CLAUDE.md` gates on `mcp__<key>__` | E-20 | re-targeted to the generated rule file, the protocol page and both registrations |
 | D37 | tool-name currency against the rename map | E-19 | `retired-names.json` |
 
-**New checks with no old counterpart** (18): `E-06`, `E-11`, `E-29`, `E-31`, `E-32`, `E-15`, `E-33`, `E-18`, `E-21`, `E-22`, `E-30`, `E-25`, `E-26`, `E-28`, `SV-06`, `SV-07`, `SV-08`, `SV-09`.
+**New checks with no old counterpart** (19): `E-06`, `E-11`, `E-29`, `E-31`, `E-32`, `E-15`, `E-33`, `E-18`, `E-21`, `E-22`, `E-30`, `E-25`, `E-34`, `E-26`, `E-28`, `SV-06`, `SV-07`, `SV-08`, `SV-09`.
 <!-- /generated:doctor-mapping -->

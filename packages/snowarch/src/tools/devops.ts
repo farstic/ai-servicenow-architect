@@ -11,7 +11,9 @@
  *                    sn_devops_change_request
  */
 import { onlySysId } from './one-record.js';
+import { refuseStandard } from './change.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -147,6 +149,7 @@ export async function dispatchDevopsAction(
       const resp = await client.queryRecords({
         table: 'sn_devops_pipeline',
         query: query || undefined,
+        unasked: activeUnasked(args),
         limit: args.limit || 25,
         fields: 'sys_id,name,active,type,description,sys_updated_on',
       });
@@ -185,11 +188,7 @@ export async function dispatchDevopsAction(
       if (!args.short_description || !args.environment) {
         throw new ServiceNowError('short_description and environment are required', 'INVALID_REQUEST');
       }
-      // ARC-09-C334: a standard change is pre-approved and comes from its template (`change-types.md`).
-      if (String(args.type ?? '').trim().toLowerCase() === 'standard') {
-        throw new ServiceNowError('A standard change comes from its approved template. Made here, without one, it would go ahead without assessment or approval. '
-          + 'Use type normal or emergency, or order the standard change from its catalog. Nothing was sent.', 'INVALID_REQUEST');
-      }
+      refuseStandard(args.type);
       const payload: Record<string, any> = {
         short_description: args.short_description,
         type: args.type || 'normal',
@@ -227,9 +226,13 @@ export async function dispatchDevopsAction(
       if (args.pipeline_sys_id) query += `^pipeline=${onlySysId(args.pipeline_sys_id, 'pipeline_sys_id')}`;
       const table = 'sn_devops_deploy_task';
       await client.checkField(table, 'status', 'So there is no share of successful deployments to tell.');
+      if (args.pipeline_sys_id) await client.checkField(table, 'pipeline', 'So the figures of one pipeline cannot be told from those of all.');
       const total = await client.countRecords(table, query);
+      // On an instance that answers what it cannot read with no rows, a missing column gives 0 and passes the check above.
+      if (total === 0 && args.pipeline_sys_id) await client.confirmNothing(table, 'pipeline', 'So the figures of one pipeline cannot be told from those of all.');
       const success = await client.countRecords(table, `${query}^status=success`);
       const failed = await client.countRecords(table, `${query}^status=failed`);
+      if (total > 0 && success === 0 && failed === 0) await client.confirmNothing(table, 'status', 'So there is no share of successful deployments to tell.');
       return {
         period_days: days,
         total_deployments: total,

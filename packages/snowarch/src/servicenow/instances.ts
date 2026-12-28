@@ -16,11 +16,11 @@ import { ServiceNowClient } from './client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import type { ServiceNowConfig } from './types.js';
 import {
-  loadStore, maskPath, resolveStorePath,
+  envFileWarning, loadStore, maskPath, resolveStorePath,
   type StoreError, type StoreInstance, type StoreSource,
 } from '../store/index.js';
 import { FLAG_NAMES, type FlagName, type Flags, type InstanceRuntime } from './context.js';
-import { startInstance, type StartCandidate } from '../store/start.js';
+import { holdsSignIn, startInstance, type StartCandidate } from '../store/start.js';
 import { cliSpelling } from '../cli/tty.js';
 import {
   applyDependencyRule, checkPresetMismatch, checkProdPosture, expandPreset, type PresetName,
@@ -54,6 +54,21 @@ function envFlag(name: string): 'true' | 'false' {
   return process.env[name] === 'true' ? 'true' : 'false';
 }
 
+/**
+ * ARC-09-C376 — what `SN_INSTANCE_<NAME>_ENVIRONMENT` says. Production has a lock and the others have none, so a word that nobody knows (`production`,
+ * `live`) counts as production. No word at all is `dev`, the documented default: a pipeline that never set one must go on loading.
+ */
+function envEnvironment(name: string): { environment: string; known: boolean; stated: boolean } {
+  const word = (process.env[name] ?? '').trim().toLowerCase();
+  if (word === '') return { environment: 'dev', known: true, stated: false };
+  const known = ['pdi', 'dev', 'test', 'prod'].includes(word);
+  return { environment: known ? word : 'prod', known, stated: true };
+}
+
+function parsedUrl(url: string): URL | null {
+  try { return new URL(url); } catch { return null; }
+}
+
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
   const n = raw === undefined ? NaN : Number.parseInt(raw, 10);
@@ -75,6 +90,9 @@ class InstanceManager {
     this.instances.clear();
     this.currentName = 'default';
     this.report = { source: 'none', path: null, loaded: [], notLoaded: [], configErrors: [], warnings: [], notes: [] };
+
+    const openFile = envFileWarning(process.env.SNOW_ENV_FILE);
+    if (openFile !== null) this.report.warnings.push(openFile);
 
     // Env-defined instances win outright and the store is not read. This is the CI and
     // automation path; a user who has both is told which one is in effect.
@@ -155,10 +173,34 @@ class InstanceManager {
 
     const url = isLegacy ? process.env.SERVICENOW_INSTANCE_URL : process.env[`SN_INSTANCE_${upper}_URL`];
     if (!url) return;
+    const variable = isLegacy ? 'SERVICENOW_INSTANCE_URL' : `SN_INSTANCE_${upper}_URL`;
+    if (holdsSignIn(url)) {
+      this.report.notLoaded.push({ label, code: 'URL_HAS_CREDENTIALS',
+        message: `the address in ${variable} holds a user name or a password, which does not belong there; use https://<host>` });
+      return;
+    }
+    // The scheme and nothing more (ARC-09-C376): the store's own rule also refuses a slash at the end, and an address that works today would stop loading.
+    const parsed = parsedUrl(url);
+    if (parsed?.protocol !== 'https:') {
+      this.report.notLoaded.push({ label, code: 'URL_NOT_HTTPS',
+        message: `the address in ${variable} is not https, and every call would send the password `
+          + 'over the network in clear; use https://<host>' });
+      return;
+    }
     const method = (g('AUTH', 'SERVICENOW_AUTH_METHOD') || 'basic') === 'oauth' ? 'oauth' : 'basic';
 
     const flags = {} as Record<FlagName, 'true' | 'false'>;
     for (const f of FLAG_NAMES) flags[f] = envFlag(f);
+
+    const environmentName = `SN_INSTANCE_${upper}_ENVIRONMENT`;
+    const { environment, known, stated } = envEnvironment(environmentName);
+    if (!known) {
+      this.report.warnings.push(`${environmentName} is none of pdi, dev, test, prod, so "${label}" counts as production. Correct the word; for a production `
+        + `instance that may be changed, set SN_INSTANCE_${upper}_PROD_WRITE_ACK=true as well`);
+    } else if (!stated && FLAG_NAMES.some((f) => flags[f] === 'true') && !/^dev\d+\.service-now\.com$/i.test(parsed.hostname)) {
+      this.report.warnings.push(`"${label}" has a switch on and no environment, so it counts as dev, without the lock of a production instance. `
+        + `Say which it is: ${environmentName}=pdi, dev, test or prod`);
+    }
 
     const envConfig: ServiceNowConfig = {
       instanceUrl: url,
@@ -178,7 +220,7 @@ class InstanceManager {
       requestTimeoutMs: envInt('REQUEST_TIMEOUT_MS', 30000),
     };
     const loaded = this.registerClient(label, envConfig, {
-      environment: process.env[`SN_INSTANCE_${upper}_ENVIRONMENT`] ?? 'dev',
+      environment,
       preset: 'custom' as PresetName,
       flags,
       maxRecords: envInt('MAX_RECORDS', 100),
@@ -191,6 +233,12 @@ class InstanceManager {
   }
 
   private register(label: string, inst: StoreInstance): boolean {
+    if (holdsSignIn(inst.url)) {
+      this.report.notLoaded.push({ label, code: 'URL_HAS_CREDENTIALS',
+        message: 'its address holds a user name or a password, which does not belong there; save it again with '
+          + `${cliSpelling()} instance add ${label} --replace --url https://<host>` });
+      return false;
+    }
     return this.registerClient(label, {
       instanceUrl: inst.url,
       authMethod: inst.auth.method === 'oauth_ropc' ? 'oauth' : 'basic',
@@ -241,6 +289,7 @@ class InstanceManager {
     const posture = checkProdPosture({
       label: name, environment: meta.environment, preset: meta.preset,
       effectiveFlags: effective, prodWriteAck: meta.prodWriteAck,
+      fromVariables: this.report.source === 'env-instances',
     }, cliSpelling());
     if (!posture.ok) {
       this.report.notLoaded.push({ label: name, code: posture.code as string, message: posture.message as string });

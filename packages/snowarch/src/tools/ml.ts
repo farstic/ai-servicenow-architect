@@ -15,9 +15,9 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import type { QueryRecordsResponse, ServiceNowRecord } from '../servicenow/types.js';
-import { listAnswer, nothingCame, pageOf } from '../utils/list-page.js';
+import { listAnswer, nothingCame, pageOf, wordNotChecked } from '../utils/list-page.js';
 import { mustShow, numberOf, textOf } from '../utils/record-values.js';
-import { STATES, choiceOf, shown, type Choice } from './states.js';
+import { STATES, choiceOf, filterByLabel, shown, type Choice } from './states.js';
 import { columnName, inQuery } from '../utils/query-value.js';
 import type { ToolDefinition } from './types.js';
 import { notOverRest, notOverRestText } from './not-over-rest.js';
@@ -72,8 +72,8 @@ export function mlToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           days_ahead: { type: 'number', description: 'Number of days to forecast (default 7)' },
-          category: { type: 'string', description: 'Filter by category (optional)' },
-          priority: { type: 'string', description: 'Filter by priority (optional)' },
+          category: { type: 'string', description: 'Filter by category: its label on this instance, or the value that is stored' },
+          priority: { type: 'string', description: 'Filter by priority: its label on this instance (for example 2 - High), or the number that is stored' },
         },
         required: [],
       },
@@ -294,11 +294,14 @@ export async function dispatchMlAction(
       const daysAhead = args.days_ahead || 7;
       const since = new Date(Date.now() - lookback * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       let query = `sys_created_on>=${since}`;
-      if (args.category) query += `^category=${inQuery(args.category)}`;
-      if (args.priority) query += `^priority=${inQuery(args.priority)}`;
+      // As stored, or refused: `priority=High` counted none, and the forecast was 0 (ARC-09-C346).
+      const unsure: string[] = [];
+      if (args.category) query += `^${await filterByLabel(client, 'incident', 'category', args.category, unsure)}`;
+      if (args.priority) query += `^${await filterByLabel(client, 'incident', 'priority', args.priority, unsure)}`;
       const total = await client.countRecords('incident', query);
       const dailyRate = total / lookback;
-      return { historical_period_days: lookback, total_incidents: total, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) } };
+      return { historical_period_days: lookback, total_incidents: total, avg_daily_rate: Math.round(dailyRate * 10) / 10, forecast_days: daysAhead, forecast_total: Math.round(dailyRate * daysAhead), forecast_range: { low: Math.round(dailyRate * daysAhead * 0.7), high: Math.round(dailyRate * daysAhead * 1.3) },
+        ...(unsure.length > 0 ? { word_not_checked: unsure, note: `${wordNotChecked(unsure)}.` } : {}) };
     }
 
     case 'snow_ml_incident_classifier_train': {
@@ -459,30 +462,30 @@ export async function dispatchMlAction(
         return { error: `No resolved records with categories found in ${table}` };
       }
 
-      // Build category -> keyword frequency map
-      const categoryData: Record<string, { count: number; keywords: Record<string, number> }> = {};
+      // Build category -> keyword frequency map. Both are Maps (ARC-09-C382): the keys are texts of records, and in an object a category
+      // called `__proto__` left its count on every object of the server, which then refused the store.
+      const categoryData = new Map<string, { count: number; keywords: Map<string, number> }>();
       for (const r of resp.records as any[]) {
         const cat = r.category;
         if (!cat) continue;
-        if (!categoryData[cat]) categoryData[cat] = { count: 0, keywords: {} };
-        categoryData[cat].count++;
+        const data = categoryData.get(cat) ?? { count: 0, keywords: new Map<string, number>() };
+        categoryData.set(cat, data);
+        data.count++;
         const words = (r.short_description || '')
           .toLowerCase()
           .replace(/[^a-z0-9\s]/g, ' ')
           .split(/\s+/)
           .filter((w: string) => w.length > 2 && !stopWords.has(w));
         for (const w of words) {
-          categoryData[cat].keywords[w] = (categoryData[cat].keywords[w] || 0) + 1;
+          data.keywords.set(w, (data.keywords.get(w) ?? 0) + 1);
         }
       }
 
       // Score each category by matching input keywords
-      const scored = Object.entries(categoryData).map(([category, data]) => {
+      const scored = [...categoryData].map(([category, data]) => {
         let score = 0;
         for (const kw of inputKeywords) {
-          if (data.keywords[kw]) {
-            score += data.keywords[kw];
-          }
+          score += data.keywords.get(kw) ?? 0;
         }
         return { category, score, record_count: data.count };
       })

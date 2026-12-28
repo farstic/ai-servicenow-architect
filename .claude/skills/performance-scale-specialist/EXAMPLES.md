@@ -90,7 +90,9 @@ OPEN QUESTION — CUSTOM OBJECT PROPOSAL (§1.1 blocking)
 2. Custom object proposed: `u_group_breach_stats` — rejected as unnecessary.
 3. Consequences if approved: a bespoke rollup table + its own jobs to maintain; off-PA, so no native
    trend/score/target features; upgrade exposure.
-4. Alternative (recommended): a **PA indicator** with a per-group breakdown; an index for ad-hoc.
+4. Alternative (recommended): a **PA indicator** with a per-group breakdown; an index for ad-hoc. A custom
+   indicator needs a Performance Analytics subscription; without one, an index or a scheduled report
+   (citation: markdown/now-intelligence/performance-analytics/c_PremiumPerformanceAnalytics.md).
 
 Recommendation: REJECT the custom table; use a PA indicator (+ index). No build proceeds until decided.
 ```

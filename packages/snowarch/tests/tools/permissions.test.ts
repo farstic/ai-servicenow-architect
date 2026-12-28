@@ -175,6 +175,14 @@ describe('checkProdPosture — D-05, criterion 2', () => {
     expect(r.message).toContain('PROD_WRITE_NOT_ACKNOWLEDGED');
   });
 
+  it('ARC-09-C376 — an instance from variables is told its variables: no command changes it', () => {
+    const r = checkProdPosture({ ...base, label: 'acme', preset: 'custom', effectiveFlags: expandPreset('full'), fromVariables: true }, SERVER_CLI);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('SN_INSTANCE_ACME_PROD_WRITE_ACK=true');
+    expect(r.message).toContain('SN_INSTANCE_ACME_ENVIRONMENT');
+    expect(r.message).not.toContain('set-preset');
+  });
+
   it('ANY flag counts, not only WRITE — an ATF-only custom instance still runs tests against production', () => {
     const r = checkProdPosture({
       ...base, preset: 'custom', effectiveFlags: flags({ ATF_ENABLED: 'true' }),
@@ -324,6 +332,19 @@ describe('the refusal message names the instance and the remedy — criterion 5 
         expect(m).toContain('Instance "prod" is tagged prod and capped at read-only');
         expect(m).toContain(`${SERVER_CLI} instance set-preset prod <preset> --ack-prod`);
       }
+    });
+  });
+
+  it('ARC-09-C374 — with preset custom the command turns on the one switch that is missing, and leaves the others as the user set them', () => {
+    const said = (fn: () => void): string => { try { fn(); } catch (e) { return (e as ServiceNowError).message; } return ''; };
+    asInstance({ label: 'pdi', preset: 'custom', effectiveFlags: flags({ WRITE_ENABLED: 'true' }) }, () => {
+      for (const [fn, name] of [[requireCmdbWrite, 'CMDB_WRITE'], [requireScripting, 'SCRIPTING'], [requireAtf, 'ATF'],
+        [requireNowAssist, 'NOW_ASSIST'], [requireFluent, 'FLUENT']] as const) {
+        expect(said(fn)).toMatch(new RegExp(`Run: \\S+ instance set-flags pdi ${name}=on$`));
+      }
+    });
+    asInstance({ label: 'prod', preset: 'custom', environment: 'prod', effectiveFlags: flags({ WRITE_ENABLED: 'true' }) }, () => {
+      expect(said(requireScripting)).toMatch(/Instance "prod" is tagged prod\. Raising it requires: \S+ instance set-flags prod SCRIPTING=on --ack-prod$/);
     });
   });
 

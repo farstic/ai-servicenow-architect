@@ -16,7 +16,7 @@
  * connected, more often than not, so nobody is told to start an empty one in its place (ARC-09-C323).
  */
 import { describe, expect, it } from 'vitest';
-import { storeRefusalLine2, type StoreRefusalInput } from '../../src/store/refusal.js';
+import { storeRefusalLine2, storeRefusalWords, type StoreRefusalInput } from '../../src/store/refusal.js';
 import type { StoreError } from '../../src/store/schema.js';
 import { cliSpelling } from '../../src/cli/tty.js';
 import { refusalWords, type Nothing } from '../helpers/refusal-words.js';
@@ -144,5 +144,25 @@ describe('ARC-09-C316 — no error of the store\'s loader reaches a person with 
         if (platform === 'win32') expect(said, label).not.toMatch(/chmod|chown|\bsudo\b/);
       }
     }
+  });
+});
+
+describe('ARC-09-C372 — a store that a command started by Claude Code may not open', () => {
+  const refused = { code: 'STORE_UNREADABLE', reason: 'cannot-read', errno: 'EPERM' } as const;
+  const options = { shown: SHOWN, nothing: 'Nothing listed' as const, cli: CLI, chmod: CHMOD, inClaude: true };
+
+  it('is told to run in the terminal of the user first: a sandbox refuses what the file itself allows', () => {
+    for (const platform of ['linux', 'darwin', 'win32']) {
+      const said = storeRefusalLine2(refused, { ...options, platform });
+      expect(said).toMatch(/^Nothing listed: .*its sandbox may keep the file closed: run the command in your own terminal\./);
+      expect(said).not.toContain('chmod');
+      expect(storeRefusalWords(refused.code, CLI, 'store.json', { ...refused, platform, inClaude: true, again: 'run it again' }).remedy)
+        .toMatch(/^run it in your own terminal/);
+    }
+  });
+
+  it('and another fault of the store has the words that it always had', () => {
+    const other = { code: 'STORE_UNREADABLE', reason: 'not-json' } as const;
+    expect(storeRefusalLine2(other, { ...options, platform: 'linux' })).toBe(W.notJson('Nothing listed'));
   });
 });

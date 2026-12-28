@@ -16,13 +16,15 @@ import { currentInstance } from '../servicenow/context.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { evaluateGate, gateError, requireNowAssist } from '../utils/permissions.js';
 import { beginStep } from '../servicenow/stored-values.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { refuseUndeclared, typedArguments } from './arguments.js';
 import { listAnswer } from '../utils/list-page.js';
 const STEP_KEYS = ['tool_name', 'args_template', 'condition', 'on_error'];
 const ON_ERROR = ['stop', 'skip', 'continue'];
 const ARGS_HELP = 'The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, '
     + 'where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. '
-    + 'A reference field of a record (its group, its caller) is handed on as its sys_id.';
+    + 'A reference field of a record (its group, its caller) is handed on as its sys_id. '
+    + 'A value of a step that holds a ^ is not put into a longer `query` or `url`: there it would be conditions of its own.';
 const CONDITION_FORM = 'one comparison (==, !=, >, <, >=, <=) or one reference, where each side is a reference such as context.count or '
     + 'steps[0].result.count, a number, true, false, null (an empty value) or a text in quotes';
 const CONDITION_HELP = `The step runs only when this holds: ${CONDITION_FORM}.`;
@@ -303,8 +305,32 @@ function plainValues(v) {
 }
 const handedOn = (ref, look) => (ref.step === undefined ? look(ref) : plainValues(look(ref)));
 const kindOf = (v) => (v === null ? 'empty (null)' : Array.isArray(v) ? `a list of ${v.length}` : 'an object');
+/** What stands in a dry run for a value that a step has yet to give. */
+const knownAfter = (step) => `(known after step ${step})`;
+/**
+ * ARC-09-C382 — a value of a step, put into a longer query or address. Whoever can write that record could otherwise add conditions,
+ * and choose the record that a later step changes. Refused and not escaped: many tools take `query` as a search word and double the ^
+ * themselves, and an address is decoded by the instance. In an address the other signs are encoded, so that a value stays one value.
+ */
+function putInside(where, ref, found) {
+    if (ref.step === undefined || found === knownAfter(ref.step))
+        return found;
+    if (found.includes('^')) {
+        throw new ServiceNowError(`{{${ref.text}}} holds a ^, which would add conditions of its own to this ${where}. Look for the record by its sys_id.`, 'INVALID_REQUEST');
+    }
+    return where === 'url' ? encodeURIComponent(found) : found;
+}
+/** The arguments of a step with their references filled in, where `query` and the `url` of an operation of a batch are a search. */
+function argumentsOf({ tool_name: tool, args_template: args }, look) {
+    return Object.fromEntries(Object.entries(args).map(([key, value]) => {
+        if (tool === 'snow_fluent_request_batch' && key === 'operations' && Array.isArray(value)) {
+            return [key, value.map((op) => (isObject(op) ? Object.fromEntries(Object.entries(op).map(([k, v]) => [k, fillIn(v, look, k === 'url' ? k : undefined)])) : fillIn(op, look)))];
+        }
+        return [key, fillIn(value, look, key === 'query' ? key : undefined)];
+    }));
+}
 /** `value` with its references filled in. One that is the whole value keeps its type; one inside a text has to be text, a number or true or false. */
-function fillIn(value, look) {
+function fillIn(value, look, where) {
     if (typeof value === 'string') {
         const whole = /^\{\{([^{}]*)\}\}$/.exec(value);
         if (whole)
@@ -319,7 +345,7 @@ function fillIn(value, look) {
             if (typeof found === 'object') {
                 throw new ServiceNowError(`{{${text.trim()}}} is ${kindOf(found)}, and a text is needed here: name the value in it that you want.`, 'INVALID_REQUEST');
             }
-            return String(found);
+            return where ? putInside(where, ref, String(found)) : String(found);
         });
     }
     if (Array.isArray(value))
@@ -390,7 +416,9 @@ export async function dispatchOrchestrationAction(client, name, args) {
             const blocked = steps.findIndex((step) => step.closed.length > 0);
             if (!dryRun && blocked >= 0) {
                 // The preset that it names has to open this tool too, or the next try is refused for the playbook itself.
-                const refusal = gateError({ ...steps[blocked].closed[0], missing: [...flagsOf(steps.flatMap((step) => step.closed)), 'NOW_ASSIST_ENABLED'] });
+                // With preset custom the command names switches and no preset, and NOW_ASSIST is on already.
+                const missing = flagsOf(steps.flatMap((step) => step.closed));
+                const refusal = gateError({ ...steps[blocked].closed[0], missing: currentInstance().preset === 'custom' ? missing : [...missing, 'NOW_ASSIST_ENABLED'] });
                 refusal.message = `Nothing was sent. steps[${blocked}] (${steps[blocked].tool_name}): ${refusal.message}`;
                 throw refusal;
             }
@@ -403,7 +431,7 @@ export async function dispatchOrchestrationAction(client, name, args) {
                 const laterThan = (ref) => ref.step !== undefined && stepResults[ref.step]?.status === 'dry_run';
                 const look = (ref) => {
                     if (laterThan(ref))
-                        return `(known after step ${ref.step})`;
+                        return knownAfter(ref.step);
                     const from = ref.step === undefined ? undefined : stepResults[ref.step];
                     const found = valueAt(ref.step === undefined ? context : from?.result, ref.path);
                     if (found !== undefined)
@@ -424,7 +452,7 @@ export async function dispatchOrchestrationAction(client, name, args) {
                             continue;
                         }
                     }
-                    resolvedArgs = fillIn(step.args_template, look);
+                    resolvedArgs = argumentsOf(step, look);
                 }
                 catch (err) {
                     stepResults.push({
@@ -540,6 +568,7 @@ export async function dispatchOrchestrationAction(client, name, args) {
             const resp = await client.queryRecords({
                 table: 'sys_hub_action_type_definition',
                 query: 'active=true',
+                unasked: activeUnasked(),
                 limit,
                 fields: 'sys_id,name,description,active,sys_updated_on',
             });

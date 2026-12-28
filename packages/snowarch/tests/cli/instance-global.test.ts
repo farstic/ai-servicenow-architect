@@ -3,18 +3,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import {
-  EXIT_OK, EXIT_POLICY, cloudSyncGate, runAdd, runList, runRemove, runTest,
+  EXIT_OK, EXIT_POLICY, cloudSyncGate, runAdd, runList, runRemove, runSetCredentials, runTest,
   type AddIo, type ManageDeps,
 } from '../../src/cli/instance.js';
 import { globalStorePath, projectStorePath } from '../../src/store/paths.js';
 import { otherStoreFooter, precedenceNote } from '../../src/cli/format.js';
 import { removeTempDir, trackTempDir } from '../helpers/server-child.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
 import { fakeRest } from '../helpers/fake-rest.js';
 import { scriptedTty } from '../helpers/scripted-tty.js';
 
@@ -33,6 +31,7 @@ import { scriptedTty } from '../helpers/scripted-tty.js';
 const URL_PDI = 'https://dev12345.service-now.com';
 const USERNAME = 'svc.snowarch';
 const PASSWORD = ['pw', '-', 'fixture'].join('');
+const NEW_PASSWORD = ['pw', '-', 'rotated'].join('');
 
 const REAL = {
   HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
@@ -125,6 +124,9 @@ function writeStore(path: string, instances: Record<string, unknown>, defaultIns
   writeFileSync(path, `${JSON.stringify({ version: 1, defaultInstance, instances }, null, 2)}\n`, { mode: 0o600 });
   chmodSync(path, 0o600);
 }
+
+const savedPassword = (path: string): string =>
+  (JSON.parse(readFileSync(path, 'utf8')) as { instances: { pdi: { auth: { password: string } } } }).instances.pdi.auth.password;
 
 describe('AC 1 — instance add --global', () => {
   it('writes the per-user store and does NOT create the project one', async () => {
@@ -345,30 +347,18 @@ describe('AC 4 — a checkout inside a synced folder', () => {
     expect(terminal.written()).not.toContain('[1] stop');
   });
 
-  it('...and `set-credentials` keeps its gate where it was: the move was for `add` only', () => {
-    // STRUCTURAL, and that is the right instrument here: the property is WHERE each call sits, and both
-    // commands share one `cloudSyncGate`. `runSetCredentials` has no `[6/6]` after it and no six
-    // permissions to lose, so an early gate protects nothing there — and moving both from a single
-    // shared function would have altered a command this row never mentions.
-    //
-    // MEASURED WHILE WRITING THIS: `set-credentials` has no cloud-sync test of its own anywhere in the
-    // suite, so nothing else would notice if its call moved. This is that guard, and it is honest
-    // about being structural rather than behavioural.
-    const src = readFileSync(resolve(here, '../../src/cli/instance.ts'), 'utf8');
-    const calls = [...src.matchAll(/await cloudSyncGate\(/g)].map((m) => m.index as number);
-    expect(calls, 'exactly two callers: `add` and `set-credentials`').toHaveLength(2);
-    // ARC-07-W9 RE-ANCHORED THIS, and the reason is the row's own lesson. It searched for
-    // `io.write('[1/6] Instance URL` — a literal the STEPS list then removed, so it found -1 and the
-    // case failed with "expected -1 to be greater than -1": a structural assertion bound so tightly
-    // to the text it inspects that the refactor it should have survived invalidated it. Third time
-    // this programme has met that shape (ARC-07-C1's handoff extractor, ARC-07-C22's clone pattern).
-    // The durable anchor is the CALL, not the string it used to contain.
-    const firstStep = src.indexOf("stepHeader('url')");
-    expect(firstStep).toBeGreaterThan(-1);
-    // `add`'s gate is BEFORE the wizard's first question...
-    expect(calls[0]).toBeLessThan(firstStep);
-    // ...and `set-credentials`' is still after it, i.e. untouched, in its own command further down.
-    expect(calls[1]).toBeGreaterThan(firstStep);
+  it('ARC-09-C305 — `set-credentials` warns and saves without a question: the store already stands in that folder', async () => {
+    // Until C305 it asked, after the instance had accepted the new password. A stop protected nothing there, because the old password already lies in
+    // the folder, and it lost the new one.
+    const store = syncedCheckout();
+    writeStore(store, { pdi: entry() });
+    const terminal = io([]);
+    expect(await runSetCredentials({ label: 'pdi', username: USERNAME }, { ...terminal, secret: async () => NEW_PASSWORD }, addDeps())).toBe(EXIT_OK);
+    expect(terminal.asked()).toEqual([]);
+    expect(terminal.written()).toContain('WARN STORE_IN_CLOUD_SYNC_FOLDER');
+    expect(terminal.written()).toContain('Dropbox');
+    expect(terminal.written()).not.toContain('[1] stop');
+    expect(savedPassword(store)).toBe(NEW_PASSWORD);
   });
 
   it('a quiet checkout asks nothing at all', async () => {
@@ -390,6 +380,101 @@ describe('AC 4 — a checkout inside a synced folder', () => {
     expect(gate.warning).toContain('Dropbox');
     expect(gate.warning).toContain('move the checkout outside the synced folder');
     expect(gate.warning).not.toContain('keep credentials in the global store');
+  });
+});
+
+describe('AC 4b — a checkout in Documents, with iCloud\'s "Desktop & Documents Folders" on (ARC-09-C305)', () => {
+  /**
+   * Real directories, a pretended Mac: the checkout is `<base>/Documents/work/repo` and the home folder the rule compares with is `<base>`.
+   * The setting is the one thing pretended, and the seam logs what it was asked, because a gate that spawned a process for a checkout
+   * that is not in Documents or Desktop would be a gate that costs every run something.
+   */
+  const inDocuments = (answer: (key: string) => string | null = () => '1\n') => {
+    const dir = join(base, 'Documents', 'work', 'repo');
+    mkdirSync(join(dir, '.local'), { recursive: true, mode: 0o700 });
+    process.env.CLAUDE_PROJECT_DIR = dir;
+    const asked: string[] = [];
+    const icloud = { platform: 'darwin' as const, home: base, euid: 501, read: (key: string) => { asked.push(key); return answer(key); } };
+    return { store: join(dir, '.local', 'instances.json'), icloud, asked };
+  };
+
+  it('the default is STOP, exactly as for a Dropbox folder: Enter writes nothing and the reader is asked for Documents once', async () => {
+    const { store, icloud, asked } = inDocuments();
+    const terminal = io(['']);
+    const result = await runAdd(addOptions({ yes: false, noProbes: true }), terminal, { ...addDeps(), icloud });
+    expect(result.exitCode).toBe(EXIT_POLICY);
+    expect(existsSync(store), 'nothing was written').toBe(false);
+    expect(terminal.written()).toContain('WARN STORE_IN_CLOUD_SYNC_FOLDER');
+    expect(terminal.written()).toContain('iCloud Drive');
+    expect(terminal.written()).toContain(join(base, 'Documents').replace(/\\/g, '/'));
+    expect(terminal.written()).toMatch(/\[1\] stop — nothing is saved.* · Enter picks this/);
+    expect(asked).toEqual(['FXICloudDriveDocuments']);
+  });
+
+  it('a rotated password that comes through the pipe is saved, with the warning: the input has ended, so nothing may be asked', async () => {
+    const { store, icloud, asked } = inDocuments();
+    writeStore(store, { pdi: entry() });
+    async function* piped(): AsyncGenerator<Buffer> { yield Buffer.from(`${NEW_PASSWORD}\n`, 'utf8'); }
+    const terminal = io([]);
+    // What the real prompt does on an input that has ended.
+    const ended = async (prompt: string): Promise<never> => { throw new Error(`no more input for ${prompt}`); };
+    const code = await runSetCredentials({ label: 'pdi', username: USERNAME, passwordStdin: true },
+      { ...terminal, ask: ended, secret: ended,
+        io: { stdin: piped() as unknown as NodeJS.ReadStream, stdout: { write: () => true } as unknown as NodeJS.WriteStream } },
+      { ...addDeps(), icloud });
+    expect(code).toBe(EXIT_OK);
+    expect(terminal.written()).toContain('WARN STORE_IN_CLOUD_SYNC_FOLDER');
+    expect(terminal.written()).toContain('iCloud Drive');
+    expect(terminal.written()).not.toContain(NEW_PASSWORD);
+    expect(asked).toEqual(['FXICloudDriveDocuments']);
+    expect(savedPassword(store)).toBe(NEW_PASSWORD);
+  });
+
+  it('--yes proceeds with the warning, as it does for every other provider', async () => {
+    const { store, icloud } = inDocuments();
+    const gate = await cloudSyncGate(store, { yes: true }, io([]), process.env, icloud);
+    expect(gate.ok).toBe(true);
+    expect(gate.warning).toContain('iCloud Drive');
+  });
+
+  it('offers --global while the global store is somewhere else, and stops offering it when that store is in Documents too', async () => {
+    // The Dropbox case above sets `global: true`, which shortens the remedy by itself. Here the option is absent, so the only thing that can shorten it
+    // is that the GLOBAL store is itself in a folder iCloud copies: advice to move there would be advice that cannot be taken.
+    const { store, icloud } = inDocuments();
+    const elsewhere = await cloudSyncGate(store, { yes: true }, io([]), process.env, icloud);
+    expect(elsewhere.warning).toContain('keep credentials in the global store');
+    process.env.XDG_CONFIG_HOME = join(base, 'Documents', 'config');
+    process.env.APPDATA = join(base, 'Documents', 'AppData');
+    const inside = await cloudSyncGate(store, { yes: true }, io([]), process.env, icloud);
+    expect(inside.warning).toContain('iCloud Drive');
+    expect(inside.warning).toContain('move the checkout outside the synced folder');
+    expect(inside.warning).not.toContain('keep credentials in the global store');
+  });
+
+  it('with the setting off the gate is quiet and asks nothing', async () => {
+    const { store, icloud } = inDocuments(() => '0\n');
+    const terminal = io([]);
+    const gate = await cloudSyncGate(store, {}, terminal, process.env, icloud);
+    expect(gate.ok).toBe(true);
+    expect(gate.warning).toBeUndefined();
+    expect(terminal.written()).toBe('');
+  });
+
+  it('a store outside Documents and Desktop never reaches the reader, however the setting reads', async () => {
+    const { icloud, asked } = inDocuments();
+    const gate = await cloudSyncGate(join(checkout, '.local', 'instances.json'), {}, io([]), process.env, icloud);
+    expect(gate.ok).toBe(true);
+    expect(asked).toEqual([]);
+  });
+
+  it('the named vendors are still answered first: Dropbox inside Documents is Dropbox, and the reader is not asked', async () => {
+    const dir = join(base, 'Documents', 'Dropbox', 'repo');
+    mkdirSync(join(dir, '.local'), { recursive: true, mode: 0o700 });
+    const asked: string[] = [];
+    const icloud = { platform: 'darwin' as const, home: base, euid: 501, read: (key: string) => { asked.push(key); return '1\n'; } };
+    const gate = await cloudSyncGate(join(dir, '.local', 'instances.json'), { yes: true }, io([]), process.env, icloud);
+    expect(gate.warning).toContain('Dropbox');
+    expect(asked).toEqual([]);
   });
 });
 

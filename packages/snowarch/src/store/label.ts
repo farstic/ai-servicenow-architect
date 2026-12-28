@@ -137,7 +137,7 @@ export function readStoreSummaries(storePath: string): StoreSummary[] {
   if (!instances || typeof instances !== 'object') return [];
   const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : null);
   return Object.entries(instances).map(([label, raw]) => {
-    const entry = raw as { environment?: unknown; preset?: unknown; flags?: unknown; prodWriteAck?: unknown } | undefined;
+    const entry = raw as { url?: unknown; environment?: unknown; preset?: unknown; flags?: unknown; prodWriteAck?: unknown } | undefined;
     const preset = str(entry?.preset);
     const environment = str(entry?.environment);
     // Named one at a time, never a spread: a spread of the entry would carry the credential block,
@@ -146,7 +146,7 @@ export function readStoreSummaries(storePath: string): StoreSummary[] {
     // boolean the loader's own refusal rule derives from the non-secret fields (ARC-09-C309), or null when this build cannot tell.
     const loads = preset !== null && KNOWN_PRESETS.includes(preset) && environment !== null
       ? entryLoads(label, {
-        environment, preset,
+        environment, preset, url: str(entry?.url) ?? undefined,
         flags: entry?.flags && typeof entry.flags === 'object' ? entry.flags as Partial<Record<string, string>> : undefined,
         prodWriteAck: entry?.prodWriteAck === true,
       })

@@ -12,10 +12,18 @@ export declare const listed: (names: readonly string[], most?: number) => string
 export declare function portions(words: readonly string[], room?: number): string[][];
 /** Any other `status` of a row is the tool's own word for what it did. */
 type NotDone = 'failed' | 'not known' | 'not tried' | 'skipped';
+/**
+ * The field that a tool found with another value than it sent, from the details of its error. The check behind every write finds the same one, and leaves out
+ * what a warning of the tool names by its table and field (`notToldBy`): without them one fault stood there twice.
+ */
+interface Field {
+    table?: string;
+    field?: string;
+}
 /** Several writes of one call: what became of each, and whether the next one is worth sending. */
 export declare class Writes {
     private readonly names;
-    private readonly byCode;
+    private readonly alike;
     private first?;
     private ended;
     private readonly stopAtFirst;
@@ -30,12 +38,12 @@ export declare class Writes {
     fail(named: string, error: ServiceNowError): NotDone;
     /** How many ended in one of these ways. */
     count(...how: NotDone[]): number;
-    /** One warning for each code, so that fifty refusals do not stand in front of the answer. The audit counts them by `count`. */
+    /** One warning for each code, and for each field that was not stored as sent, so that fifty refusals do not stand in front of the answer. The audit counts them by `count`. */
     get warnings(): Array<{
         code: ErrorCodeName;
         count: number;
         message: string;
-    }>;
+    } & Field>;
     /** ` Failed (2): a, b. Not tried (1): c.`, or nothing. */
     get rest(): string;
     /** How many of `all` items were done, what became of the others, and the warnings about them. */

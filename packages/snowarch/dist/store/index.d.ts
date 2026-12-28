@@ -1,6 +1,7 @@
 import { type AclTools, type Exposure } from './acl.js';
 import { type Store, type StoreError } from './schema.js';
 export * from './paths.js';
+export * from './icloud.js';
 export * from './schema.js';
 /**
  * POSIX mode check.
@@ -34,6 +35,12 @@ export declare function checkFileModes(path: string): {
     error?: StoreError;
     warning?: string;
 };
+/**
+ * ARC-09-C376 — a word about the file that `SNOW_ENV_FILE` names when others can read it, or null. It holds the same password as the store, but it is a
+ * warning and no refusal: without its variables the session would stand on the store's instance and nothing would say so, and a secret mounted into
+ * a container often has the mode 0644.
+ */
+export declare function envFileWarning(path: string | undefined): string | null;
 export declare function loadStore(path: string): {
     store: Store;
     warning?: string;

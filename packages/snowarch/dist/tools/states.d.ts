@@ -98,9 +98,11 @@ export declare function choicesOf(client: ServiceNowClient, tables: string[], fi
 export declare function choiceByLabel(client: ServiceNowClient, tables: string[], field: string, asked: unknown, way: string, end?: string): Promise<Choice>;
 /**
  * `choiceFilter` for a class whose numbers no page prints: a word is looked up in the choice list of this instance, by
- * its label or as the value that is stored (ARC-09-C346).
+ * its label or as the value that is stored (ARC-09-C346). It is refused only when the whole list is known and holds no such choice, also none that is no
+ * longer offered: old records keep that one. Otherwise the word may be the stored value: it goes out as it was given, into `unsure` too, which the caller
+ * hands to its query or tells with its figure.
  */
-export declare function filterByLabel(client: ServiceNowClient, table: string, field: string, asked: unknown, way?: string): Promise<string>;
+export declare function filterByLabel(client: ServiceNowClient, table: string, field: string, asked: unknown, unsure: string[], way?: string): Promise<string>;
 export declare const NOTHING_READ = "Nothing was read.";
 /** What a tool has set, and how it says so: `did`, else the label, before `what` and the sys_id. */
 interface SetState extends Choice {

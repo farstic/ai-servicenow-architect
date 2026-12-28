@@ -99,15 +99,27 @@ test('E-23 leaves ~/.claude.json byte-identical under --fix as well', async (t) 
 });
 
 // AC 3.
-test('E-23 warns — never fails — when ~/.claude.json is not valid JSON, and gives the parse hint', async (t) => {
+test('E-23 warns — never fails — when ~/.claude.json is not valid JSON, and prints no command that would show the file', async (t) => {
   const root = greenTree(t);
   const home = tempDir('snowarch-home-', t);
   writeFileSync(join(home, '.claude.json'), '{ "projects": ');
   const r = await run('E-23', root, home);
   assert.equal(r.status, 'warn');
   assert.match(r.detail, /not valid JSON — Claude Code cannot read its own configuration/);
-  assert.match(r.remedy, /JSON\.parse/);
+  // ARC-09-C371 — Node prints the whole line of a file that it cannot parse, with the password in it: the remedy is an editor, and no command.
+  assert.match(r.remedy, /^open ~\/\.claude\.json yourself, in an editor and not through Claude, and /);
+  assert.doesNotMatch(r.remedy, /JSON\.parse|node -e/);
   assert.equal(r.data.parsed, false);
+});
+
+test('ARC-09-C371 — E-23 says nothing of what a broken ~/.claude.json holds: old registrations have passwords in it', async (t) => {
+  const root = greenTree(t);
+  const home = tempDir('snowarch-home-', t);
+  const word = ['Win', 'ter', '-8821'].join('');
+  writeFileSync(join(home, '.claude.json'), `{ "mcpServers": { "old": { "env": { "SNOW_PASSWORD": ${word} } } } }`);
+  const r = await run('E-23', root, home);
+  assert.equal(r.status, 'warn');
+  assert.ok(!JSON.stringify(r).includes(word.slice(0, 5)), 'the start of the password is in the result');
 });
 
 test('E-23 is ok when there is no ~/.claude.json at all', async (t) => {

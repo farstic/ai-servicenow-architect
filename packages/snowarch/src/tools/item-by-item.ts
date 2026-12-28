@@ -35,10 +35,20 @@ export function portions(words: readonly string[], room = 3_600): string[][] {
 /** Any other `status` of a row is the tool's own word for what it did. */
 type NotDone = 'failed' | 'not known' | 'not tried' | 'skipped';
 
+/**
+ * The field that a tool found with another value than it sent, from the details of its error. The check behind every write finds the same one, and leaves out
+ * what a warning of the tool names by its table and field (`notToldBy`): without them one fault stood there twice.
+ */
+interface Field { table?: string; field?: string }
+function fieldOf({ code, details }: ServiceNowError): Field {
+  const { table, field } = (code === 'VALUE_NOT_AS_SENT' ? details ?? {} : {}) as Field;
+  return table && field ? { table, field } : {};
+}
+
 /** Several writes of one call: what became of each, and whether the next one is worth sending. */
 export class Writes {
   private readonly names: Record<NotDone, string[]> = { failed: [], 'not known': [], 'not tried': [], skipped: [] };
-  private readonly byCode = new Map<ErrorCodeName, { names: string[]; message: string }>();
+  private readonly alike = new Map<string, { code: ErrorCodeName; names: string[]; message: string; at: Field }>();
   private first?: ServiceNowError;
   private ended = false;
   private readonly stopAtFirst: boolean;
@@ -71,9 +81,11 @@ export class Writes {
   fail(named: string, error: ServiceNowError): NotDone {
     const status = mayBeDone(error) ? 'not known' : 'failed';
     this.names[status].push(named);
-    const same = this.byCode.get(error.code);
+    const at = fieldOf(error);
+    const kind = [error.code, at.table, at.field].join(' ');
+    const same = this.alike.get(kind);
     if (same) same.names.push(named);
-    else this.byCode.set(error.code, { names: [named], message: error.message });
+    else this.alike.set(kind, { code: error.code, names: [named], message: error.message, at });
     this.first ??= error;
     this.ended ||= this.stopAtFirst || ENDS_ALL.includes(error.code);
     return status;
@@ -84,9 +96,9 @@ export class Writes {
     return how.reduce((sum, status) => sum + this.names[status].length, 0);
   }
 
-  /** One warning for each code, so that fifty refusals do not stand in front of the answer. The audit counts them by `count`. */
-  get warnings(): Array<{ code: ErrorCodeName; count: number; message: string }> {
-    return [...this.byCode].map(([code, { names, message }]) => ({ code, count: names.length,
+  /** One warning for each code, and for each field that was not stored as sent, so that fifty refusals do not stand in front of the answer. The audit counts them by `count`. */
+  get warnings(): Array<{ code: ErrorCodeName; count: number; message: string } & Field> {
+    return [...this.alike.values()].map(({ code, names, message, at }) => ({ code, count: names.length, ...at,
       message: names.length === 1 ? `${names[0]}: ${message}` : `${names.length} with this answer: ${listed(names)}. The first: ${message}` }));
   }
 
@@ -118,7 +130,7 @@ export class Writes {
   /** The first error, with what it was about and what it left undone. */
   nothingDone(): ServiceNowError {
     const { code, message, details } = this.first!;
-    const untouched = this.count('not known') === 0 && !this.byCode.has('VALUE_NOT_AS_SENT');
+    const untouched = this.count('not known') === 0 && ![...this.alike.values()].some(({ code }) => code === 'VALUE_NOT_AS_SENT');
     return markMayBeDone(new ServiceNowError(`${message.replace(/\.?$/, '.')}${this.rest}${untouched ? ' Nothing was written.' : ''}`, code, details), this.first);
   }
 }

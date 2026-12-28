@@ -59,7 +59,6 @@ it('a tool that writes one table of its own says which: the line of the change r
 it('gets through every tool but these', () => {
   const refused = Object.entries(now).filter(([, uses]) => /^(refuses|never|tries)/.test(String(uses)));
   expect(Object.fromEntries(refused)).toEqual({
-    snow_core_natural_language_modify: 'refuses every call: NOT_IMPLEMENTED',
     snow_core_instance_switch: 'refuses every call: UNKNOWN_INSTANCE',
     // The steps are the tools that the caller names, and there is none that is called like a made-up word.
     snow_orch_playbook_add: 'refuses every call: INVALID_REQUEST',

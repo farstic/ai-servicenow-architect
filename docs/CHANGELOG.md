@@ -28,15 +28,16 @@ record then belonged to nobody.
 
 **A switch that is off holds for every tool.** With SCRIPTING off, the generic record tools and a batch could still write a business
 rule or an access rule. They now ask for the switch of the table that they write. With the preset `pdi-developer` they therefore no
-longer write the tables of AI agents and Now Assist skills; the preset `full` allows it.
+longer write the tables of AI agents and Now Assist skills; the preset `full` allows it. The switch covers the
+kinds of record that are known to hold a script; `docs/MODES-AND-PRESETS.md` names them.
 
 **The skills follow the Australia documentation.** Every statement of the skills and sub-agents was read against it: over 580 are
 corrected, about 100 missing mechanisms are added, and features that Australia calls deprecated, replaced or renamed are named as
 such, with what the platform ships now. A gateway's reply begins with the answer in two or three sentences and the decisions that
 are yours; the five-part Envelope follows. A proposal for a custom table or application waits for your word, also when you are away.
 
-**A silent instance does not fail an install.** The installer waits long enough, says for whom it waits, and calls a sleeping
-developer instance by its name, with the way to wake it. A refused sign-in with a password names the Basic authentication
+**A silent instance does not fail an install at its last step.** The verify step waits long enough, says for whom it waits, and calls
+a sleeping developer instance by its name, with the way to wake it. A refused sign-in with a password names the Basic authentication
 restriction that may block it.
 
 **A store that cannot be read is never replaced.** `./snowarch instance add`, `instance add --replace`, the wizard that the installer starts, `instance import --from-legacy` and
@@ -51,7 +52,7 @@ parser's sentence or the system's, and `STORE_SCHEMA_INVALID` names the field pa
 label or flag name that is not one (`<key>` stands for it in the path), as `instance list`, the doctor and the server now print them. The user guide says what a store that cannot be used now
 does, in the places that said it would be saved over; `docs/TROUBLESHOOTING.md` covers both forms of `STORE_UNREADABLE`, which is generated from the error registry.
 
-**Every refusal of a store says what to do for that case.** A command that will not go on over a store that is there and does not load prints the store's own error as its first line, as it did, and now a second line that says what to do for that kind of store. `instance add` and the import gave one sentence, "restore a backup", for two problems with nothing in common, and the other commands gave no second line at all. A file that is not valid JSON: restore a backup if `./snowarch store backups` lists one (only `./snowarch store migrate` writes them), or move the file aside, which starts an empty store, and add the instances again. A file this account cannot read: give the account read access to it (on macOS and Linux with the `chmod 600` that the too-open error already names, on Windows with no command printed), and a backup is not the fix; a read that failed for another reason, a folder at the path, is not told to `chmod`, which would do harm. A schema from a newer release: `./snowarch upgrade`. From an older one: `./snowarch store migrate`, which keeps a backup. The wrong shape: correct the field the first line names, restore a backup if one is listed, or move the file aside. The same words are printed by `instance list`, `test`, `set-credentials`, `set-preset`, `set-flags`, `set-default` and `remove` (exit 2, as before), by `store migrate` (exit 1: it printed the system's own sentence for a file it could not read, `EACCES: EACCES: permission denied, open '<absolute path>'`, with the account's folder in it and nothing to do, and for a version it cannot migrate it said `run store migrate` again), and, as the step's remedy, by the installer's instance step. Every exit code is as it was, and so is every first line but that of `store migrate` for a file it cannot read. `docs/TROUBLESHOOTING.md` says the same of `STORE_UNREADABLE` and `STORE_SCHEMA_INVALID`, which it generates from the error registry.
+**Every refusal of a store says what to do for that case.** A command that will not go on over a store that is there and does not load prints the store's own error as its first line, as it did, and now a second line that says what to do for that kind of store. `instance add` and the import gave one sentence, "restore a backup", for two problems with nothing in common, and the other commands gave no second line at all. A file that is not valid JSON: restore a backup if `./snowarch store backups` lists one (only `./snowarch store migrate` and `./snowarch store restore` write them), or move the file aside, which starts an empty store, and add the instances again. A file this account cannot read: give the account read access to it (on macOS and Linux with the `chmod 600` that the too-open error already names, on Windows with no command printed), and a backup is not the fix; a read that failed for another reason, a folder at the path, is not told to `chmod`, which would do harm. A schema from a newer release: `./snowarch upgrade`. From an older one: `./snowarch store migrate`, which keeps a backup. The wrong shape: correct the field the first line names, restore a backup if one is listed, or move the file aside. The same words are printed by `instance list`, `test`, `set-credentials`, `set-preset`, `set-flags`, `set-default` and `remove` (exit 2, as before), by `store migrate` (exit 1: it printed the system's own sentence for a file it could not read, `EACCES: EACCES: permission denied, open '<absolute path>'`, with the account's folder in it and nothing to do, and for a version it cannot migrate it said `run store migrate` again), and, as the step's remedy, by the installer's instance step. Every exit code is as it was, and so is every first line but that of `store migrate` for a file it cannot read. `docs/TROUBLESHOOTING.md` says the same of `STORE_UNREADABLE` and `STORE_SCHEMA_INVALID`, which it generates from the error registry.
 
 **Two instance messages say what the server does.** `./snowarch instance set-default` said that the running server picks the new default up after `snow_core_instances_reload`; a reload keeps an open
 session on its own instance, so the message now says that new sessions start on the new default, that a session that is already open stays on its own instance, and that it moves when you ask it to
@@ -75,8 +76,7 @@ ends with "Once a valid licence is in place, run ./bootstrap.sh again: it runs t
 `~/Applications`, and the renderers looked only on PATH and in `/Applications`: `scripts/render-drawio.sh` said `ERROR: draw.io Desktop not found`,
 `scripts/render-pdf.sh` said the same of LibreOffice, and the doctor's E-04 reported `draw.io no` and `PDF QA no` for programs that were installed. All three now look in
 `~/Applications` too, after the Mac's own `/Applications`, so a Mac that found an app before finds the same one: over every combination of what is installed, 80
-compared answers, none of the old ones changed. A `HOME` that is unset or empty adds no place, and the doctor reads the folder on a Mac only. The words of the not-found
-messages, which name Homebrew, are unchanged. `scripts/render-pdf.sh` gets a lookup function that only looks, as `scripts/render-drawio.sh` has had since ARC-09-C273, so that a
+compared answers, none of the old ones changed. A `HOME` that is unset or empty adds no place, and the doctor reads the folder on a Mac only. `scripts/render-pdf.sh` gets a lookup function that only looks, as `scripts/render-drawio.sh` has had since ARC-09-C273, so that a
 test can ask where it would look without starting a LibreOffice that is installed on the machine running it.
 
 **The remedies table has a column for Linux.** The table under "What to do if", on the install page and in the README, was headed "macOS / Linux" and showed the macOS
@@ -86,7 +86,42 @@ with a break between the lines.
 
 **A docs bump says what moved in the corpus.** Its pull request now has, between the checklist and the report, `content changed: N pages` with the first 20 of them (git's letter and the path, then `… and K more`), and `markdown tree unchanged (<tree id>)` when the two `markdown/` trees are the same object, which is what settles that no sitting can change anything. Below that, `outside markdown/: M paths` lists what changed beside the pages, and `REQUIRED PATH CHANGED: <path>` flags every changed path that is one the product requires of every checkout, so that a bump which takes such a path away shows it in the pull request and not in CI.
 
-**A tool that installs applications.** No snowarch tool installed an application: asked to install SPM on a live instance, the Architect refused to call `/api/sn_cicd/app/batch/install` around the server with the stored credentials, and had no tool to call instead. `snow_deploy_app_batch_install` installs a batch of applications and plugins through the CI/CD API. It sends one POST with the name, the notes and the packages (the sys_id of an application with its requested version, or the identifier of a plugin; demo data stays off unless it is asked for), and the POST is never retried, because a second one could install the batch twice. It follows the progress for up to `budget_seconds` (default 300, at most 1800), as the ATF tools follow theirs, and reads the plan's results: each package's state with the message the instance gave it, and the rollback id. An install still going when the budget ends is reported with its ids and is not cancelled. The result says that an install is captured in no update set, so no update-set capture is possible, and how to roll the batch back (`POST /api/sn_cicd/app/batch/rollback/<id>`, for which this server has no tool). It is a write: it needs `WRITE_ENABLED`, a production instance refuses it without `--ack-prod`, and Claude asks `write approved` for it by name like the other tools that change an instance, which are 164 now. The account needs the `sn_cicd.sys_ci_automation` or `admin` role, and the CI/CD API refusals read as they do for the ATF tools: the role, an instance that does not serve the API, and a progress that failed with its own text.
+**A tool that installs applications.** No snowarch tool installed an application: asked to install SPM on a live instance, the Architect refused to call `/api/sn_cicd/app/batch/install` around the server with the stored credentials, and had no tool to call instead. `snow_deploy_app_batch_install` installs a batch of applications and plugins through the CI/CD API. It sends one POST with the name, the notes and the packages (the sys_id of an application with its requested version, or the identifier of a plugin; demo data stays off unless it is asked for), and the POST is never retried, because a second one could install the batch twice. It follows the progress for up to `budget_seconds` (default 300, at most 1800), as the ATF tools follow theirs, and reads the plan's results: each package's state with the message the instance gave it, and the rollback id. An install still going when the budget ends is reported with its ids and is not cancelled. The result says that an install is captured in no update set, so no update-set capture is possible, and how to roll the batch back (`POST /api/sn_cicd/app/batch/rollback/<id>`, for which this server has no tool). It is a write: it needs `WRITE_ENABLED`, a production instance refuses it without `--ack-prod`, and Claude asks `write approved` for it by name like the other tools that change an instance, which are 163 now. The account needs the `sn_cicd.sys_ci_automation` or `admin` role, and the CI/CD API refusals read as they do for the ATF tools: the role, an instance that does not serve the API, and a progress that failed with its own text.
+
+**A checkout in Documents or Desktop is warned about while iCloud's folders are on.** On a Mac, iCloud Drive can copy `~/Documents` and `~/Desktop` ("Desktop & Documents
+Folders"), and a checkout there has no vendor name in its path, so none of the cloud-sync warnings could see it: the saved password file would have been copied at mode 0600. The
+setting is not in the path, because macOS keeps it in Finder's preferences. The new rule asks the path first and the setting second, and the setting only for a checkout whose real
+path is inside one of those two folders, where the folder is a real directory and not a link, and never as root: one `defaults read com.apple.finder FXICloudDriveDocuments` (or
+`FXICloudDriveDesktop`), about 5 ms, in which only the exact value `1` counts as on, so a key that Apple renames makes the rule quiet and never wrong. The wizard asks before it
+writes (stop is still the default, and `--yes` continues with the warning), the server logs it at start, the installer's check records it and the summary repeats it, and a new
+check, E-34 in the full doctor, names it with the remedy E-25 gives, to move the checkout to a local path such as `~/work/`. The quick doctor, `status` and the banner say nothing of
+it, because a quick check may not start a process. The keys were measured on macOS 26 with the setting on; what a Mac prints with it off, or before 26, was not measured.
+
+**A password with any letter signs in.** At the hidden prompt every byte became a letter of its own, so an accent, a pound sign or a
+Cyrillic letter never signed in, and three refused sign-ins in one run can lock the account. The prompt reads whole letters now.
+
+**A question before something is replaced takes only a yes.** `store migrate`, `store restore` and the import of the old store went on
+after any answer but no; Enter, `y` and `yes` go on now, and any other word changes nothing.
+
+**A company proxy that asks for a sign-in no longer stops the installer.** Its network check said that it could not reach the proxy.
+With a name in the proxy address it now warns and goes on; without one it says to put the name and password into `HTTPS_PROXY`.
+
+**A change goes to the instance that you approved it for.** With several instances saved, a restart of the connection could put the
+session back on the default one, and an approved change went there. Now nothing is changed until Claude has read which instance the
+session is on, and the first answer names it, also when it is an error. The approval has to be given again when the instance that you
+meant did not load, was lost for a moment, or has another address now. A permission that you take back in the terminal holds for the
+very next change.
+
+**Passwords stay where they are saved.** A slip in an instance file showed the beginning of the password on the screen and in the log, and
+a failed sign-in check could show the password of a company proxy. Neither is shown now. The guides and the messages say to correct
+the file with the saved instances yourself, in an editor, and not through Claude.
+
+**The switch for scripts covers more of what is a script:** portal widgets and the scripts of scheduled imports. A batch that uses GraphQL or
+the Import Set API does not say which table it writes, so it needs SCRIPTING and CMDB_WRITE.
+
+**The documentation is that of 22 December 2026.** ServiceNow changed the words of over 7,000 pages. The weightiest change: many of its own AI
+skills, AI agents and agentic workflows are off by default since the December 2026 release. The Architect says so now, and says where
+they are switched on; what you already use stays on.
 
 ### Added
 
@@ -100,6 +135,12 @@ with a break between the lines.
   ones add, each row marked, and an access rule names its roles (ARC-09-C348).
 - `snow_fluent_init` takes `package_name` and `scope_name`, runs only in an empty folder, and says when a failed run left files
   (ARC-09-C330).
+- `./snowarch instance test`, the instance wizard and the doctor say which release the instance is on, for example `Release:
+  Australia (glide-australia-02-11-2026)`, or "not read". The probe reads it once and the store keeps it with the probe's result
+  (ARC-09-C297).
+- E-34, in the full doctor, warns about a checkout in `~/Documents` or `~/Desktop` while iCloud's "Desktop & Documents Folders" is on, with E-25's remedy. The wizard's cloud-sync
+  question, the server's start-up line and the installer's check (B01, repeated by B09) ask the same rule, which reads Finder's preferences only for a checkout inside one of the two
+  folders and never as root (ARC-09-C305).
 
 ### Changed
 
@@ -115,8 +156,9 @@ with a break between the lines.
   rows; `snow_cmdb_reconcile` moves all relationships of a duplicate before it retires it (ARC-09-C340).
 - An argument of another type than its tool declares is refused before anything is sent, and "false" and "100" are taken as false
   and 100 (ARC-09-C336).
-- Three arguments that had no effect are gone: `period` of the scorecard, `sample_size` of the completeness check, and
-  `license_sys_id` of the licence tools, which take `software_name` (ARC-09-C349).
+- Four arguments that had no effect are gone: `period` of the scorecard, `sample_size` of the completeness check,
+  `license_sys_id` of the licence tools, which take `software_name` (ARC-09-C349), and `release` of `snow_us_update_set_add`: put the
+  release into `description`.
 - `./snowarch store restore` keeps the file that it replaces, beside it and under its name, and a store that cannot be reached is an
   error; another store is no longer taken in its place (ARC-09-C323).
 - The partial download of the documentation holds the pages that the corrected skills name, five areas more. The names index is
@@ -124,6 +166,49 @@ with a break between the lines.
 
 ### Fixed
 
+- An upgrade ends with the Mode line again, names your instances in its advice, and keeps the report of its whole health check for the
+  banner. An upgrade from 2.2.6 or 2.2.7 gains it too (ARC-09-C409).
+- On a Mac and on Linux `./snowarch doctor --fix` closes a file with saved passwords that others can read; it said that there was nothing
+  to do (ARC-09-C403).
+- An instance from variables that is refused is told with its reason and the variable to correct. An address with a user name or a
+  password in it is refused and not shown (ARC-09-C376, ARC-09-C371).
+- What git and the ServiceNow SDK say of a proxy address shows no part of its password, and neither does the log of the server
+  (ARC-09-C371).
+- Every package of tools (`MCP_TOOL_PACKAGE`) has the five core tools (ARC-09-C375).
+- `--quiet` prints why the installer or a change of mode stopped (ARC-09-C366).
+- An instance file that Notepad or PowerShell saved with a byte order mark is read (ARC-09-C371).
+- Switching a permission off never acknowledges a production instance, and with your own set of switches a refusal names only the
+  missing one (ARC-09-C374).
+- An instance set by variables must have an https address; an unknown word for its environment counts as production, and a file of
+  variables that other accounts can read is told (ARC-09-C376).
+- On a shared Windows computer no program is started that another account put into the root of the drive. `snow_fluent_explain` uses
+  the SDK installed for you (ARC-09-C378).
+- A picture with a network address in a Markdown file is not opened when a Word file is made (ARC-09-C380).
+- The doctor and the guides say that test runs and AI agents can still start with WRITE off (ARC-09-C381).
+- The text of a record can add no conditions to a playbook's search, and an odd category name breaks nothing (ARC-09-C382).
+- Tools refuse arguments that they would not send, and a standard change is not made without its template (ARC-09-C383).
+- The Windows guides say that the folder belongs inside your user folder (ARC-09-C384).
+- When the sandbox of Claude Code keeps the saved instances closed, the message says to run the command in your own terminal
+  (ARC-09-C372).
+- With no instance left, the installer's last screen and `./snowarch mode` say so. The command to resume the wizard with keeps
+  `--global` and `--replace` (ARC-09-C309, ARC-09-C322).
+- A proxy that refuses your name and password is told as that, and `upgrade --quiet --yes` prints why it stopped (ARC-09-C365,
+  ARC-09-C366).
+- `instance set-credentials` in a checkout inside a synced folder warns and saves the new password, also through a pipe (ARC-09-C305).
+- Stopping at the wizard's question about a synced folder is not reported as a fault: the installer says to move the folder and to
+  start there (ARC-09-C305).
+- An instance that answers 503 or 404 at the sign-in is named as that, and the password is not asked for again (ARC-09-C322). An
+  install from an instance file says what to do when the sign-in is refused (ARC-09-C313).
+- `./snowarch mode` and the installer's last screen name the instance that a new session starts on (ARC-09-C309).
+- The doctor says what to do for each way in which a store fails to load, and names the install command when the ServiceNow SDK is
+  missing (ARC-09-C316, ARC-09-C311).
+- `upgrade --quiet` asks for `--yes`, because it hides the plan and the question, and an error is printed under `--quiet` too
+  (ARC-09-C366).
+- An installation of applications that is not complete carries a warning, so a playbook stops there (ARC-09-C340).
+- Lists that show only active records work on a table without that column too, and say so (ARC-09-C349).
+- The incident forecast and the lists of security incidents and risks take the label of a priority or a category. When your account
+  sees no choices of a field, your word is sent as you gave it and the answer says that it was not checked (ARC-09-C346).
+- `docs verify` names one more way to settle a name that a page prints run together with its label (ARC-09-C361).
 - `instance add`, `instance add --replace`, the wizard that the installer starts, `instance import --from-legacy` (a dry run too, whose plan was made against nothing) and `mode live --instance-file` no longer save over a store that is there and did not load. Each starts from one function, `openStoreForWrite`, which answers a new store only for a path with nothing at it (a link that points nowhere, a folder that cannot be searched and a path through a file are refused), and otherwise the store or the loader's own error. `tests/cli/store-overwrite.test.ts`, `tests/store/open-for-write.test.ts` and `tools/snowarch/tests/b06-unreadable-store.test.mjs` plant six kinds of broken store on every path and hold the refusal, the exit code, the words, the file byte for byte, and that nothing was asked or probed, with a spy on the Windows permission calls; `tests/store/writers.test.ts` lists every call to `saveStore` with the reason it may write (ARC-09-C307).
 - The installer's instance step (B06) names the cause of every store error it cannot put right, with the error's own code and its remedy, before it starts the wizard or says that it has no terminal. A store that is too open, of the wrong shape, or from another schema, with no default instance to keep, used to reach the wizard, whose refusal the step reported as "the answer it got was refused", with a remedy about credentials: nothing had been asked. A schema ahead of a built checkout is still a warning, and now carries its code and puts its detail on the step's line, where a warning's detail was not shown (ARC-09-C307).
 - `./snowarch store migrate` over a store its account cannot read printed the system's own sentence, `EACCES: EACCES: permission denied, open '<absolute path>'`, which carries the account's folder, and nothing to do. It prints the loader's error, `STORE_UNREADABLE — <path> cannot be read (EACCES)`, and the line for that case, with exit 1 as before; over a store of a version it cannot migrate (a version 0) it says what to do, where it said `run store migrate` again (ARC-09-C316).
@@ -140,8 +225,9 @@ with a break between the lines.
   records (ARC-09-C186).
 - Completing, submitting, resolving, closing and retiring use the state of that class of record and say what the instance stored.
   Completing an incident as a task put it On Hold, and submitting a change for approval set it to New (ARC-09-C337).
-- Lists filter a state, a type or a category by its label on your instance, and a word that is no choice is refused with the choices
-  there are (ARC-09-C346).
+- Lists of assets, epics, import sets, credential aliases, risks, controls, policies, audit results and flow runs filter a state or a
+  type by its label on your instance, and lists of security incidents and risks a category; a word that is no choice is refused with
+  the choices there are (ARC-09-C346).
 - A query of several parts (^NQ) keeps the tool's own condition in each part, and a ^ in a search word is searched for (ARC-09-C352,
   ARC-09-C354).
 - My approvals and my tasks are those of the account that signs in, and retiring an article takes its published version
@@ -158,10 +244,19 @@ with a break between the lines.
 - `snow_ntf_attachment_upload` stores the file or refuses; it stored a damaged file for some inputs and said "Uploaded"
   (ARC-09-C342).
 - `snow_fluent_query` refuses an operator that it does not know; NOT LIKE was sent as "=" (ARC-09-C350).
-- The tools of the ServiceNow SDK find an installed SDK on Windows, take the project's own one first, show the SDK's own error, and
+- The tools of the ServiceNow SDK find an installed SDK on Windows, show the SDK's own error (a build takes the project's own SDK first), and
   print no proxy password (ARC-09-C311, ARC-09-C330).
 - The documentation search reads the title of a page with a long header, and finds a name that a page prints run together with its
   label. For 81 such names it had said that the documentation does not have them (ARC-09-C319, ARC-09-C320).
+- `./snowarch doctor`, the installer, the launcher and both renderers name the step of the macOS guide where they named Homebrew
+  alone, and the launcher names the way to Node.js on Windows that needs no administrator rights.
+- The macOS guide no longer makes the small commands `drawio` and `soffice`: the product finds both apps in the Applications folder
+  of your home folder (ARC-09-C301). A Mac that has the two commands keeps working.
+- The check of a file written for a client names the page that a dead citation stands for, where that is no guess.
+- A live `./snowarch bootstrap` with no licence in force skipped the instance steps, yet it closed by saying that `/mcp`
+  would show the server connected, listed commands that are refused without a licence, and never said that the
+  bootstrap has to run again once the licence is installed. It now says the instance steps were skipped, and to install
+  the licence and run the bootstrap again to finish (ARC-09-C235).
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 

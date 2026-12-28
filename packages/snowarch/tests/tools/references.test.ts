@@ -60,6 +60,8 @@ const WORLD = (): SmallInstance['tables'] => ({
   sn_hr_core_case: [{ sys_id: id(121), number: 'HRC1', short_description: 'Pay', state: '1' }],
   sn_si_incident: [{ sys_id: id(131), number: 'SIR1', short_description: 'Phishing', state: '1' }],
   sn_devops_pipeline: [{ sys_id: id(141), name: 'web-release', active: 'true' }],
+  sc_category: [{ sys_id: id(151), title: 'Hardware', active: 'true' }],
+  sc_cat_item: [{ sys_id: HERE, name: 'Laptop' }],
   ...Object.fromEntries(['incident', 'problem', 'change_request', 'sn_customerservice_case', 'sn_hr_core_task', 'sys_user_grmember', 'rm_scrum_task', 'sn_risk_risk',
     'sn_si_playbook_execution', 'sn_devops_deploy_task', 'cmdb_rel_ci'].map((table) => [table, [{ sys_id: HERE }]])),
 });
@@ -106,6 +108,7 @@ const NAMES: Array<[string, Args, string, string, string, string, string]> = [
   ['snow_agile_story_add', { short_description: 'x' }, 'assigned_to', 'abel.tuttle', 'rm_story', 'assigned_to', id(1)],
   ['snow_agile_scrum_task_add', { short_description: 'x' }, 'story_sys_id', 'STRY1', 'rm_scrum_task', 'story', id(111)],
   ['snow_agile_scrum_task_add', { short_description: 'x' }, 'assigned_to', 'abel.tuttle', 'rm_scrum_task', 'assigned_to', id(1)],
+  ['snow_cat_catalog_item_add', { name: 'Laptop', short_description: 'x' }, 'category', 'Hardware', 'sc_cat_item', 'category', id(151)],
   ['snow_sec_security_incident_add', { short_description: 'x', category: 'Phishing' }, 'assignment_group', 'Network', 'sn_si_incident', 'assignment_group', id(11)],
   ['snow_sec_grc_risk_add', { name: 'x', category: 'y' }, 'owner', 'abel.tuttle', 'sn_risk_risk', 'owner', id(1)],
   ['snow_sec_security_playbook_exec', { playbook_sys_id: id(5) }, 'incident_sys_id', 'SIR1', 'sn_si_playbook_execution', 'incident', id(131)],
@@ -219,6 +222,28 @@ describe('ARC-09-C338 — the same names in the fields of a change', () => {
     expect(answer.looked_up[column].sys_id).toBe(record);
     instance.written = [];
     await expect(tool(name, { sys_id, fields: { [column]: 'no such name' } })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(instance.written).toEqual([]);
+  });
+});
+
+describe('ARC-09-C338 — the two tools whose modify half took no name', () => {
+  it('the category of a catalog item', async () => {
+    const modify = (category: string) => tool('snow_cat_catalog_item_modify', { sys_id: HERE, fields: { category, price: '9' } });
+    expect((await modify('Hardware')).looked_up.category.sys_id).toBe(id(151));
+    await modify(id(151));
+    expect(instance.written!.map((w) => w.body)).toEqual([{ category: id(151), price: '9' }, { category: id(151), price: '9' }]);
+    instance.written = [];
+    await expect(modify('Software')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(instance.written).toEqual([]);
+  });
+
+  it.each<[unknown, string]>([[['app-01', id(42)], `${id(41)},${id(42)}`], ['srv-01', id(42)], [`${id(41)},${id(42)}`, `${id(41)},${id(42)}`], ['', '']])('the CIs of a security incident: %j', async (affected_cis, stored) => {
+    await tool('snow_sec_security_incident_modify', { sys_id: id(131), fields: { affected_cis } });
+    expect(instance.written).toEqual([{ table: 'sn_si_incident', sys_id: id(131), body: { affected_cis: stored } }]);
+  });
+
+  it('a CI that nobody has is refused, and nothing is written', async () => {
+    await expect(tool('snow_sec_security_incident_modify', { sys_id: id(131), fields: { affected_cis: ['app-01', 'gone'] } })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(instance.written).toEqual([]);
   });
 });

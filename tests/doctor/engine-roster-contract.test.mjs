@@ -7,6 +7,7 @@
 // also the strongest form of it, because a checkout that fails here has really broken — and each
 // negative is the smallest tree that can hold the mutation: the four contract inputs plus whatever
 // file the finding is supposed to name.
+import { serverEntry } from '../../tools/snowarch/lib/registration-claude.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -314,4 +315,16 @@ test('in an install, E-18 points at the findings it printed, not at a test the i
   const r = await runById(roster, 'E-18', contextFor(root));
   assert.equal(r.status, 'fail');
   assert.doesNotMatch(shown(r), MAINTAINERS, shown(r));
+});
+
+test('ARC-09-C371 — E-19, E-20 and E-22 name an .mcp.json that is not valid JSON, and say nothing of what it holds; so does its registration', async (t) => {
+  const word = ['Win', 'ter', '-8821'].join('');
+  const root = lintTree(t, { '.mcp.json': `{ "mcpServers": { "servicenow": { "env": { "SNOW_PASSWORD": ${word} } } } }` });
+  for (const id of ['E-19', 'E-20', 'E-22']) {
+    const r = await runById(contract, id, contextFor(root));
+    assert.notEqual(r.status, 'ok', JSON.stringify(r).replaceAll(word.slice(0, 5), '…').slice(0, 300));
+    assert.ok(!JSON.stringify(r).includes(word.slice(0, 5)), `${id}: the start of the password is in the result`);
+    assert.ok(r.detail.includes('.mcp.json is not valid JSON'), id);
+  }
+  assert.throws(() => serverEntry(root, 'servicenow'), (e) => /^\.mcp\.json is not valid JSON/.test(e.message) && !e.message.includes(word.slice(0, 5)));
 });

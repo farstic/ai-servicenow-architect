@@ -237,6 +237,18 @@ describe('ARC-09-C347 — one table instead of another', () => {
     expect((await refusal('snow_deploy_artifact_query', { name: 'rule', type: 'sys_user' })).message).toMatch(/type is one of business_rule/);
   });
 
+  it.each([['its scope', 'x_acme_app'], ['its name', 'Acme'], ['its sys_id', 'b'.repeat(32)]])('the artifacts and the components of an application, by %s', async (_what, scope) => {
+    const of = (n: number, app: string, name: string) => ({ sys_id: id(n), name: `n${n}`, sys_name: `n${n}`, sys_scope: ref('sys_scope', app.repeat(32)), 'sys_scope.scope': name, 'sys_scope.name': app === 'b' ? 'Acme' : 'Other' });
+    instance.tables = { sys_scope: [{ sys_id: 'b'.repeat(32), scope: 'x_acme_app', name: 'Acme' }] };
+    for (const table of ['sys_metadata', 'sys_ux_macroponent']) instance.tables[table] = [of(1, 'b', 'x_acme_app'), of(2, 'c', 'x_other')];
+    expect((await tool('snow_deploy_artifact_query', { name: 'n', scope })).artifacts.map((a: Answer) => a.sys_id)).toEqual([id(1)]);
+    expect((await tool('snow_ws_uib_components_index', { scope })).components.map((a: Answer) => a.sys_id)).toEqual([id(1)]);
+    if (/^b+$/.test(scope)) return;
+    for (const [name, args] of [['snow_deploy_artifact_query', { name: 'n' }], ['snow_ws_uib_components_index', {}]] as const) {
+      expect(await refusal(name, { ...args, scope: `${scope}_2` })).toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining(`no application called "${scope}_2"`) });
+    }
+  });
+
   it('the history of a property goes by its sys_id, the newest first, and no rows is not "never changed"', async () => {
     const audit = (n: number, key: string) => ({ sys_id: id(n), tablename: 'sys_properties', documentkey: key, fieldname: 'value', oldvalue: 'a', newvalue: `${n}`, sys_created_on: `2026-12-0${n}` });
     instance.tables = { sys_properties: [{ sys_id: id(50), name: 'x.y', value: '1' }], sys_audit: [audit(1, id(50)), audit(2, id(50)), audit(3, id(51))] };
@@ -258,13 +270,26 @@ describe('ARC-09-C347 — one table instead of another', () => {
     expect(await tool('snow_deploy_deployment_history_index')).toMatchObject({ what: expect.stringContaining('app installs are not included'), read_from: { query: expect.stringContaining('ORDERBYDESCsys_updated_on') } });
   });
 
-  it('flow runs: the answer says how long they are kept, and a status that the table does not have is refused', async () => {
-    instance.tables = { sys_flow_context: [{ sys_id: id(1), flow: ref('sys_hub_flow', id(2)), state: 'COMPLETE', sys_created_on: NOW }] };
+  it('flow runs: by the state that the record stores, as the instance calls it', async () => {
+    const run = (n: number, state: string) => ({ sys_id: id(n), flow: ref('sys_hub_flow', id(2)), state, sys_created_on: NOW });
+    instance.capitals = true;
+    instance.tables = { sys_flow_context: [run(1, 'COMPLETE'), run(3, 'ERROR')], sys_db_object: [],
+      sys_choice: ['Complete', 'Error', 'Cancelled'].map((label) => ({ name: 'sys_flow_context', element: 'state', label, value: label.toUpperCase(), language: 'en', inactive: 'false' })) };
+    const found = async (name: string, args: Args) => (await tool(name, { flow_sys_id: id(2), ...args })).records.map((r: Answer) => r.sys_id);
+    expect([await found('snow_flow_flow_executions_index', { status: 'error' }), await found('snow_flow_flow_executions_index', { status: 'complete' }), await found('snow_flow_flow_error_log_read', {})])
+      .toEqual([[id(3)], [id(1)], [id(3)]]);
+    expect((await refusal('snow_flow_flow_executions_index', { flow_sys_id: id(2), status: 'failed' })).message).toMatch(/It has COMPLETE \(Complete\), ERROR/);
+    instance.capitals = undefined;
+  });
+
+  it('flow runs: the answer says how long they are kept, and a state that the table does not have is refused', async () => {
+    instance.tables = { sys_flow_context: [{ sys_id: id(1), flow: ref('sys_hub_flow', id(2)), u_status: 'COMPLETE', sys_created_on: NOW }], sys_db_object: [],
+      sys_choice: [{ name: 'sys_flow_context', element: 'state', label: 'Error', value: 'ERROR', language: 'en', inactive: 'false' }] };
     expect((await tool('snow_flow_flow_executions_index', { flow_sys_id: id(2) })).kept).toMatch(/two weeks/);
     for (const strict of [false, true]) for (const [name, args] of [['snow_flow_flow_executions_index', { status: 'error' }], ['snow_flow_flow_error_log_read', {}]] as const) {
       instance.strict = strict;
       resetColumnLimits();
-      expect((await refusal(name, { flow_sys_id: id(2), ...args })).message).toContain('"status"');
+      expect((await refusal(name, { flow_sys_id: id(2), ...args })).message).toContain('"state"');
     }
   });
 });

@@ -209,13 +209,13 @@ test('ARC-09-C273 — not found on Linux: the packages on the releases page; no 
   assert.doesNotMatch(m, /brew|LOCALAPPDATA|zip/);
 });
 
-test('ARC-09-C273 — not found on macOS: the sentence it always had, byte for byte',
+test('ARC-09-C273 — not found on macOS: Homebrew, or the step of the install guide without it',
   { skip: hostSkip || (hostApp && `draw.io Desktop is installed here (${hostApp}), which a macOS lookup finds; the macOS cell of CI has none`) }, (t) => {
-    assert.equal(notFound(t, 'Darwin'), 'ERROR: draw.io Desktop not found. Install it: brew install --cask drawio\n');
+    assert.equal(notFound(t, 'Darwin'), 'ERROR: draw.io Desktop not found. Install it: brew install --cask drawio, or without Homebrew: docs/INSTALL-MACOS.md, step 2f\n');
   });
 
-test('ARC-09-C273 — the macOS sentence is in the script as it was, on a machine where the case above cannot run', { skip }, () => {
-  assert.ok(readFileSync(script, 'utf8').includes("mac) how='Install it: brew install --cask drawio' ;;"));
+test('ARC-09-C273 — the macOS sentence is in the script, on a machine where the case above cannot run', { skip }, () => {
+  assert.ok(readFileSync(script, 'utf8').includes("mac) how='Install it: brew install --cask drawio, or without Homebrew: docs/INSTALL-MACOS.md, step 2f' ;;"));
 });
 
 test('ARC-09-C273 — a render calls the renderer the way it always did', { skip }, (t) => {

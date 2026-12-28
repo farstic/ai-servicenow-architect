@@ -10,7 +10,7 @@ import {
   FIELD_MAP, FLAG_MAP, deletionAdvice, legacyStoreDir, legacyStorePath, normaliseLabel, planEntry,
   readLegacyStore, renderPlan, runImport, type ImportOptions,
 } from '../../src/cli/import-legacy.js';
-import { EXIT_OK, EXIT_USAGE, type AddIo, type ManageDeps } from '../../src/cli/instance.js';
+import { EXIT_OK, EXIT_POLICY, EXIT_USAGE, type AddIo, type ManageDeps } from '../../src/cli/instance.js';
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
 import { removeTempDir, trackTempDir } from '../helpers/server-child.js';
 import { fakeRest } from '../helpers/fake-rest.js';
@@ -228,6 +228,29 @@ describe('AC 2 — the import itself', () => {
   });
 });
 
+describe('ARC-09-C322 — an instance that answers 503 during the import', () => {
+  it('is skipped with the status it answered, and not with the bare word "error"', async () => {
+    const { terminal, result } = run({ path: legacy, yes: true }, [], { 'https://acme.service-now.com': 503 });
+    expect((await result).imported).toBe(1);
+    expect(terminal.written()).toContain('skipped: the instance answered 503 — add it fresh with:');
+  });
+});
+
+describe('ARC-09-C305 — an import into a checkout in Documents that iCloud copies', () => {
+  it('asks what `add` asks, and Enter imports nothing', async () => {
+    const dir = join(base, 'Documents', 'repo', '.local');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    store = join(dir, 'instances.json');
+    const terminal = io(['', '']);
+    const icloud = { platform: 'darwin' as const, home: base, euid: 501, read: () => '1\n' };
+    const r = await runImport({ path: legacy }, terminal, { ...deps(), home, icloud });
+    expect(r.exitCode).toBe(EXIT_POLICY);
+    expect(terminal.written()).toContain('WARN STORE_IN_CLOUD_SYNC_FOLDER');
+    expect(terminal.written()).toContain('Nothing imported.');
+    expect(existsSync(store)).toBe(false);
+  });
+});
+
 describe('AC 3 — an entry whose credentials no longer work', () => {
   it('imports the other one, says 1 of 2, and suggests the command that adds it by hand', async () => {
     const { terminal, deps: d, result } = run({ path: legacy, yes: true },
@@ -354,10 +377,34 @@ describe('the reader and the tables', () => {
       entries: [], unknownKeys: ['somethingNew'] })).toContain('Unrecognised legacy keys, ignored: somethingNew');
   });
 
+  it('ARC-09-C371: a legacy store that is not JSON is named, and nothing of what it holds is said', () => {
+    const broken = join(base, 'broken.json');
+    const word = ['Win', 'ter', '-8821'].join('');
+    writeFileSync(broken, `{ "instances": [ { "name": "x", "password": ${word} } ] }`);
+    const read = readLegacyStore(broken);
+    const said = read.ok ? '' : read.message;
+    expect(said).toMatch(/^LEGACY_STORE_UNREADABLE — .*broken\.json is not JSON\.$/);
+    expect(said.includes(word.slice(0, 5))).toBe(false);
+
+    mkdirSync(join(base, 'folder.json'));
+    const folder = readLegacyStore(join(base, 'folder.json'));
+    expect(folder.ok ? '' : folder.message).toMatch(/folder\.json cannot be read \(E[A-Z]+\)\.$/);
+  });
+
   it('a missing legacy store is a sentence with a remedy, not a crash', async () => {
     const { terminal, result } = run({ path: join(base, 'nope.json'), dryRun: true });
     expect((await result).exitCode).toBe(EXIT_USAGE);
     expect(terminal.written()).toContain('LEGACY_STORE_NOT_FOUND');
+  });
+
+  it('ARC-09-C371 — an address with a sign-in in it is skipped, and the plan does not show it', () => {
+    const word = ['Win', 'ter2026'].join('');
+    for (const name of ['half', 'NOT A LABEL!', 'taken']) {
+      const planned = planEntry({ name, instanceUrl: `https://admin:${word}@dev12345.service-now.com`,
+        authMethod: 'basic', username: 'u', password: 'example-half' }, new Set(['taken']));
+      expect(planned.skip).toContain('skipped');
+      expect(planned.url.includes('admin') || planned.url.includes(word)).toBe(false);
+    }
   });
 
   it('an incomplete oauth entry is skipped with the reason, never half-imported', () => {
@@ -376,4 +423,17 @@ describe('the sweep', () => {
       expect(all.includes(secret), 'a fixture secret reached an output byte').toBe(false);
     }
   });
+});
+
+describe('ARC-09-C364 — a word that is not a yes imports nothing', () => {
+  for (const word of ['q', 'cancel', 'nope']) {
+    it(`"${word}" at Proceed? ends the import`, async () => {
+      const { terminal, result } = run({ path: legacy }, [word]);
+      const r = await result;
+      expect(terminal.asked().some((p) => p.includes('Proceed?'))).toBe(true);
+      expect(r.imported).toBe(0);
+      expect(terminal.written()).toContain('Nothing imported.');
+      expect(existsSync(store)).toBe(false);
+    });
+  }
 });

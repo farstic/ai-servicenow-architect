@@ -27,6 +27,8 @@ const QUERY = 3000;
 /**
  * The documentation names these where a tool asks for another table; the scores stand in one table or in two (pa-scores-migration.md), and the results
  * of the reconciliation name their run by a column that no page names.
+ * Of `sys_flow_context` a page says that it stores "the state" of a run (flow-reporting.md) and none prints the column: the filter by `state` (it was
+ * `status`) stands in table-needs.json and is to be confirmed here, with the choice that stands for Error.
  */
 export const ALSO = ['sys_atf_test_result', 'sys_cs_message', 'sysauto_pa', 'pa_scores_l1', 'pa_scores_l2', 'samp_license_metric_result', 'samp_product_result'];
 /** Tables of which an account may see a part of the rows. */

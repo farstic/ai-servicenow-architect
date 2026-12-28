@@ -42,7 +42,7 @@ You do not own:
 | **Record** | Lifecycle automation: approvals, escalations, side-effects on insert/update | Runs in the context of the record. Composable form of a Business Rule. |
 | **Scheduled** | Periodic batch work, housekeeping | If the work is purely scripty and not orchestration-shaped, prefer a Scheduled Job + Script Include. Flow is right when steps are heterogeneous. |
 | **Application** | Service Catalog, Kafka Message, Proactive Analytics (MetricBase and SLA Task: below) | Service Catalog: see below the table. |
-| **REST** | Inbound API trigger to start a flow | The trigger makes its own endpoint, no Scripted REST API; needs an Integration Hub Enterprise subscription. |
+| **REST** | Inbound API trigger to start a flow | The trigger makes its own endpoint, no Scripted REST API; needs an Integration Hub subscription (`flow-triggers.md` says Enterprise; verify against the subscription) *(citations: `markdown/integrate-applications/integration-hub/rest-trigger.md`, `markdown/build-workflows/workflow-studio/flow-triggers.md`)*. |
 | **Inbound Email** | Email-driven workflows | Use sparingly; many email-driven cases are better served by record-creation rules + record trigger. |
 | **MetricBase** | Metric-threshold-driven | Niche. |
 | **SLA Task** | SLA event-driven | Composes with the SLA engine. |

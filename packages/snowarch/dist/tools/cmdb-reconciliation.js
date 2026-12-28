@@ -327,7 +327,7 @@ export async function dispatchCmdbReconciliationAction(client, name, args) {
                 const kept = textOf((await client.updateRecord('cmdb_ci', id, RETIRED)).operational_status);
                 // A rule can put the state back, and the write is answered with 200 all the same.
                 if (kept !== '' && kept !== String(RETIRED.operational_status)) {
-                    throw new ServiceNowError(`The instance took the change and kept operational_status=${kept}: the CI is not retired.`, 'VALUE_NOT_AS_SENT');
+                    throw new ServiceNowError(`The instance took the change and kept operational_status=${kept}: the CI is not retired.`, 'VALUE_NOT_AS_SENT', { table: 'cmdb_ci', field: 'operational_status' });
                 }
                 return { status: 'completed', detail: `Set operational_status=${RETIRED.operational_status} (retired)` };
             };
@@ -360,7 +360,7 @@ export async function dispatchCmdbReconciliationAction(client, name, args) {
                             // A field rule can keep the old value, and the write is answered with 200 all the same.
                             const kept = textOf((await client.updateRecord('cmdb_rel_ci', sys_id, { [side]: survivor }))[side]);
                             if (kept !== '' && kept.toLowerCase() !== survivor) {
-                                throw new ServiceNowError(`The instance took the change and kept ${side}=${kept}: the relationship was not moved.`, 'VALUE_NOT_AS_SENT');
+                                throw new ServiceNowError(`The instance took the change and kept ${side}=${kept}: the relationship was not moved.`, 'VALUE_NOT_AS_SENT', { table: 'cmdb_rel_ci', field: side });
                             }
                             return { status: 'moved' };
                         }));

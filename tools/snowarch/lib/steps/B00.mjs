@@ -46,7 +46,7 @@ export const inputs = INPUTS.B00.resolve;
  * (ARC-09-C259): both launchers hold the same floor as a number of bytes (`DISK_FLOOR_BYTES`, `$DiskFloorBytes`), and
  * tests/size-unit.test.mjs reads all three files.
  */
-export const DISK_SPARSE = 1 * GB;       // the floor: a sparse corpus ≈ 365 MB on disk + deps ≈ 72 MB + headroom
+export const DISK_SPARSE = 1 * GB;       // the floor: a sparse corpus ≈ 440 MB on disk + deps ≈ 72 MB + headroom
 export const DISK_FULL = 1.5 * GB;       // a fresh whole corpus ≈ 490 MB on disk (docs-real run 41063258542) + deps + headroom
 
 const mb = (bytes) => `${megabytes(bytes)} MB`;
@@ -343,6 +343,7 @@ export async function checkNetwork({ env, plat, probe = probeNetwork, target, up
         + (r.proxy ? ` via proxy ${r.proxy}` : '')
         + (attempt > 1 ? ` after ${attempt} attempts` : ''));
     }
+    if (r.signInLeftToGit) return warn('network', r.detail);
     const reason = probeRetryReason(r);
     const waitMs = RETRY_WAITS_MS[attempt - 1];
     if (reason === null || waitMs === undefined) {

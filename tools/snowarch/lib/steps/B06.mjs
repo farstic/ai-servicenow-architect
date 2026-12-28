@@ -16,6 +16,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { storePath } from '../local-paths.mjs';
 import { codeForStatus, probeAuth } from '../probe-auth.mjs';
+import { TIMED_OUT, proxyFor } from '../probe-net.mjs';
+import { ERROR_CODES } from '../../../../packages/snowarch/dist/errors/codes.js';
 import { readInstanceFile, SENTENCE } from '../instance-file.mjs';
 import { productEnv } from '../spawn-env.mjs';
 import { TEXT } from './inputs.mjs';
@@ -80,6 +82,8 @@ const EXIT_USAGE_CODE = 2;
 // ARC-07-C10 — the wizard's own "nothing saved" code: a refusal, an abort, three failed attempts,
 // or a probe that failed. Every one of those is the operator's answer rather than a broken build.
 const EXIT_FAILED_CODE = 1;
+// ARC-09-C305 — the wizard's "policy" code: the reader chose not to save in this folder, or a rule of the product stopped the save.
+const EXIT_POLICY_CODE = 3;
 
 /**
  * The argv this step hands the wizard — EXPORTED so a test can drive the real CLI with it.
@@ -166,11 +170,12 @@ export const NOT_STARTED = 'the instance wizard was not started';
 export const NOT_USED = 'the instance file was not used';
 
 /** The step's answer for a store that is there and does not load: its own code, what that means for THIS run, and a remedy ("none recorded" is for what nobody anticipated). */
-export async function storeRefused(error, consequence, platform = process.platform) {
+export async function storeRefused(error, consequence, platform = process.platform, env = process.env) {
   const { storeRefusalWords } = await import('../../../../packages/snowarch/dist/store/refusal.js');
   // ARC-09-C316 — the remedy is the one for the class: the loader's error says WHY a store could not be read (`reason`, and the system's `errno`), and a
   // Windows run is told no POSIX command.
-  const w = storeRefusalWords(error.code, SPELL.cli, STORE_FILE, { reason: error.reason, errno: error.errno, platform });
+  const w = storeRefusalWords(error.code, SPELL.cli, STORE_FILE, { reason: error.reason, errno: error.errno, platform,
+    inClaude: Boolean(env.CLAUDECODE) });
   return { status: 'fail', detail: `${w.code} — ${STORE_FILE} ${w.what}, so ${consequence} and nothing was changed`, remedy: w.remedy };
 }
 
@@ -180,13 +185,13 @@ export async function storeRefused(error, consequence, platform = process.platfo
  * can run either). The same question `fromInstanceFile` asks before it probes, for the wizard path.
  */
 export async function loaderRefusal(root, consequence,
-  { load = () => import('../../../../packages/snowarch/dist/store/index.js'), platform = process.platform } = {}) {
+  { load = () => import('../../../../packages/snowarch/dist/store/index.js'), platform = process.platform, env = process.env } = {}) {
   let opened;
   try {
     const { openStoreForWrite } = await load();
     opened = openStoreForWrite(storePath(root));
   } catch { return null; }
-  return opened.state === 'refused' ? storeRefused(opened.error, consequence, platform) : null;
+  return opened.state === 'refused' ? storeRefused(opened.error, consequence, platform, env) : null;
 }
 
 /**
@@ -204,6 +209,8 @@ export const WIZARD = Object.freeze({
   // ARC-07-C10 — the wizard ran, asked, and did not get an answer it could save. Distinct from
   // USAGE because the remedy is the opposite: nothing is broken and the operator can finish it.
   REFUSED: 'refused',
+  // ARC-09-C305 — the wizard stopped because of the reader's own answer (the synced folder, a production instance) or of a rule.
+  STOPPED: 'stopped',
 });
 
 /**
@@ -256,6 +263,16 @@ export function wizardExitFailure(status) {
         + 'abandoned, or could not be verified. It printed the command to resume with, above in '
         + 'this terminal — run that when you have what it asked for: a valid label, or credentials '
         + 'the instance accepts' };
+  }
+  // ARC-09-C305 — EXIT 3 IS A LAWFUL STOP, and the recommended answer to the question about a synced folder. It was reported as an unknown fault, and
+  // "re-run to resume" leads back to the same question, so the place to run it is named. The other way here is a production instance that was not saved
+  // as read-only.
+  if (status === EXIT_POLICY_CODE) {
+    return { status: 'fail', klass: WIZARD.STOPPED,
+      detail: `the wizard stopped before it saved an instance (exit ${EXIT_POLICY_CODE}) — ${nothingSaved}. `
+        + 'Its own message is above, in this terminal',
+      remedy: 'nothing here is broken: you chose not to save here, or a rule stopped it. If this folder is synced to a cloud, '
+        + `move the checkout out of that folder and run ${SPELL.bootstrap} there; a production instance can be saved as read-only` };
   }
   return { status: 'fail', remedy: null,
     detail: `the instance wizard exited ${status ?? 'abnormally'} — ${nothingSaved}` };
@@ -351,6 +368,26 @@ export async function wizardAvailable(root, opts = {}) {
 }
 
 /**
+ * What to do about a sign-in from the file that did not succeed (ARC-09-C313, ARC-09-C322). It was "none recorded — please report this" for every one.
+ *
+ * This path always signs in with Basic, so the registry's note on Basic authentication fits each 401 and 403. The registry's own remedies for the two do not:
+ * they speak to a session that has the store, and here nothing was saved.
+ */
+function refusedRemedy({ code, status }, { label, proxied }) {
+  const again = `then run ${SPELL.bootstrap} again`;
+  const note = ERROR_CODES.find((e) => e.code === code)?.basicNote;
+  if (note) {
+    return `${status === 403 ? 'give the account a role that can read sys_user, or name another account in the file' : 'correct the user name or the password in the file'}, `
+      + `${again}. ${note}`;
+  }
+  if (status === 429) return `wait a few minutes, ${again}`;   // the address is right: another try at once is one more sign-in
+  if (proxied && !status) return `save the instance with ${SPELL.cli} instance add ${label}, which uses the proxy, ${again}`;   // this check goes directly
+  return !code || code === TIMED_OUT
+    ? `wait until the instance is up, ${again}`
+    : `check the address in the file, and the network, ${again}`;
+}
+
+/**
  * The file path: read, propose, probe once, save.
  *
  * The probe comes before the save and there is no retry: a non-interactive run has nobody to ask
@@ -363,7 +400,7 @@ export async function fromInstanceFile(ctx) {
 
   const file = await readInstanceFile(ctx.instanceFile, { root: ctx.root, contract,
     ...(ctx.plat ? { plat: ctx.plat } : {}), ...(ctx.gitRun ? { gitRun: ctx.gitRun } : {}) });
-  if (!file.ok) return { status: 'fail', detail: file.reason, remedy: null };
+  if (!file.ok) return { status: 'fail', detail: file.reason, remedy: `correct the instance file as the line above says, then run ${SPELL.bootstrap} again` };
 
   for (const note of file.notes) ctx.line?.(note);
   if (file.modeNote) ctx.line?.(`note: ${file.modeNote}`);
@@ -373,17 +410,18 @@ export async function fromInstanceFile(ctx) {
   // past, a file that is not JSON) is refused with its own code. Nothing at the path is a new store, as it always was.
   const { openStoreForWrite } = await import('../../../../packages/snowarch/dist/store/index.js');
   const opened = openStoreForWrite(storePath(ctx.root));
-  if (opened.state === 'refused') return storeRefused(opened.error, NOT_USED, ctx.plat ?? process.platform);
+  if (opened.state === 'refused') return storeRefused(opened.error, NOT_USED, ctx.plat ?? process.platform, ctx.env);
 
   const probe = ctx.probeAuth ?? probeAuth;
   for (const [label, entry] of Object.entries(file.store.instances)) {
     const result = await probe({ url: entry.url, username: entry.auth.username,
       password: entry.auth.password, ...(ctx.env ? { env: ctx.env } : {}) });
     if (!result.ok) {
-      return { status: 'fail', remedy: null,
+      return { status: 'fail', remedy: refusedRemedy(result, { label, proxied: Boolean(proxyFor(new URL(entry.url).hostname, ctx.env ?? process.env)) }),
         detail: result.code === codeForStatus(401)
           ? SENTENCE.authFailed(label)
-          : `${result.code} for "${label}" — nothing saved${result.detail ? ` (${result.detail})` : ''}` };
+          // ARC-09-C322 — a 503 has no code in the registry, and "null" is not one: the status it answered is the news.
+          : `${result.code ?? result.detail} for "${label}" — nothing saved${result.code && result.detail ? ` (${result.detail})` : ''}` };
     }
   }
 
@@ -524,7 +562,7 @@ export const run = async (ctx) => {
   // been asked. The step says which error it is, and what to do, before it starts anything. After the keep decision, because that path
   // writes nothing (and the verify step that follows names a mode that is too open); a store that is not there is not refused, it is new.
   // (Design-only never gets here: it writes no store in this step.)
-  const refused = await loaderRefusal(ctx.root, NOT_STARTED, { platform: ctx.plat ?? process.platform });
+  const refused = await loaderRefusal(ctx.root, NOT_STARTED, { platform: ctx.plat ?? process.platform, env: ctx.env });
   if (refused) return refused;
 
   // Nothing to keep. A run told not to ask REFUSES rather than asking — `--yes` means "do not put

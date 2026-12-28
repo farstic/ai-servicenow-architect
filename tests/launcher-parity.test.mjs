@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, wr
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { copyLibrary } from '../tools/snowarch/tests/helpers/engine-copy.mjs';
 import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
 
 /**
@@ -430,11 +431,8 @@ test('a launcher that names a sentence the generator does not have is an error, 
   // launcher would print an empty remedy on the one machine that needed it.
   const dir = tempDir('launcher-gen-');
   try {
-    mkdirSync(join(dir, 'tools/snowarch/lib'), { recursive: true });
     // ARC-09-C270: claude-install.mjs is the generator's fifth input, the sentence for a Claude Code whose folder is not on PATH.
-    for (const f of ['net-sentences.mjs', 'size.mjs', 'remedies.json', 'text.json', 'claude-install.mjs']) {
-      copyFileSync(join(root, 'tools/snowarch/lib', f), join(dir, 'tools/snowarch/lib', f));
-    }
+    copyLibrary(dir, ['net-sentences.mjs', 'size.mjs', 'remedies.json', 'text.json', 'claude-install.mjs']);
     copyFileSync(join(root, 'engine.config.json'), join(dir, 'engine.config.json'));
     writeFileSync(join(dir, 'bootstrap.sh'),
       `#!/usr/bin/env bash\n${BEGIN}\n${END}\necho "$MSG_NET_WORK"\n`);
@@ -924,4 +922,14 @@ test('ARC-09-C194 — snowarch.cmd returns node\'s exit code once, even when the
   assert.equal(noNode.status, 3, noNode.text);
   assert.match(noNode.text, /Node\.js 20\+ is required/);
   assert.deepEqual(noNode.ran, [], 'the CLI ran with no node on PATH');
+});
+
+test('the launcher and the setup skill say the macOS and Windows remedies for Node.js in the words of remedies.json, the ways without administrator rights included', () => {
+  const at = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  const { darwin, win32 } = JSON.parse(at('tools/snowarch/lib/remedies.json')).node;
+  for (const way of [darwin, win32]) assert.match(way, /without administrator rights/);
+  // The launcher says it twice: for a Node.js that is missing, and for one that is too old.
+  assert.equal(at('snowarch').split(`macOS: ${darwin} · Windows: ${win32} · Linux`).length - 1, 2);
+  const skill = at('.claude/skills/snowarch/SKILL.md').replace(/\r?\n\s*>\s*/g, ' ');
+  assert.ok(skill.includes(`macOS: ${darwin} · Windows: ${win32} · Linux`), 'the skill says another way to get Node.js');
 });

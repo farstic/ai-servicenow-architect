@@ -79,8 +79,8 @@ The role model and most field ACLs align with the Constraint Note, but one PII f
 **Dimension:** §1.1 / Audit
 **Issue:** Spec proposes `x_acme_pii_access_log` to record who viewed PII. This overlaps Access Observer (auditing logs changes, not views) and was not approved in the dispatch envelope.
 **Impact:** §1.1 violation; off-model audit store, upgrade and evidence risk.
-**Recommendation:** Use Access Observer (Store app ServiceNow Otto for Vault; one column, a set window); remove the custom table. If a stricter view-access trail is genuinely required, raise an OPEN QUESTION — CUSTOM OBJECT PROPOSAL.
-**Source:** markdown/platform-security/audit-mgmt-console.md, markdown/platform-security/access-observer.md
+**Recommendation:** Remove the custom table. Auditing logs changes, not views: check on the instance whether Access Observer (Store app ServiceNow Otto for Vault; one column) is there, since only the release notes still describe it; if it is not, or a stricter view-access trail is genuinely required, raise an OPEN QUESTION — CUSTOM OBJECT PROPOSAL.
+**Source:** markdown/platform-security/audit-mgmt-console.md, markdown/release-notes/servicenow-vault-rn.md
 
 ### [SEC-PII][consider] Notification template includes contact email
 **Dimension:** Sensitive-data handling

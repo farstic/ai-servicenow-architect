@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DESIGN_CACHE_STEPS, doctorCounts, run as runB09, warningsFrom } from '../lib/steps/B09.mjs';
 import { EXPECTED_DIALOGS, spellings, summaryBlock, ADD_INSTANCE } from '../lib/text.mjs';
@@ -160,13 +160,21 @@ test('AC 1 — the design-only block, and the Node-absent first line', async () 
   assert.equal(noNode.next.split('\n')[1], 'Mode: design-only');
 });
 
+/** The store that B06 left: a live run that has one names its instance. */
+const savePdi = (root) => {
+  mkdirSync(join(root, '.local'), { recursive: true });
+  writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'pdi', instances: { pdi: { environment: 'pdi', preset: 'full' } } }));
+};
+
 test('AC 2 — the live block names the instance and one dialog per expected dialog', async () => {
   const root = makeCheckout();
   const state = stateWith({
     B01: { status: 'ok' },
     B08: { status: 'ok', data: { instance: { label: 'pdi', environment: 'pdi', preset: 'full' } } },
   });
-  const r = await runB09(ctxFor(root, { mode: 'live', state }));
+  savePdi(root);
+  // ARC-09-C235 — with a licence in force, as a live run that reaches B08 has one: without, the block says how to finish.
+  const r = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
   const lines = r.next.split('\n');
   assert.equal(lines[1], 'Mode: live — instance=pdi (pdi) preset=full');
   assert.equal(lines.filter((l) => /answer Yes\./.test(l)).length, EXPECTED_DIALOGS);
@@ -185,6 +193,21 @@ test('AC 2 — the live block names the instance and one dialog per expected dia
   // ...and the design-only run above has no such block: four of its five rows name an instance.
   const design = await runB09(ctxFor(root, { state: stateWith({ B01: { status: 'ok' } }) }));
   assert.doesNotMatch(design.next, /Change later/);
+});
+
+test('ARC-09-C309 — the live block names the instance of the store, where the default was changed after the install', async () => {
+  const root = makeCheckout();
+  const state = stateWith({
+    B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } },
+  });
+  mkdirSync(join(root, '.local'), { recursive: true });
+  writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'beta',
+    instances: { beta: { environment: 'prod', preset: 'read-only' } } }));
+  const r = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
+  assert.equal(r.next.split('\n')[1], 'Mode: live — instance=beta (prod) preset=read-only');
+  // The commands under it too: `alpha` is not in the store any more.
+  assert.match(r.next, /instance set-preset beta <preset>/);
+  assert.doesNotMatch(r.next, /alpha/);
 });
 
 test('a design-only run leaves the banner a cache; a live run\'s is not overwritten', async () => {
@@ -324,4 +347,69 @@ test('ARC-07-W15 — the fallback tally is not called a health check', () => {
     dialogs: EXPECTED_DIALOGS, serverKey: 'servicenow', platform: 'linux', env: {} });
   assert.match(block.split('\n')[0], /^DOCTOR: /);
   assert.doesNotMatch(block, /Health check/);
+});
+
+// ARC-09-C235 — a live run with no licence in force skipped B06 and B08, yet closed by promising that /mcp would show the
+// server connected (the server refuses without a licence, ARC-11-C6), listed five commands to "change later" when four
+// of them are refused too, and never said that the bootstrap has to run again to do what it skipped. The words are the
+// architect's; the installer is named as the note of the two skipped steps names it (ARC-09-C304), and the server key is the config's.
+const FINISH = (installer, key) => [
+  '      The instance steps were skipped: no licence in force (E-31 above). Install the licence, then',
+  `      run ${installer} again to finish — /mcp shows ${key} ✔ connected after that.`,
+];
+
+test('ARC-09-C235 — a live run with no licence in force says how to finish, and promises nothing it cannot keep', () => {
+  for (const platform of ['linux', 'win32']) {
+    const block = summaryBlock({ mode: 'live', licenceInForce: false, counts: { ok: 3, warn: 0, fail: 1 },
+      serverKey: 'servicenow', root: '/r', platform, env: {} });
+    const lines = block.split('\n');
+    const finish = FINISH(spellings({ platform, env: {} }).bootstrap, 'servicenow');
+    const at = lines.indexOf(finish[0]);
+    assert.ok(at > 0, `no finish line on ${platform}: ${block}`);
+    assert.deepEqual(lines.slice(at, at + 2), finish);
+    assert.doesNotMatch(block, /\/mcp should show/);
+    assert.doesNotMatch(block, /^Change later/m);
+    for (const l of finish) assert.ok(l.length <= 100, `${l.length} columns: ${l}`);
+  }
+});
+
+test('ARC-09-C235 — with a licence in force, and in design-only, the block is as it was', () => {
+  const args = { counts: { ok: 3, warn: 0, fail: 0 }, serverKey: 'servicenow', root: '/r', platform: 'linux', env: {} };
+  assert.equal(summaryBlock({ ...args, mode: 'live', licenceInForce: true }), summaryBlock({ ...args, mode: 'live' }));
+  assert.match(summaryBlock({ ...args, mode: 'live', licenceInForce: true }), /\/mcp should show: servicenow ✔ connected/);
+  assert.equal(summaryBlock({ ...args, mode: 'design-only', licenceInForce: false }),
+    summaryBlock({ ...args, mode: 'design-only' }));
+});
+
+test('ARC-09-C235 — B09 reads the licence from the run, end to end', async () => {
+  const root = makeCheckout();
+  const state = stateWith({
+    B01: { status: 'ok' },
+    B08: { status: 'ok', data: { instance: { label: 'pdi', environment: 'pdi', preset: 'full' } } },
+  });
+  savePdi(root);
+  const key = config(root).mcp.serverKey;
+  const missing = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'missing' } }));
+  assert.ok(missing.next.includes(FINISH(spellings({ platform: 'linux', env: {} }).bootstrap, key).join('\n')), missing.next);
+  assert.doesNotMatch(missing.next, /^Change later/m);
+  const ok = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
+  assert.match(ok.next, new RegExp(`/mcp should show: ${key} ✔ connected`));
+  assert.match(ok.next, /^Change later, /m);
+});
+
+test('ARC-09-C309 — a live run with no instance to start on: the last screen says design-only and why, and promises no connection', async () => {
+  const root = makeCheckout();
+  mkdirSync(join(root, '.local'), { recursive: true });
+  const state = stateWith({ B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } });
+  const store = (instances) => writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, instances }));
+  for (const [instances, why] of [[{}, /no instance is loaded/], [{ live1: { environment: 'prod', preset: 'full' } }, /no saved instance loads/]]) {
+    store(instances);
+    const { next } = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
+    assert.match(next.split('\n')[1], /^Mode: design-only — server enabled but /);
+    assert.match(next.split('\n')[1], why);
+    assert.doesNotMatch(next, /\/mcp should show|^Change later|alpha/m);
+    // `mode live` starts no wizard where the store file is there: it has just run, and would do nothing a second time.
+    assert.match(next, /Add a live instance: run \S+ instance add <label>, or \/snowarch setup-instance inside Claude\./);
+    assert.doesNotMatch(next, /later: run/);
+  }
 });

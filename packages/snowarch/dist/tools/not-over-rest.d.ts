@@ -21,11 +21,12 @@ import { ServiceNowError } from '../utils/errors.js';
 /** What the tool cannot do, and the way that works. */
 declare const NOT_OVER_REST: {
     readonly snow_core_natural_language_query: readonly ["This tool does not understand plain English: it looked for the whole sentence in the texts of incidents, and nowhere else", "Name the table and the filter: snow_core_records_query, for example { table: \"incident\", query: \"active=true^priority=1\" }."];
+    readonly snow_core_natural_language_modify: readonly ["This tool does not understand plain English and changes no record", "Name the record and the fields: snow_core_record_modify, for example { table: \"incident\", sys_id: \"...\", fields: { priority: \"2\" } }."];
     readonly snow_deploy_solution_package_add: readonly [string, "Give the update sets a common parent, which keeps them together as a batch, then open each complete set and select Export to XML."];
     readonly snow_deploy_deployment_rollback: readonly ["This tool does not back out an update set", string];
     readonly snow_ml_anomaly_detector_train: readonly [string, string];
     readonly snow_core_discovery_scan_exec: readonly [string, "Open the discovery schedule and select Discover now."];
-    readonly snow_intg_transform_map_exec: readonly [string, "Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in."];
+    readonly snow_intg_transform_map_exec: readonly [string, string];
     readonly snow_va_va_topic_add: readonly [string, "Build and publish it in Conversational Interfaces > Virtual Agent > Designer."];
     readonly snow_ntf_notification_schedule: readonly [string, "A notification goes out when its condition or event occurs; to send at a set time, use a scheduled job or a flow with a scheduled trigger."];
     readonly snow_rpt_scheduled_job_trigger: readonly [string, "Open the job in System Definition > Scheduled Jobs and select Execute Now."];

@@ -89,6 +89,14 @@ export async function nameOrNone(client: ServiceNowClient, page: { count: number
   }
 }
 
+/** The application that a record belongs to (its `sys_scope`), by its scope (`x_acme_app`) or by its name. */
+export const APPLICATION: Named = { table: 'sys_scope', what: 'application', by: ['scope', 'name'], apart: [] };
+/** The records of that application, for a list. */
+export const inApplication = (asked: unknown): string => {
+  const scope = String(asked).trim();
+  return SYS_ID.test(scope) ? `sys_scope=${scope}` : APPLICATION.by.map((column) => `sys_scope.${column}=${inQuery(scope)}`).join('^OR');
+};
+
 /**
  * The record with this sys_id or with exactly this name. None or several is an error that lists the candidates, and `end` says what was not done.
  * `fields` are the columns that come with it: all of them, unless it is looked up only to be pointed to.

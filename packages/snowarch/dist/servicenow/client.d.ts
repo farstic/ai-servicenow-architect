@@ -22,6 +22,8 @@ export declare function aggregateAsked(asked: unknown, field: unknown, argument:
  * and is a sort. Without a condition of its own the query goes out as it is (ARC-09-C352).
  */
 export declare function inEveryPart(query: string | undefined, own: string | string[]): string | undefined;
+/** The query without these conditions, in each of its parts (ARC-09-C349); nothing when none is left. `^^` is a caret in a value and separates nothing. */
+export declare function withoutConditions(query: string | undefined, conditions: readonly string[]): string | undefined;
 /** Validate and sanitize ServiceNow encoded query strings */
 export declare function validateQuery(query: string): string;
 /**
@@ -250,14 +252,19 @@ export declare class ServiceNowClient {
      * `rows`: what the answer shows. A name with a value in one of them needs no count; one that is empty in all of them may be a column that is
      * shown and not filtered by. `more`: lists of names beside the filter.
      *
-     * A name that is proven absent is refused. Whatever else happens to a count, the call goes on, and the part is named as not checked.
+     * `unasked`: conditions that the tool added by itself.
+     *
+     * A name that is proven absent is refused, but for one that stands only in `unasked`: then those conditions are given back, to be left out.
+     * Whatever else happens to a count, the call goes on, and the part is named as not checked.
      */
-    checkFilter(table: string, asked: string | null | undefined, { nothing, rows, more }?: {
+    checkFilter(table: string, asked: string | null | undefined, { nothing, rows, more, unasked }?: {
         nothing?: boolean;
         rows?: ReadonlyArray<Record<string, unknown>>;
         more?: Array<string | undefined>;
+        unasked?: readonly string[];
     }): Promise<{
         filter_not_checked?: string[];
+        unasked?: string[];
     }>;
     /** The same for a figure, which is not sorted: `result` is what came back, and `columns` are those that it is grouped by or made of. */
     checkFigure(table: string, asked: string | undefined, result: unknown, columns?: Array<string | undefined>): Promise<{

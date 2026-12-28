@@ -41,11 +41,23 @@ const SENSITIVE_KEY = /pass(word)?|secret|token|authorization|api[_-]?key|client
  * request dump. The value is recognisable on its own, so it is matched on its own.
  */
 const CREDENTIAL_VALUE = /^(Basic|Bearer)\s+\S+/i;
+/**
+ * An error as text: its stack, its code, and the errors below it. Never the object (ARC-09-C371): a foreign library hangs what it likes on its errors, and
+ * the one of a proxy address that does not parse has the whole address in `input`, with the password.
+ */
+function errorText(error, depth = 0) {
+    const { code, cause, errors } = error;
+    const below = depth > 4 ? [] : [cause, ...(Array.isArray(errors) ? errors : [])].filter((e) => e instanceof Error);
+    return [
+        `${error.stack ?? `${error.name}: ${error.message}`}${typeof code === 'string' || typeof code === 'number' ? ` (code: ${code})` : ''}`,
+        ...below.map((e) => `[cause]: ${errorText(e, depth + 1)}`),
+    ].join('\n');
+}
 function redactValue(value, depth = 0) {
     if (value === null || value === undefined)
         return value;
     if (value instanceof Error)
-        return value; // keep message/stack intact
+        return errorText(value);
     if (depth > 6)
         return value;
     if (Array.isArray(value))

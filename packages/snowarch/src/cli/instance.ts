@@ -21,7 +21,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { bootstrapSpelling, CANCELLED, cliSpelling, EXIT_INTERRUPTED, EXIT_USAGE,
-  readSecretFromStdin, type Io } from './tty.js';
+  readSecretFromStdin, type Io, startedByClaude,
+} from './tty.js';
 
 // Re-exported so the exit-code table has ONE home: `instance-command.ts` and the tests read the
 // same constants the behaviour uses, rather than importing 2 from one file and 0 from another.
@@ -40,19 +41,21 @@ import {
 } from './format.js';
 import { appendAudit, type CliAuditEntry } from '../audit/writer.js';
 import {
-  accessClause, detectCloudSync, globalStorePath, maskPath, maskUsername, standsAt, type StoreSource,
+  accessClause, globalStorePath, maskPath, maskUsername, standsAt, type StoreSource,
 } from '../store/paths.js';
+import { findCloudSync, type IcloudSeams } from '../store/icloud.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
 import { basicNoteFor, probeAll, PROBE_FIELDS, probeFieldText, toLastProbe, type AuthProbe, type LastProbe,
   type ProbeClient } from '../servicenow/probes.js';
 import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
+import { releaseWords } from '../servicenow/release.js';
 import { nameList, type AclTools } from '../store/acl.js';
 import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js';
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
 import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
-import { startOfStore, type StartsOn } from '../store/start.js';
-import { FLAG_NAMES, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
+import { holdsSignIn, shownUrl, startOfStore, type StartsOn } from '../store/start.js';
+import { FLAG_NAMES, expandPreset, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -120,7 +123,7 @@ export function storeRefusalLines(error: StoreError, path: string, nothing: Stor
   platform: NodeJS.Platform = process.platform): string[] {
   return [
     `${error.code} — ${error.message}`,
-    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path) }),
+    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path), inClaude: startedByClaude() }),
   ];
 }
 
@@ -179,12 +182,24 @@ export function resumeCommand(known: {
   environment?: string;
   auth?: string;
   username?: string;
+  preset?: string;
+  flags?: string;
+  makeDefault?: boolean;
+  global?: boolean;
+  replace?: boolean;
 }, cli = cliSpelling()): string {
   const flags = [
     known.url ? `--url ${known.url}` : null,
     known.environment ? `--env ${known.environment}` : null,
     known.auth ? `--auth ${known.auth}` : null,
     known.username ? `--username ${known.username}` : null,
+    // ARC-09-C322 — what was chosen: without it the wizard proposes everything on, and Enter takes that.
+    known.preset ? `--preset ${known.preset}` : null,
+    known.flags ? `--flags ${/\s/.test(known.flags) ? `"${known.flags}"` : known.flags}` : null,
+    known.makeDefault ? '--default' : null,
+    // ARC-09-C322 — without these two the command saves in another store, or ends at the label that is there already.
+    known.global ? '--global' : null,
+    known.replace ? '--replace' : null,
   ].filter((f): f is string => f !== null);
   return `${cli} instance add ${known.label ?? '<label>'}${flags.length > 0 ? ` ${flags.join(' ')}` : ''}`;
 }
@@ -201,6 +216,10 @@ export const resumeLines = (known: Parameters<typeof resumeCommand>[0],
   cli = cliSpelling(), bootstrap = bootstrapSpelling()): string =>
   `When it works, run: ${resumeCommand(known, cli)}\n`
   + `(or ${bootstrap} again, which also runs the toggles and verify steps that this command skips)`;
+
+/** What the options say wherever the wizard ends; the address and the sign-in differ by place. */
+const chosen = (o: AddOptions): Parameters<typeof resumeCommand>[0] =>
+  ({ label: o.label, preset: o.preset, flags: o.flags, makeDefault: o.makeDefault, global: o.global, replace: o.replace });
 
 export const AUTH_RETRY_CHOICES: ReadonlyArray<Option> = Object.freeze([
   { key: 'password', text: 're-enter the password (same account)' },
@@ -247,6 +266,14 @@ const noteOnceARun = (): ((auth: AuthProbe, method: StoreInstance['auth']['metho
 /** The role hint of a 403, and after it the sentence on Basic authentication where it applies. */
 const roleMissingText = (auth: AuthProbe, note: string | undefined): string =>
   [auth.hint ?? 'the account cannot read sys_user over REST', note].filter((s): s is string => s !== undefined).join(' ');
+
+/**
+ * ARC-09-C322 — why nobody knows whether the credentials are right: no answer came, or one that says nothing about them (`error`, a 503 or a 404). Neither is
+ * a refusal, so neither counts as an attempt or asks for the password again. `undefined` when the sign-in was answered.
+ */
+const notAnswered = (auth: AuthProbe): string | undefined => (auth.status === 'unreachable' || auth.status === 'error'
+  ? auth.detail ?? 'the instance could not be reached'
+  : undefined);
 
 /** What a run that cannot ask says of a refused sign-in. */
 const refusalText = (auth: AuthProbe, note: string | undefined): string => (auth.status === 'role missing'
@@ -503,7 +530,7 @@ export { maskUsername };
 
 export function maskEntry(entry: StoreInstance): MaskedEntry {
   return {
-    url: entry.url,
+    url: shownUrl(entry.url),
     environment: entry.environment,
     preset: entry.preset,
     flags: completeFlags(entry.flags),
@@ -513,6 +540,9 @@ export function maskEntry(entry: StoreInstance): MaskedEntry {
     prodWriteAck: entry.prodWriteAck,
   };
 }
+
+/** ARC-09-C297 — the release of the instance, a line of its own under the probes. */
+const releaseLine = (release: string | null): string => `Release: ${releaseWords(release)}`;
 
 /**
  * The probe line of the summary: enabled flags report, disabled ones read `off`.
@@ -758,6 +788,8 @@ export interface AddDeps {
   platform?: NodeJS.Platform;
   /** ARC-09-C272 — the lock tools; the real ones for this process when absent. A test supplies its own. */
   acl?: AclTools;
+  /** ARC-09-C305 — what the gate asks the machine about iCloud's "Desktop & Documents Folders"; the real answers when absent. A test supplies its own. */
+  icloud?: IcloudSeams;
 }
 
 
@@ -781,13 +813,16 @@ export { probeOptionsFor } from '../servicenow/probe-client.js';
  * remedy's parenthetical would otherwise offer a place that has the same problem.
  */
 export async function cloudSyncGate(storePath: string, options: { yes?: boolean; global?: boolean },
-  io: AddIo, env: NodeJS.ProcessEnv = process.env):
+  io: AddIo, env: NodeJS.ProcessEnv = process.env, icloud?: IcloudSeams):
   Promise<{ ok: boolean; warning?: string }> {
-  const hit = detectCloudSync(dirname(storePath), { env });
+  // ARC-09-C305: the named vendors first, then a checkout in `~/Documents` or `~/Desktop` with iCloud's
+  // "Desktop & Documents Folders" on. The second reads the setting only for a store that is in one of
+  // those two folders, so a store anywhere else costs nothing.
+  const hit = findCloudSync(dirname(storePath), { env, icloud });
   if (!hit) return { ok: true };
 
   const globalPath = globalStorePath();
-  const globalSynced = detectCloudSync(dirname(globalPath), { env }) !== null;
+  const globalSynced = findCloudSync(dirname(globalPath), { env, icloud }) !== null;
   const values = { provider: hit.provider, root: hit.root, global: maskPath(dirname(globalPath)) };
   const meaning = fillMeaning('STORE_IN_CLOUD_SYNC_FOLDER', values);
   const remedy = globalSynced || options.global
@@ -876,12 +911,13 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
   // ARC-07-W6. It used to run last among the questions and first among the writes, which is a
   // defensible place for a WRITE gate and the wrong place for a QUESTION: declining it cost the user
   // the password they had typed and the six permissions they had just reviewed, and on macOS —
-  // where Desktop and Documents are in iCloud by default — declining is what Enter did.
+  // where Desktop and Documents are in iCloud by default — declining is what Enter did. (ARC-09-C305
+  // is what lets the gate see that case at all: it reads the setting for a store in either folder.)
   //
   // Nothing above this line asks for anything, so the only thing a `stop` now costs is the label.
   // The warning is still printed again after the save (the `warnings` loop below), so the last thing
   // on screen for somebody who continued is still the reason they should not have.
-  const gate = await cloudSyncGate(storePath, options, io, env);
+  const gate = await cloudSyncGate(storePath, options, io, env, deps.icloud);
   if (!gate.ok) {
     io.write(`${NOTHING_SAVED}\n`);
     return { saved: false, exitCode: EXIT_POLICY, message: NOTHING_SAVED,
@@ -962,7 +998,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
         // may have come from argv, but the URL is the one thing this run failed to obtain, and a flag
         // naming a URL nobody accepted would be worse than no flag at all.
         io.write(`${resumeLines({
-          label: options.label, environment: options.environment, auth: options.auth,
+          ...chosen(options), environment: options.environment, auth: options.auth,
           username: options.username,
         })}\n`);
         return { ok: false, exitCode: EXIT_FAILED, message: URL_EXHAUSTED };
@@ -1069,7 +1105,11 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
       // ARC-07-W2 — WHY it stopped, when it stopped because it ran out of rounds. An explicit
       // `[3] abort` still prints the bare `Nothing saved.`: that is a decision, not an exhaustion.
       const ended = round >= MAX_REACH_ROUNDS ? REACH_EXHAUSTED : NOTHING_SAVED;
-      io.write(`${ended}\n`);
+      // The command to resume with, here too (ARC-09-C322): B06 tells the reader of every exit 1 that it stands above.
+      io.write(`${ended}\n${resumeLines({
+        ...chosen(options), url: instanceUrl,
+        environment: environment.environment, auth: options.auth, username: options.username,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: ended };
     }
     reach = await (deps.reachability ?? probeReachability)(instanceUrl, { env });
@@ -1124,8 +1164,13 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     const all = await (deps.probe ?? probeAll)(client, probeOptionsFor(auth, env));
     if (all.auth.status === 'ok') { probeResult = { auth: all.auth, last: toLastProbe(all) }; break; }
 
-    if (all.auth.status === 'unreachable') {
-      io.write(`${all.auth.detail ?? 'the instance could not be reached'}\n${NOTHING_SAVED}\n`);
+    const silent = notAnswered(all.auth);
+    if (silent !== undefined) {
+      // The command to resume with, as after three refused passwords: B06 tells the reader that it stands here.
+      io.write(`${silent}\n${NOTHING_SAVED}\n${resumeLines({
+        ...chosen(options), url: instanceUrl, environment: environment.environment,
+        auth: method, username: auth.username,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
     }
 
@@ -1155,7 +1200,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     if (attempt >= MAX_ATTEMPTS) {
       // ARC-07-W11 — every non-secret answer this run collected, so nothing is retyped.
       io.write(`${lastAnswer(all.auth, method, noteOnce)}\n${resumeLines({
-        label: options.label, url: instanceUrl, environment: environment.environment,
+        ...chosen(options), url: instanceUrl, environment: environment.environment,
         auth: method, username: auth.username,
       })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: all.auth.status === 'role missing' ? NOTHING_SAVED : authExhausted(method) };
@@ -1265,6 +1310,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     probeSummary(probeResult?.last ?? null, masked.flags, options.noProbes === true), COLUMNS)) {
     io.write(`${line}\n`);
   }
+  if (probeResult?.last?.release !== undefined) io.write(`${releaseLine(probeResult.last.release)}\n`);
   io.write(`${storeLine(storePath, platform, projectStorePath(), written.acl, env)}\n`);
   // The warning is REPEATED after the save, not only before it: the line that matters is the one
   // still on screen when the command ends.
@@ -1712,6 +1758,10 @@ function bothStores(opened: OpenStore): {
 
 // ── test ──────────────────────────────────────────────────────────────────────────────────
 
+const addressHoldsSignIn = (label: string): string =>
+  `URL_HAS_CREDENTIALS — the address of "${label}" holds a user name or a password, which does not belong there, so nothing was asked. `
+  + `Save it again: ${cliSpelling()} instance add ${label} --replace --url https://<host>`;
+
 /**
  * Re-probe one instance or all of them. `lastProbe` is the only field this writes, ever.
  *
@@ -1754,6 +1804,12 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
   let failed = false;
   for (const label of labels) {
     const entry = opened.opened.store.instances[label] as StoreInstance;
+    if (holdsSignIn(entry.url)) {
+      if (!quiet) io.write(`${addressHoldsSignIn(label)}\n`);
+      probes[label] = toLastProbe({ auth: { status: 'error' }, capabilities: [], at: (deps.now ?? (() => new Date().toISOString()))() });
+      failed = true;
+      continue;
+    }
     if (!quiet) io.write(`${describeNetworkEnv(env)}\n`);
     const reach = await (deps.reachability ?? probeReachability)(entry.url, { env });
     if (!reach.ok && !quiet) for (const line of formatFailure(reach)) io.write(`${line}\n`);
@@ -1771,11 +1827,13 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
     writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
     if (!quiet) {
       io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
+      if (last.release !== undefined) io.write(`${releaseLine(last.release)}\n`);
       // ARC-09-C313 — the line above says `auth failed` or `role missing`, and neither word suggests that a Basic sign-in may be blocked for the account.
       const note = basicNoteFor(all.auth, entry.auth.method);
       if (note !== undefined) io.write(`${all.auth.status === 'role missing' ? roleMissingText(all.auth, note) : note}\n`);
-      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
-      if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail) io.write(`${all.auth.detail}\n`);
+      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep, or an answer that says nothing about it, as a 503: only the
+      // probe knows which.
+      if (reach.ok && notAnswered(all.auth) !== undefined && all.auth.detail) io.write(`${all.auth.detail}\n`);
     }
   }
 
@@ -1803,6 +1861,7 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
   if (options.verbose) io.write(`${verboseStoreLine(opened.opened.path)}\n`);
 
   const entry = found.entry;
+  if (holdsSignIn(entry.url)) { io.write(`${addressHoldsSignIn(label)}\n${NOTHING_SAVED}\n`); return EXIT_FAILED; }
   const method = options.auth ?? entry.auth.method;
   const noteOnce = noteOnceARun();
   // `--username` names the account until the reader answers that they want a different one.
@@ -1834,12 +1893,9 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
     const client = (deps.makeClient ?? probeClientFor)({ url: entry.url, auth });
     const all = await (deps.probe ?? probeAll)(client, probeOptionsFor(auth, env));
     if (all.auth.status === 'ok') {
-      // The same gate as `add`, in the same place — the last question before a file changes.
-      const gate = await cloudSyncGate(opened.opened.path, options, io, env);
-      if (!gate.ok) {
-        io.write(`${NOTHING_SAVED}\n`);
-        return EXIT_POLICY;
-      }
+      // `add`'s warning without `add`'s question (ARC-09-C305). The store already stands in that folder with the old password, so a stop would protect
+      // nothing: it would only lose the new one, and a password that came through the pipe leaves no input to answer with.
+      await cloudSyncGate(opened.opened.path, { ...options, yes: true }, io, env, deps.icloud);
       const at = (deps.now ?? (() => new Date().toISOString()))();
       const last = toLastProbe({ ...all, at });
       // Changing the METHOD drops the other method's fields rather than leaving them beside the
@@ -1857,8 +1913,9 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
       return EXIT_OK;
     }
 
-    if (all.auth.status === 'unreachable') {
-      io.write(`${all.auth.detail ?? 'the instance could not be reached'}\n${NOTHING_SAVED}\n`);
+    const silent = notAnswered(all.auth);
+    if (silent !== undefined) {
+      io.write(`${silent}\n${NOTHING_SAVED}\n`);
       return EXIT_FAILED;
     }
     if (options.passwordStdin || options.yes) {
@@ -2006,7 +2063,8 @@ export async function runSetFlags(options: ManageOptions, io: AddIo, deps: Manag
   const gate = await prodGate(label, entry, raising, options, io);
   if (!gate.ok) { io.write(`${gate.message}\n`); return gate.exitCode; }
 
-  let flags = completeFlags(entry.flags);
+  // ARC-09-C374 — from the flags in force, as the server takes them: beside a preset the stored ones can be missing or old.
+  let flags = expandPreset(entry.preset, entry.flags);
   for (const [flag, value] of parsed.changes) {
     if (flags[flag] === value) continue;
     flags = options.yes
@@ -2017,7 +2075,7 @@ export async function runSetFlags(options: ManageOptions, io: AddIo, deps: Manag
   const violation = dependencyViolation(flags);
   if (violation) { io.write(`${violation}\n`); return EXIT_USAGE; }
 
-  // Production without an acknowledgement cannot arrive here with a flag on — `prodGate` refused —
+  // Production without an acknowledgement cannot have a flag RAISED here — `prodGate` refused —
   // but a `--yes` run that turned everything OFF is legitimate and lands as `read-only`.
   const preset = matchPreset(flags);
   // ARC-07-W16 — 90 columns bare and 144 once two probes explain themselves, on the `--yes` path
@@ -2036,7 +2094,10 @@ function applyPermissions(opened: OpenStore, label: string, entry: StoreInstance
   // The acknowledgement follows the FLAGS, not the command: dropping a production instance back to
   // read-only clears it, so the next raise has to be acknowledged again rather than inheriting a
   // "yes" from a decision taken weeks ago.
-  const prodWriteAck = entry.environment === 'prod' && anyOn;
+  //
+  // ARC-09-C374 — and it is written only when it was given now or was there: switching one flag off asks for none, and it
+  // acknowledged an instance that the server had rightly refused to load.
+  const prodWriteAck = entry.environment === 'prod' && anyOn && (confirmedVia !== undefined || entry.prodWriteAck === true);
   const at = (deps.now ?? (() => new Date().toISOString()))();
   writeEntry(opened, label, { ...entry, preset, flags, prodWriteAck });
   audit({ ts: at, instance: label, environment: entry.environment, tool: null, actor: 'cli',

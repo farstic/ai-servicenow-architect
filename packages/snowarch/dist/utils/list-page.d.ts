@@ -27,15 +27,21 @@ export interface ListPage {
     };
     /** The parts of the caller's filter that could not be checked (ARC-09-C344). */
     filter_not_checked?: string[];
+    /** The conditions of the tool's own that were not sent (ARC-09-C349). */
+    condition_left_out?: string[];
+    /** The conditions with a word that was sent as it was given (ARC-09-C346). */
+    word_not_checked?: string[];
     /** All of this in one sentence. */
     summary: string;
 }
+/** For a figure as well, which has no page. */
+export declare const wordNotChecked: (conditions: readonly string[]) => string;
 /**
  * The description of one page. The instance applies the limit before its access rules and says to go on at offset + limit
  * (`markdown/api-reference/rest-apis/c_TableAPI.md:276, 305`), so the rows that came say nothing about where the next page begins,
  * and without a total nothing about the end: neither a short page nor an empty one is the last.
  */
-export declare function describePage({ count, total, limit, offset, table, query, filter_not_checked }: {
+export declare function describePage({ count, total, limit, offset, table, query, filter_not_checked, word_not_checked }: {
     count: number;
     total: number | null;
     limit: number;
@@ -43,7 +49,10 @@ export declare function describePage({ count, total, limit, offset, table, query
     table: string;
     query: string | null;
     filter_not_checked?: string[];
+    word_not_checked?: string[];
 }): ListPage;
+/** The same page of a query that was sent without these conditions of the tool's own. */
+export declare function withoutOwn<Page extends QueryRecordsResponse>(page: Page, conditions: string[]): Page;
 /** The same page when only the first `kept` of its rows are passed on. It may show a row twice, and never leaves one out. */
 export declare function cutPage(page: ListPage, kept: number): ListPage;
 /** Whether an answer is a page whose rows stand in `rows`. */

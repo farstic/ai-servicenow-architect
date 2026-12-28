@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { modeCommand, NOT_BOOTSTRAPPED, userScopeRefusal, USER_SCOPE_REFUSAL } from '../lib/mode.mjs';
@@ -10,7 +10,7 @@ import { recordedInstance } from '../lib/state.mjs';
 import { LIVE_YES_WITHOUT_FILE } from '../lib/bootstrap.mjs';
 import { EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../lib/exit.mjs';
 import { emptyState, saveState } from '../lib/state.mjs';
-import { modeLine, registrationLine } from '../lib/text.mjs';
+import { MODE_VARIANTS, modeLine, registrationLine } from '../lib/text.mjs';
 import { makeCheckout, recorder } from './helpers/workspace.mjs';
 import { spellings } from '../lib/text.mjs';
 
@@ -67,6 +67,62 @@ test('...and names the instance when the store has one and the mode is live', as
   writeFileSync(join(root, '.local', 'instances.json'), '{"defaultInstance":"dev1"}\n');
   const r = await run(root);
   assert.match(r.log.lines[0], /^Mode: live — instance=dev1 \(dev\) preset=read-only$/);
+});
+
+const entryOf = (environment, preset, over = {}) => ({ url: 'https://dev12345.service-now.com', environment, preset, ...over });
+const saveInstances = (root, defaultInstance, instances) =>
+  writeFileSync(join(root, '.local', 'instances.json'), `${JSON.stringify({ version: 1, defaultInstance, instances })}\n`);
+
+test('ARC-09-C309 — ...the one a new session starts on, by the store, and not the one that the install recorded', async () => {
+  const root = makeCheckout();
+  withState(root, { mode: 'live',
+    steps: { B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } } });
+  const line = async () => (await run(root)).log.lines[0];
+  const alpha = entryOf('pdi', 'full');
+  const beta = entryOf('dev', 'read-only');
+  saveInstances(root, 'alpha', { alpha, beta });
+  assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full');
+  // `instance set-default beta`, then alpha removed, then only the preset changed: B06 runs for none of the three.
+  saveInstances(root, 'beta', { alpha, beta });
+  assert.equal(await line(), 'Mode: live — instance=beta (dev) preset=read-only');
+  saveInstances(root, 'beta', { beta });
+  assert.equal(await line(), 'Mode: live — instance=beta (dev) preset=read-only');
+  saveInstances(root, 'alpha', { alpha: entryOf('pdi', 'read-only') });
+  assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=read-only');
+  // A default that does not load is not where a session starts.
+  saveInstances(root, 'live1', { live1: entryOf('prod', 'full', { prodWriteAck: false }), beta });
+  assert.equal(await line(), 'Mode: live — instance=beta (dev) preset=read-only');
+});
+
+test('ARC-09-C309 — with nothing to start on the line names no instance and says why; a store that cannot be read leaves the record', async () => {
+  const root = makeCheckout();
+  withState(root, { mode: 'live',
+    steps: { B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } } });
+  const line = async () => (await run(root)).log.lines[0];
+  saveInstances(root, 'live1', { live1: entryOf('prod', 'full', { prodWriteAck: false }) });
+  assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.noSavedInstanceLoads(spellings({ env: {} })) }));
+  saveInstances(root, 'alpha', {});
+  assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.noInstanceLoaded(spellings({ env: {} })) }));
+  rmSync(join(root, '.local', 'instances.json'));   // moved aside, as the doctor's remedy may have said
+  // The user's own folder is a place of the store too: here it is one that this test made.
+  const saved = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, APPDATA: process.env.APPDATA };
+  const own = join(root, 'own'); process.env.XDG_CONFIG_HOME = own; process.env.APPDATA = own;
+  try {
+    assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.unconfigured(spellings({ env: {} })) }));
+    mkdirSync(join(own, 'snowarch'), { recursive: true });
+    // With a store there the server starts on ITS default, which can be a client's instance: the record of this folder has no say.
+    writeFileSync(join(own, 'snowarch', 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'acme', instances: { acme: { environment: 'test', preset: 'read-only' } } }));
+    assert.equal(await line(), 'Mode: live — instance=acme (test) preset=read-only');
+    if (process.platform !== 'win32') {
+      symlinkSync(join(root, 'a drive that is not there', 'instances.json'), join(root, '.local', 'instances.json'));
+      assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full', 'a store on a drive that is not connected was called absent');
+      rmSync(join(root, '.local', 'instances.json'));
+    }
+  } finally {
+    for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
+  writeFileSync(join(root, '.local', 'instances.json'), '{ "version": 1, ');
+  assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full');
 });
 
 test('each registration kind prints its consequence, not just its name', async () => {

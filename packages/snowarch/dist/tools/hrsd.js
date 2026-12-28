@@ -6,6 +6,7 @@
  */
 import { textOf } from '../utils/record-values.js';
 import { inEveryPart } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { nothingCame } from '../utils/list-page.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -343,7 +344,7 @@ export async function dispatchHrsdAction(client, name, args) {
         }
         case 'snow_hr_hr_services_index': {
             const q = args.query ? `nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}` : '';
-            const resp = await client.queryRecords({ table: 'sn_hr_core_service', query: [args.active !== false ? 'active=true' : '', q].filter(Boolean).join('^') || undefined, limit: args.limit ?? 50 });
+            const resp = await client.queryRecords({ table: 'sn_hr_core_service', query: [args.active !== false ? 'active=true' : '', q].filter(Boolean).join('^') || undefined, unasked: activeUnasked(args), limit: args.limit ?? 50 });
             return resp;
         }
         case 'snow_hr_hr_service_read': {
@@ -464,7 +465,7 @@ export async function dispatchHrsdAction(client, name, args) {
                         const [column] = await pointsTo(client, table, [kind], `Leave category out for all templates. ${NOTHING_READ}`);
                         own.push(`${column}=${await idByName(client, args.category, { table: kind, what: 'category of templates', by: ['name'], apart: [] }, NOTHING_READ)}`);
                     }
-                    return { query: own.join('^') || undefined, fields: '' };
+                    return { query: own.join('^') || undefined, unasked: activeUnasked(args), fields: '' };
                 } });
             // `markdown/employee-service-management/hr-service-delivery/migration-hrdt-dt.md:21, 41-63`
             return await fromEach(client, 'templates', [source('sn_doc_template', 'Document Templates', 'sn_doc_template_category'),

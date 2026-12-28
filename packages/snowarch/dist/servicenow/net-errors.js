@@ -13,6 +13,7 @@
 /** The six codes this classifier can produce, and the one that the client finds in an answer. Registered in `src/errors/codes.ts`. */
 import { ERROR_CODES, remedyFor } from '../errors/codes.js';
 import { bootstrapSpelling, cliSpelling, npmSpelling } from '../cli/tty.js';
+import { maskProxyValue } from './proxy-values.js';
 const DNS = new Set(['ENOTFOUND', 'EAI_AGAIN']);
 const TLS_UNTRUSTED = new Set([
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
@@ -37,18 +38,20 @@ export const CLASSIFIED = [
  * put a password in an error string, a log line and — through the classifier's remedy — in the
  * audit trail's neighbourhood. The host and port are what identifies the proxy; the credentials
  * identify the user.
+ *
+ * Masked first and read afterwards (ARC-09-C371): everything up to the LAST `@` goes, with a scheme or without, so a password with a slash in
+ * it goes whole. The engine uses the same function.
  */
 export function maskProxyUrl(raw) {
     if (!raw)
         return '(unset)';
+    const masked = maskProxyValue(raw);
     try {
-        const u = new URL(raw);
-        if (u.username || u.password) {
-            u.username = '***';
-            u.password = '';
-        }
-        // `URL` renders `***@` for the userinfo and keeps host, port and protocol intact.
-        return u.toString().replace(/\/$/, '');
+        // `***@host:port` has no scheme to be read with. What has neither a scheme nor an `@` is read as it is.
+        if (masked.startsWith('***@'))
+            return new URL(`http://${masked}`).toString().slice('http://'.length).replace(/\/$/, '');
+        // `URL` keeps `***@`, host, port and protocol intact.
+        return new URL(masked).toString().replace(/\/$/, '');
     }
     catch {
         // Not a URL at all — which is itself worth surfacing, but not by echoing whatever it was:

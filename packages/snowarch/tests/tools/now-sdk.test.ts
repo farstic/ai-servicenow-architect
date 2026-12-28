@@ -121,6 +121,18 @@ describe('ARC-09-C311 — a build takes the SDK that the project itself has', ()
     expect(await build(project)).toBe('the project');
   });
 
+  it('ARC-09-C378 — and `explain` takes no folder: it asks nobody, so a repository must not choose the program that runs', async () => {
+    install(join(project, 'node_modules'), NAMES, says('the project'));
+    const definition = fluentToolManifest().find((d) => d.name === 'snow_fluent_explain')!;
+    expect(Object.keys(definition.inputSchema.properties as object)).toEqual(['topic']);
+    // An argument that is sent all the same changes nothing, and the answer says how to ask the project's own.
+    const error = await refusal('snow_fluent_explain', { topic: 'tables', directory: project }, undefined);
+    expect(error.code).toBe('FLUENT_NOT_INSTALLED');
+    expect(error.message).toContain('exec --package=@servicenow/sdk -- now-sdk explain <topic>');
+    install(globalRoot(), NAMES, says('the user'));
+    expect((await call('snow_fluent_explain', { topic: 'tables', directory: project })).output).toBe('the user');
+  });
+
   const refused = (directory: string) => build(directory).then((said) => said, (e: { code: string; message: string }) => `${e.code}: ${e.message}`);
 
   it('a damaged one is installed again in the project: one for the user would never be looked at', async () => {
@@ -170,7 +182,9 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
   ])('%s without the package says how to install it, and nothing is started', async (tool, args) => {
     const error = await refusal(tool, args, machine({ installed: false }));
     expect(error.code).toBe('FLUENT_NOT_INSTALLED');
-    expect(error.message).toBe('The ServiceNow SDK was not found. Install it for your user: npm.cmd i -g @servicenow/sdk');
+    expect(error.message).toBe('The ServiceNow SDK was not found. Install it for your user: npm.cmd i -g @servicenow/sdk'
+      // `explain` takes no folder, so it says how to ask the SDK of a project (ARC-09-C378).
+      + (tool === 'snow_fluent_explain' ? '. To ask the one that a project has, run this yourself in the folder of the project: npm.cmd exec --package=@servicenow/sdk -- now-sdk explain <topic>' : ''));
     expect(started).toEqual([]);
   });
 
@@ -402,6 +416,18 @@ describe('ARC-09-C330 — a new project', () => {
     }
     const made = await call('snow_fluent_init', { ...FOUR, directory: folder }, sdk({ stdout: said, stderr: said }));
     expect(made).toMatchObject({ output: masked, stderr: masked });
+  });
+
+  it('nor one with a slash in the password, which is found by the value of the variable', async () => {
+    const word = ['Win', 'ter2026'].join('/');
+    vi.stubEnv('HTTPS_PROXY', `http://joe:${word}@proxy.example:8080`);
+    const said = `TypeError: Invalid URL\n  input: 'http://joe:${word}@proxy.example:8080'\n`;
+    const masked = said.replace(`joe:${word}`, '***');
+    const fails = async () => { throw Object.assign(new Error('failed'), { stdout: said, stderr: '', code: 1 }); };
+    const error = await refusal('snow_fluent_build', { directory: folder }, machine(installed(NAMES), { start: fails }));
+    expect(error.message).toBe(`now-sdk error: ${masked.trim()}`);
+    const works = async () => ({ stdout: said, stderr: said });
+    expect(await call('snow_fluent_build', {}, machine(installed(NAMES), { start: works }))).toMatchObject({ output: masked, stderr: masked });
   });
 
   it('a warning of the SDK is no error, and reaches the answer', async () => {

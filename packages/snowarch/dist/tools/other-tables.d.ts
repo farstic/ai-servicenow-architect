@@ -11,6 +11,7 @@ export interface Source {
     query: (client: ServiceNowClient) => Promise<{
         query?: string;
         asked?: string;
+        unasked?: string[];
         fields: string;
         orderBy?: string;
     }>;

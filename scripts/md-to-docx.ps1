@@ -81,9 +81,12 @@ function Get-PngSize([string]$path) {
 }
 
 function Image-Para([string]$alt, [string]$path) {
+  # A network address (two slashes, or Windows' own \??\ form) is not opened: Windows would sign in there with the user's account.
+  # The path as it is written, because a folder on a network drive has ordinary pictures (ARC-09-C380).
+  $network = $path -match '^([\\/]{2}|\\\?\?)'
   $abs = $path
   if (-not [System.IO.Path]::IsPathRooted($abs)) { $abs = Join-Path $srcDir $path }
-  $size = $null; if (Test-Path -LiteralPath $abs) { $size = Get-PngSize $abs }
+  $size = $null; if (-not $network -and (Test-Path -LiteralPath $abs)) { $size = Get-PngSize $abs }
   if (-not $size) { return '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">[image not found or not PNG: ' + (Esc $path) + ']</w:t></w:r></w:p>' }
   $maxIn = 6.2
   $wIn = [math]::Min($size.W / 96.0, $maxIn)

@@ -214,8 +214,16 @@ test('ARC-09-C285 — the installer\'s check: the keys are B00\'s, and it reads 
       const items = kind({ id, status, detail });
       assert.equal(items.length, 1, `${id} ${status}`);
       assert.deepEqual([items[0].k, items[0].cls], [id, `oci ${cls}`], `${id} ${status}: ${B00.checkLine({ id, status, detail })}`);
+      // A FAIL stops the installer, so the reader runs it again; a WARN does not.
+      if (status === 'warn') { assert.match(items[0].t, /does not stop the installer: carry on/, id); assert.doesNotMatch(items[0].t, /Then run /, id); } else assert.match(items[0].t, /Then run \S+ again\.$/, id);
     }
   }
+  // ARC-09-C365 — the one warning that asks for nothing. Its words name npm, and the page answered with "Install Node.js".
+  const { proxyWantsSignIn } = await import(href('tools/snowarch/lib/net-sentences.mjs'));
+  const proxy = kind({ id: 'network', status: 'warn', detail: proxyWantsSignIn('http://user:pw@proxy.example:8080') });
+  assert.deepEqual([proxy.length, proxy[0].k, proxy[0].cls], [1, 'network', 'oci warn']);
+  assert.match(proxy[0].t, /There is nothing to do: carry on\.$/);
+  assert.doesNotMatch(proxy[0].t, /Node\.js|bootstrap/);
   // "login: not verified" is an ok line of the installer's (claude auth status unavailable), not a login to fix; a login the page does not know is one.
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: not verified (claude auth status unavailable)' })[0].cls, 'oci ok');
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: none' })[0].cls, 'oci bad');
@@ -334,11 +342,13 @@ test('ARC-09-C285 — the page ships: it is covered by the signed manifest, and 
 // ── the words ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const SENTENCES = [
   'The screens in this guide are examples. Your version numbers, file counts, times, folders and free disk space differ.',
+  'A WARN line does not stop the installer: carry on, and do what it says, if it asks for anything, when the install has finished.',
   'The installer prints this same command if it ever finds Claude Code installed but its folder not on PATH.',
   'The AI Architect looks for draw.io in that folder by itself, so there is no PATH command to run and no window to reopen.',
   'The installer keeps your ServiceNow password in a file inside this folder (.local\\instances.json) and locks that file, and the folder .local around it, so that only your account and the system can read them.',
   'It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now.',
   'Your user folder is private to you anyway, so it is the one this guide uses.',
+  'Choose a folder inside your user folder. In a folder made directly under C:\\ every account of this computer can change the program, and a changed program can read the password.',
   'If you prefer another folder, use its name in these commands and in Every day. A folder name with a space in it has not been tested.',
   'v20. Step 2b installs v26.13.0, the version this guide was tested with. The AI Architect is tested with Node.js 20, 22, 24 and 26 on Windows, macOS and Linux.',
   'A warn or a fail names the check it comes from. E-31 the licence warns in the last days before the licence ends. With a licence that runs for longer, this line shows no warning.',

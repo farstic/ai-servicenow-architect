@@ -211,9 +211,10 @@ export async function dispatchAgileAction(client, name, args) {
             const parts = [];
             if (args.project)
                 parts.push(`project=${onlySysId(args.project, 'project')}`);
+            const unsure = [];
             if (args.state)
-                parts.push(await filterByLabel(client, epicTable, 'state', args.state));
-            const resp = await client.queryRecords({ table: epicTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
+                parts.push(await filterByLabel(client, epicTable, 'state', args.state, unsure));
+            const resp = await client.queryRecords({ table: epicTable, query: parts.join('^') || undefined, unsure, limit: args.limit || 20 });
             return listAnswer(resp, 'epics');
         }
         case 'snow_agile_scrum_task_add': {

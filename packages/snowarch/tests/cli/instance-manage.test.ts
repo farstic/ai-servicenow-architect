@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  EXIT_FAILED, EXIT_OK, EXIT_POLICY, MISMATCH, credentialsUpdated,
+  EXIT_FAILED, EXIT_OK, EXIT_POLICY, MISMATCH, NOTHING_SAVED, credentialsUpdated,
   labelNotFound, mirrorDefault, parseFlagPairs, prodRaiseWarning, removeQuestion, runList,
   runRemove, runSetCredentials, runSetDefault, runSetFlags, runSetPreset, runTest, probeSummary,
   type AddIo, type ManageDeps,
@@ -243,6 +243,26 @@ describe('AC 2 — test', () => {
     } finally { ws.cleanup(); }
   });
 
+  it('ARC-09-C371 — an address with a sign-in in it: nothing is asked, and neither this command nor the list shows it', async () => {
+    const word = ['Win', 'ter2026'].join('');
+    const ws = workspace({ pdi: entry({ url: `https://admin:${word}@dev12345.service-now.com` }) });
+    try {
+      for (const run of [(t: ReturnType<typeof io>) => runTest({ label: 'pdi' }, t, deps(ws)), (t: ReturnType<typeof io>) => runTest({ label: 'pdi', json: true }, t, deps(ws)),
+        (t: ReturnType<typeof io>) => runSetCredentials({ label: 'pdi' }, t, deps(ws))]) {
+        const terminal = io([]);
+        expect(await run(terminal)).toBe(EXIT_FAILED);
+        expect(terminal.written().includes('admin') || terminal.written().includes(word)).toBe(false);
+        expect(terminal.written()).toMatch(/URL_HAS_CREDENTIALS|"auth": "error"/);
+      }
+      for (const json of [false, true]) {
+        const terminal = io([]);
+        runList({ json }, terminal, deps(ws));
+        expect(terminal.written()).toContain('pdi');
+        expect(terminal.written().includes('admin') || terminal.written().includes(word)).toBe(false);
+      }
+    } finally { ws.cleanup(); }
+  });
+
   it('a 401 exits 1 with the credentials and the preset untouched', async () => {
     const ws = workspace({ pdi: entry() });
     try {
@@ -286,6 +306,16 @@ describe('AC 2 — test', () => {
     } finally { ws.cleanup(); }
   });
 
+  it('ARC-09-C322: the instance answered 503: the status stands under the line that says only `auth: error`', async () => {
+    const ws = workspace({ pdi: entry() });
+    try {
+      const terminal = io([]);
+      expect(await runTest({ label: 'pdi' }, terminal, deps(ws, [503]))).toBe(EXIT_FAILED);
+      expect(terminal.written()).toContain('Probes: auth: error');
+      expect(terminal.written()).toMatch(/\nthe instance answered 503\n$/);
+    } finally { ws.cleanup(); }
+  });
+
   it('names an unknown label rather than probing something else', async () => {
     const ws = workspace({ pdi: entry() });
     try {
@@ -298,7 +328,7 @@ describe('AC 2 — test', () => {
 });
 
 describe('AC 10 — test --all --json', () => {
-  it('prints ONE object keyed by label with the eight fields, and nothing else on stdout', async () => {
+  it('prints ONE object keyed by label with the nine fields, and nothing else on stdout', async () => {
     const ws = workspace({ pdi: entry(), uat: entry({ environment: 'test' }) });
     try {
       const terminal = io([]);
@@ -310,7 +340,7 @@ describe('AC 10 — test --all --json', () => {
       expect(Object.keys(parsed.instances).sort()).toEqual(['pdi', 'uat']);
       for (const label of ['pdi', 'uat']) {
         expect(Object.keys(parsed.instances[label] ?? {}).sort()).toEqual(
-          ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'scripting', 'write']);
+          ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'release', 'scripting', 'write']);   // `release` since ARC-09-C297
       }
       expect(out).not.toContain(USERNAME);
       expect(out).not.toContain(PASSWORD);
@@ -347,6 +377,21 @@ describe('AC 3 — set-credentials', () => {
       expect(await runSetCredentials({ label: 'pdi' }, terminal, deps(ws, [401]))).toBe(EXIT_FAILED);
       expect(bytes(ws)).toBe(before);
       expect(terminal.written()).toContain('AUTHENTICATION_FAILED');
+    } finally { ws.cleanup(); }
+  });
+
+  it('ARC-09-C322: an instance that answers 503 has not refused the password: the status is told, and nothing is asked again', async () => {
+    const ws = workspace({ pdi: entry() });
+    try {
+      const before = bytes(ws);
+      const terminal = io([''], [NEW_PASSWORD]);
+      const d = deps(ws, [503]);
+      expect(await runSetCredentials({ label: 'pdi' }, terminal, d)).toBe(EXIT_FAILED);
+      expect(terminal.written()).toContain(`the instance answered 503\n${NOTHING_SAVED}\n`);
+      expect(terminal.written()).not.toContain('AUTHENTICATION_FAILED');
+      expect(terminal.asked()).toHaveLength(1);
+      expect(d.calls).toEqual([503]);
+      expect(bytes(ws)).toBe(before);
     } finally { ws.cleanup(); }
   });
 
@@ -511,6 +556,38 @@ describe('AC 7 — set-flags', () => {
       expect(await runSetFlags({ label: 'pdi', pairs, yes: true }, io([]), deps(ws))).toBe(EXIT_OK);
       expect(read(ws).instances.pdi?.preset).toBe('full');
     } finally { ws.cleanup(); }
+  });
+
+  it('ARC-09-C374 — switching one off acknowledges nothing for a production instance that never was', async () => {
+    // No command saves this entry; a store changed by hand or handed over can hold it, and the server refuses to load it.
+    const raised = { environment: 'prod', url: URL_PROD, preset: 'full', flags: undefined };
+    for (const [acknowledged, more] of [[false, []], [true, []], [false, ['SCRIPTING=off', 'CMDB_WRITE=off', 'WRITE=off']]] as const) {
+      const ws = workspace({ 'prod-acme': entry({ ...raised, prodWriteAck: acknowledged }) }, 'prod-acme');
+      try {
+        const terminal = io([]);
+        expect(await runSetFlags({ label: 'prod-acme', pairs: ['SCRIPTING=off', ...more], yes: true }, terminal, deps(ws))).toBe(EXIT_OK);
+        const after = read(ws).instances['prod-acme'];
+        expect(after?.prodWriteAck).toBe(acknowledged);
+        expect(after?.flags?.SCRIPTING_ENABLED).toBe('false');
+        expect(terminal.written().includes('prodWriteAck true')).toBe(acknowledged);
+      } finally { ws.cleanup(); }
+    }
+  });
+
+  it('ARC-09-C374 — the others keep the state that is in force, not the one that is stored beside a preset', async () => {
+    const off = entry().flags;
+    // Without `flags`, and with old ones beside the preset: the server goes by the preset in both.
+    for (const [preset, flags, stays] of [['full', undefined, 'true'], ['full', off, 'true'],
+      ['read-only', { ...(off as object), WRITE_ENABLED: 'true', SCRIPTING_ENABLED: 'true' }, 'false']] as const) {
+      const ws = workspace({ pdi: entry({ preset, flags }) });
+      try {
+        expect(await runSetFlags({ label: 'pdi', pairs: ['ATF=off'], yes: true }, io([]), deps(ws))).toBe(EXIT_OK);
+        const after = read(ws).instances.pdi?.flags;
+        expect(after?.ATF_ENABLED).toBe('false');
+        expect(after?.WRITE_ENABLED).toBe(stays);
+        expect(after?.SCRIPTING_ENABLED).toBe(stays);
+      } finally { ws.cleanup(); }
+    }
   });
 
   it('production is capped here exactly as in set-preset', async () => {

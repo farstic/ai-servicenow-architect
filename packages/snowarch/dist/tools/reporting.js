@@ -6,7 +6,9 @@
  * ServiceNow API: GET /api/now/reporting, /api/now/stats/{table}, /api/now/pa/widget/{sys_id}
  */
 import { aggregateAsked, inEveryPart } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { JOB_SCRIPT } from '../utils/table-family.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import { oneByName, onlySysId, SYS_ID } from './one-record.js';
 import { columnName, inQuery } from '../utils/query-value.js';
@@ -88,12 +90,11 @@ export function reportingToolManifest() {
         },
         {
             name: 'snow_rpt_performance_analytics_read',
-            description: 'Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id})',
+            description: 'Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id}), for the widget\'s own time range',
             inputSchema: {
                 type: 'object',
                 properties: {
                     widget_sys_id: { type: 'string', description: 'sys_id of the PA widget' },
-                    time_range: { type: 'string', description: 'Time range (e.g., "last_30_days", "last_quarter")' },
                 },
                 required: ['widget_sys_id'],
             },
@@ -407,7 +408,7 @@ export async function dispatchReportingAction(client, name, args) {
         }
         case 'snow_rpt_scheduled_jobs_index': {
             const query = inEveryPart(args.query, args.active !== false ? 'active=true' : '');
-            const resp = await client.queryRecords({ table: 'sysauto', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
+            const resp = await client.queryRecords({ table: 'sysauto', query, asked: args.query, unasked: activeUnasked(args), limit: args.limit || 20, fields: 'sys_id,name,run_type,run_time,next_action,active,last_run_time' });
             return listAnswer(resp, 'jobs');
         }
         case 'snow_rpt_scheduled_job_read': {
@@ -435,8 +436,9 @@ export async function dispatchReportingAction(client, name, args) {
         case 'snow_rpt_scheduled_job_modify': {
             requireWrite();
             // ARC-09-C341: the condition of a job is a script too
-            // (platform-administration/time-configuration/t_ScheduleAScriptExecution.md).
-            if (Object.keys(args.fields ?? {}).some((field) => /^(script|condition)$/i.test(field)))
+            // (platform-administration/time-configuration/t_ScheduleAScriptExecution.md). ARC-09-C377: and a job of another class has its
+            // script under another name.
+            if (Object.keys(args.fields ?? {}).some((field) => JOB_SCRIPT.test(field)))
                 requireScripting();
             if (!args.sys_id || !args.fields)
                 throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');

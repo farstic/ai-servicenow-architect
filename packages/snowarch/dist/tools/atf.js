@@ -8,6 +8,7 @@
  */
 import { countBeside } from '../utils/beside.js';
 import { inEveryPart } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireAtf, requireWrite } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
@@ -203,7 +204,7 @@ export async function dispatchAtfAction(client, name, args) {
     switch (name) {
         case 'snow_atf_atf_suites_index': {
             const query = inEveryPart(args.query, args.active !== false ? 'active=true' : '');
-            const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query, asked: args.query, limit: args.limit || 20, fields: 'sys_id,name,active,description,sys_updated_on' });
+            const resp = await client.queryRecords({ table: 'sys_atf_test_suite', query, asked: args.query, unasked: activeUnasked(args), limit: args.limit || 20, fields: 'sys_id,name,active,description,sys_updated_on' });
             return listAnswer(resp, 'suites');
         }
         case 'snow_atf_atf_suite_read': {
@@ -234,8 +235,8 @@ export async function dispatchAtfAction(client, name, args) {
             const limit = args.limit || 20;
             // ARC-09-C113: a suite's tests are its sys_atf_test_suite_test rows, not a column on sys_atf_test.
             if (args.suite_sys_id)
-                return await listSuiteTests(client, sysIdArg(args.suite_sys_id, 'suite_sys_id'), activeOnly, limit);
-            const resp = await client.queryRecords({ table: 'sys_atf_test', query: activeOnly ? 'active=true' : undefined, limit });
+                return await listSuiteTests(client, sysIdArg(args.suite_sys_id, 'suite_sys_id'), activeOnly, limit, activeUnasked(args));
+            const resp = await client.queryRecords({ table: 'sys_atf_test', query: activeOnly ? 'active=true' : undefined, unasked: activeUnasked(args), limit });
             return listAnswer(resp, 'tests');
         }
         case 'snow_atf_atf_test_read': {

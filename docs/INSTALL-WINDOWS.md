@@ -256,7 +256,7 @@ PS C:\Users\you\AI-Arch>
 
 The `warning: ... is not a commit!` line is harmless. Your line should now end in `\AI-Arch>`.
 
-> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local\instances.json`) and locks that file, and the folder `.local` around it, so that only your account and the system can read them. It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now. Your user folder is private to you anyway, so it is the one this guide uses. If you prefer another folder, use its name in these commands and in "Every day". A folder name with a space in it has not been tested.
+> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local\instances.json`) and locks that file, and the folder `.local` around it, so that only your account and the system can read them. It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now. Your user folder is private to you anyway, so it is the one this guide uses. Choose a folder inside your user folder. In a folder made directly under `C:\` every account of this computer can change the program, and a changed program can read the password. If you prefer another folder, use its name in these commands and in "Every day". A folder name with a space in it has not been tested.
 
 If git says the folder *already exists*, you already have a copy. Either continue with Step 5 in that folder, or pick another name and use it in both of the last two commands.
 
@@ -331,7 +331,7 @@ ok B00 platform: win32 x64 10.0.26200
 | node | Node.js and its helper npm are installed. |
 | platform | Your Windows version. Shown for information. |
 
-Every line must start with `ok`. If one does not, that line says what to do. Do it, then run `.\bootstrap.cmd` again; it continues from where it stopped.
+Every line should start with `ok`. A `FAIL` line says what to do: do it, then run `.\bootstrap.cmd` again; it continues from where it stopped. A `WARN` line does not stop the installer: carry on, and do what it says, if it asks for anything, when the install has finished.
 
 ### 6b · The plan screen: choose live mode
 
@@ -387,7 +387,7 @@ On screen:
 release manifest: v2.2.5 fetched (473 files)
 [B01/09] workspace … ok (4 s)
 [docs] checkout --detach 92a1e74 … 89.9 s
-[docs] 52,048 files · 303 MB working tree
+[docs] 52,604 files · 303 MB working tree
 citations: checked: 588 | dead: 0
 [B02/09] docs … ok (147 s)
 [B03/09] mode … ok (0.0 s)
@@ -396,7 +396,7 @@ citations: checked: 588 | dead: 0
 [B05/09] tool list … ok (0.0 s)
 ```
 
-This downloads all 52,041 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. In our test it took two and a half minutes.
+This downloads all 52,597 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. In our test it took two and a half minutes.
 
 ### 6d · The instance wizard: seven questions
 
@@ -500,8 +500,8 @@ On screen:
 [6/7] Checking the login and what this account may do (read-only, a few seconds) …
 [INFO] Querying ServiceNow table: sys_user
 [INFO] Querying ServiceNow table: sys_user_has_role
-[INFO] Querying ServiceNow table: sys_update_set
-... four more lines like these
+[INFO] Querying ServiceNow table: sys_properties
+... five more lines like these
 ```
 
 - **What happens:** the installer signs in and reads a few tables to learn what your account may do. It changes nothing on the instance.
@@ -529,12 +529,12 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 
 | Permission | What it allows |
 |---|---|
-| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, everything is read-only. |
+| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on. |
 | CMDB_WRITE | Also write configuration items and their relationships in the CMDB. Needs WRITE. |
-| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
+| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |
 | NOW_ASSIST | The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance. |
-| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK installed on this computer. If you do not use it, switch it off. |
+| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off. |
 
 **To accept the list as it is,** press **Enter**.
 
@@ -561,9 +561,12 @@ On screen when it is saved:
 Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off
 Saved instance "pdi" (pdi · basic · preset custom · default).
 Probes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok
+Release: Australia (glide-australia-02-11-2026)
 Saved to .local\instances.json in this folder — readable only by you.
 [B06/09] instance … ok (92 s)
 ```
+
+The `Release:` line names the ServiceNow release of your instance. `not read` there is no fault: the account may not read it.
 
 ### 6e · The end of the install
 
@@ -824,7 +827,7 @@ It shows a plan first and changes nothing until you accept it. Your instances an
 | An unexpected question such as Path[0]: | Press Ctrl+C, never Enter. Then paste one command at a time. |
 | Cannot load PSReadline module | Harmless. Continue. |
 | warning: refs/tags/... is not a commit! | Harmless. Continue. |
-| A line in the installer's check (Step 6a) is not ok | The line says what to do. Do it, then run .\bootstrap.cmd again; it continues where it stopped. |
+| A line in the installer's check (Step 6a) is not ok | A FAIL line says what to do: do it, then run .\bootstrap.cmd again; it continues where it stopped. A WARN line does not stop the installer; see 6a. |
 | github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window with the proxy command below, and run the installer again. |
 | The login check (question 6) fails | Check the address, user name and password. Press Ctrl+C and run .\bootstrap.cmd again. |
 | The login check (question 6) says `AUTHENTICATION_FAILED — The instance rejected the credentials — wrong, expired, or the account is locked`, or `.\snowarch.cmd instance test pdi` says `auth: auth failed`, although you can log in to the instance in the browser with the same user name and password (Basic authentication restriction) | Do not retype the password; it is right. The instance blocks Basic authentication for API calls unless the account is allowed (ServiceNow's Basic authentication restriction). Ask the instance's administrator to allow your account: **All › Basic Auth Restriction › Properties**, table **Identified Users**, decision **Maintain current login — Basic Auth API and UI login allowed**. This gives your account the role `snc_basic_auth_api_access`; the administrator needs the `security_admin` role to change it. Do not ask for **Convert to web service access only account**: it blocks your own login in the browser. Then, in the wizard, press Ctrl+C and run `.\bootstrap.cmd` again; if it was `instance test` that failed, run it again. The other way: the administrator gives you an OAuth client ID and secret, and you choose `2` at question 4. |
@@ -880,7 +883,7 @@ Run:
 ## Your data and safety
 
 - Your ServiceNow password is stored only in `.local\instances.json` inside your AI Architect folder. It never goes into the chat. Nobody helping you needs it, so never send that file.
-- The installer locks that file, and the folder `.local` around it, so that only your account and the system can read them (the computer's administrators can always take a file over). `.\snowarch.cmd doctor` checks it (check SV-02) and names anyone else who could read the file; `.\snowarch.cmd doctor --fix` repairs it after showing what it will change.
+- The installer locks that file, and the folder `.local` around it, so that only your account and the system can read them (the computer's administrators can always take a file over). `.\snowarch.cmd doctor` checks it (check SV-02) and names anyone else who could read the file; `.\snowarch.cmd doctor --fix` repairs it after showing what it will change. Choose a folder inside your user folder. In a folder made directly under `C:\` every account of this computer can change the program, and a changed program can read the password.
 - The AI Architect asks *write approved?* before every change on your instance, and a prod instance is saved read-only.
 - Your licence file is issued to you. Do not share it.
 

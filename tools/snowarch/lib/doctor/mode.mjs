@@ -12,10 +12,15 @@
 // (`00` P-05/P-21), and it is wrong three ways: it belongs to Claude Code, it describes the
 // registration rather than the configuration, and a stale entry there outlived the install it
 // described. The toggle file and the store are the two things that decide, and both are ours.
+import { readFileSync } from 'node:fs';
 import { flagNames } from '../../../../packages/contract/lib/contract.mjs';
 import { modeLine as renderModeLine, MODE_VARIANTS } from '../text.mjs';
 import { projectEntryCarries } from '../settings-local.mjs';
 import { startInstance } from '../../../../packages/snowarch/dist/store/start.js';
+import { readDefaultLabel, readStoreSummaries } from '../../../../packages/snowarch/dist/store/label.js';
+import { globalStorePath, standsAt } from '../../../../packages/snowarch/dist/store/paths.js';
+import { recordedInstance } from '../state.mjs';
+import { storePath } from '../local-paths.mjs';
 
 /** `2026-09-10 41 ok` / `2026-09-10 2 FAIL` — what the banner shows about the last run. */
 export function doctorStamp({ summary = {}, at = new Date() } = {}) {
@@ -40,6 +45,36 @@ function startedOn(entries, defaultInstance) {
   if (active) return active;
   const label = startInstance(defaultInstance, entries.map((i) => ({ label: i.label, loads: i.loads !== false })));
   return label === null ? null : entries.find((i) => i.label === label);
+}
+
+/** Whether a store can be asked at all: the two readers above answer "nothing" for a file they cannot read and for one that holds no instance. */
+function holdsInstances(path) {
+  try {
+    const { instances } = JSON.parse(readFileSync(path, 'utf8')) ?? {};
+    return Boolean(instances) && typeof instances === 'object';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The instance that `./snowarch mode` and the installer's last screen name (ARC-09-C309): the store's answer, as the quick doctor and the session's banner give
+ * it, from the store that they read. Both named the one that B06 recorded, and B06 does not run again when the default changes or an instance is removed, so
+ * they went on naming an instance that no session starts on. The record answers only when the store cannot be read.
+ *
+ * `variant` says why there is none, as a key of `MODE_VARIANTS`; it is `null` when there is one, and when nobody knows.
+ */
+export function reportedInstance({ root, state, env = process.env }) {
+  let path = env.SNOW_STORE || storePath(root);
+  // Not there is an answer of its own: the server then reads the store in the user's own folder (`--global`), unless SNOW_STORE names one. A drive that is
+  // not connected is another thing, and nobody can say what the store on it holds.
+  if (standsAt(path).state === 'missing' && !env.SNOW_STORE) path = globalStorePath();
+  if (standsAt(path).state === 'missing') return { instance: null, variant: 'unconfigured' };
+  if (!holdsInstances(path)) return { instance: recordedInstance(state), variant: null };
+  const entries = readStoreSummaries(path);
+  const first = startedOn(entries, readDefaultLabel(path)?.label ?? null);
+  if (!first) return { instance: null, variant: entries.length > 0 ? 'noSavedInstanceLoads' : 'noInstanceLoaded' };
+  return { instance: { label: first.label, environment: first.environment, preset: first.preset }, variant: null };
 }
 
 /**

@@ -151,6 +151,93 @@ describe('ARC-09-C346 — controls, risks, policies and audit results', () => {
   });
 });
 
+describe('ARC-09-C346 — a figure, and a category', () => {
+  it('the forecast of a priority is that of its number, and a word that is no choice gives no figure', async () => {
+    extend('incident');
+    choices('incident', 'priority', { '1 - Critical': '1', '2 - High': '2' });
+    choices('incident', 'category', { Network: 'network' });
+    instance.tables.incident = ['2', '2', '1'].map((priority, i) => ({ sys_id: id(`i${i}`), priority, category: 'network', sys_created_on: '2026-12-20 10:00:00' }));
+    expect(await tool('snow_ml_incidents_forecast', { priority: '2 - High', category: 'Network' })).toMatchObject({ total_incidents: 2 });
+    expect(await tool('snow_ml_incidents_forecast', { priority: '1' })).toMatchObject({ total_incidents: 1 });
+    await expect(tool('snow_ml_incidents_forecast', { priority: 'urgent' })).rejects.toMatchObject(refused(/2 \(2 - High\)/));
+    // The example that the description gives is a label of a standard instance.
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    const { properties } = collectToolCatalog().find((t) => t.name === 'snow_ml_incidents_forecast')!.inputSchema as { properties: Record<string, { description: string }> };
+    expect(properties.priority!.description).toContain('for example 2 - High');
+    instance.tables.sys_choice = [];
+    expect(await tool('snow_ml_incidents_forecast', { priority: 'High' })).toMatchObject({ total_incidents: 0, word_not_checked: ['priority=High'], note: expect.stringMatching(/not checked/) });
+  });
+
+  it.each([['snow_sec_security_incidents_index', 'sn_si_incident'], ['snow_sec_grc_risks_index', 'sn_risk_risk']])('%s: a category by its label', async (name, table) => {
+    extend(table);
+    choices(table, 'category', { Phishing: 'ph', Malware: 'mw' });
+    instance.tables[table] = ['ph', 'mw'].map((category, i) => ({ sys_id: id(`e${i}`), number: `N${i}`, category }));
+    const numbers = async (of: string, args: Record<string, unknown>) => (await tool(of, args)).records.map((r: { number: string }) => r.number);
+    expect(await numbers(name, { category: 'phishing' })).toEqual(['N0']);
+    expect(await numbers(name, { category: 'mw' })).toEqual(['N1']);
+    await expect(tool(name, { category: 'spam' })).rejects.toMatchObject(refused(/ph \(Phishing\), mw \(Malware\)/));
+  });
+});
+
+describe('ARC-09-C346 — a word is refused only when the whole list of choices is known', () => {
+  const total = async (category: string) => tool('snow_ml_incidents_forecast', { category });
+  beforeEach(() => {
+    extend('incident');
+    instance.tables.incident = ['c100', 'old'].map((category, i) => ({ sys_id: id(`i${i}`), category, sys_created_on: '2026-12-20 10:00:00' }));
+  });
+  const many = (n: number) => choices('incident', 'category', Object.fromEntries(Array.from({ length: n }, (_, i) => [`Category ${i}`, `c${i}`])));
+
+  it('one beyond the first 100 goes out as it was given, and the answer says that it was not checked', async () => {
+    many(101);
+    expect(await total('c100')).toMatchObject({ total_incidents: 1, word_not_checked: ['category=c100'], note: expect.stringMatching(/not checked.*or not all of them/) });
+    expect(await total('Category 7')).not.toHaveProperty('word_not_checked');
+  });
+
+  it('the same when the instance counts more than it shows, and when it does not count', async () => {
+    many(3);
+    instance.hidden = { sys_choice: 1 };
+    expect(await total('c0')).toMatchObject({ word_not_checked: ['category=c0'] });
+    Object.assign(instance, { hidden: 0, noTotal: true });
+    expect(await total('gone')).toMatchObject({ word_not_checked: ['category=gone'] });
+  });
+
+  it('one that is no longer offered still finds its records, by its label and by its value', async () => {
+    many(3);
+    instance.tables.sys_choice!.push({ name: 'incident', element: 'category', label: 'Old hardware', value: 'old', language: 'en', inactive: 'true' });
+    for (const asked of ['Old hardware', 'old']) expect(await total(asked)).toMatchObject({ total_incidents: 1 });
+  });
+
+  it('(control) one that is in neither list is refused', async () => {
+    many(3);
+    await expect(total('gone')).rejects.toMatchObject(refused(/no single category "gone" for incident.*Nothing was read/s));
+  });
+});
+
+describe('ARC-09-C346 — an instance that shows this account no choices', () => {
+  const LISTS: Array<[string, string, string, string]> = [
+    ['snow_sec_grc_risks_index', 'sn_risk_risk', 'state', 'state'], ['snow_sec_grc_risks_index', 'sn_risk_risk', 'category', 'category'], ['snow_sec_grc_controls_index', 'sn_compliance_control', 'state', 'state'],
+    ['snow_sec_grc_controls_index', 'sn_compliance_control', 'status', 'status'], ['snow_sec_compliance_policies_index', 'sn_compliance_policy', 'state', 'state'],
+    ['snow_sec_audit_results_index', 'sn_audit_result', 'state', 'state'], ['snow_sec_audit_results_index', 'sn_audit_result', 'severity', 'severity'],
+    ['snow_sec_security_incidents_index', 'sn_si_incident', 'category', 'category'], ['snow_itam_assets_index', 'alm_asset', 'state', 'install_status'],
+    ['snow_intg_import_sets_index', 'sys_import_set', 'state', 'state'], ['snow_intg_credential_aliases_index', 'sys_alias', 'type', 'type'], ['snow_agile_epics_index', 'rm_epic', 'state', 'state'],
+  ];
+  it.each(LISTS)('%s: a word for %s.%s goes out as it was given, and the answer says that it was not checked', async (name, table, argument, column) => {
+    extend(table);
+    instance.tables[table] = ['published', 'x'].map((value, i) => ({ sys_id: id(`e${i}`), [column]: value }));
+    for (const status of [undefined, 403]) {
+      instance.refuses = status ? { '/api/now/table/sys_choice': status } : {};
+      expect(await tool(name, { [argument]: 'published' })).toMatchObject({ count: 1, word_not_checked: [`${column}=published`], summary: expect.stringMatching(/not checked.*may come from the word/) });
+      expect((await tool(name, { [argument]: 'Released' })).count).toBe(0);
+    }
+    expect(await tool(name, { [argument]: '4' })).not.toHaveProperty('word_not_checked');
+  });
+
+  it('a refused sign-in stays one', async () => {
+    instance.refuses = { '/api/now/table/sys_choice': 401 };
+    await expect(tool('snow_sec_compliance_policies_index', { state: 'published' })).rejects.toMatchObject({ code: 'AUTHENTICATION_FAILED' });
+  });
+});
+
 describe('ARC-09-C346 — assets, stories and epics', () => {
   it('an asset in stock is found by the label, through the table that the class extends', async () => {
     extend('alm_hardware', 'alm_asset');
@@ -279,15 +366,15 @@ describe('ARC-09-C346 — a word that no record holds', () => {
   /** Here the stored value is itself a word ("in progress", "onChange", "requested"). It goes out as it was given; whether there is such a value is not checked. */
   const AS_GIVEN = [
     'snow_cat_approvals_index state', 'snow_cat_my_approvals_read state', 'snow_cfg_system_properties_index type', 'snow_devops_deployments_index state',
-    'snow_flow_flow_executions_index status', 'snow_intg_data_sources_index type', 'snow_intg_event_log_index state', 'snow_ml_change_risk_predict type',
-    'snow_ml_incidents_forecast priority',
+    'snow_intg_data_sources_index type', 'snow_intg_event_log_index state', 'snow_ml_change_risk_predict type',
     'snow_rpt_job_run_history_index status', 'snow_scr_changesets_index state', 'snow_scr_client_scripts_index type', 'snow_scr_ui_actions_index type',
     'snow_us_update_sets_index state',
   ];
 
   it('is refused by every reading tool that filters by a choice, except where the stored value is a word', async () => {
-    // Any table is there, and empty: the walk is about what is asked.
-    instance.tables = new Proxy({}, { has: () => true, get: () => [] });
+    // Any table is there, and empty: the walk is about what is asked. Every field has a choice, and it is another one.
+    const other = [{ sys_id: id('c'), label: 'Some', value: 'some', language: 'en', inactive: 'false' }];
+    instance.tables = new Proxy({}, { has: () => true, get: (_all, name) => (name === 'sys_choice' ? other : []) });
     const { collectToolCatalog } = await import('../../src/tools/index.js');
     const went: string[] = [];
     let refusals = 0;
@@ -329,6 +416,11 @@ describe('ARC-09-C346 — the ready mentions', () => {
   it('an article comes with its state', async () => {
     instance.tables.kb_knowledge = [{ sys_id: id('kb'), number: 'KB1', short_description: 'VPN setup', text: 't', workflow_state: 'retired', category: '' }];
     expect((await mention('servicenow://kb:VPN')).records[0]).toMatchObject({ number: 'KB1', workflow_state: 'retired' });
+  });
+
+  it('a mention of articles looks for one phrase, and says so', async () => {
+    const { getResources } = await import('../../src/resources/index.js');
+    expect(getResources().map((r) => r.description).find((d) => /^Knowledge articles/.test(d ?? ''))).toMatch(/with this phrase in the title or the text/);
   });
 
   it('a mention promises nothing that it does not ask for', async () => {

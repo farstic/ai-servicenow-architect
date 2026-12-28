@@ -80,7 +80,7 @@ Severity `block` / `fix-before-prod` / `consider`; tags `[QUERY]` `[ASYNC]` `[DA
 - **Idempotent** async work (safe re-run/retry); sensible scheduled-job cadence (no "every minute" without justification).
 
 ### 3 — Data growth & lifecycle
-Estimate rows/yr: **archive rules** for Task tables; **Table Rotation** only for insert-only tables, never Task children, and it overwrites the oldest data. *(citation: `markdown/platform-administration/c_TableRotation.md`)* Archived records sit in flat `ar_` tables: references kept as text, indexes only on display value, created date and `sys_id`, so not for ad hoc queries. *(citation: `markdown/platform-administration/archiving-records.md`)* On RaptorDB Professional V2, **Live Archive** moves them to object storage, searchable and reportable, by the same archive rules. *(citation: `markdown/platform-administration/data-archiving-with-raptordb-professional-v2.md`)*
+Estimate rows/yr: **archive rules** for Task tables; **Table Rotation** only for insert-only tables, never Task children, and it overwrites the oldest data. *(citation: `markdown/platform-administration/c_TableRotation.md`)* Archived records sit in flat `ar_` tables: references kept as text, indexes only on display value, created date and `sys_id`, so not for ad hoc queries. *(citation: `markdown/platform-administration/archiving-records.md`)* On RaptorDB Professional V2, on ServiceNow hosted instances only, **Live Archive** moves them to object storage, searchable and reportable, but only tables whose archive rule has **Retain references** on (off by default in a new rule, and it cannot be turned off again) and whose size reaches a threshold property (100 TB by default, so nothing moves until it is lowered); plan a production install with ServiceNow through a support case. *(citations: `markdown/platform-administration/data-archiving-with-raptordb-professional-v2.md`, `markdown/platform-administration/live-archive-migration.md`, `markdown/platform-administration/install-data-archiving-plugin.md`)*
 
 ### 4 — Transaction & platform limits
 Long-running work goes **async/scheduled**, not in an interactive transaction (semaphore risk). Default quotas: a UI transaction is cancelled just before 5 minutes, an inbound REST Table, Aggregate or Import Set API call after 60 seconds, a flow after an hour. *(citations: `markdown/platform-administration/platform-performance/c_DefaultQuotaRules.md`, `markdown/build-workflows/workflow-studio/flow-designer-arch-overview.md`)* Watch wide-table **list/related-list rendering** and **ACL evaluation** cost.
@@ -103,7 +103,7 @@ Node/instance scaling, semaphore groups, and clustering are platform-level — f
 | No archival on a high-growth table | Archive rule (rotation only for insert-only, non-Task tables) | `markdown/platform-administration/c_ArchiveData.md` |
 
 ## §1.1 hot spots
-1. **"We need a summary table so reports are fast."** → PA indicator (or index), not a table. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes the PA indicator or index.
+1. **"We need a summary table so reports are fast."** → PA indicator (or index), not a table. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes the PA indicator or index. A custom indicator needs a Performance Analytics subscription: ask first; without one, an index or a scheduled report *(citation: `markdown/now-intelligence/performance-analytics/c_PremiumPerformanceAnalytics.md`)*.
 2. **"Precompute into our own rollup table."** → A PA indicator, whose data collection job is the scheduled precompute — not a system property, which by default flushes all server-side caches each time it changes, and not a new table *(citations: `markdown/now-intelligence/performance-analytics/c_ClctData.md`, `markdown/platform-administration/t_AddAPropertyUsingSysPropsList.md`)*. **Verdict C**, as in 1.
 3. **"Denormalise for read speed."** → Index + query rewrite first; denormalised shadow table is §1.1. **Halt if proposed.**
 
@@ -125,6 +125,7 @@ Node/instance scaling, semaphore groups, and clustering are platform-level — f
 | Rewrite a specific query/script | **Developer** → **Code Reviewer** |
 | Archival / data-model change | **Technical Designer** (+ CMDB & CSDM for CMDB tables) |
 | Reporting at scale | **Reporting & Analytics** (PA) |
+| A custom PA indicator, and no word on the subscription | **Licensing & Entitlement** consult |
 | Custom table/scope for performance | Chief Architect (§1.1) |
 | Bulk migration throughput | **Migration Specialist** |
 

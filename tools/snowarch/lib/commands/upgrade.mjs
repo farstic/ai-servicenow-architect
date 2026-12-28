@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { localDir, storePath } from '../local-paths.mjs';
 
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../exit.mjs';
+import { gitSaid, proxyAuthReason } from '../net-sentences.mjs';
 import { branchState, describe, git, isShallow, versionTag } from '../git.mjs';
 import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
@@ -359,7 +360,7 @@ export function clobberLines(tags, { url, repo, cli }) {
  * `upgrade: `, and the doctor's E-28 shows it as it is, because a doctor line headed "upgrade:" claims a command that
  * never ran. `reason` is `null` for a shape this does not recognise.
  */
-export function gitFetchReason(stderr = '', { remote = 'origin' } = {}) {
+export function gitFetchReason(stderr = '', { remote = 'origin', env = process.env } = {}) {
   const text = String(stderr);
   const host = /could not resolve host:?\s*(\S+)/i.exec(text)?.[1] ?? remote;
   if (/could not resolve host/i.test(text)) {
@@ -373,9 +374,7 @@ export function gitFetchReason(stderr = '', { remote = 'origin' } = {}) {
       + 'docs/TROUBLESHOOTING.md#tls_ca_untrusted' };
   }
   if (/\b407\b|proxy authentication required/i.test(text)) {
-    return { kind: 'proxy-auth', reason: 'the proxy demanded authentication (407) — put the '
-      + 'credentials in HTTPS_PROXY, or ask for an exception for this host '
-      + '(docs/TROUBLESHOOTING.md#proxy_auth_required)' };
+    return { kind: 'proxy-auth', reason: proxyAuthReason(env.HTTPS_PROXY || env.https_proxy) };
   }
   // ARC-09-C190 — the remote wanted a credential it was not given, or says it has no such repository, which is how a
   // private one answers a stranger. The fetch runs with prompts off, so this is git's answer at once, not a wait.
@@ -396,8 +395,8 @@ export function gitFetchReason(stderr = '', { remote = 'origin' } = {}) {
 }
 
 /** The upgrade's line for git's failure: `gitFetchReason`'s sentence, framed as the upgrade's own, or `null`. */
-export function classifyGitFetchError(stderr = '', { remote = 'origin' } = {}) {
-  const { kind, reason } = gitFetchReason(stderr, { remote });
+export function classifyGitFetchError(stderr = '', { remote = 'origin', env = process.env } = {}) {
+  const { kind, reason } = gitFetchReason(stderr, { remote, env });
   if (reason === null) return { kind, line: null };
   // Only the credential line ends by saying nothing was changed, as ARC-09-C190 wrote it; the others never did.
   return { kind, line: `upgrade: ${reason}${kind === 'auth' ? '; nothing was changed' : ''}` };
@@ -1031,6 +1030,16 @@ export const targetRefusalLines = ({ licence, target, cli }) => [
 /** `[U3/7] resolve target` — the step line, in the bootstrap's own shape. */
 const stepLine = (n, title) => `[U${n}/7] ${title}`;
 
+// ARC-09-C366 — the reason stands in the error line itself: under `--quiet` it is the only one on the screen.
+export const blockedLine = ({ line } = {}) => (line ? `upgrade: ${line}; nothing was changed` : 'upgrade: nothing was changed');
+export function fetchFailLine(stderr, { remote = 'origin', env = process.env } = {}) {
+  const said = gitSaid(stderr, env);
+  const first = said.split('\n').map((l) => l.trim()).find(Boolean);
+  return classifyGitFetchError(said, { remote, env }).line ?? `upgrade: git could not fetch the release tags${first ? ` (${first})` : ''}; nothing was changed`;
+}
+
+export const QUIET_NEEDS_YES = '--quiet hides the plan and the question: use it together with --yes';
+
 export async function upgradeCommand({ flags = {}, positional = [], log, root = defaultRoot,
   // ARC-07-C31 — `platform` for `loadState`'s spelling, and the ARGUMENT is all that changes here:
   // this file's own four launcher sites stay with the e2e-trigger slice.
@@ -1040,6 +1049,11 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   if (positional.length > 0) {
     log.fail(`upgrade takes no positional arguments; did you mean --to ${positional[0]}?`);
     log.step(USAGE({ platform, env }));
+    return EXIT_USAGE;
+  }
+  // ARC-09-C366 — Enter accepted a plan that nobody had seen. Before anything is read from the network.
+  if (flags.quiet && !flags.yes && !flags.check) {
+    log.fail(QUIET_NEEDS_YES);
     return EXIT_USAGE;
   }
   const opts = { env };
@@ -1081,7 +1095,7 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   const fetched = run('git', fetchArgs, { cwd: root, encoding: 'utf8', env: childEnv(root, { ...env, ...NO_PROMPT_ENV, ...ENGLISH_ENV }),
     timeout: FETCH_TIMEOUT_MS, stdio: 'pipe' });
   if (fetched.status !== 0) {
-    const stderr = String(fetched.stderr ?? fetched.error?.message ?? '').trim();
+    const stderr = gitSaid(fetched.stderr ?? fetched.error?.message ?? '', env).trim();
     if (stderr) for (const line of stderr.split('\n')) log.step(line);
     const originUrl = git(root, ['config', '--get', `remote.${remote}.url`], { ...opts, allowFail: true });
     const launcher = spellings({ platform, env }).cli;
@@ -1093,8 +1107,7 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
       for (const step of steps) log.step(step);
       return EXIT_FAIL;
     }
-    const { line } = classifyGitFetchError(stderr, { remote });
-    log.fail(line ?? 'upgrade: git could not fetch the release tags; nothing was changed');
+    log.fail(fetchFailLine(stderr, { remote, env }));
     for (const moved of originLines(originUrl, config.repo, launcher, distributedTagsHere(root, { opts }))) log.step(moved);
     return EXIT_FAIL;
   }
@@ -1266,7 +1279,7 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   }));
 
   if (store.blocked) {
-    log.fail('upgrade: nothing was changed');
+    log.fail(blockedLine(store));
     return EXIT_FAIL;
   }
   const tools = toolFloorRefusal(tagInfo, { exec: probe, mode: state?.mode, platform });

@@ -338,6 +338,26 @@ describe('the rest of the grammar', () => {
     }
   });
 
+  it('ARC-09-C381 — no text promises that everything is read-only without WRITE: ATF and NOW_ASSIST still start something', () => {
+    const root = resolve(here, '../../../..');
+    const pages = ['docs/MODES-AND-PRESETS.md', 'docs/INSTALL-MACOS.md', 'docs/INSTALL-WINDOWS.md', 'docs/AI-Architect-User-Guide.html',
+      'docs/AI-Architect-macOS-Install-Guide.html', 'docs/AI-Architect-Windows-Install-Guide.html'];
+    const promise = /without (?:it|WRITE),? everything is read-only|off means read-only/i;
+    for (const page of pages) {
+      const text = readFileSync(join(root, page), 'utf8').replace(/\s+/g, ' ');
+      expect(promise.test(text), page).toBe(false);
+      expect(text, page).toMatch(/ATF still runs tests and NOW_ASSIST still starts/);
+    }
+    expect(FLAG_MEANINGS.WRITE_ENABLED).toMatch(/ATF still runs tests and NOW_ASSIST still starts/);
+
+    // Which flags are refused without WRITE is the server's table, and the two texts of the package name those and no other.
+    const named = dependentsOf('WRITE_ENABLED').map(labelOf);
+    for (const file of ['packages/snowarch/README.md', 'packages/snowarch/.env.example']) {
+      const line = readFileSync(join(root, file), 'utf8').split('\n').find((l) => l.includes('additionally require'))!;
+      expect(line.slice(0, line.indexOf('additionally')).match(/[A-Z_]{3,}/g), file).toEqual(named);
+    }
+  });
+
   it('...and `?` prints them all, within the column budget', async () => {
     const tty = scriptedTty(['?', '']);
     await runReviewScreen(base, tty);

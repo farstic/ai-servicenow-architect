@@ -13,7 +13,7 @@ import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
 import { shownOf, textOf } from '../utils/record-values.js';
-import { SYS_ID, oneByName, onlySysId, idByNumber, idByName } from './one-record.js';
+import { SYS_ID, oneByName, onlySysId, idByNumber } from './one-record.js';
 import { inQuery, wordsIn } from '../utils/query-value.js';
 import { linkedTo, pointsTo } from './other-tables.js';
 import { NOTHING_READ } from './states.js';
@@ -75,7 +75,7 @@ export function catalogToolManifest() {
                     name: { type: 'string', description: 'Catalog item display name' },
                     short_description: { type: 'string', description: 'One-line summary shown in search results' },
                     description: { type: 'string', description: 'Full HTML description of the item' },
-                    category: { type: 'string', description: 'sys_id of the catalog category (sc_category)' },
+                    category: { type: 'string', description: 'Name or sys_id of the catalog category' },
                     price: { type: 'string', description: 'Price (e.g. "0", "99.99")' },
                     delivery_time: {
                         type: 'string',
@@ -99,7 +99,7 @@ export function catalogToolManifest() {
                     sys_id: { type: 'string', description: 'Catalog item sys_id' },
                     fields: {
                         type: 'object',
-                        description: 'Fields to update (name, short_description, price, active, category, etc.)',
+                        description: 'Fields to update (name, short_description, price, active, category, etc.). The category is a name or a sys_id',
                     },
                 },
                 required: ['sys_id', 'fields'],
@@ -389,22 +389,24 @@ export async function dispatchCatalogAction(client, name, args) {
             if (args.description)
                 data.description = args.description;
             if (args.category)
-                data.category = await idByName(client, args.category, CATEGORY, 'Nothing was written.');
+                data.category = args.category;
             if (args.price !== undefined)
                 data.price = args.price;
             if (args.delivery_time)
                 data.delivery_time = args.delivery_time;
             if (args.roles)
                 data.roles = args.roles;
-            const result = await client.createRecord('sc_cat_item', data);
-            return { ...result, summary: `Created catalog item "${args.name}"` };
+            const { data: sent, said } = await withSysIds(client, data, { category: CATEGORY });
+            const result = await client.createRecord('sc_cat_item', sent);
+            return { ...result, ...said, summary: `Created catalog item "${args.name}"` };
         }
         case 'snow_cat_catalog_item_modify': {
             requireWrite();
             if (!args.sys_id || !args.fields)
                 throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
-            const result = await client.updateRecord('sc_cat_item', args.sys_id, args.fields);
-            return { ...result, summary: `Updated catalog item ${args.sys_id}` };
+            const { data, said } = await withSysIds(client, args.fields, { category: CATEGORY });
+            const result = await client.updateRecord('sc_cat_item', args.sys_id, data);
+            return { ...result, ...said, summary: `Updated catalog item ${args.sys_id}` };
         }
         case 'snow_cat_catalog_item_order': {
             requireWrite();

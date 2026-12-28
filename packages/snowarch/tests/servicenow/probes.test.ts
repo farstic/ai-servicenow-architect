@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
@@ -257,6 +257,18 @@ describe('probeCapability — criterion 4', () => {
     expect(found).toEqual({ installed: true, where: join(sdk, 'package.json'), version: '0.0.0-fixture' });
   });
 
+  it('ARC-09-C378 — an SDK in the root of the drive is not taken: on Windows any account may put one there', () => {
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'fluent-')));
+    const planted = join(parse(dir).root, 'node_modules', '@servicenow', 'sdk', 'package.json');
+    const asked: string[] = [];
+    const exists = (p: string) => { asked.push(p); return p === planted; };
+    const from = pathToFileURL(join(dir, 'consumer.js')).href;
+    expect(checkFluent({ from, runNpm: () => null, exists })).toEqual({ installed: false });
+    // The folders between are still looked in, so the case is about the root and nothing else.
+    expect(asked).toContain(join(dir, 'node_modules', '@servicenow', 'sdk', 'package.json'));
+    expect(asked).not.toContain(planted);
+  });
+
   it('ARC-09-C311 — on Windows the program behind npm.cmd is started by Node: cmd cuts a path with a parenthesis or an `&`', () => {
     const dir = join(trackTempDir(mkdtempSync(join(tmpdir(), 'npm-'))), 'Program Files (x86) & more');
     const bin = join(dir, 'node_modules', 'npm', 'bin');
@@ -359,11 +371,12 @@ describe('probeAll — criterion 5', () => {
     expect(result.auth.status).toBe('ok');
     expect(result.capabilities.map((c) => c.status)).toEqual(Array(6).fill('ok'));
     expect(rest.calls[0]).toBe('sys_user');
-    // One request per probe, and no more: five tables plus the roles read.
-    for (const table of ['sys_update_set', 'sys_script_include', 'cmdb_ci', 'sys_atf_test',
-      'sys_properties']) {
+    // One request per probe, and no more: five tables plus the roles read. The properties are asked twice: for Now Assist and
+    // for the release of the instance (ARC-09-C297).
+    for (const table of ['sys_update_set', 'sys_script_include', 'cmdb_ci', 'sys_atf_test']) {
       expect(rest.countOf(table), table).toBe(1);
     }
+    expect(rest.countOf('sys_properties')).toBe(2);
   });
 
   it('the honesty note exists once, and says what a probe does not prove', () => {
@@ -407,7 +420,7 @@ describe('toLastProbe — criterion 6', () => {
     expect(serialised).not.toContain(PASSWORD);
     expect(serialised).not.toContain('admin');
     expect(Object.keys(lastProbe).sort()).toEqual(
-      ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'scripting', 'write'].sort());
+      ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'release', 'scripting', 'write'].sort());
   });
 });
 

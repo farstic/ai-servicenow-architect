@@ -2,7 +2,8 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -10,7 +11,13 @@ import {
 } from '../lib/instance-file.mjs';
 import { NO_TERMINAL, WIZARD_ABSENT, fromInstanceFile, run as runB06 } from '../lib/steps/B06.mjs';
 import { codeForStatus, probeAuth } from '../lib/probe-auth.mjs';
+import { TIMED_OUT } from '../lib/probe-net.mjs';
+import { spellings } from '../lib/text.mjs';
+import { ERROR_CODES } from '../../../packages/snowarch/dist/errors/codes.js';
 import { redact, reset } from '../lib/redact.mjs';
+import { createLogger } from '../lib/log.mjs';
+import { emptyState } from '../lib/state.mjs';
+import { runSteps } from '../lib/steps/index.mjs';
 import { fileURLToPath } from 'node:url';
 import { startStub } from './fixtures/sn-stub.mjs';
 import { makeCheckout } from './helpers/workspace.mjs';
@@ -181,6 +188,32 @@ test('AC 8 — a wrong password is exactly one attempt, and nothing is saved', a
   } finally { await stub.close(); }
 });
 
+test('ARC-09-C313 — a refused sign-in from the file says what to do, with the registry\'s note on Basic authentication', async () => {
+  const from = (answer) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {},
+    probeAuth: async () => ({ ok: false, detail: null, ...answer }) });
+  for (const status of [401, 403]) {
+    const code = codeForStatus(status);
+    const r = await from({ status, code });
+    assert.equal(r.status, 'fail');
+    assert.ok(r.detail.includes(code), r.detail);
+    const note = ERROR_CODES.find((e) => e.code === code).basicNote;
+    assert.ok(note && r.remedy?.endsWith(note), `${status}: ${r.remedy}`);
+    assert.doesNotMatch(r.remedy, /snow_[a-z]|<cli>|<label>/, 'the rule text for a session is not for an operator');
+  }
+});
+
+test('ARC-09-C322 — an instance that is not up is told as one: no "null", and wait before the next run', async () => {
+  const from = (answer) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {},
+    probeAuth: async () => ({ ok: false, ...answer }) });
+  const down = await from({ status: 503, code: null, detail: 'the instance answered HTTP 503' });
+  assert.equal(down.detail, 'the instance answered HTTP 503 for "pdi" — nothing saved');
+  assert.equal(down.remedy, `wait until the instance is up, then run ${spellings().bootstrap} again`);
+  // With a code the line keeps its shape, and the reader is sent to the address and not to a bug report.
+  const gone = await from({ status: null, code: 'ENOTFOUND', detail: 'the request did not complete' });
+  assert.equal(gone.detail, 'ENOTFOUND for "pdi" — nothing saved (the request did not complete)');
+  assert.match(gone.remedy, /^check the address in the file/);
+});
+
 test('AC 5 — the right password saves a 0600 store with six string flags, and one attempt', async () => {
   const stub = await startStub({ user: USER, password: PASSWORD });
   const root = makeCheckout();
@@ -312,4 +345,113 @@ test('a refused instance file costs nothing — it is caught at parse time, befo
     // The plan screen is never reached either — there is nothing to plan.
     assert.ok(!log.lines.some((l) => l.startsWith('Plan —')), name);
   }
+});
+
+/**
+ * ARC-09-C371 — a run of the file step alone, and what it left in the four places a reader or a report takes it from: the screen, the log, the
+ * state file and the object of `--json`.
+ */
+async function fourPlaces(t, over) {
+  reset();
+  const root = makeCheckout({}, t);
+  const said = [];
+  const stream = { write: (s) => { said.push(s); } };
+  const log = createLogger({ command: 'bootstrap', logRoot: root, json: true, out: stream, err: stream });
+  const state = emptyState({ engineVersion: '2.0.0-test', platform: process.platform });
+  const step = { id: 'B06', title: 'instance store', needsNode: true, runsWhen: () => true, inputs: () => [], run: fromInstanceFile };
+  const out = await runSteps({ root, state, steps: [step], hash: () => null, onLine: (l) => log.step(l),
+    ctx: { root, env: {}, platform: process.platform, contract, ...over } });
+  const screen = said.join('');
+  said.length = 0;
+  log.json({ steps: state.steps });
+  const logs = join(root, '.local', 'logs');
+  return { out, screen, json: said.join(''),
+    log: readdirSync(logs).map((f) => readFileSync(join(logs, f), 'utf8')).join(''),
+    state: readFileSync(join(root, '.local', 'bootstrap-state.json'), 'utf8') };
+}
+
+/** The assertion names the place and never prints the text: a test that failed would show the password. */
+function inNoPlace(places, secret, why) {
+  for (const place of ['screen', 'log', 'state', 'json']) {
+    assert.ok(places[place].length > 0, `${why}: nothing in ${place} — the case proves nothing`);
+    assert.ok(!places[place].includes(secret), `${why}: the secret is in ${place}`);
+  }
+}
+
+test('ARC-09-C371 — a password with no quotes, single or curly ones: the file is refused, and nothing of it is said', async (t) => {
+  for (const [why, open, close] of [['no quotes', '', ''], ['single quotes', "'", "'"], ['curly quotes', '\u201c', '\u201d']]) {
+    const path = instanceFile(basic(), {}, t);
+    writeFileSync(path, readFileSync(path, 'utf8').replace(JSON.stringify(PASSWORD), () => `${open}${PASSWORD}${close}`));
+    const places = await fourPlaces(t, { instanceFile: path });
+    assert.equal(places.out.stoppedAt, 'B06', why);
+    inNoPlace(places, PASSWORD.slice(0, 4), why);
+    assert.match(places.screen, /pdi\.json is not valid JSON/, why);
+    assert.match(places.screen, /every value stands in straight double quotes/, why);
+  }
+});
+
+test('ARC-09-C371 — the place of the slip is said when the parser knows it, and a file that cannot be read is told as that', async (t) => {
+  const path = instanceFile(basic(), {}, t);
+  writeFileSync(path, readFileSync(path, 'utf8').replace(`"${USER}",`, `"${USER}"`));
+  const r = await readInstanceFile(path, { root: makeCheckout({}, t), contract });
+  assert.match(r.reason, /is not valid JSON \((?:line \d+, column \d+|position \d+)\)/);
+
+  const folder = join(tempDir('snowarch-if-', t), 'pdi.json');
+  mkdirSync(folder, { mode: 0o700 });
+  const unread = await readInstanceFile(folder, { root: makeCheckout({}, t), contract });
+  assert.match(unread.reason, /pdi\.json cannot be read \(E[A-Z]+\)$/);
+});
+
+test('ARC-09-C371 — the sign-in check says that it does not use the proxy, and no part of the address', async (t) => {
+  const server = createServer();
+  await new Promise((res) => { server.listen(0, '127.0.0.1', res); });
+  const { port } = server.address();
+  await new Promise((res) => { server.close(res); });
+
+  const word = ['Win', 'ter', '-8821!'].join('');
+  for (const host of ['proxy:8080', '10.1.2.3:3128', 'proxy.corp.example:8080']) {
+    const places = await fourPlaces(t, { instanceFile: instanceFile(basic(), {}, t),
+      probeAuth: (args) => probeAuth({ ...args, url: `https://127.0.0.1:${port}`, env: { HTTPS_PROXY: `http://ann:${word}@${host}` } }) });
+    assert.equal(places.out.stoppedAt, 'B06', host);
+    inNoPlace(places, word.slice(0, 6), host);
+    inNoPlace(places, host.split(':')[0], host);
+    assert.match(places.screen, /HTTPS_PROXY is set, and this check does not go through it/);
+  }
+});
+
+test('ARC-09-C322 — a 429 from the file waits, and a file with a mistake in it names the way on', async () => {
+  const from = (file, answer) => fromInstanceFile({ root: makeCheckout(), instanceFile: file, contract, line: () => {}, probeAuth: async () => ({ ok: false, ...answer }) });
+  const busy = await from(instanceFile(basic()), { status: 429, code: codeForStatus(429), detail: null });
+  assert.match(busy.remedy, /^wait a few minutes, then run /);
+  const wrong = await from(instanceFile(basic({ environment: 'nonsense' })), {});
+  assert.equal(wrong.status, 'fail');
+  assert.ok(wrong.remedy?.startsWith('correct the instance file as the line above says, then run '), String(wrong.remedy));
+});
+
+test('ARC-09-C371 — a correct file with a byte order mark is read, and one in UTF-16 is told how to save it', async (t) => {
+  const path = instanceFile(basic(), {}, t);
+  const text = readFileSync(path, 'utf8');
+  writeFileSync(path, `\uFEFF${text}`);
+  assert.equal((await readInstanceFile(path, { root: makeCheckout({}, t), contract })).ok, true);
+  writeFileSync(path, Buffer.from(`\uFEFF${text}`, 'utf16le'));
+  const { reason } = await readInstanceFile(path, { root: makeCheckout({}, t), contract });
+  assert.match(reason, /is not valid JSON.* — save the file as UTF-8$/);
+  assert.doesNotMatch(reason, /quotes/);
+});
+
+test('ARC-09-C365 — where only the proxy leads out, the remedy names the way that uses it', async () => {
+  for (const answer of [{ code: 'ENOTFOUND', detail: 'x' }, { code: TIMED_OUT, detail: 'x' }]) {
+    const go = (env) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {}, env, probeAuth: async () => ({ ok: false, status: null, ...answer }) });
+    assert.match((await go({ HTTPS_PROXY: 'http://proxy.example:8080' })).remedy, /^save the instance with \S+ instance add pdi, which uses the proxy, then run /);
+    assert.doesNotMatch((await go({})).remedy, /proxy/);
+  }
+});
+
+test('ARC-09-C371 — an address with a sign-in in it is refused, and not shown', async (t) => {
+  const word = ['Win', '/ter', '2026'].join('');
+  const path = instanceFile(basic({ url: `https://admin:${word}@dev12345.service-now.com` }), {}, t);
+  const { ok, reason } = await readInstanceFile(path, { root: makeCheckout({}, t), contract });
+  assert.equal(ok, false);
+  assert.match(reason, /^URL_HAS_CREDENTIALS — the address of "pdi" in /);
+  assert.ok(!/admin|Win|ter2026/.test(reason), 'a part of the sign-in is in the message');
 });

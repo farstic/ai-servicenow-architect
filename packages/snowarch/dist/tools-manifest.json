@@ -103,7 +103,7 @@
   },
   {
     "name": "snow_core_record_add",
-    "description": "Create a new record in any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
+    "description": "Create a new record in any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts, widgets and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -127,7 +127,7 @@
   },
   {
     "name": "snow_core_record_modify",
-    "description": "Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
+    "description": "Update an existing record in any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts, widgets and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -156,7 +156,7 @@
   },
   {
     "name": "snow_core_record_remove",
-    "description": "Delete a record from any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
+    "description": "Delete a record from any ServiceNow table (requires WRITE_ENABLED=true). A write to a table is refused when its switch is off: SCRIPTING for scripts, widgets and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -391,7 +391,7 @@
   },
   {
     "name": "snow_core_natural_language_modify",
-    "description": "Update a record using natural language (experimental, requires WRITE_ENABLED=true)",
+    "description": "[Unsupported] This tool does not understand plain English and changes no record. Name the record and the fields: snow_core_record_modify, for example { table: \"incident\", sys_id: \"...\", fields: { priority: \"2\" } }.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -411,7 +411,8 @@
       "additionalProperties": false
     },
     "gate": "write",
-    "mutates": true
+    "mutates": true,
+    "unsupported": true
   },
   {
     "name": "snow_core_status_read",
@@ -904,7 +905,7 @@
         },
         "type": {
           "type": "string",
-          "description": "Change type: \"normal\", \"standard\", \"emergency\""
+          "description": "Change type: \"normal\" or \"emergency\". A standard change comes from its template, in the catalog, and is refused here"
         },
         "category": {
           "type": "string",
@@ -1447,7 +1448,7 @@
         },
         "category": {
           "type": "string",
-          "description": "sys_id of the catalog category (sc_category)"
+          "description": "Name or sys_id of the catalog category"
         },
         "price": {
           "type": "string",
@@ -1488,7 +1489,7 @@
         },
         "fields": {
           "type": "object",
-          "description": "Fields to update (name, short_description, price, active, category, etc.)"
+          "description": "Fields to update (name, short_description, price, active, category, etc.). The category is a name or a sys_id"
         }
       },
       "required": [
@@ -2113,17 +2114,13 @@
   },
   {
     "name": "snow_rpt_performance_analytics_read",
-    "description": "Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id})",
+    "description": "Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id}), for the widget's own time range",
     "inputSchema": {
       "type": "object",
       "properties": {
         "widget_sys_id": {
           "type": "string",
           "description": "sys_id of the PA widget"
-        },
-        "time_range": {
-          "type": "string",
-          "description": "Time range (e.g., \"last_30_days\", \"last_quarter\")"
         }
       },
       "required": [
@@ -2933,15 +2930,10 @@
   },
   {
     "name": "snow_na_ms_copilot_topics_read",
-    "description": "List VA topics exposed to Microsoft Copilot 365 via Custom Engine Agent integration ",
+    "description": "List VA topics exposed to Microsoft Copilot 365 via Custom Engine Agent integration: all of them, in one answer",
     "inputSchema": {
       "type": "object",
-      "properties": {
-        "limit": {
-          "type": "number",
-          "description": "Max results (default: 20)"
-        }
-      },
+      "properties": {},
       "required": [],
       "additionalProperties": false
     },
@@ -4870,7 +4862,7 @@
         },
         "category": {
           "type": "string",
-          "description": "Filter by incident category"
+          "description": "Filter by category: its label on this instance (for example Phishing), or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -4975,7 +4967,7 @@
         },
         "category": {
           "type": "string",
-          "description": "Filter by risk category"
+          "description": "Filter by category: its label on this instance, or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -5374,7 +5366,7 @@
         },
         "status": {
           "type": "string",
-          "description": "Filter by status: running, complete, error, cancelled"
+          "description": "Filter by the state of the run: its label on this instance (for example Running, Complete, Error, Cancelled), or the value that is stored"
         },
         "limit": {
           "type": "number",
@@ -5540,7 +5532,7 @@
   },
   {
     "name": "snow_flow_subflow_add",
-    "description": "Create a new reusable subflow. **[Write]**",
+    "description": "Create a new reusable subflow, as an empty record: its inputs, outputs and steps are made in Workflow Studio. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5551,13 +5543,6 @@
         "description": {
           "type": "string",
           "description": "Subflow description"
-        },
-        "inputs": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          },
-          "description": "Input variable definitions [{name, type, mandatory}]"
         },
         "scope": {
           "type": "string",
@@ -5575,7 +5560,7 @@
   },
   {
     "name": "snow_flow_flow_action_add",
-    "description": "Create a custom Flow Designer action. **[Scripting]**",
+    "description": "Create a custom Flow Designer action, as an empty record or with its script: its inputs and outputs are made in Workflow Studio. **[Scripting]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5586,20 +5571,6 @@
         "description": {
           "type": "string",
           "description": "Action description"
-        },
-        "inputs": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          },
-          "description": "Input definitions [{name, type, mandatory}]"
-        },
-        "outputs": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          },
-          "description": "Output definitions [{name, type}]"
         },
         "script": {
           "type": "string",
@@ -5892,7 +5863,7 @@
   },
   {
     "name": "snow_portal_portal_widget_add",
-    "description": "Create a new Service Portal widget with template, CSS, and scripts (requires WRITE_ENABLED=true)",
+    "description": "Create a new Service Portal widget with template, CSS, and scripts (requires SCRIPTING_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5935,13 +5906,13 @@
       ],
       "additionalProperties": false
     },
-    "gate": "write",
+    "gate": "scripting",
     "mutates": true,
     "table": "sp_widget"
   },
   {
     "name": "snow_portal_portal_widget_modify",
-    "description": "Update an existing Service Portal widget's source code (requires WRITE_ENABLED=true)",
+    "description": "Update an existing Service Portal widget's source code (requires SCRIPTING_ENABLED=true)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5960,7 +5931,7 @@
       ],
       "additionalProperties": false
     },
-    "gate": "write",
+    "gate": "scripting",
     "mutates": true,
     "table": "sp_widget"
   },
@@ -6236,7 +6207,7 @@
   },
   {
     "name": "snow_intg_transform_map_exec",
-    "description": "[Unsupported] Not available over REST: running a transform map on an import set. Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in.",
+    "description": "[Unsupported] Not available over REST: running a transform map on an import set. Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in; snow_fluent_request_batch can call it when SCRIPTING and CMDB_WRITE are on.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7496,7 +7467,8 @@
             "required": [
               "name",
               "value"
-            ]
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -8647,11 +8619,11 @@
         },
         "category": {
           "type": "string",
-          "description": "Filter by category (optional)"
+          "description": "Filter by category: its label on this instance, or the value that is stored"
         },
         "priority": {
           "type": "string",
-          "description": "Filter by priority (optional)"
+          "description": "Filter by priority: its label on this instance (for example 2 - High), or the number that is stored"
         }
       },
       "required": [],
@@ -8899,7 +8871,7 @@
   },
   {
     "name": "snow_ws_uib_page_add",
-    "description": "Create a new UI Builder page with route registration. **[Write]**",
+    "description": "Create a new UI Builder page, as an empty record with its title and path: its layout and elements are made in UI Builder. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8914,10 +8886,6 @@
         "app": {
           "type": "string",
           "description": "Parent UX app sys_id"
-        },
-        "layout": {
-          "type": "string",
-          "description": "Layout type: single, sidebar, tabbed (default single)"
         }
       },
       "required": [
@@ -9550,7 +9518,7 @@
         },
         "scope": {
           "type": "string",
-          "description": "Application scope name"
+          "description": "Scope, name or sys_id of the application"
         },
         "limit": {
           "type": "number"
@@ -9748,7 +9716,7 @@
   },
   {
     "name": "snow_deploy_cmdb_data_import",
-    "description": "Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true). Rows of a class of configuration items go through identification and reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created one by one. The answer says of each row what became of it. **[Write]**",
+    "description": "Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true for a table of the CMDB, else WRITE_ENABLED=true and the switch of that table). Rows of a class of configuration items go through identification and reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created one by one. The answer says of each row what became of it. **[Write]**",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9960,7 +9928,7 @@
   },
   {
     "name": "snow_fluent_request_batch",
-    "description": "Execute multiple ServiceNow REST API operations in a single HTTP call (the Batch API). Each operation specifies id, method, URL path (relative, with its query) and an optional body; the body is sent Base64 encoded, as the Batch API requires, and each result body comes back decoded (parsed when it is JSON). This tool accepts at most 50 operations. The answer begins with how many succeeded and which did not: `failed`, and `unserviced` with a `note` for those that the platform did not process because of a size or processing limit: they have NOT been run. A write to a table is refused when its switch is off: SCRIPTING for scripts and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills. One such operation refuses the whole batch before anything is sent.",
+    "description": "Execute multiple ServiceNow REST API operations in a single HTTP call (the Batch API). Each operation specifies id, method, URL path (relative, with its query) and an optional body; the body is sent Base64 encoded, as the Batch API requires, and each result body comes back decoded (parsed when it is JSON). This tool accepts at most 50 operations. The answer begins with how many succeeded and which did not: `failed`, and `unserviced` with a `note` for those that the platform did not process because of a size or processing limit: they have NOT been run. A write to a table is refused when its switch is off: SCRIPTING for scripts, widgets and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills. One such operation refuses the whole batch before anything is sent.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9997,7 +9965,8 @@
               "id",
               "method",
               "url"
-            ]
+            ],
+            "additionalProperties": false
           },
           "minItems": 1,
           "maxItems": 50
@@ -10038,7 +10007,7 @@
   },
   {
     "name": "snow_fluent_explain",
-    "description": "Run `now-sdk explain <topic>` of the installed ServiceNow SDK to get its documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
+    "description": "Run `now-sdk explain <topic>` of the ServiceNow SDK installed for the user to get its documentation on a topic. Returns explanations of fluent APIs, types, patterns, and best practices.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10305,7 +10274,8 @@
             },
             "required": [
               "tool_sys_id"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "active": {
@@ -10563,7 +10533,7 @@
               },
               "args_template": {
                 "type": "object",
-                "description": "The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. A reference field of a record (its group, its caller) is handed on as its sys_id."
+                "description": "The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. A reference field of a record (its group, its caller) is handed on as its sys_id. A value of a step that holds a ^ is not put into a longer `query` or `url`: there it would be conditions of its own."
               },
               "condition": {
                 "type": "string",
@@ -10582,7 +10552,8 @@
             "required": [
               "tool_name",
               "args_template"
-            ]
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -10622,7 +10593,7 @@
                   },
                   "args_template": {
                     "type": "object",
-                    "description": "The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. A reference field of a record (its group, its caller) is handed on as its sys_id."
+                    "description": "The arguments of the tool. A value can be, or can hold, {{context.name}} or {{steps[0].result.records[0].sys_id}}, where the step stands before this one. A value that is one reference keeps its type; one that finds nothing is an error of the step. A reference field of a record (its group, its caller) is handed on as its sys_id. A value of a step that holds a ^ is not put into a longer `query` or `url`: there it would be conditions of its own."
                   },
                   "condition": {
                     "type": "string",
@@ -10641,7 +10612,8 @@
                 "required": [
                   "tool_name",
                   "args_template"
-                ]
+                ],
+                "additionalProperties": false
               }
             }
           },

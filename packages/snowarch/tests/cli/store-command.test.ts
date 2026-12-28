@@ -265,3 +265,29 @@ describe('restore', () => {
     expect(said()).toContain(`${SERVER_CLI} store migrate`);
   });
 });
+
+describe('ARC-09-C364 — a word that is not a yes changes nothing', () => {
+  for (const word of ['q', 'cancel', 'nope', 'yes please']) {
+    it(`migrate and restore stop at "${word}"`, async () => {
+      answers = ['y'];
+      expect(await runStoreMigrate([], io(), CHAIN)).toBe(0);           // leaves a backup to restore
+      const [backup] = listBackups(store);
+      write(storeAt(CURRENT_SCHEMA_VERSION));
+      const before = readFileSync(store);
+      for (const run of [() => runStoreMigrate([], io(), CHAIN), () => runStoreRestore([backup.path], io())]) {
+        answers = [word]; out.length = 0;
+        expect(await run()).toBe(0);
+        expect(said()).toContain(NOTHING_CHANGED);
+        expect(readFileSync(store)).toEqual(before);
+      }
+    });
+  }
+
+  it('Enter, y and yes go on, in either case', async () => {
+    for (const word of ['', 'y', 'YES ']) {
+      write(storeAt(CURRENT_SCHEMA_VERSION)); answers = [word]; out.length = 0;
+      expect(await runStoreMigrate([], io(), CHAIN)).toBe(0);
+      expect(said()).not.toContain(NOTHING_CHANGED);
+    }
+  });
+});

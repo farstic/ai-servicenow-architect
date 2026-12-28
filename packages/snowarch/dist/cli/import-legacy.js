@@ -28,16 +28,17 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeInstanceUrl, proposeEnvironment } from './url.js';
+import { shownUrl } from '../store/start.js';
 import { COLUMNS, ENTRY_DEFAULTS, labelOf, resolveFlags, wrapText, } from './preset-ui.js';
 import { aclNote, cloudSyncGate, maskUsername, probeOptionsFor, storeRefusalLines, targetStore, EXIT_FAILED, EXIT_OK, EXIT_POLICY, EXIT_USAGE, LABEL_RULE, } from './instance.js';
 import { probeAll, toLastProbe } from '../servicenow/probes.js';
 import { ServiceNowClient } from '../servicenow/client.js';
 import { openStoreForWrite, saveStore } from '../store/index.js';
 import { completeFlags } from '../store/schema.js';
-import { maskPath, projectStorePath } from '../store/paths.js';
+import { errnoName, maskPath, projectStorePath } from '../store/paths.js';
 import { applyDependencyRule, matchPreset, FLAG_NAMES } from '../utils/permissions.js';
 import { remedyFor } from '../errors/codes.js';
-import { cliSpelling } from './tty.js';
+import { cliSpelling, isYesOrEnter } from './tty.js';
 /**
  * Where snow-mcp 1.x kept its store, ON EVERY OPERATING SYSTEM.
  *
@@ -132,7 +133,8 @@ export function readLegacyStore(path) {
         raw = JSON.parse(readFileSync(path, 'utf8'));
     }
     catch (e) {
-        return { ok: false, message: `LEGACY_STORE_UNREADABLE — ${maskPath(path)} is not JSON (${e.message}).` };
+        // The parser's message quotes the file, and the file holds passwords (ARC-09-C371, as loadStore since ARC-09-C307).
+        return { ok: false, message: `LEGACY_STORE_UNREADABLE — ${maskPath(path)} ${e instanceof SyntaxError ? 'is not JSON' : `cannot be read (${errnoName(e)})`}.` };
     }
     const root = (raw ?? {});
     const container = root.instances;
@@ -182,7 +184,7 @@ export function planEntry(entry, taken, cli = cliSpelling()) {
     const { label, note } = normaliseLabel(String(entry.name ?? ''));
     if (note)
         notes.push(note);
-    const blank = { label, url: String(entry.instanceUrl ?? ''), environment: null,
+    const blank = { label, url: shownUrl(String(entry.instanceUrl ?? '')), environment: null,
         auth: 'basic', preset: 'read-only', flags: completeFlags({}), notes };
     if (!LABEL_RULE.test(label))
         return { ...blank, skip: `skipped: "${entry.name}" is not a usable label` };
@@ -391,14 +393,13 @@ export async function runImport(options, io, deps = {}) {
         return { exitCode: EXIT_OK, imported: 0, total: entries.length, plan };
     }
     if (!options.yes) {
-        const answer = ((await io.ask('Proceed? [Y/n] ')) ?? '').trim().toLowerCase();
-        if (answer === 'n' || answer === 'no') {
+        if (!isYesOrEnter(await io.ask('Proceed? [Y/n] '))) {
             io.write('Nothing imported.\n');
             return { exitCode: EXIT_OK, imported: 0, total: entries.length, plan };
         }
     }
     // ONE warning for the run. Per entry it would be the same sentence five times about one file.
-    const gate = await cloudSyncGate(target.path, options, io, env);
+    const gate = await cloudSyncGate(target.path, options, io, env, deps.icloud);
     if (!gate.ok) {
         io.write('Nothing imported.\n');
         return { exitCode: EXIT_POLICY, imported: 0, total: entries.length, plan };
@@ -410,7 +411,8 @@ export async function runImport(options, io, deps = {}) {
         const client = (deps.makeClient ?? defaultClient)({ url: entry.url, auth: credentials });
         const all = await (deps.probe ?? probeAll)(client, probeOptionsFor(credentials, env));
         if (all.auth.status !== 'ok') {
-            const reason = all.auth.status === 'unreachable' ? 'unreachable' : String(all.auth.status);
+            // ARC-09-C322 — `error` alone names nothing: the status that the instance answered does.
+            const reason = all.auth.status === 'error' && all.auth.detail ? all.auth.detail : String(all.auth.status);
             entry.skip = `skipped: ${skipAdd(entry.label, entry.url, entry.environment, reason)}`;
             io.write(`  ${entry.label}: ${entry.skip}\n`);
             continue;

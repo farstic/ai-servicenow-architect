@@ -10,7 +10,7 @@ import {
   AUTH_EXHAUSTED, EXIT_FAILED, EXIT_OK, EXIT_POLICY, MAX_ATTEMPTS, NEXT_LINE, NOTHING_SAVED,
   REACH_EXHAUSTED, URL_EXHAUSTED,
   addInstance, addHelp, authFailedRetry, EXIT_CODES, labelExists, maskEntry, maskUsername,
-  ENV_CHOICES, STEPS, resumeCommand, stepHeader, parseAddArgs, probeSummary, resolveOption, runAdd, savedLine, storeLine,
+  ENV_CHOICES, STEPS, resumeCommand, resumeLines, stepHeader, parseAddArgs, probeSummary, resolveOption, runAdd, savedLine, storeLine,
   type AddIo,
 } from '../../src/cli/instance.js';
 import { cliSpelling, EXIT_USAGE } from '../../src/cli/tty.js';
@@ -22,6 +22,7 @@ import { remedyFor } from '../../src/errors/codes.js';
 import { expandPreset } from '../../src/utils/permissions.js';
 import { loadStore, saveStore } from '../../src/store/index.js';
 import type { Store } from '../../src/store/schema.js';
+import type { probeAll } from '../../src/servicenow/probes.js';
 import { fakeRest } from '../helpers/fake-rest.js';
 import { scriptedTty } from '../helpers/scripted-tty.js';
 import { trackTempDir } from '../helpers/server-child.js';
@@ -296,6 +297,11 @@ describe('ARC-07-W11 — the command that resumes the wizard', () => {
       label: 'x', url: 'https://h', environment: 'dev', auth: 'oauth_ropc', username: 'u',
     });
     expect(full).toBe(`${cliSpelling()} instance add x --url https://h --env dev --auth oauth_ropc --username u`);
+    // ARC-09-C322 — where it would be saved, and that it replaces one, are a part of the command too.
+    expect(resumeCommand({ label: 'x', url: 'https://h', global: true, replace: true })).toBe(`${resumeCommand({ label: 'x', url: 'https://h' })} --global --replace`);
+    // ARC-09-C322 — and what was chosen: without it the wizard proposes everything on, and Enter takes that.
+    expect(resumeCommand({ label: 'x', preset: 'read-only', makeDefault: true })).toBe(`${resumeCommand({ label: 'x' })} --preset read-only --default`);
+    expect(resumeCommand({ label: 'x', flags: 'WRITE=on,ATF=off' })).toBe(`${resumeCommand({ label: 'x' })} --flags WRITE=on,ATF=off`);
     // The shape that would leak: a caller passing a secret-looking key must not be able to.
     expect(Object.keys({ label: '', url: '', environment: '', auth: '', username: '' }))
       .not.toContain('password');
@@ -1142,6 +1148,60 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
     } finally { w.cleanup(); }
   });
 
+  it('ARC-09-C322 — an instance that answers 503 says nothing about the password: the status is told, and no second password is asked', async () => {
+    const w = workspace();
+    try {
+      for (const options of [baseOptions, { ...baseOptions, yes: true }]) {
+        const terminal = io([]);
+        const c = client([503]);
+        const result = await runAdd({ ...options }, terminal, { storePath: w.store, makeClient: c.make, reachability: reachable, env: {} });
+        expect(result).toMatchObject({ saved: false, exitCode: EXIT_FAILED });
+        expect(terminal.written()).toContain(`the instance answered 503\n${NOTHING_SAVED}\n`);
+        expect(terminal.written()).not.toContain('AUTHENTICATION_FAILED');
+        expect(terminal.asked()).toEqual([]);
+        expect(c.calls).toEqual([503]);
+        expect(existsSync(w.store)).toBe(false);
+      }
+    } finally { w.cleanup(); }
+  });
+
+  it('ARC-09-C322 — the instance falls silent after the password: the run ends with the command to resume with, and no secret in it', async () => {
+    // B06 says of every exit 1 that the wizard printed that command; the end after the sign-in did not.
+    const w = workspace();
+    const silent = { status: 'unreachable' as const, detail: 'wake the instance up' };
+    try {
+      for (const auth of [silent, { status: 'error' as const, detail: 'the instance answered 503' }]) {
+        const terminal = io([], [PASSWORD]);
+        const probe = (async () => ({ at: '2026-12-28T08:00:00.000Z', auth, capabilities: [] })) as unknown as typeof probeAll;
+        const result = await runAdd({ ...baseOptions }, terminal, { storePath: w.store, makeClient: client([200]).make, reachability: reachable, probe, env: {} });
+        expect(result.exitCode).toBe(EXIT_FAILED);
+        expect(terminal.written()).toContain(`${auth.detail}\n${NOTHING_SAVED}\n${resumeLines({
+          label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic', username: USERNAME, preset: 'pdi-developer' })}\n`);
+        expect(terminal.written()).not.toContain(PASSWORD);
+      }
+    } finally { w.cleanup(); }
+  });
+
+  it('ARC-09-C322 — the command to resume with keeps where it is saved and what was chosen, at every end that prints it', async () => {
+    const w = workspace();
+    const silent = (async () => ({ at: '2026-12-28T08:00:00.000Z', auth: { status: 'unreachable' as const, detail: 'x' }, capabilities: [] })) as unknown as typeof probeAll;
+    const ends: Array<[Partial<Parameters<typeof runAdd>[0]>, string[], string[], object]> = [
+      [{}, [], [PASSWORD], { reachability: reachable, probe: silent }],
+      [{}, ['1', '1'], [PASSWORD, PASSWORD, PASSWORD], { reachability: reachable }],
+      [{ url: undefined }, ['not a url', 'not a url', 'not a url'], [], { reachability: reachable }],
+      [{}, ['2', '2'], [], { reachability: unreachable }],
+    ];
+    try {
+      for (const [more, answers, secrets, deps] of ends) {
+        const terminal = io(answers, secrets);
+        const result = await runAdd({ ...baseOptions, ...more, preset: 'read-only', flags: undefined, makeDefault: true, global: true, replace: true }, terminal,
+          { storePath: w.store, makeClient: client([401, 401, 401]).make, env: {}, ...deps });
+        expect(result.exitCode).toBe(EXIT_FAILED);
+        expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi .*--preset read-only --default --global --replace\n/);
+      }
+    } finally { w.cleanup(); }
+  });
+
   it('...and the RETRY path probes again without printing the network line twice', async () => {
     // The one path that could break "once per run", and the reason the count is asserted at all:
     // the menu re-probes, and a second `describeNetworkEnv` beside the second probe would look
@@ -1238,6 +1298,8 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
       // ARC-07-W2 gave the bound its own sentence: reaching it is an exhaustion, and it now reads
       // like the label's and the login's rather than ending on a bare `Nothing saved.`
       expect(terminal.written()).toContain(REACH_EXHAUSTED);
+      // ARC-09-C322 — with the command to resume with, which B06 says stands here.
+      expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi --url https:\/\/\S+ --env pdi --auth basic --username \S+ --preset pdi-developer\n/);
       expect(existsSync(w.store)).toBe(false);
       // THREE ROUNDS, then it stops. Unbounded would mean a stdin that always answers `1` never ends,
       // which in a test is a hang and in CI is a timeout nobody can read.

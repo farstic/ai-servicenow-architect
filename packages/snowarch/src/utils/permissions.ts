@@ -151,17 +151,22 @@ export interface ProdPosture {
 /** `cli` REQUIRED: five product callers, and the rule is a count rather than a judgement. */
 export function checkProdPosture(entry: {
   label: string; environment: string; preset: string; effectiveFlags: Flags; prodWriteAck: boolean;
+  /** ARC-09-C376 — it stands in SN_INSTANCE_ variables, which no command changes: the refusal names them. */
+  fromVariables?: boolean;
 }, cli: string): ProdPosture {
   needCli(cli, 'checkProdPosture');
   if (entry.environment !== 'prod') return { ok: true };
   const raised = FLAG_NAMES.filter((f) => entry.effectiveFlags[f] === 'true');
   if (raised.length === 0 || entry.prodWriteAck === true) return { ok: true };
+  const variable = `SN_INSTANCE_${entry.label.toUpperCase()}`;
   return {
     ok: false,
     code: 'PROD_WRITE_NOT_ACKNOWLEDGED',
     message: `instance "${entry.label}": environment=prod with preset ${entry.preset} but prodWriteAck `
-      + `is not true — not loaded. Raise it deliberately with: `
-      + `${cli} instance set-preset ${entry.label} ${entry.preset} --ack-prod `
+      + 'is not true — not loaded. '
+      + (entry.fromVariables
+        ? `For a production instance that may be changed set ${variable}_PROD_WRITE_ACK=true; for another one say which it is: ${variable}_ENVIRONMENT=pdi, dev or test `
+        : `Raise it deliberately with: ${cli} instance set-preset ${entry.label} ${entry.preset} --ack-prod `)
       + `(code PROD_WRITE_NOT_ACKNOWLEDGED)`,
   };
 }
@@ -226,8 +231,8 @@ const HUMAN: Record<string, string> = {
  * instance already at `pdi-developer` told the reader to set the preset they were already
  * on — a remedy that changes nothing. Those two flags are only in `full`.
  *
- * Ordered least-permissive first, so the suggestion never grants more than the caller
- * actually needs.
+ * Ordered least-permissive first. For a `custom` set even the smallest preset would open switches that
+ * the user closed on purpose, so `gateError` names the missing switch alone there (ARC-09-C374).
  */
 export function remedyPreset(missing: FlagName[] = []): Exclude<PresetName, 'custom'> {
   const order: Array<Exclude<PresetName, 'custom'>> = ['read-only', 'pdi-developer', 'full'];
@@ -253,10 +258,16 @@ export function gateError(result: GateResult, cli: string = cliSpelling()): Serv
   const rt = currentInstance();
   const code = result.code ?? 'WRITE_NOT_ENABLED';
   const what = HUMAN[code] ?? 'Operation is disabled';
-  const remedy = rt.environment === 'prod'
+  const prod = rt.environment === 'prod';
+  const switches = (result.missing ?? []).map((f) => `${f.replace(/_ENABLED$/, '')}=on`);
+  let remedy = prod
     ? `Instance "${rt.label}" is tagged prod and capped at read-only. `
       + `Raising it requires: ${cli} instance set-preset ${rt.label} <preset> --ack-prod`
     : `Run: ${cli} instance set-preset ${rt.label} ${remedyPreset(result.missing)}`;
+  if (rt.preset === 'custom' && switches.length > 0) {
+    const alone = `${cli} instance set-flags ${rt.label} ${switches.join(' ')}`;
+    remedy = prod ? `Instance "${rt.label}" is tagged prod. Raising it requires: ${alone} --ack-prod` : `Run: ${alone}`;
+  }
   return new ServiceNowError(`${what} for instance "${rt.label}" (preset ${rt.preset}). ${remedy}`, code);
 }
 

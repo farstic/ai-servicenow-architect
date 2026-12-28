@@ -60,7 +60,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 const FLAGS = ['--dry-run', '--yes', '--push', '--tag-only', '--allow-prerelease', '--offline',
   '--no-install', '--sign'];
-const VALUE_FLAGS = ['--allow-branch', '--root', '--distribution'];
+const VALUE_FLAGS = ['--allow-branch', '--distribution'];
 
 export function parseArgs(argv) {
   const flags = {};

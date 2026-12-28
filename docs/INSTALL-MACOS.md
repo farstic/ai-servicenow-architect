@@ -220,7 +220,7 @@ Setting up Claude Code...
 
 **Skip both of the installer's suggestions.** Do not run the line under *Setup notes*: it adds only Claude Code's folder to PATH, and Node.js would stay off it, while the line of 2d adds both folders, Claude Code's and Node.js's. And do not run `claude --help` yet: Terminal does not know `claude` until 2d has been done. 2d comes next, then 2e.
 
-> **Two folders called .local.** Claude Code has just put itself into `~/.local`, a folder in your home folder; Node.js is there too (2b), and so are the two small commands of 2f and 2g. The `.local` inside your AI-Arch folder (Step 5) is a different folder: it holds your licence and your saved password. Never delete `~/.local`: Claude Code and Node.js would go with it.
+> **Two folders called .local.** Claude Code has just put itself into `~/.local`, a folder in your home folder; Node.js is there too (2b). The `.local` inside your AI-Arch folder (Step 5) is a different folder: it holds your licence and your saved password. Never delete `~/.local`: Claude Code and Node.js would go with it.
 
 ### 2d · Tell your Mac where Claude Code and Node.js are
 
@@ -372,28 +372,19 @@ Run:
 hdiutil detach ~/snowarch-dl/mnt-drawio > /dev/null
 ```
 
-The AI Architect looks for draw.io on your PATH, so give it a small command named `drawio` that starts the program from your own Applications folder. This command makes that file in Claude Code's folder from 2d, which is already on PATH. It is one long line; copy all of it. It prints nothing when it works.
+Check that draw.io is in place. The AI Architect finds it in this folder by itself.
 
 Run:
 
 ```
-printf '#!/bin/sh\nexec "$HOME/Applications/draw.io.app/Contents/MacOS/draw.io" "$@"\n' > ~/.local/bin/drawio && chmod +x ~/.local/bin/drawio
+ls ~/Applications/draw.io.app/Contents/MacOS/draw.io
 ```
 
-Check that the program and the command are in place:
-
-Run:
-
-```
-ls ~/Applications/draw.io.app/Contents/MacOS/draw.io ~/.local/bin/drawio
-```
-
-It must answer with both paths, with your home folder written out. If it answers `No such file or directory` for one of them, see "If something goes wrong".
+It must answer with this path, with your home folder written out. If it answers `No such file or directory`, see "If something goes wrong".
 
 On screen:
 
 ```
-/Users/you/.local/bin/drawio
 /Users/you/Applications/draw.io.app/Contents/MacOS/draw.io
 ```
 
@@ -468,20 +459,12 @@ Run:
 hdiutil detach ~/snowarch-dl/mnt-libreoffice > /dev/null
 ```
 
-Give the AI Architect a small command named `soffice` that starts LibreOffice from your own Applications folder, as 2f did for draw.io. It is one long line; copy all of it. It prints nothing when it works.
+Check that LibreOffice works. The AI Architect finds it in this folder by itself. The command prints the version of LibreOffice and takes a few seconds.
 
 Run:
 
 ```
-printf '#!/bin/sh\nexec "$HOME/Applications/LibreOffice.app/Contents/MacOS/soffice" "$@"\n' > ~/.local/bin/soffice && chmod +x ~/.local/bin/soffice
-```
-
-Check that it works. It prints the version of LibreOffice and takes a few seconds.
-
-Run:
-
-```
-soffice --version
+~/Applications/LibreOffice.app/Contents/MacOS/soffice --version
 ```
 
 On screen (an example; the last numbers on your Mac may differ):
@@ -550,7 +533,7 @@ you@MacBook-Air AI-Arch %
 
 Your line should now show `AI-Arch` before the `%`. Some versions of git also print `warning: refs/tags/... is not a commit!`. It is harmless.
 
-> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local/instances.json`) and makes that file, and the folder `.local` around it, readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves. This guide puts the folder directly in your home folder, for three reasons. **Not in Desktop or Documents:** a Mac can keep those two folders in iCloud Drive, and then your password file would be copied to iCloud with them. The AI Architect warns when its folder is inside iCloud Drive, OneDrive, Dropbox or Google Drive, but it cannot tell when Desktop or Documents are kept in iCloud. **Not in Desktop, Documents or Downloads:** macOS guards these folders and can ask whether Terminal may use the files in them. **No spaces in the name:** a folder name with a space in it has not been tested, and every command that names it would need quotation marks. If you prefer another folder, use its name in these commands and in "Every day".
+> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local/instances.json`) and makes that file, and the folder `.local` around it, readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves. This guide puts the folder directly in your home folder, for three reasons. **Not in Desktop or Documents:** a Mac can keep those two folders in iCloud Drive, and then your password file would be copied to iCloud with them. The AI Architect warns when its folder is inside iCloud Drive, OneDrive, Dropbox or Google Drive, and it reads the Mac's setting for Desktop and Documents too (measured on macOS 26; on an older Mac it may stay silent). **Not in Desktop, Documents or Downloads:** macOS guards these folders and can ask whether Terminal may use the files in them. **No spaces in the name:** a folder name with a space in it has not been tested, and every command that names it would need quotation marks. If you prefer another folder, use its name in these commands and in "Every day".
 
 If git says the folder *already exists*, you already have a copy. Either continue with Step 5 in that folder, or pick another name and use it in both of the last two commands.
 
@@ -705,8 +688,8 @@ release manifest: v2.2.5 fetched (473 files)
 [docs] checkout --detach 92a1e74 … 42.0 s
 [docs] 45.3 s · pin 92a1e74 · full · complete
 docs: ServiceNow product documentation © ServiceNow, Inc. — see vendor/ServiceNowDocs/LICENSE
-[docs] names index … 28.8 s · 76,558 names · 52,041 pages · coverage full
-[docs] 52,048 files · 297 MB working tree
+[docs] names index … 28.8 s · 77,762 names · 52,597 pages · coverage full
+[docs] 52,604 files · 304 MB working tree
 citations: checked: 609 | dead: 0
 [B02/09] docs … ok (75 s)
 [B03/09] mode … ok (0.0 s)
@@ -717,7 +700,7 @@ citations: checked: 609 | dead: 0
 
 (The release numbers in these examples come from an earlier release; yours name the release you downloaded.)
 
-This downloads all 52,041 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. On the AI Architect's automatic macOS test this part took 75 seconds; in our Windows test it took two and a half minutes.
+This downloads all 52,597 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. On the AI Architect's automatic macOS test this part took 75 seconds; in our Windows test it took two and a half minutes.
 
 ### 6d · The instance wizard: seven questions
 
@@ -827,8 +810,8 @@ On screen:
 [6/7] Checking the login and what this account may do (read-only, a few seconds) …
 [INFO] Querying ServiceNow table: sys_user
 [INFO] Querying ServiceNow table: sys_user_has_role
-[INFO] Querying ServiceNow table: sys_update_set
-... four more lines like these
+[INFO] Querying ServiceNow table: sys_properties
+... five more lines like these
 ```
 
 - **What happens:** the installer signs in and reads a few tables to learn what your account may do. It changes nothing on the instance.
@@ -858,12 +841,12 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 
 | Permission | What it allows |
 |---|---|
-| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, everything is read-only. |
+| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on. |
 | CMDB_WRITE | Also write configuration items and their relationships in the CMDB. Needs WRITE. |
-| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
+| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |
 | NOW_ASSIST | The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance. |
-| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK installed on this Mac. If you do not use it, switch it off. |
+| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off. |
 
 On a Mac where the ServiceNow SDK is not installed yet (it is optional; see "Optional tools"), the FLUENT line says `ServiceNow SDK not installed — recommend: off (type 6)`, as above. Switch FLUENT off as shown below; you can switch it on later.
 
@@ -893,9 +876,12 @@ Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIS
 Saved instance "pdi" (pdi · basic · preset custom · default).
 Probes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok
 FLUENT: off.
+Release: Australia (glide-australia-02-11-2026)
 Saved to .local/instances.json in this folder — readable only by you (0600).
 [B06/09] instance … ok (92 s)
 ```
+
+The `Release:` line names the ServiceNow release of your instance. `not read` there is no fault: the account may not read it.
 
 ### 6e · The end of the install
 
@@ -1179,8 +1165,8 @@ It shows a plan first and asks `Proceed? [Y/n]`. Press Return, or type `y` and p
 | A message suggests brew install … | This guide does not use Homebrew. Install that program as in Step 2 instead: Git in 2a, Node.js in 2b, draw.io in 2f, LibreOffice in 2g. |
 | macOS asks for an administrator's name and password that you do not have | The one step that can need an administrator is Apple's Command Line Tools (2a): click Cancel and ask your IT team. Nothing else in this guide asks for a password: if something else does, click Cancel and ask for help (see "Asking for help"). |
 | zsh: permission denied: /Users/you/.zshrc (in bash: bash: /Users/you/.bash_profile: Permission denied) when you add a PATH line | Your account cannot write to that file, and nothing was saved. Run `ls -l ~/.zshrc` (bash: `ls -l ~/.bash_profile`): the third word is the file's owner. If it is you, make the file writable with `chmod u+w ~/.zshrc` (bash: `chmod u+w ~/.bash_profile`) and run the PATH command again. If it is another account, such as root, ask your IT team: giving the file back to you needs an administrator. |
-| ERROR: draw.io Desktop not found | Repeat 2f from the copy, including the command that makes `drawio`, and check that the `ls` command answers with both paths. |
-| ERROR: LibreOffice (soffice) not found, with a suggestion to use brew | This guide does not use Homebrew. Repeat 2g from the copy, including the command that makes `soffice`, and check that `soffice --version` answers. |
+| ERROR: draw.io Desktop not found | Repeat 2f from the copy, and check that the `ls` command answers with the path. |
+| ERROR: LibreOffice (soffice) not found, with a suggestion to use brew | This guide does not use Homebrew. Repeat 2g from the copy, and check that its last command answers with a version. |
 | macOS says that draw.io or LibreOffice cannot be opened, or cannot be checked | Do not override it. Move that program to the Trash, from the Applications folder in your home folder, then repeat 2f or 2g from its download command. If macOS still refuses it, ask for help (see "Asking for help") and say what macOS showed. |
 | curl: (2) no URL specified, followed by a message that names the address, such as zsh: no such file or directory: https://… | The command broke into two lines when it was pasted, so curl got no address, and nothing was downloaded. Copy the whole grey box again with its Copy button, which copies it as one line, and paste it once. |
 | A download in Step 2 stops with curl: (22) The requested URL returned error: 404 | The file is not at that address. Check that you copied the whole line and run it again. If it still fails, send what it printed and say which download it was (see "Asking for help"). If it is the draw.io or LibreOffice download (2f, 2g), carry on with Step 3 meanwhile: the installer does not need them. |
@@ -1188,7 +1174,6 @@ It shows a plan first and asks `Proceed? [Y/n]`. Press Return, or type `y` and p
 | hdiutil: attach failed - image not recognized | The file is not the disk image: the download is incomplete, or a web page was saved in its place. Run the download command of that step again, then its attach command. |
 | cp: …/mnt-drawio/draw.io.app: No such file or directory (or …/mnt-libreoffice/LibreOffice.app) | The disk image is not open: the attach command before it failed or was skipped. Run the attach command of that step again, then the copy. |
 | hdiutil: detach failed - No such file or directory | The disk image was not open, so there is nothing to close. Go on. |
-| zsh: command not found: drawio or soffice (in bash: drawio: command not found) | Run the PATH command of 2d for your shell, quit Terminal and open it again. If it persists, run the `ls` command of 2f (for soffice, the check in 2g): a missing file means that the `printf` command that makes it did not run, so run it again. |
 | dyld: Symbol not found, dyld: cannot load or Abort trap: 6, while Claude Code installs or when node runs | That program does not run on this Mac's version of macOS. Check your version in About This Mac: this guide needs 13.5 or later. Update macOS through Software Update; on a company Mac, ask your IT team. |
 | bash: line 1: syntax error near unexpected token '<', or HTML text such as <!DOCTYPE html>, while Claude Code installs | The install address returned a web page instead of the installer. If the text says App unavailable in region, Claude Code is not available in your country. Otherwise wait a few minutes and run the command of 2c again; behind a company proxy, see the proxy row. |
 | warning: refs/tags/... is not a commit! | Harmless. Continue. |
@@ -1250,7 +1235,7 @@ Run:
 1. In your folder, switch the AI Architect off. This is always safe (command below).
 2. Quit Claude (`/exit`) and Terminal. Then, in Finder, choose **Go › Home** in the menu bar and move the folder `AI-Arch` to the Trash. Your saved password goes with it, and is gone for good once the Trash is emptied.
 3. If you ever made the folder `~/.config/snowarch` (this guide does not), delete it too.
-4. If you also want the programs of Step 2 gone: in Finder, choose **Go › Go to Folder…** (Shift+Command+G), type `~/Applications`, press Return and move **draw.io** and **LibreOffice** to the Trash. Do the same for `~/.local/bin`: move the two small files `drawio` and `soffice` to the Trash. Then for `~/.local`: move the folder `node` to the Trash. Move the folder `snowarch-dl` of your home folder to the Trash too, if it is still there. The PATH line that 2d added to `.zshrc` (or `.bash_profile`) can stay: it does no harm. Claude Code and Git have their own uninstall instructions, which this guide does not repeat.
+4. If you also want the programs of Step 2 gone: in Finder, choose **Go › Go to Folder…** (Shift+Command+G), type `~/Applications`, press Return and move **draw.io** and **LibreOffice** to the Trash. If you installed with an older version of this guide, do the same for `~/.local/bin`: move the two small files `drawio` and `soffice` to the Trash. Then for `~/.local`: move the folder `node` to the Trash. Move the folder `snowarch-dl` of your home folder to the Trash too, if it is still there. The PATH line that 2d added to `.zshrc` (or `.bash_profile`) can stay: it does no harm. Claude Code and Git have their own uninstall instructions, which this guide does not repeat.
 
 Run:
 
@@ -1285,4 +1270,4 @@ If you meet a difference, `./snowarch version` and `./snowarch doctor` (see "Ask
 
 ---
 
-Not yet tested end to end on a Mac. Step 1 and Step 2 were run on 19 November 2026 by a person on a company MacBook with Apple silicon, as a Standard user without administrator rights: 2b, 2c, 2d, 2f and 2g asked for no password, and the draw.io and LibreOffice checksums matched the ones in this guide. That run installed Node.js 26.13.1, Claude Code 2.1.328, draw.io 32.7.4, LibreOffice 26.8.3.1, Git 2.50.1 (Apple Git-155) and python3 3.9.6. Steps 3 to 8 have not yet run on a Mac: they were written on 18 November 2026 from the AI Architect's code and from its automatic macOS tests of that day (macOS 26.7.2 on Apple silicon). This guide installs Git from Apple's Command Line Tools, Node.js 26.13.1, Claude Code from its official installer, draw.io 32.7.4, LibreOffice 26.8.3, and the AI Architect release that Step 4 names.
+Not yet tested end to end on a Mac. Step 1 and Step 2 were run on 19 November 2026 by a person on a company MacBook with Apple silicon, as a Standard user without administrator rights: 2b, 2c, 2d, 2f and 2g asked for no password, and the draw.io and LibreOffice checksums matched the ones in this guide. That run installed Node.js 26.13.1, Claude Code 2.1.328, draw.io 32.7.4, LibreOffice 26.8.3.1, Git 2.50.1 (Apple Git-155) and python3 3.9.6. The last commands of 2f and 2g have become shorter since that run. Steps 3 to 8 have not yet run on a Mac: they were written on 18 November 2026 from the AI Architect's code and from its automatic macOS tests of that day (macOS 26.7.2 on Apple silicon). This guide installs Git from Apple's Command Line Tools, Node.js 26.13.1, Claude Code from its official installer, draw.io 32.7.4, LibreOffice 26.8.3, and the AI Architect release that Step 4 names.

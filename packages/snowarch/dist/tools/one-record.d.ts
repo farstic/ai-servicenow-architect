@@ -39,6 +39,10 @@ export declare function nameOrNone(client: ServiceNowClient, page: {
     total?: number | null;
     rows_left_out?: true;
 }, asked: unknown, kind: Named): Promise<void>;
+/** The application that a record belongs to (its `sys_scope`), by its scope (`x_acme_app`) or by its name. */
+export declare const APPLICATION: Named;
+/** The records of that application, for a list. */
+export declare const inApplication: (asked: unknown) => string;
 /**
  * The record with this sys_id or with exactly this name. None or several is an error that lists the candidates, and `end` says what was not done.
  * `fields` are the columns that come with it: all of them, unless it is looked up only to be pointed to.

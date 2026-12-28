@@ -85,7 +85,7 @@ Plan — Enter runs it as shown · type a number to choose that line's value · 
 release manifest: v2.1.0-rc.1 fetched (372 files)
 [B01/09] workspace … ok (2 s)
 [docs] 29.8 s · pin 92a1e74 · full · complete
-[docs] 52,048 files · 297 MB working tree
+[docs] 52,604 files · 304 MB working tree
 citations: checked: 609 | dead: 0
 [B02/09] docs … ok (40 s)
 [B03/09] mode … ok (0.0 s)
@@ -256,12 +256,12 @@ Every preflight failure prints its own remedy. These are those sentences:
 | If | macOS | Linux | Windows |
 |---|---|---|---|
 | You are not at the checkout root | `cd "{root}" && ./bootstrap.sh` | `cd "{root}" && ./bootstrap.sh` | `pushd "{root}"`<br>`.\bootstrap.cmd` |
-| git is missing or too old | `xcode-select --install (or: brew install git)` | `install git with your distribution's package manager (apt install git · dnf install git)` | `winget install Git.Git, or without administrator rights: Git for Windows from git-scm.com, installed for your user only (docs/INSTALL-WINDOWS.md, step 2a)` |
+| git is missing or too old | `xcode-select --install (docs/INSTALL-MACOS.md, step 2a; or: brew install git)` | `install git with your distribution's package manager (apt install git · dnf install git)` | `winget install Git.Git, or without administrator rights: Git for Windows from git-scm.com, installed for your user only (docs/INSTALL-WINDOWS.md, step 2a)` |
 | Claude Code is missing or too old | `install Claude Code from https://code.claude.com/docs/en/setup, then re-run` | `install Claude Code from https://code.claude.com/docs/en/setup, then re-run` | `install Claude Code from https://code.claude.com/docs/en/setup, then re-run` |
 | Claude Code is installed, but its folder is not on PATH | `add ~/.local/bin to your PATH with this line, then re-run (bash on macOS: ~/.bash_profile instead; https://code.claude.com/docs/en/troubleshoot-install): echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc` | `add ~/.local/bin to your PATH with this line, then re-run (zsh: ~/.zshrc instead; https://code.claude.com/docs/en/troubleshoot-install): echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc` | `add that folder to your PATH with this PowerShell line, then open a new PowerShell window and re-run (https://code.claude.com/docs/en/troubleshoot-install): [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$env:USERPROFILE\.local\bin", "User")` |
 | Not enough disk space | `free up {needed} on {mount}` | `free up {needed} on {mount}` | `free up {needed} on {mount}` |
 | github.com is unreachable | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` |
-| Node.js is missing or too old (live mode only) | `brew install node@22` | `install Node.js from your distribution's package manager, or use nvm` | `winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b)` |
+| Node.js is missing or too old (live mode only) | `brew install node@22, or without administrator rights the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b)` | `install Node.js from your distribution's package manager, or use nvm` | `winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b)` |
 | A 32-bit Node.js build | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` |
 <!-- /generated:remedies -->
 
@@ -281,13 +281,13 @@ was built, the doctor reports what was configured — never a password, never an
 ### What the corpus costs
 
 **The documentation costs about 490 MB on disk and about 30–45 seconds to fetch** — the whole corpus, all 56
-areas and 52,048 files, in a blobless checkout. Two measurements, because they count different things: the
-**working tree** is 297 MB on Linux and macOS and 303 MB on Windows, and **tree plus `.git`** is 490 MB Ubuntu
+areas and 52,604 files, in a blobless checkout. Two measurements, because they count different things: the
+**working tree** is 304 MB on Linux and macOS and 303 MB on Windows, and **tree plus `.git`** is 490 MB Ubuntu
 / 497 MB macOS / 497 MB Windows (run 50513720974 of 2026-12-19; times in that order, 29.8 / 44.3 / 44.5 s, the
 median of five runs measured 2026-11-15 by `docs-real.yml`). The first is what you read, the second is what
 the disk loses. An install made before 2.2.5, which fetched only the areas the specialists cite, moves to the
 whole corpus once, on its upgrade to 2.2.5: about 150 MB more on disk, measured from a default 2.2.4 install
-(20 areas). `--docs sparse` keeps only the cited areas (about 365 MB on disk) and exists for CI; the Architect
+(20 areas). `--docs sparse` keeps only the cited areas (about 440 MB on disk) and exists for CI; the Architect
 cannot read the other areas then. Every release re-measures all three platforms and attaches the same table as
 `install-metrics.md` — [releases](https://github.com/farstic/snowarch/releases). The bootstrap also builds a
 names index of the whole corpus, which records which pages print a name: about 12 MB under

@@ -1,7 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, readFileSync, symlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -90,7 +90,7 @@ const runDoctor = async (opts: Parameters<typeof runServerDoctor>[0] = {}) => {
  * paid for that twice hit the suite timeout, and it was paying for a handshake nobody was
  * asserting. The rules under test are SV-03's, so SV-03 is what runs.
  */
-const runCheck = async (id: string, opts: { fluent?: () => { installed: boolean; where?: string; version?: string } } = {}) => {
+const runCheck = async (id: string, opts: { ctx?: object; env?: Record<string, string>; fluent?: () => { installed: boolean; where?: string; version?: string } } = {}) => {
   const saved = { ...process.env };
   process.env.HOME = home;
   process.env.USERPROFILE = home;
@@ -100,6 +100,7 @@ const runCheck = async (id: string, opts: { fluent?: () => { installed: boolean;
   for (const k of ['SERVICENOW_INSTANCE_URL', 'SERVICENOW_BASIC_USERNAME',
     'SERVICENOW_BASIC_PASSWORD', 'SERVICENOW_OAUTH_USERNAME', 'SERVICENOW_OAUTH_PASSWORD',
     'SNOW_ENV_FILE']) delete process.env[k];
+  Object.assign(process.env, opts.env);
   try {
     instanceManager.reload();
     return await ALL_CHECKS.find((c) => c.id === id)!.run({
@@ -111,6 +112,7 @@ const runCheck = async (id: string, opts: { fluent?: () => { installed: boolean;
       platform: 'linux' as NodeJS.Platform, env: {},
       probes: stubProbesFor({ platform: 'linux', env: {} }),
       fluent: opts.fluent ?? (() => ({ installed: false })),
+      ...opts.ctx,
     });
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
@@ -120,6 +122,47 @@ const runCheck = async (id: string, opts: { fluent?: () => { installed: boolean;
 
 beforeEach(() => { home = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-sv-'))); });
 afterEach(() => { rmSync(home, { recursive: true, force: true }); });
+
+describe('SV-02 — a store that does not load says what to do for its own case (ARC-09-C316)', () => {
+  const doctorAgain = /run \S*snowarch(?:\.cmd)? doctor again/;
+  const sv02 = async (write: (path: string) => void) => {
+    write(writeStore({ pdi: entry() }));
+    // On Windows the mode that Node reports is made up (0666), and a check that is told `linux` stops at it: there the real platform is asked, with
+    // permissions that are in order.
+    const result = await runCheck('SV-02', process.platform === 'win32'
+      ? { ctx: { platform: 'win32', acl: { platform: 'win32', read: () => ({ ok: true, exposure: { who: [], read: false } }) } } } : {});
+    expect(result.status).toBe('fail');
+    expect(result.remedy).not.toContain('correct the store file');
+    return result;
+  };
+
+  it('one that a newer release wrote: upgrade', async () => {
+    const { detail, remedy } = await sv02((p) => writeFileSync(p, JSON.stringify({ version: 99, instances: {} }), { mode: 0o600 }));
+    expect(detail).toContain('STORE_SCHEMA_NEWER');
+    expect(remedy).toMatch(/^run \S*snowarch(?:\.cmd)? upgrade, then run/);
+    expect(remedy).toMatch(doctorAgain);
+  });
+
+  it('one that is not JSON: a backup, if there is one', async () => {
+    const { detail, remedy } = await sv02((p) => writeFileSync(p, '{ "version": 1, ', { mode: 0o600 }));
+    expect(detail).toContain('STORE_UNREADABLE');
+    expect(remedy).toContain('store backups lists a backup');
+    expect(remedy).toMatch(doctorAgain);
+    expect(remedy, 'the words of the installer').not.toContain('mode live');
+  });
+
+  it.skipIf(process.platform === 'win32')('a link to a drive that is not connected: connect it, and never an empty store', async () => {
+    const { remedy } = await sv02((p) => { rmSync(p); symlinkSync(join(home, 'not-connected', 'instances.json'), p); });
+    expect(remedy).toContain('connect the drive or repair the link');
+    expect(remedy).toMatch(doctorAgain);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('one that this account may not read: access, named as a path the reader can paste', async () => {
+    const { remedy } = await sv02((p) => chmodSync(p, 0o000));
+    expect(remedy).toContain(`chmod 600 ${join('.local', 'instances.json')} (from the checkout)`);
+    expect(remedy).toMatch(doctorAgain);
+  });
+});
 
 describe('SV-03 — the flag matrix', () => {
   // AC 4, first half.
@@ -152,9 +195,19 @@ describe('SV-03 — the flag matrix', () => {
     expect(sv03.detail).toContain('FLAG_DEPENDENCY_VIOLATION');
     expect(sv03.detail).toContain(scripting);
     expect(sv03.detail).toContain(write);
+    expect(sv03.remedy).toMatch(/^set every flag explicitly: \S*snowarch instance set-preset <label> <preset>$/);
     // Which of the two the user meant is not in the file, so this is never repaired.
     expect(sv03.data?.fixes ?? []).not.toContainEqual(
       expect.objectContaining({ kind: 'flag-dependency' }));
+  });
+
+  it('ARC-09-C381 — ATF and NOW_ASSIST with write off are no contradiction: the server starts what they start', async () => {
+    const on = FLAG_NAMES.filter((f) => /^(ATF|NOW_ASSIST)/.test(f));
+    expect(on).toHaveLength(2);
+    writeStore({ pdi: entry({ preset: 'custom', flags: { ...allFlags('false'), ...Object.fromEntries(on.map((f) => [f, 'true'])) } }) });
+    const sv03 = await runCheck('SV-03');
+    expect(sv03.detail).not.toContain('FLAG_DEPENDENCY_VIOLATION');
+    expect(sv03.status).toBe('ok');
   });
 
   // AC 4, third part.
@@ -168,6 +221,18 @@ describe('SV-03 — the flag matrix', () => {
   });
 
   // AC 5.
+  it('ARC-09-C376 — an instance from variables that did not load: the reason, and the variable to correct', async () => {
+    writeStore({});
+    for (const [more, word] of [[{ SN_INSTANCE_ACME_URL: 'http://acme.service-now.com' }, 'is not https'],
+      [{ SN_INSTANCE_ACME_URL: 'https://acme.service-now.com', SN_INSTANCE_ACME_ENVIRONMENT: 'production', WRITE_ENABLED: 'true' }, 'SN_INSTANCE_ACME_PROD_WRITE_ACK=true']] as const) {
+      const r = await runCheck('SV-03', { env: more });
+      expect(r.status).toBe('fail');
+      expect(r.detail).toContain(word);
+      expect(r.remedy).toContain('correct the variable');
+      expect(`${r.detail} ${r.remedy}`).not.toMatch(/instance list|set-preset/);
+    }
+  });
+
   it('warns when the SDK is not resolvable and the entry says it is used', async () => {
     const fluent = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
     const write = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;
@@ -180,6 +245,8 @@ describe('SV-03 — the flag matrix', () => {
     // ARC-09-C311: this looks in the checkout and at what is installed for the user. A build takes the project's own SDK first, so the line says that too.
     expect(missing.detail).toContain('the ServiceNow SDK is not installed for your user; a project that has its own can still be built');
     expect(remedyFor('FLUENT_NOT_INSTALLED')?.command).toContain('@servicenow/sdk');
+    // The remedy is the one of this warning: rewriting the flags, all of which are stated, would leave it.
+    expect(missing.remedy).toBe('install it for your user: npm i -g @servicenow/sdk');
 
     // B08-03: AC 5's second clause is "with the SDK present it is ok and prints its VERSION", and
     // the check printed only the location until the acceptance pass. Both now — the version is what
@@ -214,6 +281,16 @@ describe('SV-03 — the flag matrix', () => {
       + 'so it is not known whether the ServiceNow SDK is installed. Run the doctor once more');
     expect(sv03.detail).not.toContain('is not installed for your user');
     expect(sv03.status).toBe('warn');
+    expect(sv03.remedy).toMatch(/^run \S*snowarch doctor once more$/);
+  });
+
+  it('two warnings of two kinds have both remedies', async () => {
+    const write = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;
+    const fluent = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
+    writeStore({ pdi: entry({ preset: 'custom', flags: { [write]: 'true', [fluent]: 'true' } }) });
+    const both = (await runCheck('SV-03')).remedy;
+    expect(both).toContain('set every flag explicitly');
+    expect(both).toContain('npm i -g @servicenow/sdk');
   });
 
   it('does not ask about the SDK when the entry does not use it', async () => {

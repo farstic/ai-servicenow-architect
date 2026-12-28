@@ -11,15 +11,17 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { doctorCachePath } from '../local-paths.mjs';
 import { contractSha, version as engineVersion } from '../config.mjs';
-import { recordedInstance } from '../state.mjs';
 import { writeDoctorCache } from '../doctor-cache.mjs';
 import { RUNNING_STEP_ENV, childEnv } from '../spawn-env.mjs';
-import { EXPECTED_DIALOGS, summaryBlock } from '../text.mjs';
+import { EXPECTED_DIALOGS, MODE_VARIANTS, spellings, summaryBlock } from '../text.mjs';
+import { packageCliRefused } from '../licence/state.mjs';
 // ARC-08-C18 — `nonOkLines`/`failureLines` moved to the doctor's human renderer, which is where
 // their other two readers already live. Same definition, imported rather than copied: B09's
 // install summary, the upgrade report and `./snowarch status` must print a failing check the
 // same way, and three surfaces sharing one function is how that stays true.
 import { failureLines } from '../doctor/panel.mjs';
+// ARC-09-C309 — the instance of the Mode line, by the banner's own rule; shared with `mode.mjs`, so there is no second answer.
+import { reportedInstance } from '../doctor/mode.mjs';
 
 export const id = 'B09';
 export const title = 'summary';
@@ -102,9 +104,12 @@ export const run = async (ctx) => {
     ...(ctx.runDoctor ? { run: ctx.runDoctor } : {}),
     ...(ctx.hasDoctor === undefined ? {} : { hasDoctor: ctx.hasDoctor }) });
 
-  const instance = instanceFrom(state);
+  const { instance, variant } = reportedInstance({ root: ctx.root, state, env: ctx.env });
+  // Without an instance to start on a live run ends with the banner's own line and its reason. A run without a licence saved none on purpose: C235 has its words.
+  const nothing = ctx.mode === 'live' && variant && !packageCliRefused(ctx) ? MODE_VARIANTS[variant](spellings({ platform: ctx.plat, env: ctx.env })) : null;
   const block = summaryBlock({
-    mode: ctx.mode,
+    mode: nothing ? 'design-only' : ctx.mode,
+    qualifier: nothing,
     instance,
     counts,
     nodeUsable: ctx.node?.present !== false,
@@ -115,6 +120,9 @@ export const run = async (ctx) => {
     env: ctx.env,
     warnings: warningsFrom(state),
     failures: counts.failures ?? [],
+    // ARC-09-C235 — the run's own licence (stepContext reads it once): without one in force, B06 and B08 skipped, and
+    // the block says how to finish instead of promising a connected server.
+    licenceInForce: !packageCliRefused(ctx),
   });
 
   // Design-only runs never reach B08, so the banner would have no cache at all on a first install.
@@ -140,15 +148,6 @@ export const run = async (ctx) => {
       source: counts.source, dialogs: EXPECTED_DIALOGS },
     next: block };
 };
-
-/**
- * The label, environment and preset — the three fields that are not secrets.
- *
- * ARC-06-C15: this used to read `state.steps.B08.data.instance ?? state.instance`, and nothing in
- * the tree wrote either, so it returned `null` for every live install. `recordedInstance` is the
- * one place that knows where B06 puts it, shared with `mode.mjs` so there is no second answer.
- */
-const instanceFrom = (state) => recordedInstance(state);
 
 /** The cache's vocabulary is ok/warn/fail; the state also uses `failed` for an interrupt. */
 const normalise = (status) => (status === 'failed' ? 'fail' : status);

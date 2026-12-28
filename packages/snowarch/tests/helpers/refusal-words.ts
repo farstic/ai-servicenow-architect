@@ -42,7 +42,7 @@ export function refusalWords(cli: string, shown: string, chmod: string) {
     /** STORE_SCHEMA_OUTDATED. */
     outdated: (n: Nothing): string => `${n}: the store was left as it is. Run ${cli} store migrate, which keeps a backup, then run this again.`,
     /** STORE_SCHEMA_INVALID, and `store migrate` meeting a version it cannot read. */
-    invalid: (n: Nothing): string => `${n}: ${passwords(shown)} The first line names the field that is wrong: correct it in the file, or ${restore}, `
+    invalid: (n: Nothing): string => `${n}: ${passwords(shown)} The first line names the field that is wrong: correct it in the file yourself, in an editor and not through Claude, or ${restore}, `
       + `or move the file aside and add the instances again with ${cli} instance add.`,
     /** `store migrate` meeting a store older than the build with no migration for it (a chain with a gap: no shipped build has one). */
     noMigration: (n: Nothing): string => `${n}: ${passwords(shown)} This build has no migration for it: ${restore}, `
@@ -68,6 +68,6 @@ export function installerWords(cli: string, file: string) {
     tooOpen: `run chmod 600 ${file} (from the checkout), then ${again}`,
     newer: `run ${cli} upgrade, then ${again}`,
     outdated: `run ${cli} store migrate, which keeps a backup, then ${again}`,
-    invalid: `run ${cli} instance list, which names the field that is wrong, then correct it in the file, or ${restore}, or move the file aside, and ${again}`,
+    invalid: `run ${cli} instance list, which names the field that is wrong, then correct it in the file yourself, in an editor and not through Claude, or ${restore}, or move the file aside, and ${again}`,
   };
 }

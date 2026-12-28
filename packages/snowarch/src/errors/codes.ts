@@ -142,13 +142,19 @@ export const ERROR_CODES = [
   },
   {
     code: 'INSTANCE_NOT_LOADED',
-    meaning: "The instance is in the store but was not loaded, and the store carries the reason.",
+    meaning: "The instance is in the store but was not loaded, or it is gone from the store, or its address there is another one now. The message gives the reason.",
     // ARC-08-S10: rule-visible. The remedy names the listing FIRST and the prod case second,
     // because "not loaded" has more than one cause and a remedy that named only the common one
     // would send a reader to acknowledge a prod flag on an instance that is not prod.
-    remedy: "read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement",
+    remedy: "read the reason in the message or in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement. One that is gone from the store: add it again, or go on with the instance that the message names, after a new write question",
     command: "<cli> instance list",
     showInRule: true,
+  },
+  {
+    code: 'INSTANCE_NOT_CONFIRMED',
+    meaning: "Several instances are configured, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.",
+    remedy: "read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name",
+    showInRule: false,
   },
   {
     code: 'UNKNOWN_INSTANCE',
@@ -205,7 +211,7 @@ export const ERROR_CODES = [
   {
     code: 'STORE_SCHEMA_INVALID',
     meaning: "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.",
-    remedy: "the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one "
+    remedy: "the message names the field path: correct it in the file yourself, in an editor and not through Claude, or restore a backup if the `store backups` command lists one "
       + "(`store restore` with its file name), or move the file aside and add the instances again",
     showInRule: false,
   },

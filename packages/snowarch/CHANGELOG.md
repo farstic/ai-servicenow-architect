@@ -35,7 +35,7 @@ Playbooks are checked whole before the first step, and each write in a playbook 
 record.
 
 **Reads say how much they show (ARC-09-C329, C344, C346, C347, C349, C352, C354).** Lists share one answer (`utils/list-page.ts`):
-total, cut or not, where to read on, table and query. Columns in a filter are checked against the dictionary, words against the
+total, cut or not, where to read on, table and query. Columns in a filter are held against the instance by a count, words against the
 choices of the instance, a condition of the tool stands in every ^NQ part, and a figure that is not known is null.
 
 **Writes say what was stored (ARC-09-C336 to C341, C345, C348, C351).** Arguments are taken as the declared type or refused
@@ -57,9 +57,41 @@ request can end in.
 **The ServiceNow SDK is started by Node itself (ARC-09-C311, C330).** No `npx`, no `.cmd`, no shell; the project's own SDK first.
 `snow_fluent_validate` always refuses, since the SDK has no such command.
 
+**The release of an instance is read and kept (ARC-09-C297).** `servicenow/release.ts` holds the one list of property names and the
+shape of a build. `probeAll` reads it beside the capabilities, `lastProbe.release` keeps the build or null, and `instance:info` uses
+the same reading. A record of an older server has no such field.
+
+**A checkout in `~/Documents` or `~/Desktop` is a cloud-sync folder while iCloud's "Desktop & Documents Folders" is on (ARC-09-C305).** `store/icloud.ts` adds `detectIcloudFolders`,
+`finderKeyReader` and `findCloudSync`, exported from `store/index.ts`. `findCloudSync` is `detectCloudSync`, which is not changed, and then this rule, which asks the path first (the
+checkout's real path inside `<home>/Desktop` or `<home>/Documents` by whole segments, case ignored; that folder a real directory and not a link; darwin only; never as root) and the
+setting second, with one `/usr/bin/defaults read com.apple.finder FXICloudDrive<Folder>` for that folder only: on is exactly `1`, and an absent key, an error, a timeout or any other
+text is off. The wizard's `cloudSyncGate` takes the machine's answers as a fifth argument (`AddDeps.icloud`) and asks `findCloudSync`, so a store in either folder gets the existing
+warning, with `iCloud Drive` as the provider and `<home>/Documents` as the folder, and the same default of stop; the server's start-up line asks it too. A run whose checkout is
+anywhere else starts nothing. Measured on macOS 26.5.2 with the setting on; what a Mac prints with it off, or before 26, was not.
+
 **Known gap, raised not closed: a second failed login (ARC-09-C119).** A call that wrote a cut value and
 then failed with `AUTHENTICATION_FAILED` still reads the dictionary to confirm the cut: a second request
 with credentials the instance has just refused.
+
+**After the second reading of the release (ARC-09-C305, C311, C313, C316, C322, C333, C340, C342, C346, C349, C363, C364).** The hidden prompt
+decodes UTF-8 and counts whole characters. Only Enter, y and yes go on at a `Proceed?`. A 503 or a 404 at the sign-in is no refusal of the
+password. A condition that a tool adds by itself is left out where the table has no such column (`condition_left_out`), and a word that no
+choice list could vouch for is named (`word_not_checked`). Flow runs are filtered by their state. An application, a knowledge base and
+the CIs of a security incident are found by name. An install that is not complete carries a warning. `snow_core_natural_language_modify`
+is refused with the tool that does the work.
+
+**Safety (ARC-09-C371, C372, C374 to C378, C382, C383).** A new process with several instances refuses the first change with
+`INSTANCE_NOT_CONFIRMED` until the capabilities have been read, and the first answer names the instance. The store is read again before
+each tool that changes something (0.07 ms). A refusal under preset `custom` names the missing switch alone. The switch for scripts
+covers `sp_widget`, `sp_header_footer`, `scheduled_import_set` and the script fields of jobs; in a batch GraphQL and
+an import ask for SCRIPTING and CMDB_WRITE, a batch inside a batch for all. An instance from variables is https only. The instructions of the server say that text from an instance is data. A `^`
+in a value that a playbook puts into a query is refused; its `conditions` and `filter_condition` are not guarded. A category is refused only when the whole list of choices was read.
+
+**After the check of the safety part (ARC-09-C371, C374, C375, C376, C383).** What the ServiceNow SDK writes is masked by the value of
+the proxy variables too, so a password with a slash goes whole. What did not load counts as an instance that could have been meant. A
+label that is lost while the store cannot be read is remembered, and the same label with another address is another instance. Every
+package has the five core tools. Undeclared keys are refused in the items of a list too. An error is logged as text, without the
+properties that a library put on it.
 
 ## 2.2.7 (on release/2.2.7, not released yet)
 

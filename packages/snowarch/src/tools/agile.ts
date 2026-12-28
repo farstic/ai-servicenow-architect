@@ -215,8 +215,9 @@ export async function dispatchAgileAction(
     case 'snow_agile_epics_index': {
       const parts: string[] = [];
       if (args.project) parts.push(`project=${onlySysId(args.project, 'project')}`);
-      if (args.state) parts.push(await filterByLabel(client, epicTable, 'state', args.state));
-      const resp = await client.queryRecords({ table: epicTable, query: parts.join('^') || undefined, limit: args.limit || 20 });
+      const unsure: string[] = [];
+      if (args.state) parts.push(await filterByLabel(client, epicTable, 'state', args.state, unsure));
+      const resp = await client.queryRecords({ table: epicTable, query: parts.join('^') || undefined, unsure, limit: args.limit || 20 });
       return listAnswer(resp, 'epics');
     }
     case 'snow_agile_scrum_task_add': {

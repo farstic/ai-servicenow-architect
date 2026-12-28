@@ -589,7 +589,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div data-timer="s4-clone"></div>
         <div data-term="clone" data-label="On screen"></div>
         <p>The <code class="ic">warning: … is not a commit!</code> line is harmless. Your line should now end in <code class="ic">\AI-Arch&gt;</code>.</p>
-        <div class="call acc"><strong>Why this folder</strong><p>The installer keeps your ServiceNow password in a file inside this folder (<code class="ic">.local\instances.json</code>) and locks that file, and the folder <code class="ic">.local</code> around it, so that only your account and the system can read them. It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now. Your user folder is private to you anyway, so it is the one this guide uses. If you prefer another folder, use its name in these commands and in <a href="#daily">Every day</a>. A folder name with a space in it has not been tested.</p></div>
+        <div class="call acc"><strong>Why this folder</strong><p>The installer keeps your ServiceNow password in a file inside this folder (<code class="ic">.local\instances.json</code>) and locks that file, and the folder <code class="ic">.local</code> around it, so that only your account and the system can read them. It does this in whatever folder you choose, and the wizard says so when it saves; if that folder had let other accounts read the file, the wizard adds a line saying who could, and that the permissions were changed just now. Your user folder is private to you anyway, so it is the one this guide uses. Choose a folder inside your user folder. In a folder made directly under <code class="ic">C:\</code> every account of this computer can change the program, and a changed program can read the password. If you prefer another folder, use its name in these commands and in <a href="#daily">Every day</a>. A folder name with a space in it has not been tested.</p></div>
         <p class="muted">If git says the folder already exists, you already have a copy. Either continue with Step 5 in that folder, or pick another name and use it in both of the last two commands.</p>
 
         <div data-chk="step-4"></div>
@@ -635,7 +635,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <tr><td><code class="ic">platform</code></td><td>Your Windows version. Shown for information.</td></tr>
           </tbody>
         </table></div>
-        <p>Every line must start with <code class="ic">ok</code>. If one does not, that line says what to do. Do it, then run <code class="ic">.\bootstrap.cmd</code> again; it continues from where it stopped.</p>
+        <p>Every line should start with <code class="ic">ok</code>. A <code class="ic">FAIL</code> line says what to do: do it, then run <code class="ic">.\bootstrap.cmd</code> again; it continues from where it stopped. A <code class="ic">WARN</code> line does not stop the installer: carry on, and do what it says, if it asks for anything, when the install has finished.</p>
 
 
         <div class="tool" style="box-shadow:none">
@@ -673,7 +673,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
 
         <h3><b>6c</b>It downloads the documentation (2 to 3 minutes)</h3>
         <div data-term="docs" data-label="On screen"></div>
-        <p>This downloads all 52,041 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. In our test it took two and a half minutes.</p>
+        <p>This downloads all 52,597 pages of ServiceNow documentation that the Architect reads before it answers. The screen can sit still for a minute or two. Let it run. In our test it took two and a half minutes.</p>
       </section>
 
       <!-- STEP 6d WIZARD -->
@@ -785,12 +785,12 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <div class="tw" style="margin:0"><table>
               <thead><tr><th>Permission</th><th>What it allows</th></tr></thead>
               <tbody>
-                <tr><td>WRITE</td><td>Create, update and delete records: incidents, catalog items, users, update sets. Without it, everything is read-only.</td></tr>
+                <tr><td>WRITE</td><td>Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on.</td></tr>
                 <tr><td>CMDB_WRITE</td><td>Also write configuration items and their relationships in the CMDB. Needs WRITE.</td></tr>
-                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE.</td></tr>
+                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE.</td></tr>
                 <tr><td>ATF</td><td>Run Automated Test Framework tests. Reading tests and results is always allowed.</td></tr>
                 <tr><td>NOW_ASSIST</td><td>The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance.</td></tr>
-                <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK installed on this computer. If you do not use it, switch it off.</td></tr>
+                <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off.</td></tr>
               </tbody>
             </table></div>
             <p style="margin:0">Not sure which to allow? Try the choices in the <a href="#sim">wizard practice</a> above, or later with the <a href="#perm-builder">permissions builder</a>.</p>
@@ -813,6 +813,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             </table></div>
             <div class="call ok" style="margin:0"><strong>The AI Architect always asks before it changes anything</strong><p>Even with every permission on, before each change on your instance the AI Architect asks you a question of this form, and waits for your answer:</p><p><code class="ic">About to &lt;action&gt; on instance "pdi" — write approved?</code></p><p>Permissions only say what it may ask for. Changing them here is not an approval.</p></div>
             <div data-term="saved" data-label="On screen when it is saved"></div>
+            <p>The <code class="ic">Release:</code> line names the ServiceNow release of your instance. <code class="ic">not read</code> there is no fault: the account may not read it.</p>
           </div>
         </div>
 
@@ -1033,7 +1034,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="sec-head"><div class="num" style="background:var(--ok);color:var(--on-ok)">✓</div><div class="t"><small>Read once</small><h2>Your data and safety</h2></div></div>
         <ul>
           <li>Your ServiceNow password is stored only in <code class="ic">.local\instances.json</code> inside your AI Architect folder. It never goes into the chat. Nobody helping you needs it, so never send that file.</li>
-          <li>The installer locks that file, and the folder <code class="ic">.local</code> around it, so that only your account and the system can read them (the computer's administrators can always take a file over). <code class="ic">.\snowarch.cmd doctor</code> checks it (check SV-02) and names anyone else who could read the file; <code class="ic">.\snowarch.cmd doctor --fix</code> repairs it after showing what it will change.</li>
+          <li>The installer locks that file, and the folder <code class="ic">.local</code> around it, so that only your account and the system can read them (the computer's administrators can always take a file over). <code class="ic">.\snowarch.cmd doctor</code> checks it (check SV-02) and names anyone else who could read the file; <code class="ic">.\snowarch.cmd doctor --fix</code> repairs it after showing what it will change. Choose a folder inside your user folder. In a folder made directly under <code class="ic">C:\</code> every account of this computer can change the program, and a changed program can read the password.</li>
           <li>The AI Architect asks <i>write approved?</i> before every change on your instance, and a prod instance is saved read-only.</li>
           <li>Your licence file is issued to you. Do not share it.</li>
         </ul>
@@ -1299,7 +1300,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "plan": "Installing the AI ServiceNow Architect into this folder only — nothing else on the machine changes.\nTwo choices below, then it runs on its own (a few minutes; live adds a short wizard).\n~ Plan — Enter runs it as shown · type a number to choose that line's value · \"?\" explains · q quits\n1  Mode   design-only    live needs a ServiceNow instance (wizard runs in this terminal); Node 26.13.0 found\n2  Docs   full           full = whole corpus · skip = none (the doctor will report FAIL)\nSteps  B01 workspace · B02 docs · B05 tool list · B07 Claude settings · B09 summary\n>",
   "modeMenu": "> [[1]]\nMode:\n[1] design-only — works from the ServiceNow docs and the specialist skills; no instance (current)\n[2] live — also connects one ServiceNow instance (the wizard asks for URL and login)",
   "planLive": "1  Mode   live           live needs a ServiceNow instance (wizard runs in this terminal); Node 26.13.0 found\n2  Docs   full           full = whole corpus · skip = none (the doctor will report FAIL)\nSteps  B01 workspace · B02 docs · B04 deps · B05 tool list · B06 instance · B07 Claude settings · B08 verify · B09 summary\n~ Mode → live · Enter runs it · 1 changes it again · q quits\n>",
-  "docs": "release manifest: v2.2.5 fetched (473 files)\n[B01/09] workspace … ok (4 s)\n[docs] checkout --detach 92a1e74 … 89.9 s\n[docs] 52,048 files · 303 MB working tree\ncitations: checked: 588 | dead: 0\n[B02/09] docs … ok (147 s)\n[B03/09] mode … ok (0.0 s)\n[B04/09] deps … installing (npm ci)\n[B04/09] deps … ok (7 s)\n[B05/09] tool list … ok (0.0 s)",
+  "docs": "release manifest: v2.2.5 fetched (473 files)\n[B01/09] workspace … ok (4 s)\n[docs] checkout --detach 92a1e74 … 89.9 s\n[docs] 52,604 files · 303 MB working tree\ncitations: checked: 588 | dead: 0\n[B02/09] docs … ok (147 s)\n[B03/09] mode … ok (0.0 s)\n[B04/09] deps … installing (npm ci)\n[B04/09] deps … ok (7 s)\n[B05/09] tool list … ok (0.0 s)",
   "wizard": "Instance wizard — seven steps (six questions and a login check).\n~ Have ready: the instance URL and a username + password for it. Nothing is saved until the end.",
   "q1": "[1/7] Label — a short name you will type in commands, e.g. pdi, acme-dev\nLabel [pdi] [[{label}]]",
   "q2": "[2/7] Instance URL\nInstance URL (https://\u003chost>, no path) [[{base}]]",
@@ -1307,9 +1308,9 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "proxy": "~ network: HTTPS_PROXY=unset · NO_PROXY=unset · NODE_EXTRA_CA_CERTS=unset",
   "q4": "[4/7] Authentication\nAuthentication?\n[1] basic — username + password (recommended for PDI; no instance-side setup) · Enter picks this\n[2] oauth_ropc — OAuth password grant (legacy; needs client id + secret AND a user password;\n    instances can disable it)\n[[1]]\nAuthentication → basic",
   "q5": "[5/7] Credentials\nUsername (a ServiceNow user on this instance — admin on a PDI) [[admin]]\nPassword (nothing is shown while you type):",
-  "q6": "[6/7] Checking the login and what this account may do (read-only, a few seconds) …\n~ [INFO] Querying ServiceNow table: sys_user\n~ [INFO] Querying ServiceNow table: sys_user_has_role\n~ [INFO] Querying ServiceNow table: sys_update_set\n~ … four more lines like these",
+  "q6": "[6/7] Checking the login and what this account may do (read-only, a few seconds) …\n~ [INFO] Querying ServiceNow table: sys_user\n~ [INFO] Querying ServiceNow table: sys_user_has_role\n~ [INFO] Querying ServiceNow table: sys_properties\n~ … five more lines like these",
   "q7": "[7/7] Permissions\nPermissions for instance \"{label}\" (environment pdi) — what Claude's tools may do there.\nProposed: full (everything on)\n1  [x] WRITE        probe: ok\n2  [x] CMDB_WRITE   probe: ok\n3  [x] SCRIPTING    probe: ok\n4  [x] ATF          probe: ok\n5  [x] NOW_ASSIST   probe: ok\n6  [x] FLUENT       probe: ok\n~ Enter = apply as shown · a number opens that flag · \"preset \u003cname>\" switches · \"?\" explains",
-  "saved": "Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off\nSaved instance \"{label}\" (pdi · basic · preset custom · default).\nProbes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok\nSaved to .local\\instances.json in this folder — readable only by you.\n[B06/09] instance … ok (92 s)",
+  "saved": "Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off\nSaved instance \"{label}\" (pdi · basic · preset custom · default).\nProbes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok\nRelease: Australia (glide-australia-02-11-2026)\nSaved to .local\\instances.json in this folder — readable only by you.\n[B06/09] instance … ok (92 s)",
   "end": "[B07/09] Claude settings … ok (0.3 s)\n[B08/09] verify … ok (12 s)\n[B09/09] summary … ok (4 s)\nHealth check (quick): 16 ok · 1 warn (E-31 the licence) · 0 fail · 26 more run with .\\snowarch.cmd doctor\nMode: live — instance={label} (pdi) preset=custom\nNext: run `claude` in this folder: C:\\Users\\you\\AI-Arch\nYou will see one workspace-trust dialog — answer Yes.\n~ … a short list of commands for changing settings later …\nPress any key to continue . . .",
   "lic": "Licence: ok · {licId} · until 2026-12-31",
   "mcp": "Project MCPs (C:\\Users\\you\\AI-Arch\\.mcp.json)\n√   servicenow                  400 tools",
@@ -1715,7 +1716,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "preflight-line",
    "see": "A line in the installer's check (Step 6a) is not ok",
-   "do": "The line says what to do. Do it, then run .\\bootstrap.cmd again; it continues where it stopped.",
+   "do": "A FAIL line says what to do: do it, then run .\\bootstrap.cmd again; it continues where it stopped. A WARN line does not stop the installer; see 6a.",
    "href": "#step-6",
    "link": "Step 6a",
    "k": "b00 preflight bootstrap fail check"
@@ -1851,7 +1852,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
  "flags": [
   {
    "k": "WRITE",
-   "d": "Create, update and delete records. Off means read-only."
+   "d": "Create, update and delete records. With it off, ATF still runs tests and NOW_ASSIST still starts agents."
   },
   {
    "k": "CMDB_WRITE",
@@ -1873,7 +1874,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "k": "FLUENT",
-   "d": "ServiceNow SDK tools. Needs the SDK on this computer."
+   "d": "ServiceNow SDK tools. Needs the SDK in the project that is built, or installed for your user."
   }
  ],
  "presets": {
@@ -2180,6 +2181,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   // What the installer prints for a failing check has no key (checkLine in tools/snowarch/lib/steps/B00.mjs: "FAIL B00: <detail>"),
   // so the key is read from the words of the detail, in the order a detail names them.
   function guessKey(d) {
+    if (/^proxy\b/i.test(d)) return 'network';   // its words name git and npm
     if (/repository root/i.test(d)) return 'root';
     if (/^git\b/i.test(d)) return 'git';
     if (/claude code|logged in|login/i.test(d)) return 'claudeCode';
@@ -2206,7 +2208,9 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         if (key === 'claudeCode' && /login:\s*(?!ok\b|not verified\b)\S+/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — sign in as in Step 3, then run .\\bootstrap.cmd again.'));
         else items.push(ocItem(key, 'ok', rest));
       } else {
-        items.push(ocItem(key, s.indexOf('warn') === 0 ? 'warn' : 'bad', rest + ' — ' + (tips[key] || 'Do what the line says.') + ' Then run .\\bootstrap.cmd again.'));
+        if (s.indexOf('warn') === 0 && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }
+        var warn = s.indexOf('warn') === 0;
+        items.push(ocItem(key, warn ? 'warn' : 'bad', rest + ' — ' + (tips[key] || 'Do what the line says.') + (warn ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run .\\bootstrap.cmd again.')));
       }
     });
     if (!items.length) items.push(ocItem('Check', 'warn', 'No check lines found. Paste the lines that start with ok B00 (or with FAIL B00 or WARN B00).'));

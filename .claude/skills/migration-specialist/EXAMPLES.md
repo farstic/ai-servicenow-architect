@@ -24,7 +24,7 @@ reporter_email → `caller_id` (match on `sys_user.email`; **Choice action** ign
 (match on `sys_user_group.name`; **Choice action** ignore); legacy_status → `state` (choice map below); priority →
 `impact` + `urgency` + `priority` (choice maps; the priority lookup may not run in this load, see Pipeline — verify in the rehearsal); opened → `opened_at`; resolved → `resolved_at`; resolution_text → `close_notes` *(citations: `markdown/it-service-management/incident-management/def-prio-lookup-rules.md`, `markdown/it-service-management/benchmarks/t_ConfigResIncBenchKPIs-cf.md`)*.
 **State choice map:** New→1, WorkInProgress→2, Pending→3(On Hold), Resolved→6, Closed→7, Cancelled→8 *(citation: `markdown/healthcare-life-sciences/cto-it-modify-decision-tables.md`)*.
-**Assumption:** `resolved_at` exists on the target instance. The corpus says the field "may not exist in some environments" and that the Incident Resolution Fields plugin (`com.snc.incident_resolution_fields`) adds it — verify on the instance before mapping to it.
+**Assumption:** `resolved_at` exists on the target instance. The corpus has a procedure for when the field "doesn't exist in your environment" and says that the Incident Resolution Fields plugin (`com.snc.incident_resolution_fields`) adds it — verify on the instance before mapping to it.
 
 ## Pipeline
 CSV **data source** → **import set** + staging → **transform map** to `incident`.

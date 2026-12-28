@@ -12,6 +12,7 @@ import { parseStore, STORE_VERSION } from './schema.js';
 import { errnoName, maskPath, pathToGiveBack, realStorePath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
 export * from './paths.js';
+export * from './icloud.js';
 export * from './schema.js';
 const isWindows = process.platform === 'win32';
 /**
@@ -69,6 +70,19 @@ export function checkFileModes(path) {
                 + `Consider — ${shellRemedy('chmod 700', dir).replace(/^Run(, from the checkout)?: /, (m) => (m.includes('checkout') ? 'from the checkout: ' : ''))}` };
     }
     return {};
+}
+/**
+ * ARC-09-C376 — a word about the file that `SNOW_ENV_FILE` names when others can read it, or null. It holds the same password as the store, but it is a
+ * warning and no refusal: without its variables the session would stand on the store's instance and nothing would say so, and a secret mounted into
+ * a container often has the mode 0644.
+ */
+export function envFileWarning(path) {
+    if (isWindows || !path || !existsSync(path))
+        return null;
+    const mode = statSync(path).mode & 0o777;
+    return (mode & 0o077) === 0 ? null
+        : `the file that SNOW_ENV_FILE names has the mode ${mode.toString(8).padStart(4, '0')}, so other accounts on this computer may read the password in it. `
+            + shellRemedy('chmod 600', path);
 }
 /** STORE_UNREADABLE for a store that is somewhere and could not be read: the path, masked, and the system's code. */
 const cannotRead = (path, errno) => ({ error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} cannot be read (${errno})`, reason: 'cannot-read', errno } });

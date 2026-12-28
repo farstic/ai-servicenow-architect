@@ -1,5 +1,5 @@
 import { ServiceNowError } from '../utils/errors.js';
-import { requireWrite } from '../utils/permissions.js';
+import { requireScripting, requireWrite } from '../utils/permissions.js';
 import { oneByName, onlySysId } from './one-record.js';
 import { inQuery } from '../utils/query-value.js';
 import { textOf } from '../utils/record-values.js';
@@ -134,7 +134,7 @@ export function portalToolManifest() {
         },
         {
             name: 'snow_portal_portal_widget_add',
-            description: 'Create a new Service Portal widget with template, CSS, and scripts (requires WRITE_ENABLED=true)',
+            description: 'Create a new Service Portal widget with template, CSS, and scripts (requires SCRIPTING_ENABLED=true)',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -149,13 +149,13 @@ export function portalToolManifest() {
                 },
                 required: ['name', 'id'],
             },
-            gate: 'write',
+            gate: 'scripting',
             mutates: true,
             table: 'sp_widget',
         },
         {
             name: 'snow_portal_portal_widget_modify',
-            description: 'Update an existing Service Portal widget\'s source code (requires WRITE_ENABLED=true)',
+            description: 'Update an existing Service Portal widget\'s source code (requires SCRIPTING_ENABLED=true)',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -167,7 +167,7 @@ export function portalToolManifest() {
                 },
                 required: ['sys_id', 'fields'],
             },
-            gate: 'write',
+            gate: 'scripting',
             mutates: true,
             table: 'sp_widget',
         },
@@ -354,7 +354,7 @@ export async function dispatchPortalAction(client, name, args) {
             return await oneByName(client, args.id_or_sysid, { table: 'sp_widget', what: 'widget', by: ['id', 'name'], apart: ['sys_scope'] });
         }
         case 'snow_portal_portal_widget_add': {
-            requireWrite();
+            requireScripting();
             if (!args.name || !args.id)
                 throw new ServiceNowError('name and id are required', 'INVALID_REQUEST');
             const data = {
@@ -373,7 +373,7 @@ export async function dispatchPortalAction(client, name, args) {
             return { ...result, summary: `Created widget "${args.name}" with id "${args.id}"` };
         }
         case 'snow_portal_portal_widget_modify': {
-            requireWrite();
+            requireScripting();
             if (!args.sys_id || !args.fields)
                 throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
             // Map friendly field name

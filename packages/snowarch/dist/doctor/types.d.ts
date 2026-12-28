@@ -1,5 +1,6 @@
 import type { FluentCheck } from '../servicenow/probes.js';
 import type { AclTools } from '../store/acl.js';
+import type { IcloudSeams } from '../store/icloud.js';
 /**
  * The registry contract, shared with ARC-08's unified doctor.
  *
@@ -85,6 +86,8 @@ export interface CheckContext {
      * never runs icacls. Absent means the real ones for this process.
      */
     acl?: AclTools;
+    /** ARC-09-C305 — what the rule for iCloud's Desktop and Documents folders asks this machine, injected so that a test starts no `defaults`. */
+    icloud?: IcloudSeams;
 }
 export interface Check {
     id: CheckId;

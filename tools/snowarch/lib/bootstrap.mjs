@@ -6,6 +6,7 @@
 // accepted, and hands the list to the runner; the resume semantics live in `steps/index.mjs`, the
 // schema in `state.mjs`, the wording in `steps/format.mjs`. Keeping this thin is what lets
 // ARC-06-S04…S09 land one step at a time without any of them touching the command.
+import { sayWhyStopped } from './log.mjs';
 import { lineReader } from './ask.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -100,12 +101,15 @@ const stdinAsker = (input, output) => lineReader(input, output);
  * server's ten, where there was no context to add one to.
  */
 export function stepContext({ root, config, env = process.env, platform = process.platform,
-  node, flags = {}, state = null, licence = licenceStatus(root) }) {
+  node, flags = {}, state = null, licence = licenceStatus(root), home = '' }) {
   return {
     root,
     config,
     env,
     platform,
+    // ARC-09-C305 — the reader's home folder, from the entry point (nothing under `lib/` reads it itself). B01 asks the one rule for iCloud's
+    // "Desktop & Documents Folders" with it; empty means "not told", and that rule then has no answer.
+    home,
     node,
     areaCount: countAreas(root, config),
     instanceFile: flags['instance-file'] ?? null,
@@ -126,6 +130,8 @@ export async function bootstrapCommand({ flags, log, root = defaultRoot, argv = 
   // ARGUMENT is all that changes in this file: its own three launcher sites stay with the
   // e2e-trigger slice, and this edit is why slice 2 runs the five `tests/upgrade` files.
   platform = process.platform,
+  // ARC-09-C305 — the home folder `cli.mjs` has always passed to every command and this one ignored; B01 needs it for iCloud's folders.
+  home = '',
   cwd = process.cwd(), probe = undefined, exec = undefined, asker = null } = {}) {
   // With `--json`, stdout carries ONE thing: the object. The plan screen is prose, so it follows
   // every other human line to stderr — a caller piping this into `jq` must not have to strip a
@@ -192,7 +198,7 @@ export async function bootstrapCommand({ flags, log, root = defaultRoot, argv = 
 
   const node = nodeInfo();
   const ctx = {
-    ...stepContext({ root, config, env, node, flags, state }),
+    ...stepContext({ root, config, env, node, flags, state, home }),
     // Filled in from the accepted plan below. Present here so a step reading `ctx.mode` before the
     // plan is accepted gets `null` rather than a silently wrong default.
     mode: null, docs: null,
@@ -209,17 +215,19 @@ export async function bootstrapCommand({ flags, log, root = defaultRoot, argv = 
   // "is Node good enough?" without knowing whether live was requested has no answer. The proposal
   // is pure and writes nothing; the screen that shows it comes after.
   const proposed = buildPlan({ ctx, state, flags });
+  const first = [];
   const preflight = await runSteps({
     // `cwd` and `probe` are seams, not configuration: the root check has to be asked about a
     // directory, and the network check must be answerable without a socket. Both default to the
     // real thing, so the product path is the one every test is a deviation from.
     root, ctx: { ...ctx, cwd, probe, exec, mode: proposed.mode, docs: proposed.docs },
-    state: ctx.state, steps: [STEPS[0]], last: LAST, onLine: (l) => log.step(l), save: () => {},
+    state: ctx.state, steps: [STEPS[0]], last: LAST, onLine: (l) => { first.push(l); log.step(l); }, save: () => {},
   });
   if (preflight.code !== EXIT_OK) {
     // The runner has already printed the FAIL line, the cause and the remedy. Printing them again
     // here — which the first version did — makes the operator read the same three lines twice and
     // wonder which one is the real one.
+    sayWhyStopped(log, flags, first);
     log.discard();
     return preflight.code;
   }
@@ -282,6 +290,7 @@ export async function bootstrapCommand({ flags, log, root = defaultRoot, argv = 
     process.off('SIGINT', onSigint);
   }
   saveState(root, runState);
+  if (outcome.code !== EXIT_OK) sayWhyStopped(log, flags, lines);
 
   // The closing block, after the last step line, so the five lines a user reads at the end really
   // are the last five.

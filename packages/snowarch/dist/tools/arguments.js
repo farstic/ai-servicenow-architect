@@ -13,7 +13,8 @@
  * with INVALID_REQUEST, naming it and the declared ones. Every schema is advertised closed
  * (`additionalProperties: false`), so a caller can see the rule as well as meet it. An object argument that
  * declares its own properties is closed and checked one level down; an object that declares none is a map of
- * columns (`fields`, `variables`) and stays open. The items of an array of objects are not checked.
+ * columns (`fields`, `variables`) and stays open. The items of a list are checked where their schema declares properties
+ * (ARC-09-C383): a property was made without its `type`, and the answer counted it as written.
  *
  * A per-call `instance` was ignored silently by ARC-04-S08's choice, because it was never offered. It is refused
  * too, with its own message: a write the caller believes goes to another instance would land on this one, which
@@ -36,13 +37,18 @@ function declaredProperties(schema) {
 }
 /** An object argument that declares its own properties: closed, and checked one level down. */
 const declaresItsOwn = (schema) => isObject(schema) && schema.type === 'object' && declaredProperties(schema) !== null;
-/** `schema` closed at the top, and one level down for an object argument that declares its own properties. A copy. */
+/** A list whose items declare their own properties. */
+const listsItsOwn = (schema) => isObject(schema) && schema.type === 'array' && declaresItsOwn(schema.items);
+/** `schema` closed at the top, and below for each object and each item of a list that declares its own properties. A copy. */
 export function closeSchema(schema) {
     const props = declaredProperties(schema);
     if (!props)
         return { ...schema, additionalProperties: false };
-    const closed = Object.fromEntries(Object.entries(props)
-        .map(([key, prop]) => [key, declaresItsOwn(prop) ? { ...prop, additionalProperties: false } : prop]));
+    const closed = Object.fromEntries(Object.entries(props).map(([key, prop]) => {
+        if (declaresItsOwn(prop))
+            return [key, closeSchema(prop)];
+        return [key, listsItsOwn(prop) ? { ...prop, items: closeSchema(prop.items) } : prop];
+    }));
     return { ...schema, properties: closed, additionalProperties: false };
 }
 /** A tool definition whose schema is closed. A copy; the definition it came from is not touched. */
@@ -58,20 +64,28 @@ export function refuseUndeclared(tool, args) {
     const declared = declaredProperties(tool.inputSchema) ?? {};
     const undeclared = [];
     const inner = [];
-    for (const [key, value] of Object.entries(args)) {
-        if (!has(declared, key)) {
-            undeclared.push(key);
-            continue;
+    /** The parts of `value`, which stands at `at`; `whole` is how the refusal calls the place, once for all items of a list. */
+    const look = (schema, value, at, whole) => {
+        if (listsItsOwn(schema) && Array.isArray(value)) {
+            value.forEach((item, i) => look(schema.items, item, `${at}[${i}]`, `an item of ${whole}`));
         }
-        const prop = declared[key];
-        if (!declaresItsOwn(prop) || !isObject(value))
-            continue;
-        const props = declaredProperties(prop);
-        const extra = Object.keys(value).filter((k) => !has(props, k));
-        if (extra.length === 0)
-            continue;
-        undeclared.push(...extra.map((k) => `${key}.${k}`));
-        inner.push(`\`${key}\` takes ${Object.keys(props).join(', ') || 'nothing'}`);
+        else if (declaresItsOwn(schema) && isObject(value)) {
+            const props = declaredProperties(schema);
+            const extra = Object.keys(value).filter((k) => !has(props, k));
+            undeclared.push(...extra.map((k) => `${at}.${k}`));
+            const takes = `${whole} takes ${Object.keys(props).join(', ') || 'nothing'}`;
+            if (extra.length > 0 && !inner.includes(takes))
+                inner.push(takes);
+            for (const [k, v] of Object.entries(value))
+                if (has(props, k))
+                    look(props[k], v, `${at}.${k}`, `\`${at}.${k}\``);
+        }
+    };
+    for (const [key, value] of Object.entries(args)) {
+        if (has(declared, key))
+            look(declared[key], value, key, `\`${key}\``);
+        else
+            undeclared.push(key);
     }
     if (undeclared.length === 0)
         return;

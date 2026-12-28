@@ -18,6 +18,7 @@ import { promisify } from 'util';
 import { npmSpelling } from '../cli/tty.js';
 import { aggregateAsked, codeOfStatus, type ServiceNowClient } from '../servicenow/client.js';
 import { maskProxiesIn } from '../servicenow/net-errors.js';
+import { maskProxyValues } from '../servicenow/proxy-values.js';
 import { checkFluent, npmRoot, type FluentCheck } from '../servicenow/probes.js';
 import { maskHome, maskPathForShell } from '../store/paths.js';
 import { requireForBatch, TABLE_SWITCHES } from '../utils/table-family.js';
@@ -86,11 +87,12 @@ function cutOff({ killed, signal, code }: { killed?: boolean; signal?: string | 
  * What the SDK wrote, for an error. Both streams: it writes its errors to stdout, and a warning of Node on stderr must not take their place.
  * It writes full paths, so the folder of the user's account is shortened, and the password of a proxy address is taken out.
  */
+const noProxyPassword = (text: string): string => maskProxiesIn(maskProxyValues(text));
 const written = ({ stdout, stderr }: { stdout?: unknown; stderr?: unknown }, first = ''): string =>
-  maskProxiesIn(maskHome([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
+  maskHome(noProxyPassword([first, stdout, stderr].map((text) => String(text ?? '').trim()).filter(Boolean).join('\n')));
 
 async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }: SdkMachine,
-  { project, cwd }: { project?: string; cwd?: string } = {}): Promise<{ stdout: string; stderr: string }> {
+  { project, cwd, otherwise = '' }: { project?: string; cwd?: string; otherwise?: string } = {}): Promise<{ stdout: string; stderr: string }> {
   const { where, own, notKnown } = find(project);
   if (project && !own && namesSdk(project)) {
     throw new ServiceNowError(`This project names the ServiceNow SDK in its package.json and does not have it yet: run ${npm} install in ${maskPathForShell(project)}`,
@@ -99,7 +101,7 @@ async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }
   if (!where) {
     throw new ServiceNowError(notKnown
       ? `${notKnown}. Try once more. Only if it really is missing, install it for your user: ${npm} i -g @servicenow/sdk`
-      : `The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk`, 'FLUENT_NOT_INSTALLED');
+      : `The ServiceNow SDK was not found. Install it for your user: ${npm} i -g @servicenow/sdk${otherwise}`, 'FLUENT_NOT_INSTALLED');
   }
   const file = commandFile(where);
   if (!file) {
@@ -110,7 +112,7 @@ async function runNowSdk(args: string[], timeoutMs: number, { find, start, npm }
   }
   try {
     const { stdout, stderr } = await start(file, args, { timeout: timeoutMs, cwd });
-    return { stdout: maskProxiesIn(stdout), stderr: maskProxiesIn(stderr) };
+    return { stdout: noProxyPassword(stdout), stderr: noProxyPassword(stderr) };
   } catch (error: any) {
     // Not `error.message`: it is the command line, with the folder of the user's account in it.
     throw new ServiceNowError(`now-sdk error: ${written(error, cutOff(error, timeoutMs)) || `it ended with exit code ${error.code}`}`, 'FLUENT_ERROR');
@@ -269,7 +271,7 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_explain',
       description:
-        'Run `now-sdk explain <topic>` of the installed ServiceNow SDK to get its documentation on a topic. ' +
+        'Run `now-sdk explain <topic>` of the ServiceNow SDK installed for the user to get its documentation on a topic. ' +
         'Returns explanations of fluent APIs, types, patterns, and best practices.',
       inputSchema: {
         type: 'object',
@@ -517,7 +519,10 @@ export async function dispatchFluentAction(
     case 'snow_fluent_explain': {
       const topic = args.topic;
       if (!topic) throw new ServiceNowError('topic is required', 'INVALID_REQUEST');
-      const result = await runNowSdk(['explain', topic], 30000, machine);
+      // No folder of a project (ARC-09-C378): this tool asks nobody, and the SDK in a repository is a program that the repository chose.
+      // The package by its name: without it npm takes `now-sdk` for a package and offers whatever stands under that name on the registry.
+      const result = await runNowSdk(['explain', topic], 30000, machine,
+        { otherwise: `. To ask the one that a project has, run this yourself in the folder of the project: ${machine.npm} exec --package=@servicenow/sdk -- now-sdk explain <topic>` });
       return { topic, output: result.stdout, stderr: result.stderr || undefined };
     }
 

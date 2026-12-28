@@ -177,7 +177,7 @@ Refusal (`confidence = 0.0` with the insufficient-history message) renders the f
 
 ### Explanation
 
-The shipped Incident summarization skill is on by default for `itil` *(citation: `markdown/it-service-management/now-assist-for-it-service-management-itsm/summarize-incident-now-assist.md`)* and can be copied *(citation: `markdown/it-service-management/now-assist-for-it-service-management-itsm/cust-now-assist-itsm-record-summ-skill.md`)*; only the audited state and assignment changes justify this custom one. The audit still counts it as **configuration within a baseline framework, not a major custom object under §1.1**.
+The shipped Incident summarization skill, off by default since the December 2026 release, serves `itil` once activated *(citation: `markdown/it-service-management/now-assist-for-it-service-management-itsm/summarize-incident-now-assist.md`)* and can be copied; in Service Operations Workspace it also needs the **Summarize and generate plan in NACM** configuration *(citation: `markdown/it-service-management/now-assist-for-it-service-management-itsm/cust-now-assist-itsm-record-summ-skill.md`)*; only the audited state and assignment changes justify this custom one. The audit still counts it as **configuration within a baseline framework, not a major custom object under §1.1**.
 
 The AI Control Tower attestation is this product's own mandatory design record. The platform itself blocks a deployment only once AI steward approval is switched on; it is off by default.
 
@@ -506,7 +506,7 @@ The skill invocation is logged in the Generative AI Log [`sys_generative_ai_log`
 
 - **OQ-DS-1:** The 30-day audit window referenced in the prior design draft is replaced by the Generative AI Log's 180-day platform retention (§6). Confirm with Acme Security Lead that 180 days satisfies Acme's operational log policy.
 - **OQ-DS-2:** "Closed — Confidential" state value is referenced but the underlying state-model design has not been confirmed for this engagement. If the state does not exist, the refusal condition must be revised. Reference: HRSD Specialist consult on baseline HR case state model.
-- **OQ-DS-3:** A case summarization skill ships with HRSD, on by default, in Core UI and Agent Workspace for HR Case Management *(citation: `markdown/employee-service-management/now-assist-for-hrsd/now-assist-hrsd-summarize-case.md`)*. Confirm why this custom skill stays beside it.
+- **OQ-DS-3:** A case summarization skill ships with HRSD, off by default since the December 2026 release, in Core UI and Agent Workspace for HR Case Management *(citation: `markdown/employee-service-management/now-assist-for-hrsd/now-assist-hrsd-summarize-case.md`)*. Confirm why this custom skill stays beside it.
 ```
 
 ### §6.2 post-build manifest

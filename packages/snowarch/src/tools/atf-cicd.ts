@@ -352,8 +352,8 @@ export async function testsOfSuite(client: ServiceNowClient, suite: string): Pro
  * a time, with the `active` filter the tool always had, up to `limit`. A suite with no rows lists
  * nothing; it never falls back to every test.
  */
-export async function listSuiteTests(client: ServiceNowClient, suite: string, activeOnly: boolean, limit: number):
-Promise<{ count: number; suite_tests_read: ReturnType<typeof pageOf>; tests: ServiceNowRecord[]; summary: string }> {
+export async function listSuiteTests(client: ServiceNowClient, suite: string, activeOnly: boolean, limit: number, unasked: string[] = []):
+Promise<{ count: number; suite_tests_read: ReturnType<typeof pageOf>; condition_left_out?: string[]; tests: ServiceNowRecord[]; summary: string }> {
   const { tests: ids, page } = await testsOfSuite(client, suite);
   if (ids.length === 0) {
     const none = page.rows_left_out || page.total === null ? `: ${page.summary}` : ' holds no tests: no sys_atf_test_suite_test row names it';
@@ -361,20 +361,24 @@ Promise<{ count: number; suite_tests_read: ReturnType<typeof pageOf>; tests: Ser
   }
   const tests: ServiceNowRecord[] = [];
   let hidden = false;
+  let leftOut: string[] | undefined;
   for (let i = 0; i < ids.length && tests.length < limit; i += IDS_PER_QUERY) {
     const batch = ids.slice(i, i + IDS_PER_QUERY);
     const query = `${activeOnly ? 'active=true^' : ''}sys_idIN${batch.join(',')}`;
-    const resp = await client.queryRecords({ table: 'sys_atf_test', query, limit: limit - tests.length });
+    const resp = await client.queryRecords({ table: 'sys_atf_test', query, unasked, limit: limit - tests.length });
+    leftOut ??= resp.condition_left_out;
     hidden ||= resp.rows_left_out === true;
     tests.push(...resp.records);
   }
   return {
     count: tests.length,
     suite_tests_read: page,
+    ...(leftOut ? { condition_left_out: leftOut } : {}),
     tests,
     summary: `Test suite ${suite} holds ${ids.length} test(s)${page.truncated ?? page.count >= SUITE_ROWS ? ` in its first ${SUITE_ROWS} rows` : ''}, read from `
-      + `its sys_atf_test_suite_test rows; ${tests.length} listed${activeOnly ? ', active only' : ''}`
-      + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.${hidden ? ' Not every one of them came: this account may not read some.' : ''}`,
+      + `its sys_atf_test_suite_test rows; ${tests.length} listed${activeOnly && !leftOut ? ', active only' : ''}`
+      + `${tests.length >= limit ? `, up to the limit of ${limit}` : ''}.${hidden ? ' Not every one of them came: this account may not read some.' : ''}`
+      + (leftOut ? ` ${leftOut.join(', ')} was left out: the instance does not filter sys_atf_test by it, so inactive tests may be among these.` : ''),
   };
 }
 

@@ -8,6 +8,8 @@ import { createServer as createTcpServer } from 'node:net';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { bypassesProxy, classifyNetFailure, probeNetwork, proxyFor } from '../lib/probe-net.mjs';
+import { fetchFailLine } from '../lib/commands/upgrade.mjs';
+import { checkNetwork } from '../lib/steps/B00.mjs';
 import { classifyGitFailure } from '../lib/docs/sync.mjs';
 import * as SENTENCE from '../lib/net-sentences.mjs';
 import { redact } from '../lib/redact.mjs';
@@ -194,4 +196,92 @@ test('the CONNECT request carries no credentials, ever', async () => {
   assert.match(request, /^CONNECT github\.com:443 HTTP\/1\.1/);
   assert.ok(!/secretpw/.test(request), request);
   assert.ok(!/Authorization/i.test(request), 'no credentials are sent, so no header is built');
+});
+
+/** A stand-in proxy that wants a sign-in. */
+async function proxy407(t) {
+  const server = createTcpServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="x"\r\n\r\n'));
+  });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  t.after(() => new Promise((res) => server.close(res)));
+  return server.address().port;
+}
+
+test('ARC-09-C365 — a proxy that asks for a sign-in was reached: a warning with a name in its address, a failure without', async (t) => {
+  const port = await proxy407(t);
+  const word = ['fix', 'ture', '-8821'].join('');
+  const check = (address) => checkNetwork({ env: { HTTPS_PROXY: address }, plat: 'darwin', upstream: 'https://github.com/x/y',
+    sleep: () => { throw new Error('a 407 was tried again'); } });
+
+  for (const address of [`http://user:${word}@127.0.0.1:${port}`, `user:${word}@127.0.0.1:${port}`]) {
+    const named = await check(address);
+    assert.equal(named.status, 'warn', JSON.stringify(named));
+    assert.match(named.detail, new RegExp(`^proxy 127\\.0\\.0\\.1:${port} reached, and it asks for a sign-in`));
+    assert.ok(!JSON.stringify(named).includes(word), 'the password of the proxy is in the result');
+  }
+
+  const bare = await check(`http://127.0.0.1:${port}`);
+  assert.equal(bare.status, 'fail');
+  assert.equal(bare.detail, SENTENCE.PROXY_AUTH_MISSING);
+  assert.doesNotMatch(bare.detail, /cannot reach proxy/);
+});
+
+test('ARC-09-C365 — git\'s own 407 has the same words, and an address that does not parse shows no password', () => {
+  assert.equal(classifyGitFailure('fatal: unable to access: Received HTTP code 407 from proxy after CONNECT',
+    { upstream: 'https://github.com/x/y', spell: SPELL, env: { HTTPS_PROXY: 'http://proxy.example:8080' } }), SENTENCE.PROXY_AUTH_MISSING);
+  assert.equal(classifyGitFailure('fatal: unable to access: Received HTTP code 407 from proxy after CONNECT',
+    { upstream: 'https://github.com/x/y', spell: SPELL, env: { HTTPS_PROXY: 'http://user:pw@proxy.example:8080' } }), SENTENCE.PROXY_AUTH_REFUSED);
+  for (const address of ['http://user:pa/ss@proxy.example:8080', 'user:pa#ss@proxy.example:8080', 'http://user:p@ss@proxy.example:8080']) {
+    assert.doesNotMatch(SENTENCE.proxyUnreachable(address), /pa\/ss|pa#ss|p@ss|user/, address);
+    assert.equal(SENTENCE.proxyHasName(address), true, address);
+  }
+});
+
+test('ARC-09-C371 — a slash in the password, or no scheme: the address is read after it is masked', () => {
+  // `joe:20/26pw@…` parses, with `joe` as the host and 20 as the port, so the masked text is what is read.
+  for (const word of ['20/26pw', 'pa/ss', 'pa#ss', 'pa?ss', 'p@ss']) {
+    for (const scheme of ['http://', '']) {
+      const address = `${scheme}${['joe', word].join(':')}@proxy:8080`;
+      assert.equal(SENTENCE.proxyAddress(address), 'proxy:8080', `${scheme}${word.length}`);
+      assert.equal(SENTENCE.proxyHasName(address), true);
+    }
+  }
+  assert.equal(SENTENCE.proxyAddress('http://proxy.example:8080'), 'proxy.example:8080');
+  assert.equal(SENTENCE.proxyHasName('http://proxy.example:8080'), false);
+});
+
+test('ARC-09-C371 — what git says of a proxy carries no part of its password, through every way that prints it', () => {
+  const word = ['Win', '/ter', '2026'].join('');
+  const env = { HTTPS_PROXY: `http://joe:${word}@proxy.example:8080` };
+  const said = [`fatal: Invalid proxy URL '${env.HTTPS_PROXY}': only SOCKS proxies support paths`,
+    `fatal: unable to access 'https://github.com/x/y/': Unsupported proxy syntax in 'joe:Win'`,
+    `fatal: something new about ${env.HTTPS_PROXY} that nobody foresaw`];
+  for (const line of said) {
+    for (const [way, out] of [['the function', SENTENCE.gitSaid(line, env)], ['upgrade', fetchFailLine(line, { env })],
+      ['docs sync', classifyGitFailure(line, { upstream: 'https://github.com/x/y', spell: SPELL, env })]]) {
+      assert.ok(!/joe:|Win|ter2026/.test(out), `${way} shows a part of the password`);
+    }
+  }
+  assert.match(SENTENCE.gitSaid(said[0], env), /%2F %40 %3A %23 %3F/);
+  assert.equal(SENTENCE.gitSaid('fatal: not our ref', env), 'fatal: not our ref', 'a line that names no proxy stays git\'s own');
+});
+
+test('ARC-09-C371 — git before 2.46.1 reads a proxy address up to the first @, and curl names a piece of the password as the proxy', () => {
+  const url = "fatal: unable to access 'https://github.com/x/y/': ";
+  const env = { HTTPS_PROXY: `http://joe:${['p@ss', 'w0rd'].join('/')}@proxy.example:8080` };
+  const said = (line, e) => SENTENCE.gitSaid(`${url}${line}`, e).slice(url.length);
+  assert.equal(said('Could not resolve proxy: ss', env), 'Could not resolve proxy: proxy.example:8080');
+  assert.equal(said("Failed to connect to ss port 1080 after 3 ms: Couldn't connect to server", env),
+    "Failed to connect to proxy.example:8080 after 3 ms: Couldn't connect to server");
+  assert.equal(said('Failed to connect to github.com port 443 via ss after 3 ms: Could not connect to server', env),
+    'Failed to connect to github.com port 443 via proxy.example:8080 after 3 ms: Could not connect to server');
+  // The proxy of git's own configuration: nobody here knows its value, so the name is left out.
+  for (const line of ['Could not resolve proxy: ss', 'Failed to connect to ss port 1080 after 3 ms']) assert.doesNotMatch(said(line, {}), /\bss\b/, line);
+  // A name that is no piece of a password stays.
+  for (const [line, e] of [['Could not resolve proxy: proxy.example', env], ['Could not resolve proxy: proxy.example', { https_proxy: 'http://proxy.example:8080' }],
+    ['Failed to connect to github.com port 443 after 75002 ms: Timeout was reached', {}], ['Failed to connect to github.com port 443 after 3 ms', env]]) {
+    assert.equal(said(line, e), line);
+  }
 });

@@ -21,6 +21,7 @@ import { join } from 'node:path';
 
 import { instanceManager } from '../../src/servicenow/instances.js';
 import { entryLoads, startInstance, startOfStore } from '../../src/store/start.js';
+import { readStoreSummaries } from '../../src/store/label.js';
 import { FLAG_NAMES } from '../../src/store/schema.js';
 import { expandPreset } from '../../src/utils/permissions.js';
 import { removeTempDir, trackTempDir } from '../helpers/server-child.js';
@@ -119,6 +120,17 @@ describe('entryLoads — the loader\'s own refusal, asked without building a cli
   it('a custom production instance whose flags are in effect read-only is not raised: SCRIPTING without WRITE is not a write', () => {
     expect(entryLoads('prodc', inst('prodc', 'prod', 'custom', { flags: { ...allFlags('false'), SCRIPTING_ENABLED: 'true' } }))).toBe(true);
     expect(entryLoads('prodw', inst('prodw', 'prod', 'custom', { flags: { ...allFlags('false'), WRITE_ENABLED: 'true' } }))).toBe(false);
+  });
+});
+
+describe('ARC-09-C371 — an address with a sign-in in it does not load, for the loader and for this rule', () => {
+  it('the same answer from both', () => {
+    const body = { version: 1 as const, defaultInstance: 'pdi',
+      instances: { pdi: inst('pdi', 'pdi', 'read-only', { url: 'https://admin@pdi.service-now.com' }), uat: inst('uat', 'test') } };
+    expect(entryLoads('pdi', body.instances.pdi)).toBe(false);
+    expect(startOfStore(body)).toEqual({ label: 'uat', environment: 'test' });
+    expect(loaderStart(body)).toEqual({ label: 'uat', environment: 'test' });
+    expect(readStoreSummaries(storePath).map((s) => s.loads)).toEqual([false, true]);
   });
 });
 

@@ -128,9 +128,10 @@ export declare function testsOfSuite(client: ServiceNowClient, suite: string): P
  * a time, with the `active` filter the tool always had, up to `limit`. A suite with no rows lists
  * nothing; it never falls back to every test.
  */
-export declare function listSuiteTests(client: ServiceNowClient, suite: string, activeOnly: boolean, limit: number): Promise<{
+export declare function listSuiteTests(client: ServiceNowClient, suite: string, activeOnly: boolean, limit: number, unasked?: string[]): Promise<{
     count: number;
     suite_tests_read: ReturnType<typeof pageOf>;
+    condition_left_out?: string[];
     tests: ServiceNowRecord[];
     summary: string;
 }>;

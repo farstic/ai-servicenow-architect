@@ -130,6 +130,8 @@ test('a name the corpus has passes; a platform-prefixed name it lacks fails, wha
   const r = run(fixture(t, 'Use `sys_user` and `sn_invented_table`.\n'));
   assert.deepEqual(names(r), ['sn_invented_table']);
   assert.match(formatIdentifiers(r).text, /^UNEXCUSED \.claude\/skills\/fx\/SKILL\.md:1 sn_invented_table — platform-prefixed/m);
+  // ARC-09-C361 — `docs lookup` finds a name that a page prints run together with its label; this check knows only the list, so it names it.
+  assert.match(formatIdentifiers(r).text, /when `docs lookup` says it is PRINTED run together with its label, a glued entry in identifier-allowlist\.json$/m);
   assert.equal(formatIdentifiers(r).code, 1);
 });
 
@@ -556,8 +558,8 @@ test('the regression this guards: an invented baseline notification in the ITSM 
   assert.deepEqual(r.spaced.unexcused.map((u) => `${u.file} ${u.identifier}`), [`.claude/skills/itsm-specialist/SKILL.md ${PLANTED}`]);
 });
 
-test('the real roster: the three arms hold, and what they rest on is pinned', () => {
-  if (!WHOLE_CORPUS) return;
+test('the real roster: the three arms hold, and what they rest on is pinned', (t) => {
+  if (!WHOLE_CORPUS) { t.skip(NOT_WHOLE); return; }   // it passed without a word, and two pins were red only on GitHub
   const r = verifyIdentifiers({ root: ROOT, index: realIndexOnce() });
   assert.deepEqual(r.dotted.unexcused, []);
   assert.deepEqual(r.camel.unexcused, []);
