@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync,
-  realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+  realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
@@ -527,6 +527,32 @@ test('ARC-09-C403 — F5 takes the path as SV-02 gives it, whole, and changes no
   assert.equal((await f5(join(root, '.local', '..', 'package.json')))[0].result, 'refused');
   assert.equal(statSync(elsewhere).mode & 0o777, 0o644);
 });
+
+/** SV-02 and F5 through the whole command: the report writes the home folder as `~`, and the repair is handed that path. */
+for (const where of ['the checkout', 'the user']) {
+  test(`ARC-09-C403 — doctor --fix closes an open password file of ${where} when it lies in the home folder`, async (t) => {
+    if (process.platform === 'win32') return;
+    const root = realpathSync(driftedTree(t).root);          // as the launcher finds it: a path that is no link
+    const home = realpathSync(where === 'the user' ? tempDir('snowarch-f5-home-', t) : dirname(root));
+    let store = join(root, '.local', 'instances.json');
+    if (where === 'the user') {
+      const dir = join(home, '.config', 'snowarch');
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      renameSync(store, join(dir, 'instances.json'));
+      store = join(dir, 'instances.json');
+    }
+    const before = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+    t.after(() => { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+    process.env.HOME = home;
+    delete process.env.XDG_CONFIG_HOME;
+    chmodSync(store, 0o644);
+    const { text } = await doctorAt(root, { fix: true, yes: true }, { home });
+    assert.match(text, /F5\s+applied/, text);
+    assert.equal(statSync(store).mode & 0o777, 0o600, text);
+    const second = JSON.parse((await doctorAt(root, { json: true }, { home })).text);
+    assert.notEqual(second.checks.find((c) => c.id === 'SV-02').status, 'fail');
+  });
+}
 
 /**
  * The cache and a CONFIGURED store — the case that had never met each other.

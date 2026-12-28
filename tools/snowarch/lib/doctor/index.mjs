@@ -438,6 +438,7 @@ export async function fixCommand({ root, config, registry, options, env, home, n
 
   const fixCtx = {
     root,
+    home,                                       // the plan carries paths as the report writes them, with `~` for this folder (ARC-09-C403)
     config,
     env,
     platform: process.platform,

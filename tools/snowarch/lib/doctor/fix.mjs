@@ -205,7 +205,9 @@ function fixStoreMode({ root, ctx, fix }) {
   }
   // The path arrives as DATA from the check that found it, so it is routed as data.
   // SV-02 gives the whole path of the store it read (ARC-09-C403): joined to the root it named nothing, and an open password file stayed open.
-  const given = fix?.path ?? '.local';
+  // It arrives as the report writes it: every result is masked before the plan is made, so the home folder is `~` and is put back here.
+  const said = fix?.path ?? '.local';
+  const given = ctx.home && /^~[\\/]/.test(said) ? join(ctx.home, said.slice(2)) : said;
   const target = isAbsolute(given) ? resolve(given) : localPathFrom(root, given);
   if (isAbsolute(given) && ![localDir(root), dirname(globalStorePath())].some((home) => within(target, home))) {
     return result('refused', 'the path is neither in .local/ nor in the store of the user');
