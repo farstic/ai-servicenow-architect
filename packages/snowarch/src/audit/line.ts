@@ -14,6 +14,7 @@ import { currentInstance, type InstanceRuntime } from '../servicenow/context.js'
 import { carriedWarnings, tableTarget } from '../servicenow/stored-values.js';
 import type { ToolDefinition } from '../tools/types.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { pathOf } from '../utils/table-family.js';
 import { summariseWarnings, warningsOfResult } from './warnings.js';
 import { appendAudit } from './writer.js';
 
@@ -150,9 +151,10 @@ export function auditItems(name: string, items: any[], ms: number, { results, er
     else if (status >= 200 && status < 300) ended = { answer: { sys_id: SYS_ID.test(answer.body?.result?.sys_id) ? answer.body.result.sys_id : null } };
     else ended = { error: new ServiceNowError('', codeOfStatus(status, JSON.stringify(answer.body ?? ''))) };
 
-    const target = tableTarget(item?.url);
+    // An import is named by its import table; what its map wrote, the instance alone knows (ARC-09-C377).
+    const target = tableTarget(item?.url) ?? { table: /\/api\/now\/import\/([a-z0-9_]+)\//.exec(pathOf(item?.url))?.[1], sysId: undefined };
     auditCall({
-      runtime: currentInstance(), tool: { name, gate: 'write', mutates: true }, args: { table: target?.table, sys_id: target?.sysId }, ms,
+      runtime: currentInstance(), tool: { name, gate: 'write', mutates: true }, args: { table: target.table, sys_id: target.sysId }, ms,
       calledBy: name, note: WRITES.includes(method) ? method : undefined, ...ended,
     });
   }
