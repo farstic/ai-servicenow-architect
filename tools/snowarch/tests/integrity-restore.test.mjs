@@ -415,6 +415,7 @@ test('ARC-09-C386 — a file that could not be read for a moment is read once mo
   chmodSync(file, 0o000);
   assert.match(ensure(root).line, /CLAUDE\.md is a folder, or cannot be read/);
   // Open again after the tree was listed: git is asked about the tag before the files are looked at again.
+  // unlicensed start: the program it is handed is git, in a made-up repository; no product starts
   const opens = (cmd, args, opts) => { if (existsSync(file)) chmodSync(file, 0o644); return spawnSync(cmd, args, opts); };
   const r = ensure(root, { run: opens });
   assert.equal(r.state, 'restored', r.line);
