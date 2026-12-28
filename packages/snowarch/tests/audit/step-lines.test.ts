@@ -30,6 +30,7 @@ const NEW = 'c'.repeat(32);
 const MARKER = 'SECRET-PAYLOAD-MARKER';
 const PLAYBOOK = 'snow_orch_playbook_exec';
 const BATCH = 'snow_fluent_request_batch';
+const INSTALL = 'snow_deploy_app_batch_install';
 
 let base: string;
 let trail: string;
@@ -320,6 +321,14 @@ describe('ARC-09-C342: the line of the call itself says how far it came', () => 
     expect(said(BATCH, { results, unserviced: [] })).toEqual(['ok', '2 refused of 4']);
     expect(said(BATCH, { results, unserviced: ['x'] })).toEqual(['ok', '2 refused, 1 not processed of 5']);
     expect(said(BATCH, { results: results.slice(0, 1), unserviced: [] })).toEqual(['ok', undefined]);
+    expect(text()).not.toContain(MARKER);
+  });
+
+  it('an install of a batch: how many packages are installed, and one without a package to report', () => {
+    const answer = (states: string[], warned = true) => ({ packages: states.map((state) => ({ state, status_message: MARKER })), ...(warned ? { warnings: [{ code: 'REQUEST_FAILED', count: 1, message: MARKER }] } : {}) });
+    expect(said(INSTALL, answer(['Installed', 'Failed']))).toEqual(['ok', '1 of 2 packages installed']);
+    expect(said(INSTALL, answer([]))).toEqual(['ok', 'not known whether the packages are installed']);
+    expect(said(INSTALL, answer(['Installed'], false))).toEqual(['ok', undefined]);
     expect(text()).not.toContain(MARKER);
   });
 
