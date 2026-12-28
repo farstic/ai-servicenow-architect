@@ -291,8 +291,10 @@ describe('ARC-09-C395 — a password from a Windows PowerShell that sends UTF-8'
       const quoted = (path: string): string => `'${path.replace(/'/g, "''")}'`;
       const run = (before: string): string => spawnSync('powershell.exe',
         ['-NoProfile', '-Command', `${before}('gr' + [char]0xFC + 'n') | & ${quoted(process.execPath)} ${quoted(reader)}`], { encoding: 'utf8' }).stdout.trim();
-      expect(run('$OutputEncoding = New-Object System.Text.UTF8Encoding $false; ')).toBe('6772c3bc6e0d0a');
-      expect(run('')).toBe('67723f6e0d0a');
+      // On GitHub's machines PowerShell 5.1 puts a byte order mark in front although the encoding says none (measured; probably the window's code page is
+      // 65001). `readSecretFromStdin` takes one away, so the password arrives as it is with it and without.
+      expect(run('$OutputEncoding = New-Object System.Text.UTF8Encoding $false; ')).toMatch(/^(efbbbf)?6772c3bc6e0d0a$/);
+      expect(run('')).toMatch(/^(efbbbf)?67723f6e0d0a$/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

@@ -105,7 +105,8 @@ test('ARC-09-C393 — a folder out of a ZIP is told as no clone', (t) => {
 test('ARC-09-C393 — the path of the remedy is git\'s own; without its line, one with forward slashes, which git compares', () => {
   const said = "fatal: detected dubious ownership in repository at 'C:/Users/Ana M/AI-Arch'\n'C:/Users/Ana M/AI-Arch' is owned by:\n\tX\nTo add an exception for this directory, call:\n\n"
     + "\tgit config --global --add safe.directory 'C:/Users/Ana M/AI-Arch'\n";
-  assert.match(checkoutTrouble(said, 'x').remedy, /^run: git config --global --add safe\.directory 'C:\/Users\/Ana M\/AI-Arch' /);
+  assert.match(checkoutTrouble(said, 'x', { platform: 'linux' }).remedy, /^run: git config --global --add safe\.directory 'C:\/Users\/Ana M\/AI-Arch' /);
+  assert.match(checkoutTrouble(said, 'x', { platform: 'win32' }).remedy, /^run: git config --global --add safe\.directory "C:\/Users\/Ana M\/AI-Arch" /, 'cmd takes single quotes for a part of the path');
   assert.match(checkoutTrouble('fatal: detected dubious ownership in repository', 'C:\\a b').remedy, /safe\.directory "C:\/a b"/);
 });
 

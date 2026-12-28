@@ -686,7 +686,8 @@ describe('ARC-09-C323 — copies of two stores in one folder are not mixed', () 
         const chain = { migrations: [{ from: 1, to: 2, describe: 'nothing', up: (s: Readonly<migrations.VersionedStore>) => ({ ...s }) }], current: 2 };
         expect(await runStoreMigrate(['--yes'], io(), chain)).toBe(EXIT_OK);
         expect(said()).toContain(`  backup: ${real}.bak-<timestamp> (0600)\n`);
-        expect(said()).toContain(`(backup ${real}.bak-2`);
+        // The name to give back is written with forward slashes on Windows too, so that it can be pasted into any of its shells (ARC-09-C398).
+        expect(said()).toContain(`(backup ${process.platform === 'win32' ? real.replaceAll('\\', '/') : real}.bak-2`);
       });
     });
   }
