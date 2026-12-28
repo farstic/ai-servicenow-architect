@@ -54,10 +54,15 @@ const PARTS: Record<string, (answer: Record<string, unknown>) => string | undefi
   snow_orch_playbook_exec: ({ executed, skipped, errors, not_tried: notTried, total_steps: all }) => (count(errors) + count(notTried) === 0 ? undefined
     : `${count(executed)} done, ${count(skipped) > 0 ? `${count(skipped)} skipped, ` : ''}${count(errors)} error${count(errors) === 1 ? '' : 's'}, `
       + `${count(notTried)} not tried of ${count(all)}`),
-  snow_deploy_app_batch_install: ({ packages, warnings }) => {
+  snow_deploy_app_batch_install: ({ packages, packages_asked: given, status_label: end, warnings }) => {
     if (count(warnings) === 0) return undefined;
-    const installed = Array.isArray(packages) ? packages.filter((p) => String(p?.state).toLowerCase() === 'installed').length : 0;
-    return count(packages) === 0 ? 'not known whether the packages are installed' : `${installed} of ${count(packages)} packages installed`;
+    const listed = count(packages);
+    if (listed === 0) return 'not known whether the packages are installed';
+    const installed = (packages as Array<{ state?: unknown } | null>).filter((p) => String(p?.state).toLowerCase() === 'installed').length;
+    // Against what was asked for: the plan can list fewer. Of the label only the two words that say how it ended.
+    const asked = Math.max(count(given), listed);
+    const failed = /^(?:failed|cancell?ed)$/i.test(String(end)) ? `, and the install ended ${end}` : '';
+    return `${installed} of ${asked} packages installed${asked > listed ? `, ${asked - listed} not known` : ''}${failed}`;
   },
   snow_fluent_request_batch: ({ results, unserviced }) => {
     const refused = Array.isArray(results) ? results.filter((r) => !(Number(r?.status_code) >= 200 && Number(r?.status_code) < 300)).length : 0;
