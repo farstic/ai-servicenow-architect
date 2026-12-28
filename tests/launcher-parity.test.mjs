@@ -173,13 +173,16 @@ test('the launcher is short — it is a launcher, not a second implementation', 
   // see: a Claude Code the native installer put in ~/.local/bin and PATH does not name was told to "install Claude Code", which the
   // reader had just done. The hand-written lines are two of comment, the file's name (`.exe` on Git Bash), and the `if` that looks for
   // it only when there is no `claude` on PATH at all; the generated ones are the fix for each of the three platforms and the sentence.
-  assert.ok(lines - generated <= 220,
+  //
+  // Raised 220 → 221 (total 248 → 251) by ARC-09-C387: one arm for the certificate that Windows could not check, and two generated lines,
+  // its sentence and the Remedy line of a certificate.
+  assert.ok(lines - generated <= 221,
     `${lines - generated} hand-written lines (${lines} total, ${generated} generated)`);
   // Raised 231 → 233 (total only; the hand-written count is unchanged) by ARC-09-C157: two GENERATED lines, the
   // folder slot MSG_ROOT_SLOT and the Next block's second line, because the line now names the folder `claude`
   // has to start in. The one hand-written line that prints it changed in place.
   // Raised 233 → 238 by ARC-09-C259: the five hand-written lines above. Raised 238 → 248 by ARC-09-C270: its six and four.
-  assert.ok(lines <= 248, `${lines} total lines`);
+  assert.ok(lines <= 251, `${lines} total lines`);
 });
 
 test('the state and the cache bash writes are the ones Node reads', async () => {
@@ -220,6 +223,8 @@ test('the Windows launcher carries the same sentences, in PowerShell syntax', as
   assert.equal(psVar('MSG_UPSTREAM_LOCAL'), sentences.localUpstream);
   assert.equal(psVar('MSG_UPSTREAM_SCHEME_FMT'), sentences.unprobeableUpstream('{0}'));
   assert.equal(psVar('MSG_TLS'), sentences.tlsIntercepted({ tool: sentences.TOOL.git }));
+  assert.equal(psVar('MSG_REVOKED'), sentences.REVOCATION_UNCHECKED);
+  assert.equal(psVar('MSG_CERT'), sentences.CERTIFICATE_FOR_GIT);
   assert.equal(psVar('MSG_DOCTOR'), text.doctorUnavailable);
   assert.equal(psVar('MSG_MODE'), text.modeDesign);
   // The WINDOWS spellings, because this launcher runs where `.\bootstrap.cmd` is what works.
@@ -491,6 +496,11 @@ test('the network probe believes git\'s exit code, and says which failure it was
     assert.match(dns.stdout + dns.stderr, /\(DNS\)/);
     const tls = run(128, 'fatal: unable to access: SSL certificate problem: self signed certificate');
     assert.match(tls.stdout + tls.stderr, /TLS interception detected/);
+    // ARC-09-C387 — in Windows' words (Git Bash runs this launcher too), and a Remedy line that speaks of the certificate.
+    const windows = run(128, 'fatal: unable to access: schannel: failed: SEC_E_UNTRUSTED_ROOT (0x80090325)');
+    assert.match(windows.stdout + windows.stderr, /TLS interception detected[\s\S]*root certificate/);
+    const revoked = run(128, 'fatal: unable to access: schannel: failed: CRYPT_E_NO_REVOCATION_CHECK (0x80092012)');
+    assert.match(revoked.stdout + revoked.stderr, /could not check whether the certificate was withdrawn/);
     // ...and a reachable network is not reported as a failure — the half that proves the rest.
     const ok = run(0, '');
     assert.match(ok.stdout, /ok B00 network: github\.com reachable/, ok.stdout + ok.stderr);
@@ -622,7 +632,8 @@ test('the Windows launcher is a launcher too — the budget, with the region rep
   // Raised 302 → 307 by ARC-09-C270, for bootstrap.sh's 214 → 220: two lines of comment, the one that names the file (`$env:USERPROFILE` may
   // be unset, so the path is made only when it is), the `if` that looks for it only when there is no `claude` on PATH at all, and the
   // line that used to be one `if` and is now two because the command it finds is kept for the second look.
-  assert.ok(lines - generated <= 307,
+  // Raised 307 → 308 by ARC-09-C387, for bootstrap.sh's 220 → 221.
+  assert.ok(lines - generated <= 308,
     `${lines - generated} hand-written lines (${lines} total, ${generated} generated)`);
 });
 
