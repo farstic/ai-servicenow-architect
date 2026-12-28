@@ -56,3 +56,18 @@ test('ARC-09-C398 — the reader sees a command that is not there, in each spell
   assert.deepEqual(unknownCommands('`${cli} instance set-url x`, `${SPELL.cli} store erase`, `${cliSpelling()} fly`, "<cli> mode dead"'), ['instance set-url', 'store erase', 'fly', 'mode dead']);
   assert.deepEqual(unknownCommands('`run ${cli} doctor again`, `${cli} instance add <label>`, `${cliSpelling(platform, env)} mode live`'), []);
 });
+
+test('ARC-09-C408 — every place of the troubleshooting page that the product names is there', () => {
+  const page = readFileSync(join(root, 'docs', 'TROUBLESHOOTING.md'), 'utf8');
+  const places = new Set([...[...page.matchAll(/^#{2,3} (.+)$/gm)].map((m) => m[1]), ...[...page.matchAll(/^\*\*([^*]+?)\.?\*\*/gm)].map((m) => m[1])].map((s) => s.toLowerCase()));
+  const missing = []; let seen = 0;
+  for (const file of [...['packages/snowarch/src', 'packages/contract/gen', 'tools/snowarch/lib', 'tools/snowarch/hooks'].flatMap((d) => walk(join(root, d))), join(root, 'bootstrap.sh'), join(root, 'bootstrap.ps1')]) {
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/TROUBLESHOOTING\.md(?:#([\w-]+)| \\?"([^"\\]+)\\?")/g)) {
+      seen += 1;
+      if (!places.has((m[1] ?? m[2]).toLowerCase())) missing.push(`${relative(root, file).split('\\').join('/')}: ${m[1] ?? m[2]}`);
+    }
+  }
+  assert.ok(seen >= 8, `only ${seen} places were read`);
+  assert.deepEqual(missing, []);
+});

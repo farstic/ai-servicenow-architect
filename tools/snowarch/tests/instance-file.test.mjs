@@ -434,3 +434,34 @@ test('ARC-09-C322 — a 429 from the file waits, and a file with a mistake in it
   assert.equal(wrong.status, 'fail');
   assert.ok(wrong.remedy?.startsWith('correct the instance file as the line above says, then run '), String(wrong.remedy));
 });
+
+test('ARC-09-C405 — a file that takes the place of saved instances keeps a private copy of them and names what is no longer there', async (t) => {
+  const root = makeCheckout({}, t);
+  const said = [];
+  const go = (over = {}) => fromInstanceFile({ root, instanceFile: instanceFile(basic(over), {}, t), contract, line: (l) => said.push(l), probeAuth: async () => ({ ok: true }) });
+  const store = join(root, '.local', 'instances.json');
+  const copies = () => readdirSync(join(root, '.local')).filter((f) => f.startsWith('instances.json.bak-'));
+  assert.equal((await go()).status, 'ok');
+  assert.equal((await go()).status, 'ok');
+  assert.deepEqual(copies(), [], 'nothing was lost, and one more file with the passwords was made');
+
+  // Two that the wizard saved later, and a run with the old file: it is the whole truth, as before.
+  const now = JSON.parse(readFileSync(store, 'utf8'));
+  now.instances.acme = { ...now.instances.pdi, url: 'https://dev54321.service-now.com' };
+  now.instances.uat = { ...now.instances.acme };
+  writeFileSync(store, JSON.stringify(now), { mode: 0o600 });
+  said.length = 0;
+  assert.equal((await go()).status, 'ok');
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(store, 'utf8')).instances), ['pdi']);
+  const [copy, ...more] = copies();
+  assert.deepEqual(more, []);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, '.local', copy), 'utf8')), now);
+  if (!isWindows) assert.equal(statSync(join(root, '.local', copy)).mode & 0o777, 0o600);
+  const line = said.find((l) => l.includes(copy));
+  assert.ok(line?.includes('no longer saved: acme, uat'), String(said));
+  assert.ok(!said.join('').includes(PASSWORD), 'a password was said');
+
+  // The same label with another password is a loss as well.
+  assert.equal((await go({ auth: { method: 'basic', username: USER, password: ['Another', '-8821'].join('') } })).status, 'ok');
+  assert.equal(copies().length, 2);
+});

@@ -117,6 +117,10 @@ test('ARC-09-C302 — the Linux sentences are the ones bootstrap.sh prints on Li
   assert.ok(launcher.includes(`MSG_NODE_LINUX=${quoted(remedies.node.linux)}`), 'the launcher prints another Node.js sentence on Linux than the page');
 });
 
+test('ARC-09-C407 — no cell shows a slot that only the program can fill', () => {
+  for (const [head, ...cells] of cellsOf(remediesTable(remedies)).slice(2)) for (const cell of cells) assert.doesNotMatch(cell, /\{\w+\}/, `${head}: ${cell}`);
+});
+
 test('ARC-09-C302 — a platform with no sentence of its own in a row takes the row\'s default, as remedies.json says', () => {
   // Every row of the file has all three today, so only a made-up one can show it: a row with no linux sentence reads the default there.
   const [, , row] = cellsOf(remediesTable({ git: { darwin: 'for a Mac', win32: 'for Windows', default: 'for anything else' } }));
