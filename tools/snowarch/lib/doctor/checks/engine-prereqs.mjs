@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { posix as posixPath, win32 as winPath } from 'node:path';
 
 import { checkClaudeCode, checkGit, makeExec } from '../../steps/B00.mjs';
+import { npmCommand } from '../../steps/B04.mjs';
 import { loadState, loadStateOrReason } from '../../state.mjs';
 import { meetsFloor, formatVersion } from '../../versions.mjs';
 import { which } from '../../which.mjs';
@@ -245,7 +246,11 @@ export function enginePrereqChecks() {
           ? recordedMode(ctx.root, spellFor(ctx))
           : { mode: ctx.mode, reason: null };
         const { mode, reason } = recorded;
-        const r = exec('npm', ['--version']);
+        // ARC-09-C398 — asked as B04 asks it: npm's own script under this Node, with no cmd.exe between, which a `%` or an `&` in the folder's name stops.
+        const npm = ctx.exec ? null : npmCommand({ env: ctx.env, plat: ctx.platform });
+        const r = npm
+          ? { ...makeExec({ env: ctx.env, plat: ctx.platform, resolve: () => npm.exec })('npm', [...npm.prefix, '--version']), bin: npm.shim }
+          : exec('npm', ['--version']);
         if (r.found && r.ok) return ok(r.stdout.trim(), { version: r.stdout.trim(), mode });
         const detail = r.found
           ? `npm found but did not answer --version: ${(r.stderr || '').trim().split('\n')[0]}`
@@ -261,7 +266,8 @@ export function enginePrereqChecks() {
          * can tell in one step which of the two it is rather than reinstalling a working toolchain.
          */
         const remedy = r.found
-          ? `run ${r.bin ? `"${r.bin}"` : 'npm'} --version in a terminal — if that answers, this `
+          // By its name: PowerShell takes a line that begins with a path in quotes for a text (ARC-09-C398).
+          ? `run ${spellFor(ctx).npm} --version in a terminal${r.bin ? ` (it is ${r.bin})` : ''} — if that answers, this `
             + 'check is at fault rather than your installation, and the doctor wants the output'
           : 'install Node.js from nodejs.org (bundles npm)';
         if (mode === 'live') return fail(detail, { remedy, data: { mode } });

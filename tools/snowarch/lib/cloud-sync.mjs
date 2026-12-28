@@ -135,8 +135,13 @@ export function cloudSyncWarning(root, { env = process.env, home = '', platform,
   const provider = named ?? (hit ? icloudProviderLabel(hit.folder) : null);
   if (!provider) return null;
   return `this checkout is inside a cloud-synced folder (${provider}) — `
-    + '.local/instances.json will be synced even at mode 0600; prefer a local path such as '
-    + '~/work/ (D-04)';
+    + `.local/instances.json will be synced even at mode 0600; prefer a local path such as ${localPlace(platform)}`;
 }
+
+/**
+ * A folder to move the checkout to, as its reader can use it (ARC-09-C398): Explorer and cmd know no `~`. `%USERPROFILE%\AI-Arch` is where the Windows guide puts
+ * it, and it stays outside OneDrive when Desktop and Documents have been moved there.
+ */
+export const localPlace = (platform = process.platform) => (platform === 'win32' ? '%USERPROFILE%\\AI-Arch' : '~/work/');
 
 export { isUnderCloudSyncFolder };

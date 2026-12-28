@@ -582,7 +582,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="stack os-mac"><div data-cmd="d-status-mac"><noscript><div class="shell-lab">macOS · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>./snowarch status</code></div></noscript></div></div>
         <div class="stack os-win"><div data-cmd="d-status-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>.\snowarch.cmd status</code></div></noscript></div></div>
         <div class="stack"><div data-term="status-term" data-label="On screen (example)"></div></div>
-        <p>It must be started in the <code class="ic">AI-Arch</code> folder itself; anywhere else it answers <code class="ic">STATUS: not at the repository root — run: cd &lt;folder&gt;</code>. When a check failed it still prints the whole panel, and the failure is named in it: that is the health check's verdict, not a broken command.</p>
+        <p>It must be started in the <code class="ic">AI-Arch</code> folder itself; anywhere else it answers <code class="ic">STATUS: not at the repository root — run: cd "&lt;folder&gt;"</code>. When a check failed it still prints the whole panel, and the failure is named in it: that is the health check's verdict, not a broken command.</p>
 
         <h3 id="slash"><b>■</b>/snowarch: the one command inside Claude</h3>
         <p>Everything else you ask in plain words (see <a href="#work">Working with the AI Architect</a>). <code class="ic">/snowarch</code> sets up and reports on the AI Architect itself; it never designs.</p>
@@ -1442,7 +1442,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
       <!-- 12 HEALTH CHECKS -->
       <section class="sec" id="health">
         <div class="sec-head"><div class="num">12</div><div class="t"><small>Looking after it</small><h2>Health checks</h2></div></div>
-        <p>Two commands check the AI Architect: <code class="ic">status</code>, a quick panel (see <a href="#status">Status</a>), and <code class="ic">doctor</code>, the full health check. Both run even when your licence is not in force. Run them in the <code class="ic">AI-Arch</code> folder itself; from anywhere else they answer <code class="ic">not at the repository root — run: cd &lt;folder&gt;</code>.</p>
+        <p>Two commands check the AI Architect: <code class="ic">status</code>, a quick panel (see <a href="#status">Status</a>), and <code class="ic">doctor</code>, the full health check. Both run even when your licence is not in force. Run them in the <code class="ic">AI-Arch</code> folder itself; from anywhere else they answer <code class="ic">not at the repository root — run: cd "&lt;folder&gt;"</code>.</p>
 
         <h3><b>■</b>Run the full health check</h3>
         <p>After an install, an upgrade or a change of mode; whenever a command or a tool refuses; and before you ask for help. It changes nothing on any instance; it saves its result for the session banner.</p>
@@ -3304,7 +3304,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "id": "not-root",
-   "see": "DOCTOR: not at the repository root — run: cd … (or STATUS: …)",
+   "see": "DOCTOR: not at the repository root — run: cd \"…\" (or STATUS: …)",
    "do": "doctor and status run only in the AI-Arch folder itself, not in a folder inside it. Go to the folder it names.",
    "href": "#health",
    "link": "Health checks",

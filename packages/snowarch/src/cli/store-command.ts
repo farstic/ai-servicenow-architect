@@ -16,7 +16,7 @@
  * one into `process.exit`, so the whole surface is testable twice in one process.
  */
 import { readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 import { cliSpelling, isYesOrEnter, needCli, promptLine, startedByClaude } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
@@ -278,7 +278,9 @@ export function runStoreBackups(io: StoreIo = defaultStoreIo()): number {
 function namedBackup(given: string): { file: string } | { several: string[] } {
   if (standsAt(given).state !== 'missing') return { file: given };
   const all = backupsBeside(lookedAt(resolveStorePath()));
-  const same = all.filter((b) => pathToGiveBack(b.path) === given || basename(b.path) === given);
+  // Either separator: the name may come from the list of an older release, or have been typed.
+  const named = given.split(sep).join('/');
+  const same = all.filter((b) => pathToGiveBack(b.path) === named || basename(b.path) === given);
   return same.length > 1 ? { several: same.map((b) => pathToGiveBack(b.path)) } : { file: same[0]?.path ?? given };
 }
 

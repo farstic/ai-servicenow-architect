@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { bootstrapOf, cliOf } from '../spell.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 
-import { cloudSyncProvider, icloudFoldersHit, icloudProviderLabel } from '../../cloud-sync.mjs';
+import { cloudSyncProvider, icloudFoldersHit, icloudProviderLabel, localPlace } from '../../cloud-sync.mjs';
 import { maskProxy } from '../../net-sentences.mjs';
 import { get as claudeGet, resolveClaude } from '../../registration-claude.mjs';
 import { loadStateOrReason } from '../../state.mjs';
@@ -153,7 +153,7 @@ export function hostChecks() {
         return warn(`checkout is under a cloud-sync folder (${provider}) — `
           + '.local/instances.json (0600) will still be synced; move the checkout outside the '
           + 'synced tree or keep this instance read-only', {
-          remedy: 'move the checkout to a local path such as ~/work/ (D-04)',
+          remedy: `move the checkout to a local path such as ${localPlace(ctx.platform)}`,
           data: { provider },
         });
       },
@@ -185,7 +185,7 @@ export function hostChecks() {
         return warn(`checkout is under a cloud-sync folder (${icloudProviderLabel(hit.folder)}) — `
           + '.local/instances.json (0600) will still be synced; move the checkout outside the '
           + 'synced tree or keep this instance read-only', {
-          remedy: 'move the checkout to a local path such as ~/work/ (D-04)',
+          remedy: `move the checkout to a local path such as ${localPlace(ctx.platform)}`,
           data: { provider: 'iCloud Drive', folder: hit.folder },
         });
       },

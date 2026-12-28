@@ -423,7 +423,7 @@ export async function probeCapability(client: ProbeClient, flag: FlagName, {
     if (found.notKnown) return { flag, status: 'not known', detail: found.notKnown };
     return found.installed
       ? { flag, status: 'ok', detail: '@servicenow/sdk found' }
-      : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform, env)} i -g @servicenow/sdk` };
+      : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform)} i -g @servicenow/sdk` };
   }
 
   try {

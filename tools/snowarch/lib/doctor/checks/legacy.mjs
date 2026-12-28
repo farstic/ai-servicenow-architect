@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { whyNotJson } from '../../redact.mjs';
+import { isWindowsShell } from '../../launcher-spelling.mjs';
 import { defineCheck } from '../registry.mjs';
 
 import { CREDENTIAL_KEY } from './credential-shape.mjs';
@@ -113,8 +114,10 @@ export function countLegacyInstances(text) {
 
 /** The two lines E-23 prints for one stale entry under this folder. Quoted by ARC-10's migration. */
 export const removalCommand = (name) => `claude mcp remove ${name} -s local`;
-export const BACKUP_REMINDER = 'then review and delete ~/.claude.json.bak-* files — they retain '
-  + 'the same secrets (ls -la ~/.claude.json.bak-* )';
+const reminder = (list) => `then review and delete ~/.claude.json.bak-* files — they retain the same secrets (${list} )`;
+export const BACKUP_REMINDER = reminder('ls -la ~/.claude.json.bak-*');
+/** ARC-09-C398 — the same for PowerShell, whose `ls` knows no `-la`. docs/MIGRATION.md has both commands. */
+export const BACKUP_REMINDER_WINDOWS = reminder('Get-ChildItem $HOME\\.claude.json.bak-*');
 
 export function legacyChecks() {
   return [
@@ -142,8 +145,8 @@ export function legacyChecks() {
           // Code configuration is broken has a problem the doctor can only describe.
           // The old registrations in it can hold passwords, so the parser's words are not said (ARC-09-C371).
           return warn(`~/${CLAUDE_JSON} ${whyNotJson(e)} — Claude Code cannot read its own configuration`, {
-            remedy: `check it with: node -e 'JSON.parse(require("fs").readFileSync(process.env.HOME`
-              + ` + "/${CLAUDE_JSON}", "utf8"))'`,
+            // No command (ARC-09-C398): the one that stood here needed HOME and quotes that PowerShell 5.1 takes away, and the finding names the place when it is known.
+            remedy: `open ~/${CLAUDE_JSON} in an editor and correct it, or put back one of the ~/${CLAUDE_JSON}.bak-* files beside it`,
             data: { present: true, parsed: false, entries: [] },
           });
         }
@@ -282,7 +285,7 @@ export function legacyChecks() {
           const where = e.scope === 'this-folder' ? '(run from this folder)' : '(run from that folder)';
           removals.push(`${e.command}        ${where}`);
         }
-        const remedyLines = [...removals, ...(backups.count > 0 ? [BACKUP_REMINDER] : [])];
+        const remedyLines = [...removals, ...(backups.count > 0 ? [isWindowsShell({ platform: ctx.platform, env: ctx.env }) ? BACKUP_REMINDER_WINDOWS : BACKUP_REMINDER] : [])];
 
         return warn(lines.join(' · '), {
           // ARC-08 (Sitting A D1) — the TEXT detail keeps the folders; the JSON one does not.

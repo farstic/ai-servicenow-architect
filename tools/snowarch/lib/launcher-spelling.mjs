@@ -36,16 +36,20 @@
 export const isWindowsShell = ({ platform = process.platform, env = process.env } = {}) =>
   platform === 'win32' && !env.SHELL && !env.MSYSTEM;
 
-/** The command spellings, by shell. */
+/**
+ * The command spellings, by shell; npm by the system alone (ARC-09-C398). `npm.cmd` runs in PowerShell, in cmd and in Git Bash, and Claude Code, which says it runs
+ * in Git Bash, shows its lines to a reader who types them into PowerShell.
+ */
 export function spellings(where = {}) {
+  const npm = (where.platform ?? process.platform) === 'win32' ? 'npm.cmd' : 'npm';
   return isWindowsShell(where)
     // ARC-07-C1, closed by W7. The line above prefixed the bootstrap and NOT the cli, while the POSIX
     // branch below prefixes both — the author knew the rule and applied it to one of the two.
     // PowerShell does not resolve a command from the current directory, and nothing in the bootstrap
     // puts the checkout on PATH, so a bare `snowarch.cmd` is the one spelling PowerShell refuses.
     // `npm.cmd` because PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
-    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm: 'npm.cmd' }
-    : { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm' };
+    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm }
+    : { bootstrap: './bootstrap.sh', cli: './snowarch', npm };
 }
 
 /**

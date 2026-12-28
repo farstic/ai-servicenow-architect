@@ -28,7 +28,7 @@ import { EXIT_FAILED, EXIT_OK } from '../../src/cli/instance.js';
 import { NOTHING_CHANGED, runStoreBackups, runStoreMigrate, runStoreRestore, storeHelp, type StoreIo } from '../../src/cli/store-command.js';
 import { cliSpelling } from '../../src/cli/tty.js';
 import { realAclTools, type AclTools } from '../../src/store/acl.js';
-import { globalStorePath, loadStore, maskPath, projectStorePath } from '../../src/store/index.js';
+import { globalStorePath, loadStore, maskPath, pathToGiveBack, projectStorePath } from '../../src/store/index.js';
 import * as migrations from '../../src/store/migrations/index.js';
 import { IS_ROOT, IS_WINDOWS, SECRET_LIKE, STORED_PASSWORD, validStore } from '../helpers/broken-stores.js';
 import { refusalWords } from '../helpers/refusal-words.js';

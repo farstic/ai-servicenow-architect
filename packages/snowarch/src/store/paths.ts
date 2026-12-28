@@ -267,11 +267,12 @@ export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }:
 
 /**
  * A file beside the store, as the reader can give it back to a command (ARC-09-C323): from the checkout, `.local/instances.json.bak-…`. The `<checkout>/…` of
- * `maskPath` is for prose: to a shell it is a redirection, and to a command no path.
+ * `maskPath` is for prose: to a shell it is a redirection, and to a command no path. With `/` on every system (ARC-09-C398): each shell of Windows takes it, and
+ * Git Bash takes an unquoted backslash away, so the name of a backup came back as `.localinstances.json.bak-…`.
  */
-export function pathToGiveBack(path: string): string {
-  const rest = underPrefix(path, envPath('CLAUDE_PROJECT_DIR') ?? process.cwd());
-  return rest ? rest.replace(/^[\\/]+/, '') : maskPath(path);
+export function pathToGiveBack(path: string, { sepChar = sep }: { sepChar?: string } = {}): string {
+  const rest = underPrefix(path, envPath('CLAUDE_PROJECT_DIR') ?? process.cwd(), sepChar);
+  return (rest ? rest.replace(/^[\\/]+/, '') : maskPath(path)).split(sepChar).join('/');
 }
 
 /**
