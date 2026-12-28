@@ -101,7 +101,7 @@ SLABreachRiskCalculator.prototype = {
         var ninetyDaysAgo = new GlideDateTime();
         ninetyDaysAgo.addDaysUTC(-90);
 
-        // verify on the instance: start_time as the element behind the label Start time
+        // start_time: when the SLA started; the shipped rule on task_sla reads it the same way (c_Workflow_api.md)
         var totalAgg = new GlideAggregate('task_sla');
         totalAgg.addQuery('task.assignment_group', assignmentGroup);
         totalAgg.addQuery('start_time', '>=', ninetyDaysAgo.getValue());

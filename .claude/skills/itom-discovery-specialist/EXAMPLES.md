@@ -171,7 +171,7 @@ For manually-set fields that Discovery should not overwrite, a static reconcilia
 
 | Field | Coverage |
 |---|---|
-| Existing fields on `cmdb_ci_linux_server` | None capture "compliance tier" — closest is `comments` (free text) or the generic `category` (type and use: verify on the instance). |
+| Existing fields on `cmdb_ci_linux_server` | None capture "compliance tier" — closest is `comments` (free text) or the generic `category`, the name of the category applicable to the CI *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-table-property-descriptions.md`)* (its type: verify on the instance). |
 | Tag-based pattern (`label`, `tag` tables in the platform) | Available — could tag CIs with "Tier1Strict" / "Tier2Standard" / "Tier3Relaxed" labels. Lightweight, but tag-based reporting is more fragile than field-based reporting. |
 | Hardware-related fields | Not relevant (hardware data is Discovery-driven; compliance is policy-driven). |
 
@@ -233,7 +233,7 @@ Consult flags:
 - **Do not let Discovery write to `u_compliance_baseline_tier`.** Without the static rule, any source that sends the attribute can overwrite the manual value; a null does not overwrite it by default.
 - **Do not store compliance tier as a tag.** Reports need consistent, queryable field-level data. Tags are easier to lose.
 - **Do not create a `u_linux_compliance_tier` table** with a 1:1 reference to `cmdb_ci_linux_server`. One field on the baseline CI class is enough.
-- **Do not extend `cmdb_ci_linux_server.category` with compliance tier values.** `category` has its own use (verify on the instance); mixing the tier into it breaks the reports that read it.
+- **Do not extend `cmdb_ci_linux_server.category` with compliance tier values.** `category` names the category applicable to the CI *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/cmdb-table-property-descriptions.md`)*; mixing the tier into it breaks the reports that read it.
 - **Do not put the field on `cmdb_ci` (the root CI class) unless engagement intends to compliance-tier all CI types.** Field placement should match scope of use; over-broad placement bloats the schema for irrelevant CI types.
 
 ## Open Questions
@@ -261,7 +261,7 @@ Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until 
 ```markdown
 **OPEN QUESTION:** do you approve a new CI class for AceGrid clusters, `u_cmdb_ci_acegrid_cluster`, under the baseline application cluster (OQ-EV-1)? Neither the class nor its Discovery pattern is designed before your own yes, in a separate message.
 
-Today baseline holds a cluster's identity and its links to the nodes; a field of a baseline cluster class for shard count, replication factor or the health metric is not documented in the bundled corpus — verify on the instance.
+Today baseline holds a cluster's identity, its links to the nodes and, on Cloud DataBase Cluster [`cmdb_ci_cloud_db_cluster`], its status [`cluster_status`] and a node count [`node_count`], for GCP Memorystore the replica nodes per shard *(citation: `markdown/it-operations-management/discovery-and-service-mapping-patterns/gcp-memorystore-patterns.md`)*; a field of a baseline cluster class for shard count or a health metric is not documented in the bundled corpus — verify on the instance.
 
 # ITOM/Discovery Specialist Gateway Response — AceGrid clusters as a new CI class with its own Discovery pattern (Phase 1 Step 5)
 

@@ -134,7 +134,7 @@ Role gates: `sn_ins_gen_claim.adjuster`, `sn_ins_gen_claim.manager` (approves ab
 | `sn_doc_processor_verification_task` | Verification task; Mandatory blocks closure | sn_doc_processor |
 | `sn_ins_claim_injury` | Injury incident on the claim | Insurance Claims Core |
 
-How the persona title output is mapped to an actual approver user or group, and the exact property values, are not documented in the bundled corpus — verify on the instance.
+An amount above the adjuster's threshold becomes an approval task for the adjuster's manager *(citation: `markdown/financial-services-operations/insurance-claims/manage-an-insurance-claims-flow-case.md`)*, or, with the sequential properties off, for a manager with authority for the amount (Part 1); how the persona title output is matched to a user, and the exact property values, are not documented in the bundled corpus — verify on the instance.
 
 (citation: markdown/financial-services-operations/insurance-claims-core-tables.md, markdown/financial-services-operations/components-installed-fso-document-processor.md)
 
@@ -162,7 +162,7 @@ If the builder proposes an "adjuster authority" table, that is a §1.1 violation
 ## Open Questions
 
 **For an administrator:**
-- OQ-EV-2: How does the instance map the persona-title output to approvers (group membership? role?) — not documented in the bundled corpus — verify on the instance.
+- OQ-EV-2: How does the instance match the persona-title output to a user (group membership? role?), for an adjuster's own limit and for the managers above — not documented in the bundled corpus — verify on the instance. Documented is who gets the approval task: the adjuster's manager *(citation: `markdown/financial-services-operations/insurance-claims/manage-an-insurance-claims-flow-case.md`)*.
 - OQ-EV-3: Does an open document verification task hold back *Settle claim*? If not, which condition on that action or on the case does it, before any code?
 
 Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance. Reply saved in `clients/_unfiled/` until you name an engagement.
@@ -202,7 +202,7 @@ FSO Core already ships the policy tables `sn_bom_cp_ins_policy` (Commercial Prop
 
 ## Part 2 — Data Model Alignment
 
-Baseline in scope: `sn_bom_claim_base` (printed also as `sn_bom_claim_case` — verify on the instance), `sn_ins_claim_cml_base` → `sn_ins_claim_cml_auto_service` (shipped), `sn_ins_gen_claim_case` / `sn_ins_gen_claim_adj_task` / `sn_ins_gen_claim_task`, Insurance Claims Core tables (`sn_ins_claim_property`, `sn_ins_claim_coverage`, `sn_ins_claim_profile`, `sn_ins_claim_participant`, `sn_ins_claim_reserve`, `sn_ins_claim_payment`, `sn_ins_claim_policy_snapshot`, `sn_ins_claim_incident_config`), policy tables `sn_bom_cp_ins_policy`, `sn_bom_gl_ins_policy`.
+Baseline in scope: `sn_bom_claim_base` (two components pages print it as `sn_bom_claim_case`) *(citation: `markdown/financial-services-operations/fso-core-insurance-tables.md`)*, `sn_ins_claim_cml_base` → `sn_ins_claim_cml_auto_service` (shipped), `sn_ins_gen_claim_case` / `sn_ins_gen_claim_adj_task` / `sn_ins_gen_claim_task`, Insurance Claims Core tables (`sn_ins_claim_property`, `sn_ins_claim_coverage`, `sn_ins_claim_profile`, `sn_ins_claim_participant`, `sn_ins_claim_reserve`, `sn_ins_claim_payment`, `sn_ins_claim_policy_snapshot`, `sn_ins_claim_incident_config`), policy tables `sn_bom_cp_ins_policy`, `sn_bom_gl_ins_policy`.
 
 The generic app's SLA definitions are keyed on the service definition of case and adjuster tasks — separate SLAs per line need no new table.
 

@@ -62,7 +62,7 @@ Developer returned a Script Include `SLABreachRiskCalculator` with method `calcu
 | Role-gated to itil | 4 |
 
 ## Deployment notes
-- **Runner:** Server tests → can run **scheduled** in a suite (no form steps; runner: verify on the instance). *(citation: markdown/application-development/automated-test-framework-atf/atf-sched-suites.md)*
+- **Runner:** Server tests → can run **scheduled** in a suite (no form steps; server steps need no client test runner). *(citations: markdown/application-development/automated-test-framework-atf/atf-sched-suites.md, markdown/application-development/automated-test-framework-atf/server-test-steps.md)*
 - **Environment:** run on a **sub-production** instance; switch on `sn_atf.runner.enabled` there (off by default everywhere), never on prod. *(citation: markdown/application-development/automated-test-framework-atf/atf-admin-properties.md)*
 - **Scope / update set:** tests belong to `x_acme_itsm`, captured as metadata in the app's update set.
 - **Roles:** `atf_test_designer` to author and run. *(citation: markdown/application-development/automated-test-framework-atf/atf-roles.md)*
