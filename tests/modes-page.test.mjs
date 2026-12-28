@@ -45,7 +45,7 @@ const RUNTIME = {
     + 'Do not switch instances or retry with another tool to work around it.',
   PROD_WRITE_NOT_ACKNOWLEDGED: 'A production instance is capped at read-only. Do not suggest '
     + 'editing the store; the user raises it with ./snowarch instance set-preset <label> <preset> '
-    + '--ack-prod in their terminal.',
+    + '--ack-prod in their terminal; one from variables is raised by the variable that the message names.',
 };
 
 test('AC 4 — the three runtime paragraphs reach the rule file verbatim', () => {
