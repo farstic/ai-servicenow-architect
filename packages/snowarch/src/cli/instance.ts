@@ -1847,12 +1847,9 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
     const client = (deps.makeClient ?? probeClientFor)({ url: entry.url, auth });
     const all = await (deps.probe ?? probeAll)(client, probeOptionsFor(auth, env));
     if (all.auth.status === 'ok') {
-      // The same gate as `add`, in the same place — the last question before a file changes.
-      const gate = await cloudSyncGate(opened.opened.path, options, io, env);
-      if (!gate.ok) {
-        io.write(`${NOTHING_SAVED}\n`);
-        return EXIT_POLICY;
-      }
+      // `add`'s warning without `add`'s question (ARC-09-C305). The store already stands in that folder with the old password, so a stop would protect
+      // nothing: it would only lose the new one, and a password that came through the pipe leaves no input to answer with.
+      await cloudSyncGate(opened.opened.path, { ...options, yes: true }, io, env, deps.icloud);
       const at = (deps.now ?? (() => new Date().toISOString()))();
       const last = toLastProbe({ ...all, at });
       // Changing the METHOD drops the other method's fields rather than leaving them beside the

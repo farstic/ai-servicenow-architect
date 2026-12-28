@@ -484,7 +484,7 @@ Promise<ImportResult> {
   }
 
   // ONE warning for the run. Per entry it would be the same sentence five times about one file.
-  const gate = await cloudSyncGate(target.path, options, io, env);
+  const gate = await cloudSyncGate(target.path, options, io, env, deps.icloud);
   if (!gate.ok) {
     io.write('Nothing imported.\n');
     return { exitCode: EXIT_POLICY, imported: 0, total: entries.length, plan };
