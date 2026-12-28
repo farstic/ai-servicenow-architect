@@ -17,6 +17,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { constants } from 'node:os';
 import { join } from 'node:path';
 
 import { childEnv, ENGLISH_ENV } from './spawn-env.mjs';
@@ -119,10 +120,13 @@ export function checkoutRefusal(root, { env = process.env, platform = process.pl
   }
 }
 
+/** What Node calls a call that was cut off, by its own table, as in probe-net.mjs, which this small module does not load. */
+const TIMED_OUT = Object.entries(constants.errno).find(([, n]) => n === constants.errno.ETIMEDOUT)[0];
+
 /** The error of a git call in a folder where git does work, in one sentence: git is not there, it was too slow, or its own first line. */
 export function whyUnanswered(e, timeoutMs = TIMEOUT_MS) {
   if (e?.code === 'ENOENT') return 'git was not found — install Git, open a new window and run this again';
-  if (e?.code === 'ETIMEDOUT') return `git gave no answer in ${Math.round(timeoutMs / 1000)} s; the disk may be busy — wait a moment and run this again`;
+  if (e?.code === TIMED_OUT) return `git gave no answer in ${Math.round(timeoutMs / 1000)} s; the disk may be busy — wait a moment and run this again`;
   const first = String(e?.stderr ?? '').split('\n').map((l) => l.trim()).find(Boolean);
   return `git could not say what was changed here: ${first ?? e?.message ?? 'it gave no reason'}`;
 }
