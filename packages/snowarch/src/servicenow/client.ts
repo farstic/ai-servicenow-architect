@@ -302,7 +302,7 @@ function journalNote(table: string, name: string): string | undefined {
   if (type ? !type.startsWith('journal') : !JOURNALS.includes(last)) return undefined;
   // A journal_list shows the entries of other fields (`markdown/platform-administration/c_JournalFields.md`).
   const element = last === 'comments_and_work_notes' ? 'elementINcomments,work_notes^' : type === 'journal_list' ? '' : `element=${last}^`;
-  return `${name} (a journal: its entries are records of sys_journal_field, to be searched there with ${element}valueLIKE...)`;
+  return `${name} (${type ? 'a journal: its' : 'if this column is a journal, its'} entries are records of sys_journal_field, to be searched there with ${element}valueLIKE...)`;
 }
 
 export class ServiceNowClient {
