@@ -242,7 +242,7 @@ describe('ARC-09-C323 — a store that cannot be kept is not replaced', () => {
 // ── a file that is no store ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 describe('ARC-09-C323 — a file that is no store is refused before anything is copied, asked or replaced', () => {
   const cases: ReadonlyArray<{ name: string; text: string }> = [
-    { name: 'a package.json', text: `${JSON.stringify({ name: 'x', version: '2.2.8' })}\n` },
+    { name: 'a package.json', text: `${JSON.stringify({ name: 'x', version: '9.9.9' })}\n` },
     { name: 'no version at all', text: '{"instances":{}}\n' },
     { name: 'version 0', text: storeText('second', 0) },
     { name: 'a version that is not whole', text: storeText('second', 1.5) },
