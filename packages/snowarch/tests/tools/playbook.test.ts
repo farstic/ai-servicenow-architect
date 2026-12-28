@@ -298,7 +298,7 @@ describe('ARC-09-C382 — the text of a record does not steer the search of a la
   it('a value with a ^ inside a longer query ends the step before anything is sent', async () => {
     const { result, fake } = await run([find, search(`asset_tag=${TAG}^assigned_to=${ID}`), patch], {}, { fake: holding(EVIL) });
     expect(result.halted_at_step).toBe(1);
-    expect(result.halt_reason).toMatch(/steps\[0\]\.result\.records\[0\]\.u_tag.*holds a \^.*sent nothing|sent nothing.*holds a \^/);
+    expect(result.halt_reason).toMatch(/sent nothing: \{\{steps\[0\]\.result\.records\[0\]\.u_tag\}\} holds a \^/);
     expect(fake.calls.filter((c) => c.table === 'cmdb_ci')).toEqual([]);
   });
 
