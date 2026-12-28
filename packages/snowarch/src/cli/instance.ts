@@ -1145,7 +1145,11 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
 
     const silent = notAnswered(all.auth);
     if (silent !== undefined) {
-      io.write(`${silent}\n${NOTHING_SAVED}\n`);
+      // The command to resume with, as after three refused passwords: B06 tells the reader that it stands here.
+      io.write(`${silent}\n${NOTHING_SAVED}\n${resumeLines({
+        label: options.label, url: instanceUrl, environment: environment.environment,
+        auth: method, username: auth.username,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
     }
 
