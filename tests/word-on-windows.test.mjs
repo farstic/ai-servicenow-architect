@@ -19,6 +19,7 @@ import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const WINDOWS = process.platform === 'win32';
+// unlicensed start: the version of python, which is no product of ours
 const python = ['python3', 'python'].find((p) => spawnSync(p, ['--version'], { encoding: 'utf8' }).status === 0) ?? null;
 const POWERSHELL = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'];
 const NOTE = '[diagram — embed the rendered figure image (Diagramming Specialist / draw.io); Mermaid source omitted from Word export]';
@@ -40,6 +41,7 @@ function member(zip, name) {
 function converted(t, program, [src, out]) {
   const dir = tempDir('snowarch-word-', t);
   writeFileSync(join(dir, 'a.md'), '# Title\n\n```mermaid\ngraph TD; Alpha-->Beta\n```\n\n``` MMD\nBeta-->Gamma\n```\n\n```js\nconst kept = 1;\n```\n\nThe last line.\n');
+  // unlicensed start: the two document converters, which read no licence and start no product
   const r = spawnSync(program[0], [...program.slice(1), src, join(dir, 'a.md'), out, join(dir, 'a.docx')], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return member(readFileSync(join(dir, 'a.docx')), 'word/document.xml');

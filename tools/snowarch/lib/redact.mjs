@@ -29,6 +29,8 @@ const NOT_A_NAME = new Set([
   'com', 'org', 'net', 'io', 'dev', 'local', 'invalid', 'test', 'example', 'gov', 'edu', 'uk', 'de',
   // ARC-09-C207 — git's `http.proxy`, which the upgrade's and the doctor's proxy remedies name: printed as `h***.p***`.
   'proxy',
+  // ARC-09-C393 — git's `safe.directory`, in the command that the reader has to copy. ARC-09-C401 — `process.platform`, in the loader of the hooks.
+  'directory', 'platform',
   // ARC-09-C208 — `cmd.exe`, named in a launcher error. A package id in an install command is the rule below.
   'exe',
 ]);

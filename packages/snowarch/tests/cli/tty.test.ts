@@ -281,7 +281,7 @@ describe('ARC-09-C395 — a password from a Windows PowerShell that sends UTF-8'
 
   it.skipIf(process.platform !== 'win32')('a real Windows PowerShell 5.1: the first part of the documented line sends the password as it is; without it a letter is lost', () => {
     // The letter is made from its number, so no code page of this file's way to PowerShell plays a part.
-    const dir = mkdtempSync(join(tmpdir(), 'snowarch-pipe-'));
+    const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-pipe-')));
     try {
       const reader = join(dir, 'reader.mjs');
       writeFileSync(reader, "let hex = ''; for await (const d of process.stdin) hex += d.toString('hex'); process.stdout.write(hex);");

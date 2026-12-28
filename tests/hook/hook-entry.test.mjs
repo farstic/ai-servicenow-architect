@@ -39,7 +39,7 @@ after(() => { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, ret
 function project() {
   const w = makeWorkspace({ scratch, pin: upstream.pin, upstreamUrl });
   syncCorpus({ ...w, mode: 'sparse', log: () => {} });
-  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks']) {
+  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks', 'packages/contract/lib']) {
     cpSync(join(REPO, ...dir.split('/')), join(w.root, ...dir.split('/')), { recursive: true });
   }
   return w.root;

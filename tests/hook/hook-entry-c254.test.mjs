@@ -30,7 +30,7 @@ const put = (root, path, text) => {
 /** A project with a copy of the engine's hooks and library, so the real scripts run in it, and a corpus of two pages. */
 function project(t) {
   const root = tempDir('snowarch-c254-entry-', t);
-  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks']) {
+  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks', 'packages/contract/lib']) {
     cpSync(join(REPO, ...dir.split('/')), join(root, ...dir.split('/')), { recursive: true });
   }
   for (const page of ['markdown/alpha/page-one.md', 'markdown/alpha/deep/folder/page-two.md']) put(root, `vendor/ServiceNowDocs/${page}`, '# page\n');
