@@ -10,7 +10,7 @@ import { recordedInstance } from '../lib/state.mjs';
 import { LIVE_YES_WITHOUT_FILE } from '../lib/bootstrap.mjs';
 import { EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../lib/exit.mjs';
 import { emptyState, saveState } from '../lib/state.mjs';
-import { modeLine, registrationLine } from '../lib/text.mjs';
+import { MODE_VARIANTS, modeLine, registrationLine } from '../lib/text.mjs';
 import { makeCheckout, recorder } from './helpers/workspace.mjs';
 import { spellings } from '../lib/text.mjs';
 
@@ -67,6 +67,44 @@ test('...and names the instance when the store has one and the mode is live', as
   writeFileSync(join(root, '.local', 'instances.json'), '{"defaultInstance":"dev1"}\n');
   const r = await run(root);
   assert.match(r.log.lines[0], /^Mode: live — instance=dev1 \(dev\) preset=read-only$/);
+});
+
+const entryOf = (environment, preset, over = {}) => ({ url: 'https://dev12345.service-now.com', environment, preset, ...over });
+const saveInstances = (root, defaultInstance, instances) =>
+  writeFileSync(join(root, '.local', 'instances.json'), `${JSON.stringify({ version: 1, defaultInstance, instances })}\n`);
+
+test('ARC-09-C309 — ...the one a new session starts on, by the store, and not the one that the install recorded', async () => {
+  const root = makeCheckout();
+  withState(root, { mode: 'live',
+    steps: { B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } } });
+  const line = async () => (await run(root)).log.lines[0];
+  const alpha = entryOf('pdi', 'full');
+  const beta = entryOf('dev', 'read-only');
+  saveInstances(root, 'alpha', { alpha, beta });
+  assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full');
+  // `instance set-default beta`, then alpha removed, then only the preset changed: B06 runs for none of the three.
+  saveInstances(root, 'beta', { alpha, beta });
+  assert.equal(await line(), 'Mode: live — instance=beta (dev) preset=read-only');
+  saveInstances(root, 'beta', { beta });
+  assert.equal(await line(), 'Mode: live — instance=beta (dev) preset=read-only');
+  saveInstances(root, 'alpha', { alpha: entryOf('pdi', 'read-only') });
+  assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=read-only');
+  // A default that does not load is not where a session starts.
+  saveInstances(root, 'live1', { live1: entryOf('prod', 'full', { prodWriteAck: false }), beta });
+  assert.equal(await line(), 'Mode: live — instance=beta (dev) preset=read-only');
+});
+
+test('ARC-09-C309 — with nothing to start on the line names no instance and says why; a store that cannot be read leaves the record', async () => {
+  const root = makeCheckout();
+  withState(root, { mode: 'live',
+    steps: { B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } } });
+  const line = async () => (await run(root)).log.lines[0];
+  saveInstances(root, 'live1', { live1: entryOf('prod', 'full', { prodWriteAck: false }) });
+  assert.equal(await line(), modeLine({ mode: 'live', qualifier: MODE_VARIANTS.noSavedInstanceLoads(spellings({ env: {} })) }));
+  saveInstances(root, 'alpha', {});
+  assert.equal(await line(), modeLine({ mode: 'live', qualifier: MODE_VARIANTS.unconfigured(spellings({ env: {} })) }));
+  writeFileSync(join(root, '.local', 'instances.json'), '{ "version": 1, ');
+  assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full');
 });
 
 test('each registration kind prints its consequence, not just its name', async () => {
