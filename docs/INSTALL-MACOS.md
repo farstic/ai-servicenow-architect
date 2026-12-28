@@ -533,7 +533,7 @@ you@MacBook-Air AI-Arch %
 
 Your line should now show `AI-Arch` before the `%`. Some versions of git also print `warning: refs/tags/... is not a commit!`. It is harmless.
 
-> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local/instances.json`) and makes that file, and the folder `.local` around it, readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves. This guide puts the folder directly in your home folder, for three reasons. **Not in Desktop or Documents:** a Mac can keep those two folders in iCloud Drive, and then your password file would be copied to iCloud with them. The AI Architect warns when its folder is inside iCloud Drive, OneDrive, Dropbox or Google Drive, but it cannot tell when Desktop or Documents are kept in iCloud. **Not in Desktop, Documents or Downloads:** macOS guards these folders and can ask whether Terminal may use the files in them. **No spaces in the name:** a folder name with a space in it has not been tested, and every command that names it would need quotation marks. If you prefer another folder, use its name in these commands and in "Every day".
+> **Why this folder.** The installer keeps your ServiceNow password in a file inside this folder (`.local/instances.json`) and makes that file, and the folder `.local` around it, readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves. This guide puts the folder directly in your home folder, for three reasons. **Not in Desktop or Documents:** a Mac can keep those two folders in iCloud Drive, and then your password file would be copied to iCloud with them. The AI Architect warns when its folder is inside iCloud Drive, OneDrive, Dropbox or Google Drive, and it reads the Mac's setting for Desktop and Documents too (measured on macOS 26; on an older Mac it may stay silent). **Not in Desktop, Documents or Downloads:** macOS guards these folders and can ask whether Terminal may use the files in them. **No spaces in the name:** a folder name with a space in it has not been tested, and every command that names it would need quotation marks. If you prefer another folder, use its name in these commands and in "Every day".
 
 If git says the folder *already exists*, you already have a copy. Either continue with Step 5 in that folder, or pick another name and use it in both of the last two commands.
 
@@ -810,8 +810,8 @@ On screen:
 [6/7] Checking the login and what this account may do (read-only, a few seconds) …
 [INFO] Querying ServiceNow table: sys_user
 [INFO] Querying ServiceNow table: sys_user_has_role
-[INFO] Querying ServiceNow table: sys_update_set
-... four more lines like these
+[INFO] Querying ServiceNow table: sys_properties
+... five more lines like these
 ```
 
 - **What happens:** the installer signs in and reads a few tables to learn what your account may do. It changes nothing on the instance.
@@ -846,7 +846,7 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 | SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |
 | NOW_ASSIST | The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance. |
-| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK installed on this Mac. If you do not use it, switch it off. |
+| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off. |
 
 On a Mac where the ServiceNow SDK is not installed yet (it is optional; see "Optional tools"), the FLUENT line says `ServiceNow SDK not installed — recommend: off (type 6)`, as above. Switch FLUENT off as shown below; you can switch it on later.
 
@@ -876,9 +876,12 @@ Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIS
 Saved instance "pdi" (pdi · basic · preset custom · default).
 Probes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok
 FLUENT: off.
+Release: Australia (glide-australia-02-11-2026)
 Saved to .local/instances.json in this folder — readable only by you (0600).
 [B06/09] instance … ok (92 s)
 ```
+
+The `Release:` line names the ServiceNow release of your instance. `not read` there is no fault: the account may not read it.
 
 ### 6e · The end of the install
 

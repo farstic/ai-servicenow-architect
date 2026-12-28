@@ -500,8 +500,8 @@ On screen:
 [6/7] Checking the login and what this account may do (read-only, a few seconds) …
 [INFO] Querying ServiceNow table: sys_user
 [INFO] Querying ServiceNow table: sys_user_has_role
-[INFO] Querying ServiceNow table: sys_update_set
-... four more lines like these
+[INFO] Querying ServiceNow table: sys_properties
+... five more lines like these
 ```
 
 - **What happens:** the installer signs in and reads a few tables to learn what your account may do. It changes nothing on the instance.
@@ -534,7 +534,7 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 | SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |
 | NOW_ASSIST | The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance. |
-| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK installed on this computer. If you do not use it, switch it off. |
+| FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off. |
 
 **To accept the list as it is,** press **Enter**.
 
@@ -561,9 +561,12 @@ On screen when it is saved:
 Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off
 Saved instance "pdi" (pdi · basic · preset custom · default).
 Probes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok
+Release: Australia (glide-australia-02-11-2026)
 Saved to .local\instances.json in this folder — readable only by you.
 [B06/09] instance … ok (92 s)
 ```
+
+The `Release:` line names the ServiceNow release of your instance. `not read` there is no fault: the account may not read it.
 
 ### 6e · The end of the install
 
