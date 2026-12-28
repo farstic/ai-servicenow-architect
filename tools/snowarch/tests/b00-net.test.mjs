@@ -8,6 +8,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { bypassesProxy, classifyNetFailure, probeNetwork, proxyFor } from '../lib/probe-net.mjs';
+import { checkNetwork } from '../lib/steps/B00.mjs';
 import { classifyGitFailure } from '../lib/docs/sync.mjs';
 import * as SENTENCE from '../lib/net-sentences.mjs';
 import { redact } from '../lib/redact.mjs';
@@ -194,4 +195,43 @@ test('the CONNECT request carries no credentials, ever', async () => {
   assert.match(request, /^CONNECT github\.com:443 HTTP\/1\.1/);
   assert.ok(!/secretpw/.test(request), request);
   assert.ok(!/Authorization/i.test(request), 'no credentials are sent, so no header is built');
+});
+
+/** A stand-in proxy that wants a sign-in. */
+async function proxy407(t) {
+  const server = createTcpServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="x"\r\n\r\n'));
+  });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  t.after(() => new Promise((res) => server.close(res)));
+  return server.address().port;
+}
+
+test('ARC-09-C365 — a proxy that asks for a sign-in was reached: a warning with a name in its address, a failure without', async (t) => {
+  const port = await proxy407(t);
+  const word = ['fix', 'ture', '-8821'].join('');
+  const check = (address) => checkNetwork({ env: { HTTPS_PROXY: address }, plat: 'darwin', upstream: 'https://github.com/x/y',
+    sleep: () => { throw new Error('a 407 was tried again'); } });
+
+  for (const address of [`http://user:${word}@127.0.0.1:${port}`, `user:${word}@127.0.0.1:${port}`]) {
+    const named = await check(address);
+    assert.equal(named.status, 'warn', JSON.stringify(named));
+    assert.match(named.detail, new RegExp(`^proxy 127\\.0\\.0\\.1:${port} reached, and it asks for a sign-in`));
+    assert.ok(!JSON.stringify(named).includes(word), 'the password of the proxy is in the result');
+  }
+
+  const bare = await check(`http://127.0.0.1:${port}`);
+  assert.equal(bare.status, 'fail');
+  assert.equal(bare.detail, SENTENCE.PROXY_AUTH_MISSING);
+  assert.doesNotMatch(bare.detail, /cannot reach proxy/);
+});
+
+test('ARC-09-C365 — git\'s own 407 has the same words, and an address that does not parse shows no password', () => {
+  assert.equal(classifyGitFailure('fatal: unable to access: Received HTTP code 407 from proxy after CONNECT',
+    { upstream: 'https://github.com/x/y', spell: SPELL, env: { HTTPS_PROXY: 'http://proxy.example:8080' } }), SENTENCE.PROXY_AUTH_MISSING);
+  for (const address of ['http://user:pa/ss@proxy.example:8080', 'user:pa#ss@proxy.example:8080', 'http://user:p@ss@proxy.example:8080']) {
+    assert.doesNotMatch(SENTENCE.proxyUnreachable(address), /pa\/ss|pa#ss|p@ss|user/, address);
+    assert.equal(SENTENCE.proxyHasName(address), true, address);
+  }
 });
