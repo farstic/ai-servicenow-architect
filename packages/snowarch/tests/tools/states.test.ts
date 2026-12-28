@@ -262,9 +262,17 @@ describe('ARC-09-C337: a change is submitted from New, to the state that its typ
   });
 
   it('none is there: it says "yet", and never that none is needed', async () => {
-    const { answer } = await submit({ type: 'standard' });
+    const { answer } = await submit({ type: 'normal' });
     expect(answer.summary).toMatch(/ No approval is waiting yet\. The instance can make them after this answer: look again with snow_cat_approvals_index, query sysapproval=c+\.$/);
     expect(answer.approvals).toEqual([]);
+  });
+
+  it('ARC-09-C383 — a standard change: it needs none, and is told as what it is', async () => {
+    const { answer } = await submit({ type: 'standard' });
+    expect(answer.summary).toBe(`Submitted change request ${ID}. The instance stored -2 (Scheduled). A standard change needs no approval: it is Scheduled now.`);
+    // One that an instance asks for all the same is not hidden.
+    const asked = await submit({ type: 'standard' }, { lists: { sysapproval_approver: waiting(1) } });
+    expect(asked.answer.summary).toMatch(/ 1 approval\(s\) are waiting, see approvals\.$/);
   });
 
   it('approvals that cannot be read are told, and a refused sign-in ends the requests', async () => {
