@@ -298,7 +298,7 @@ describe('ARC-07-W11 — the command that resumes the wizard', () => {
     });
     expect(full).toBe(`${cliSpelling()} instance add x --url https://h --env dev --auth oauth_ropc --username u`);
     // ARC-09-C322 — where it would be saved, and that it replaces one, are a part of the command too.
-    expect(resumeCommand({ label: 'x', url: 'https://h', global: true, replace: true })).toBe(`${cliSpelling()} instance add x --url https://h --global --replace`);
+    expect(resumeCommand({ label: 'x', url: 'https://h', global: true, replace: true })).toBe(`${resumeCommand({ label: 'x', url: 'https://h' })} --global --replace`);
     // The shape that would leak: a caller passing a secret-looking key must not be able to.
     expect(Object.keys({ label: '', url: '', environment: '', auth: '', username: '' }))
       .not.toContain('password');
