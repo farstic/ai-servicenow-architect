@@ -229,7 +229,7 @@ export function annotate(status: ProbeStatus | undefined, hint?: string,
 }
 
 /** The `LastProbe` field that carries a flag's result. One mapping, used by the screen and S05. */
-export const PROBE_FIELD: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth'>>> =
+export const PROBE_FIELD: Readonly<Record<FlagName, keyof Omit<LastProbe, 'at' | 'auth' | 'release'>>> =
   Object.freeze({
     WRITE_ENABLED: 'write',
     CMDB_WRITE_ENABLED: 'cmdb',
