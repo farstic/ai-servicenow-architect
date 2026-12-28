@@ -37,7 +37,7 @@ import { localDir, storePath } from '../local-paths.mjs';
 
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../exit.mjs';
 import { gitCertificateTrouble, proxyAuthReason, REVOCATION_UNCHECKED } from '../net-sentences.mjs';
-import { branchState, describe, git, isShallow, versionTag } from '../git.mjs';
+import { branchState, checkoutRefusal, describe, git, isShallow, refusalReason, versionTag } from '../git.mjs';
 import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
 import { loadConfig, root as defaultRoot, version as readVersion } from '../config.mjs';
@@ -1071,7 +1071,8 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   })();
   const dirty = git(root, ['status', '--porcelain', '--untracked-files=no'], { ...opts, allowFail: true });
   if (dirty === null) {
-    log.fail('upgrade: this is not a git checkout — the upgrade moves a tree, and there is none');
+    const refusal = checkoutRefusal(root, opts);
+    log.fail(refusal ? `upgrade: ${refusalReason(refusal)}` : 'upgrade: this is not a git checkout — the upgrade moves a tree, and there is none');
     return EXIT_USAGE;
   }
   if (dirty.trim() !== '') {

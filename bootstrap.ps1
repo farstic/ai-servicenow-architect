@@ -247,6 +247,8 @@ function Record([string]$Id, [string]$Status, [int]$Ms = 0) {
 
 Record 'B00' 'ok'
 
+& git rev-parse --show-toplevel | Out-Null
+if ($LASTEXITCODE -ne 0) { Die 'B01' 'git cannot work in this folder; its own words stand above' 'when git speaks of ownership, run the git config line it gives, or clone again from this account; when it says not a git repository, this folder is no clone (a ZIP cannot be installed): clone it instead, docs/INSTALL.md has the command' 1 }
 & git diff --quiet HEAD -- .mcp.json .claude/settings.json
 if ($LASTEXITCODE -ne 0) {
   Die 'B01' '.mcp.json or .claude/settings.json differs from the committed version' 'run: git checkout -- .mcp.json   (never edit this file; per-machine values belong in .claude/settings.local.json)' 1

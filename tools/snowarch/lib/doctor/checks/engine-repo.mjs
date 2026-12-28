@@ -29,6 +29,7 @@ import { whyNotJson } from '../../redact.mjs';
 import { credentialKeys, credentialLines, CREDENTIAL_EXT } from './credential-shape.mjs';
 import { fail, ok, skip, warn } from './result.mjs';
 import { spellFor } from '../spell.mjs';
+import { checkoutTrouble } from '../../git.mjs';
 
 /** The four files that make a directory this checkout rather than any directory. */
 export const ROOT_MARKERS = Object.freeze(
@@ -47,11 +48,13 @@ const gitIn = (ctx) => {
 
 const readJson = (root, rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'));
 
-/** Committed-and-unmodified, as git sees it. `null` when git could not answer at all. */
+/** Committed-and-unmodified, as git sees it. `null` when git could not answer at all, or does not trust the folder (ARC-09-C393): E-05 says that. */
 export function isUnmodified(git, rel) {
   const r = git(['diff', '--quiet', 'HEAD', '--', rel]);
   if (!r.found) return null;
-  return r.ok;
+  if (r.ok) return true;
+  const top = git(['rev-parse', '--show-toplevel']);
+  return !top.ok && checkoutTrouble(top.stderr, '').kind !== 'other' ? null : false;
 }
 
 /**
@@ -310,8 +313,10 @@ export function engineRepoChecks() {
         if (!top.found || !top.ok) {
           // git's own absence is E-01's finding. Saying it twice would have the operator fix one
           // problem and read two lines about it.
-          return warn(`${ctx.root} (git could not confirm the repository root)`,
-            { data: { root: ctx.root } });
+          const trouble = top.found && !top.timedOut ? checkoutTrouble(top.stderr, ctx.root) : null;
+          if (trouble?.kind === 'owner') return fail(trouble.detail, { remedy: trouble.remedy, data: { root: ctx.root } });
+          return warn(trouble ? trouble.detail : `${ctx.root} (git could not confirm the repository root)`,
+            { ...(trouble?.remedy ? { remedy: trouble.remedy } : {}), data: { root: ctx.root } });
         }
         const agrees = samePath(top.stdout.trim(), ctx.root, ctx.platform);
         return agrees
@@ -381,7 +386,7 @@ export function engineRepoChecks() {
         for (const p of bare) problems.push(`placeholder ${p} has no ":-" default`);
         return problems.length === 0
           ? ok(`one server "${expected}", command node, placeholders defaulted`,
-            { serverKey: expected, unmodified: true })
+            { serverKey: expected, unmodified })
           : fail(problems.join('; '), {
             remedy: 'git checkout -- .mcp.json',
             command: 'git checkout -- .mcp.json',
@@ -426,7 +431,7 @@ export function engineRepoChecks() {
         if (problems.length === 0) {
           return ok(`MCP_TIMEOUT ${settings.env.MCP_TIMEOUT} · SessionStart hook `
             + `${hook.present ? 'present' : 'not installed'}`,
-            { unmodified: true, mcpTimeout: settings.env.MCP_TIMEOUT, hook: hook.present });
+            { unmodified, mcpTimeout: settings.env.MCP_TIMEOUT, hook: hook.present });
         }
         // ARC-11-C10 — each cure for its own file. settings.json is checked out; the hook entry lives in
         // settings.local.json and is rewritten by E-10's fix; the hook script is a tracked file, checked out

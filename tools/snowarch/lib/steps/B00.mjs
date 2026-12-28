@@ -30,6 +30,7 @@ import { TIMED_OUT, corpusProbe, probeNetwork, probeRetryReason } from '../probe
 import { which } from '../which.mjs';
 import { INPUTS } from '../inputs.mjs';
 import { GB, gigabytes, megabytes } from '../size.mjs';
+import { checkoutTrouble } from '../git.mjs';
 
 export const id = 'B00';
 export const title = 'preflight';
@@ -141,7 +142,10 @@ export function checkRoot({ root, cwd, exec, plat }) {
   if (!top.found || !top.ok) {
     // git's own absence is check 2's finding, not this one's — reporting it twice would have the
     // operator fix one problem and see two lines about it.
-    return warn('root', `${root} (git could not confirm the repository root)`);
+    // Any other refusal is said here, in git's words (ARC-09-C393): every later step asks git too, and would guess.
+    const trouble = top.found && !top.timedOut ? checkoutTrouble(top.stderr, root) : null;
+    if (trouble && trouble.kind !== 'other') return fail('root', trouble.detail, trouble.remedy);
+    return warn('root', trouble ? trouble.detail : `${root} (git could not confirm the repository root)`);
   }
   if (!samePath(top.stdout.trim(), root, plat)) {
     return fail('root', `not at the repository root — run: ${remedy}`, remedy);

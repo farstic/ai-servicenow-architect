@@ -13,6 +13,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkoutRefusal, refusalReason } from './git.mjs';
 
 export const SETTINGS_LOCAL = join('.claude', 'settings.local.json');
 
@@ -267,7 +268,11 @@ export function applyToggles({ root, mode, nodePresent, registration = 'project'
     }
   }
 
-  if (!check(root)) return { ok: false, reason: NOT_IGNORED, changed: false };
+  if (!check(root)) {
+    // ARC-09-C393 — git answers neither yes nor no in a folder it does not trust, and .gitignore is then not what is wrong.
+    const refusal = checkoutRefusal(root);
+    return { ok: false, reason: refusal ? refusalReason(refusal) : NOT_IGNORED, changed: false };
+  }
 
   const next = computeSettings(current, { mode, nodePresent, registration, serverKey,
     removeDisableAllHooks });

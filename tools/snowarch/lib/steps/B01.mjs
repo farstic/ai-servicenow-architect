@@ -21,6 +21,7 @@ import { checkMcpJson, checkSettingsJson } from '../registration.mjs';
 import { FILE, TEXT } from './inputs.mjs';
 import { INPUTS } from '../inputs.mjs';
 import { makePrivateDir } from '../private-dir.mjs';
+import { checkoutTrouble } from '../git.mjs';
 
 export const id = 'B01';
 export const title = 'workspace';
@@ -68,7 +69,12 @@ export function committedFilesUnchanged(root, files, run = defaultRun) {
   try {
     run(['diff', '--quiet', 'HEAD', '--', ...files], root);
     return { clean: true, files: [] };
-  } catch {
+  } catch (e) {
+    // ARC-09-C393 — "it differs" is only one of the answers. A folder that git does not trust, or that is no clone, fails here as well.
+    try { run(['rev-parse', '--show-toplevel'], root); } catch (refused) {
+      return { clean: false, files: [], trouble: checkoutTrouble(refused.stderr, root) };
+    }
+    if (typeof e.status === 'number' && e.status !== 1) return { clean: false, files: [], trouble: checkoutTrouble(e.stderr, root) };
     // `--name-only` for the report: naming the file that differs is the difference between a
     // remedy someone can follow and one they have to guess at.
     try {
@@ -98,6 +104,7 @@ export const run = async (ctx) => {
 
   const files = ['.mcp.json', '.claude/settings.json'];
   const diff = committedFilesUnchanged(ctx.root, files, ctx.git ?? defaultRun);
+  if (diff.trouble) return { status: 'fail', data, detail: diff.trouble.detail, remedy: diff.trouble.remedy };
   if (!diff.clean) {
     return { status: 'fail', data,
       detail: `${diff.files.join(' and ')} differs from the committed version`,
