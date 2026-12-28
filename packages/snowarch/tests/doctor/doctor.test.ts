@@ -269,7 +269,8 @@ describe('criterion 3 - a world-readable store', () => {
 
     expect(check(r, 'SV-02').status).toBe('fail');
     expect(check(r, 'SV-02').detail).toContain('0644');
-    expect(check(r, 'SV-02').remedy).toMatch(/^chmod 600 /);
+    // The whole line, as a shell runs it in the folder: `chmod 600 <checkout>/…` matched the beginning too, and no shell can run that.
+    expect(check(r, 'SV-02').remedy).toBe('chmod 600 .local/instances.json');
     // And the path in the remedy is masked, not absolute: this line gets pasted into tickets.
     expect(check(r, 'SV-02').remedy).not.toContain(home);
     expect(r.code).toBe(1);

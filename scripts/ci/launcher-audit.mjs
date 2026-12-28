@@ -197,6 +197,10 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
   ]],
   ['tests/contract/gen-governance.test.mjs', [
     { at: 'Bash(~ doctor*)', kind: 'PINNED', n: 2, why: 'no product line carries this sentence' },
+    // ARC-09-C371 — the permission rules, held letter by letter in the shell that each is for.
+    { at: '~', kind: 'PINNED', n: 2, why: 'the assertion is about the launcher alone' },
+    { at: '~ PowerShell ~ status', kind: 'PINNED', n: 1, why: 'no product line carries this sentence' },
+    { at: '~ Bash ~ ~', kind: 'PINNED', n: 1, why: 'no product line carries this sentence' },
   ]],
   ['tests/contract/launcher-placeholder.test.mjs', [
     { at: '<npm> i ~ ~', kind: 'PINNED', n: 1, why: 'no product line carries this sentence' },

@@ -56,8 +56,10 @@ const SYSTEMS = [
 const c = (s) => `\`${s}\``;
 const b = (s) => `**${s}**`;
 const SENTENCE = 'If they are right (you can log in with them in the browser) and it still fails, see the Basic authentication row in "If something goes wrong".';
-const BULLET_START = 'the message says why. Most often the address, user name or password has a typo. Nothing has been saved: press';
-const bullet = (s) => `- ${b('If it fails:')} ${BULLET_START} ${b(s.ctrl)}${s.asks} and run ${c(s.boot)} again. ${SENTENCE}`;
+const BULLET_START = 'the message says why, and nothing has been saved. If the address is wrong, press';
+// The wizard asks for a refused user name and password again, twice at most ("Attempt 2 of 3" in the first case below): no reason to leave it.
+const TYPO = 'If the user name or password has a typo, stay in the wizard: it asks again, twice at most.';
+const bullet = (s) => `- ${b('If it fails:')} ${BULLET_START} ${b(s.ctrl)}${s.asks} and run ${c(s.boot)} again. ${TYPO} ${SENTENCE}`;
 const first = (s) => `The login check (question 6) says ${c(WIZARD)}, or ${c(`${s.cli} instance test pdi`)} says ${c(TEST)}, although you can log in to the instance in the browser `
   + 'with the same user name and password (Basic authentication restriction)';
 const second = (s) => 'Do not retype the password; it is right. The instance blocks Basic authentication for API calls unless the account is allowed '
@@ -65,7 +67,8 @@ const second = (s) => 'Do not retype the password; it is right. The instance blo
   + `${b('All › Basic Auth Restriction › Properties')}, table ${b('Identified Users')}, decision ${b('Maintain current login — Basic Auth API and UI login allowed')}. `
   + `This gives your account the role ${c(ROLE)}; the administrator needs the ${c('security_admin')} role to change it. `
   + `Do not ask for ${b('Convert to web service access only account')}: it blocks your own login in the browser. `
-  + `Then, in the wizard, press ${s.ctrl} and run ${c(s.boot)} again; if it was ${c('instance test')} that failed, run it again. `
+  + `Then, in the wizard, press ${s.ctrl} and start it again with the command that you used: ${c(s.boot)} during the installation, the ${c('instance add')} command for a further instance. `
+  + `If it was ${c('instance test')} that failed, run it again. `
   + `The other way: the administrator gives you an OAuth client ID and secret, and you choose ${c('2')} at question 4.`;
 // The user guide's page: the same advice, in the three places that told a reader who got AUTHENTICATION_FAILED to change the password.
 const USER_SENTENCE = `If you can log in to the instance in the browser with the same user name and password, the password is right: ask the instance's administrator to allow your account `
@@ -170,7 +173,7 @@ test('ARC-09-C313 — question 6 of each install guide, and of its page, sends a
     const from = markup.indexOf('<h3>Login check</h3>');
     assert.ok(from >= 0, `${s.name}: the page has no Login check question`);
     const q6page = textOf(markup.slice(from, markup.indexOf('<h3>', from + 5)));
-    assert.ok(q6page.includes(plain(`The ${BULLET_START.replace(/^the /, '')} ${s.ctrl}${s.asks} and run ${s.boot} again. ${SENTENCE}`)), `${s.name}: the page's "If it fails" of question 6`);
+    assert.ok(q6page.includes(plain(`The ${BULLET_START.replace(/^the /, '')} ${s.ctrl}${s.asks} and run ${s.boot} again. ${TYPO} ${SENTENCE}`)), `${s.name}: the page's "If it fails" of question 6`);
   }
 });
 

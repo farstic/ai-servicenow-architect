@@ -26,11 +26,12 @@
     },
     {
       "id": "runs-and-writes",
-      "reason": "Runs something on the instance, and running it writes: executing a flow creates its execution record, and an SDK build or init writes to the application. `test` in particular is ambiguous across the catalogue \u2014 snow_nas_now_assist_skill_test evaluates and writes nothing \u2014 so it cannot be decided by suffix at all.",
+      "reason": "Runs something on the instance, and running it writes: executing a flow creates its execution record, and an SDK build or init writes to the application. Trying a Now Assist skill runs its tools, which can be a script, a subflow or a flow action. `test` is ambiguous across the catalogue, so it cannot be decided by suffix at all.",
       "tools": [
         "snow_flow_flow_test",
         "snow_fluent_build",
-        "snow_fluent_init"
+        "snow_fluent_init",
+        "snow_nas_now_assist_skill_test"
       ]
     },
     {

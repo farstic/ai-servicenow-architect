@@ -64,7 +64,7 @@ const DOTTED_REAL = { checked: 35, scriptCode: 12 };   // 12 variables in exampl
 // ARC-09-C324 (-2 = 13): SolarWinds and CloudWatch stood in one sentence of the ITOM skill on event connectors; it names SCOM and AWS now.
 // ARC-09-C324, the other skills (-1 = 12): "OpenAI Direct" was the example of a provider of one's own; it is "an LLM on the client's own keys" now.
 // ARC-09-C359 (+2 = 14): GitHub and GitLab, two of the source control systems that the release manager's skill names now; the corpus prints both.
-const CAMEL_REAL = { checked: 14, excused: 3 };         // SnSysId, AceGrid, GlobalCo: names an example invents
+const CAMEL_REAL = { checked: 15, excused: 3 };         // SnSysId, AceGrid, GlobalCo: names an example invents. ARC-09-C411, C412: one came, printed by the corpus
 // What the C144 arm rests on: the names written as words, and the 14 an example invents (15 entries; SLA Risk Badge in two files).
 // ARC-09-C250 (M, R16) quotes three ITSM Mobile Agent major incident notifications: +3 spaced names, each in the corpus.
 // ARC-09-C324 (75 to 73): four names left a quoted place, in four sentences that were reworded, and two came.

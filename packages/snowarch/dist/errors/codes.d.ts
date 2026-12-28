@@ -147,13 +147,13 @@ export declare const ERROR_CODES: readonly [{
 }, {
     readonly code: "FLAG_DEPENDENCY_VIOLATION";
     readonly meaning: "A flag that requires `WRITE_ENABLED` is on while `WRITE_ENABLED` is off. The tools gated on it are refused at run time and the refusal names WRITE first, so the entry promises a capability it cannot deliver.";
-    readonly remedy: "decide which one was meant: turn WRITE on, or turn the dependent flag off. Neither is guessable from the store, so this is never repaired automatically";
-    readonly command: "<cli> instance set-preset <label> <preset>";
+    readonly remedy: "decide which one was meant: turn the dependent flag off with `instance set-flags <label> SCRIPTING=off` (or `CMDB_WRITE=off`, or both), or turn WRITE on with `WRITE=on` in its place, which puts the dependent flag in force as well. The other flags stay as they are. Neither is guessable from the store, so this is never repaired automatically";
+    readonly command: "<cli> instance set-flags <label> SCRIPTING=off";
     readonly showInRule: false;
 }, {
     readonly code: "PROD_WRITE_NOT_ACKNOWLEDGED";
-    readonly meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`. An instance from variables is raised by the variable that the message names, and by no command.";
-    readonly remedy: "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal";
+    readonly meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`.";
+    readonly remedy: "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal; one from variables is raised by the variable that the message names";
     readonly showInRule: true;
 }, {
     readonly code: "STORE_NOT_FOUND";
@@ -186,9 +186,9 @@ export declare const ERROR_CODES: readonly [{
     readonly showInRule: true;
 }, {
     readonly code: "STORE_PERMISSIONS_TOO_OPEN";
-    readonly meaning: "The store holds a password and is group/world-readable, or sits in a group/world-writable directory (D-04).";
-    readonly remedy: "tighten the mode; on Windows the check is skipped and the doctor notes it instead";
-    readonly command: "chmod 600 .local/instances.json";
+    readonly meaning: "Other accounts of this computer can read the file with your saved passwords, or can change the folder that it lies in. The server does not load it until that is closed.";
+    readonly remedy: string;
+    readonly command: "<cli> doctor --fix";
     readonly showInRule: false;
 }, {
     readonly code: "AUTHENTICATION_FAILED";
@@ -200,7 +200,7 @@ export declare const ERROR_CODES: readonly [{
 }, {
     readonly code: "INSUFFICIENT_PRIVILEGES";
     readonly meaning: "The account is authenticated but lacks a ServiceNow role for that table or operation. This is not a flag.";
-    readonly remedy: "The credentials are valid but the account lacks a role for this table. Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do not switch instances or retry with another tool to work around it";
+    readonly remedy: "The credentials are valid but the account lacks a role for this table. Report the tool and the table; the administrator of the instance can say which role opens it. Do not switch instances or retry with another tool to work around it";
     readonly basicNote: "Or the instance blocks Basic authentication for this account: ask its administrator to open All › Basic Auth Restriction › Properties and set \"Maintain current login\" for the account (this needs the security_admin role), or connect with OAuth instead.";
     readonly showInRule: true;
     readonly httpStatus: 403;
@@ -497,7 +497,7 @@ export declare const ERROR_CODES: readonly [{
 }, {
     readonly code: "INTEGRITY_NOT_VERIFIED";
     readonly meaning: "This checkout's own files are not the signed release's, and they could not be restored: no signed manifest is held, it does not verify, it is another release's, there is no tag to restore from, or the restore failed. Every tool is refused, as for a refused licence. A change the product could restore was restored, and is not this.";
-    readonly remedy: "Run <cli> doctor: its Integrity line names the reason. <cli> licence check --refresh fetches a missing manifest; a checkout that cannot be restored is reinstalled from a signed release tag. A running Claude Code session keeps what its server read at start, so restart it afterwards";
+    readonly remedy: string;
     readonly command: "<cli> doctor";
     readonly showInRule: false;
 }];

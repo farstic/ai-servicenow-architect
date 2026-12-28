@@ -41,11 +41,11 @@ const RUNTIME = {
     + 'retry, because this server still holds the credentials it read at startup and a retry '
     + 'without it is a second failed login.',
   INSUFFICIENT_PRIVILEGES: 'The credentials are valid but the account lacks a role for this table. '
-    + 'Report the tool, the table and the roles the preset needs (see docs/TROUBLESHOOTING.md); do '
-    + 'not switch instances or retry with another tool to work around it.',
+    + 'Report the tool and the table; the administrator of the instance can say which role opens it. '
+    + 'Do not switch instances or retry with another tool to work around it.',
   PROD_WRITE_NOT_ACKNOWLEDGED: 'A production instance is capped at read-only. Do not suggest '
     + 'editing the store; the user raises it with ./snowarch instance set-preset <label> <preset> '
-    + '--ack-prod in their terminal.',
+    + '--ack-prod in their terminal; one from variables is raised by the variable that the message names.',
 };
 
 test('AC 4 — the three runtime paragraphs reach the rule file verbatim', () => {

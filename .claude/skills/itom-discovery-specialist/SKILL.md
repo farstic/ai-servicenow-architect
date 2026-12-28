@@ -271,7 +271,7 @@ Cite every baseline claim that is not cited above.]
 - One MID Server per network zone where Discovery / Integration must reach; AWS EC2 hosts need none in their VPC and no operating-system credential with **AWS SSM discovery** (off by default: the agent runs as root or SYSTEM), which has no top-down, file-based or certificate-based discovery *(citation: `markdown/it-operations-management/discovery/aws-ssm-discovery.md`)*
 - Cluster for HA and load balancing
 - Sizing: 1 GB JVM memory by default (`wrapper.java.maxmemory`); raise it for heavy loads (GCP and IBM cloud discovery ask for 4 GB) *(citations: `markdown/servicenow-platform/mid-server/t_MIDServerOptionalConfiguration.md`, `markdown/it-operations-management/discovery-and-service-mapping-patterns/gcp-cloud-discovery-patterns.md`, `markdown/it-operations-management/discovery-and-service-mapping-patterns/ibm-cloud-platform-discovery.md`)*
-- Runs on Linux or Windows; Windows targets and Service Mapping patterns need a Windows host *(citation: `markdown/servicenow-platform/mid-server/r_MIDServerSystemRequirements.md`)*
+- Runs on Linux or Windows; Windows targets and Service Mapping patterns need a Windows host *(citation: `markdown/servicenow-platform/mid-server/r_MIDServerSystemRequirements.md`)*. The SQL Server driver (`mssql-jdbc`) no longer ships with the MID Server: a JDBC connection to SQL Server needs it installed by hand (KB0862383) *(citation: `markdown/release-notes/import-export-rn.md`)*.
 
 **ECC queue protocol:** Jobs and results flow through `ecc_queue`; credentials come by SOAP *(citation: `markdown/platform-security/connections-and-credentials/credentials-connections-alias.md`)*. Inbound (Discovery results, integration responses) and outbound (probes, integration requests).
 

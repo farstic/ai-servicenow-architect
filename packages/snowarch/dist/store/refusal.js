@@ -6,7 +6,7 @@
  * A command that will not go on over such a store prints two lines. The FIRST is the loader's own sentence and its code. The SECOND says what to
  * do for THAT class, and this module is where its words are, for the commands (`storeRefusalLine2`) and for the installer (`storeRefusalWords`):
  *
- *   a file that is not JSON         restore a backup if one is listed (only `store migrate` and `store restore` write them), else move the file aside and add the instances again
+ *   a file that is not JSON         restore a backup if one is listed (`store migrate`, `store restore` and an installer run with `--instance-file` write them), else move the file aside and add the instances again
  *   a file this account cannot read  give this account read access; a backup is not the fix, and Windows is told no POSIX command
  *   a link to a place that is gone   connect the drive or repair the link; nobody is told to start an empty store in its place (ARC-09-C323)
  *   a read that failed otherwise     look at what is at the path (a folder): a chmod there would do harm
@@ -71,7 +71,7 @@ export function storeRefusalLine2(error, o) {
     switch (kindOf(error.code, error.reason, error.errno)) {
         case 'not-json':
             return `${nothing}: ${kept} If ${cli} store backups lists a backup, run ${cli} store restore with its file name `
-                + `(only ${cli} store migrate and store restore write backups, so there may be none). If it lists none, move the file aside, which starts an empty store, and ${addAgain}.`;
+                + `(${cli} store migrate, store restore and an installer run with --instance-file write them, so there may be none). If it lists none, move the file aside, which starts an empty store, and ${addAgain}.`;
         case 'permission':
             if (o.inClaude) {
                 return `${nothing}: ${kept} Claude Code started this command, and its sandbox may keep the file closed: run the command in your own terminal. `
@@ -108,7 +108,7 @@ export function storeRefusalLine2(error, o) {
 export function storeRefusalWords(code, cli, file, detail = {}) {
     const again = detail.again ?? `run ${cli} mode live again`;
     const restore = `restore a backup if ${cli} store backups lists one (${cli} store restore with its file name)`;
-    const notJson = `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (only ${cli} store migrate and store restore write backups, so there may be none) and ${again}; `
+    const notJson = `if ${cli} store backups lists a backup, run ${cli} store restore with its file name (${cli} store migrate, store restore and an installer run with --instance-file write them, so there may be none) and ${again}; `
         + `if it lists none, move the file aside, which starts an empty store, and ${again}`;
     switch (kindOf(code, detail.reason, detail.errno)) {
         case 'permission':

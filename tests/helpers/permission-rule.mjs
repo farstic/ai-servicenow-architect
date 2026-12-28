@@ -22,13 +22,14 @@ export function parseRule(rule) {
 
 /**
  * Does this rule let `tool` run `command` without asking?
- * Only for the form `<prefix> *` with that `*` the only one; any other form is not answered here (it returns false, so a test
+ * Only for `<prefix> *` with that `*` the only one, and for a command written out with none; any other form is not answered here (it returns false, so a test
  * that expects "covered" fails loudly on a rule of another shape). PowerShell rules match case-insensitively; Bash rules do not.
  */
 export function ruleAllows(rule, tool, command) {
   const r = parseRule(rule);
   if (!r || r.tool !== tool) return false;
   const stars = r.body.split('*').length - 1;
+  if (stars === 0) return tool === 'PowerShell' ? r.body.toLowerCase() === String(command).toLowerCase() : r.body === String(command);   // a command and nothing after it
   if (stars !== 1 || !r.body.endsWith(' *')) return false;
   const fold = (s) => (tool === 'PowerShell' ? s.toLowerCase() : s);
   const prefix = fold(r.body.slice(0, -2));

@@ -22,7 +22,7 @@ Shaped to match the **Input Contract — Discovery Output** that every Domain Ex
 | Field | What you produce |
 |---|---|
 | **Process scope** | Which baseline process(es)/module(s) the requirement touches. |
-| **Current-state artefacts** | What exists today: customisations, roles, assignment patterns, integrations, data volumes, scoped apps. List the customisations from Customer Updates [`sys_update_xml`], not from the workshop's memory *(citation: `markdown/platform-administration/upgrade-center/uc-resolve-skipped-update.md`)*. |
+| **Current-state artefacts** | What exists today: customisations, roles, assignment patterns, integrations, data volumes, scoped apps. Take the list of customisations from Customer Updates [`sys_update_xml`], not from the workshop's memory *(citation: `markdown/platform-administration/upgrade-center/uc-resolve-skipped-update.md`)*, and split it before anybody counts: the table also holds ordinary settings and additions, for example a new catalogue item *(citation: `markdown/application-development/app-engine-studio/aes-custom-vs-config.md`)*. |
 | **Target-state requirements** | What the user wants — one requirement per line, MoSCoW + testable where possible. |
 | **Volume context** | Record counts, concurrency, peak rates, growth (drives Performance & Scale). |
 | **Sensitivity classification** | PII / financial / regulated / public (drives Security & GRC). |

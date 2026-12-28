@@ -19,6 +19,7 @@ import { statePath } from '../../tools/snowarch/lib/local-paths.mjs';
 import { cachePath } from '../../tools/snowarch/lib/doctor-cache.mjs';
 import { doctorCommand } from '../../tools/snowarch/lib/doctor/index.mjs';
 import { greenTree, linkInstall, readJson, writeJson } from '../doctor/helpers/tree.mjs';
+import { bannerLines } from '../../tools/snowarch/tests/helpers/banner.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 
 const MAP = 'vendor/docs-map.md';
@@ -206,5 +207,5 @@ test('ARC-09-C250 — the hook, run as Claude Code runs it, prints the line with
   });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stderr, '');
-  assert.ok(r.stdout.split('\n').includes(`${LABEL}${family} · full · 2/4 — not installed: beta, gamma`), r.stdout);
+  assert.ok(bannerLines(r.stdout).includes(`${LABEL}${family} · full · 2/4 — not installed: beta, gamma`), r.stdout);
 });

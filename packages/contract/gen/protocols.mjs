@@ -26,12 +26,12 @@ const fill = (t) => fillLauncher(t, PAGE_SPELL);
 
 /** Plain-language flag texts (`01` §6.3), keyed by flag name. Advice, not data. */
 const FLAG_TEXT = {
-  WRITE_ENABLED: 'create, update and delete records — incidents, catalog items, users, agile work, update sets. Without it everything is read-only.',
-  CMDB_WRITE_ENABLED: 'additionally, CI and relationship reconciliation writes into the CMDB.',
-  SCRIPTING_ENABLED: 'unlocks *writing* Script Includes, Business Rules, Client Scripts, ACLs, UI Actions and update-set changes. Reading them is always allowed.',
+  WRITE_ENABLED: 'create, update and delete records — incidents, catalog items, users, agile work — and install applications and plugins. Without it no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on.',
+  CMDB_WRITE_ENABLED: 'also write configuration items and their relationships in the CMDB: create, change, import, merge, retire or delete them.',
+  SCRIPTING_ENABLED: 'unlocks *writing* Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and update-set changes. Reading them is always allowed. Claude needs it too for every change that it captures in an update set, such as a new flow or a new field.',
   ATF_ENABLED: 'execute ATF tests and suites, and create tests and steps with the two ATF tools (these need WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and ATF.',
-  NOW_ASSIST_ENABLED: 'the Now Assist and generative-AI tools; needs a Now Assist licence on the instance.',
-  FLUENT_ENABLED: 'the ServiceNow SDK build and deploy tools; deploys also need WRITE.',
+  NOW_ASSIST_ENABLED: 'the Now Assist and generative-AI tools; needs a Now Assist licence on the instance. Building an AI agent, an agentic workflow or a Now Assist skill also needs WRITE, and SCRIPTING for its update set.',
+  FLUENT_ENABLED: 'the ServiceNow SDK (Fluent) tools; creating or building a project also needs WRITE.',
 };
 
 const USE_WHEN = {
@@ -193,7 +193,7 @@ so the Studio step needs auto mode off, or the user's own hands. Studio's save d
 
 **Activation comes after the access rules.** None of the AI agent tools switches an agent on. The path is
 \`snow_core_record_modify\` on the agent's \`sn_aia_agent_config\`, setting \`active\` to true, with its own enumerated
-write question, once the access rules are in place. Studio's save switches the workflow on by itself (PN-19), so
+write question, once the access rules are in place; the switch of that table is \`NOW_ASSIST_ENABLED\`, beside WRITE. Studio's save switches the workflow on by itself (PN-19), so
 read the workflow back before asking about it.
 
 **A browser already open keeps its update set.** A session the user had open before \`snow_us_capture_target_set\`

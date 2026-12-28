@@ -228,7 +228,7 @@ checkout.
 
 ```sh
 { [ -e vendor/ServiceNowDocs/.git ] || git clone --filter=blob:none --no-checkout --depth 1 --sparse --branch australia https://github.com/ServiceNow/ServiceNowDocs.git vendor/ServiceNowDocs ; } && \
-git -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/conversational-interfaces markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-washingtondc-australia markdown/delta-xanadu-australia markdown/delta-zurich-australia markdown/employee-service-management markdown/financial-services-operations markdown/glossary markdown/governance-risk-compliance markdown/healthcare-life-sciences markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/security-management markdown/servicenow-platform && \
+git -C vendor/ServiceNowDocs sparse-checkout set --cone markdown/acct-lifecycle-events markdown/api-reference markdown/application-development markdown/build-workflows markdown/conversational-interfaces markdown/core-business-suite markdown/customer-relationship-management markdown/customer-service-management markdown/delta-washingtondc-australia markdown/delta-xanadu-australia markdown/delta-zurich-australia markdown/employee-service-management markdown/financial-services-operations markdown/glossary markdown/governance-risk-compliance markdown/government-industry markdown/healthcare-life-sciences markdown/impact markdown/integrate-applications markdown/intelligent-experiences markdown/it-asset-management markdown/it-business-management markdown/it-operations-management markdown/it-service-management markdown/now-intelligence markdown/platform-administration markdown/platform-security markdown/platform-user-interface markdown/release-notes markdown/security-management markdown/servicenow-platform markdown/source-to-pay-operations && \
 git -C vendor/ServiceNowDocs fetch --depth 1 origin 91d41f3df03e1c1883a946f06a1847d1f675eb48 && \
 git -C vendor/ServiceNowDocs checkout --detach 91d41f3df03e1c1883a946f06a1847d1f675eb48 && \
 { git submodule absorbgitdirs vendor/ServiceNowDocs || true ; } && \
@@ -289,7 +289,7 @@ on its own, so ARC-08's `--fix` can invoke one without the runner.
 | B03 | mode | no | always | the accepted mode |
 | B04 | deps | yes | mode = live | `package-lock.json`, Node **major** |
 | B05 | contract | yes | Node present | `dist/contract.json`, `required-tools.json` |
-| B06 | instance | yes | mode = live **or** a store exists | store schema version, store presence, whether `--instance-file` was given |
+| B06 | instance | yes | mode = live **or** a store exists | store schema version, store presence, path, size and time of change of the `--instance-file` (never its content) |
 | B07 | toggles | no | always | mode, Node present, the hook branch, registration kind |
 | B08 | verify | yes | mode = live | contract sha, store mtime |
 | B09 | summary | no | always (never cached) | — |
@@ -1354,7 +1354,8 @@ REFUSED with the check's own command, and a grep test proves the module cannot r
 <!-- /generated:doctor-fixes -->
 
 **The session banner** (ARC-08-S08). `tools/snowarch/hooks/session-start.mjs` runs at every
-SessionStart and prints ONE `Mode:` line plus at most four one-line nudges. Three promises shape
+SessionStart and says ONE `Mode:` line plus at most four one-line nudges, as one JSON object with the same text
+twice: `systemMessage` is what the user sees, `additionalContext` what Claude reads (ARC-09-C413). Three promises shape
 it: it never fails a session (every path exits 0, nothing reaches stderr, and any exception becomes
 one honest line naming the error CLASS — never its message, which could carry a path or a value);
 it is fast (the fast path reads `.local/doctor-last.json` and `.local/doctor-last.inputs.json` and

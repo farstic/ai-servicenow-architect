@@ -28,17 +28,21 @@ const LABEL_WIDTH = Math.max(...FLAG_NAMES.map((f) => labelOf(f).length));
  * `docs/MODES-AND-PRESETS.md` §4 — one meaning per flag, in the page's own words.
  */
 export const FLAG_MEANINGS = Object.freeze({
-    WRITE_ENABLED: 'create, update and delete records (incidents, catalog items, users, agile work, '
-        + 'update sets). Without it no record is changed directly, but ATF '
+    WRITE_ENABLED: 'create, update and delete records (incidents, catalog items, users, agile work), '
+        + 'and install applications and plugins. Without it no record is changed directly, but ATF '
         + 'still runs tests and NOW_ASSIST still starts agents when they are on.',
-    CMDB_WRITE_ENABLED: 'additionally, CI and relationship reconciliation writes into the CMDB.',
+    CMDB_WRITE_ENABLED: 'also write configuration items and their relationships in the CMDB: create, change, '
+        + 'import, merge, retire or delete them.',
     SCRIPTING_ENABLED: 'unlocks writing Script Includes, Business Rules, Client Scripts, ACLs, UI '
-        + 'Actions, Service Portal widgets and update-set changes. Reading them is always allowed.',
+        + 'Actions, Service Portal widgets and update-set changes. Reading them is always allowed. '
+        + 'Claude also needs it for the update set of every change that it captures, such as a new flow or a new field, and stops '
+        + 'before such a change when it is off. The server itself does not stop it there: it takes a flow or a field with WRITE alone.',
     ATF_ENABLED: 'execute ATF tests and suites, and create tests and steps with the two ATF tools (these need WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and ATF.',
     NOW_ASSIST_ENABLED: 'the Now Assist / generative-AI tools; needs a Now Assist licence on the '
-        + 'instance.',
-    FLUENT_ENABLED: 'the ServiceNow SDK (Fluent) build and deploy tools; needs the ServiceNow SDK, in '
-        + 'the project that is built or installed for your user, and deploys also need WRITE.',
+        + 'instance. Building an AI agent, an agentic workflow or a Now Assist skill also needs WRITE, '
+        + 'and SCRIPTING for its update set.',
+    FLUENT_ENABLED: 'the ServiceNow SDK (Fluent) tools; needs the ServiceNow SDK, in '
+        + 'the project that is built or installed for your user, and creating or building a project also needs WRITE.',
 });
 /** P-25: written on every entry, whatever the preset. One constant, consumed by S05's save. */
 export const ENTRY_DEFAULTS = Object.freeze({ toolPackage: 'full', maxRecords: 100 });

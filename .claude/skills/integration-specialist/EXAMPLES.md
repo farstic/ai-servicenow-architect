@@ -65,10 +65,8 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
 #### Error handling
 - **Retry policy:** an IntegrationHub retry policy set as the spoke alias's Default Retry Policy, so it applies to every action that uses the alias: Retry Strategy Exponential Backoff (the multiplier is 2), Interval 1 second, Count 3 — retries after 1, 2 and 4 seconds — with the retryable errors below as its conditions. The platform policy has no jitter, and Honor "Retry-After" Header is an alternative strategy, not an addition *(citation: `markdown/build-workflows/workflow-studio/retry-policy.md`)*.
 - **Retryable errors:**
-  - Network timeout
-  - HTTP 5xx (server error)
   - HTTP 429 (rate limited) — retried on the same backoff; the `Retry-After` value is not read under this strategy
-  - HTTP 408 (request timeout)
+  - Network timeout, HTTP 5xx, HTTP 408 — for the look-ups only. After a create, such an end does not say whether the work item was made, and Azure DevOps takes no idempotency key. So the create step has a retry policy of its own with 429 as its only condition; after any other missing answer the flow runs the Wiql look-up again and repeats the create only when it finds nothing *(citation: `markdown/build-workflows/workflow-studio/retry-policy.md`)*.
 - **Non-retryable errors → DLQ immediately:**
   - HTTP 4xx (except 408, 429)
   - Auth failure (401/403)
@@ -128,7 +126,7 @@ This integration takes a `state=Resolved` event on a P1/P2 incident and produces
 
 #### Test approach (handoff to ATF Author)
 - Happy path: P1 incident resolved → work item created → its id written to `correlation_id`.
-- Retry path: simulate transient 5xx on first attempt → succeeds on second → single work item created.
+- Retry path: simulate a 5xx before the work item is made → the look-up finds nothing → the second create succeeds → single work item. The same with an answer that is lost after the create → the look-up finds the work item → no second create.
 - Auth failure: simulated 401 → DLQ entry created, no work item, alert email sent.
 - Idempotency: duplicate trigger for same incident → second call finds the work item through the Wiql lookup, no second work item.
 - Schema rejection: simulated 422 from ADO → DLQ entry, no retry.

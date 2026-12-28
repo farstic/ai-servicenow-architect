@@ -185,7 +185,7 @@ Get-ChildItem memory, scratchpad, deliverables, diagram-preview -ErrorAction Sil
 
 ## 2. Clone and bootstrap the new repository
 
-**Clone the release tag, not the default branch.** A plain `git clone` takes this repository's default branch, which is not a release line and is a long way behind — you would migrate onto a development tree with none of the released fixes. The tag below is the current release and is written here by the release itself.
+**Clone the release tag, not the default branch.** The commands below name the release that this page describes. A plain `git clone` takes the default branch instead, which can hold another release.
 
 macOS / Linux:
 

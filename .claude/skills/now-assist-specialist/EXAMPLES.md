@@ -149,7 +149,7 @@ Refusal (`confidence = 0.0` with the insufficient-history message) renders the f
 ## 14. Access
 
 - **ACL:** users with the `itil` role run the skill.
-- **Role restrictions:** `itil`, so a caller who also holds `admin` runs it with `itil` only *(citation: `markdown/intelligent-experiences/now-assist-skill-kit/nask-access-control.md`)*. Verify on the instance that `itil` alone can read `sys_audit`.
+- **Role restrictions:** `itil`, so a caller who also holds `admin` runs it with `itil` only *(citation: `markdown/intelligent-experiences/now-assist-skill-kit/nask-access-control.md`)*. On a new instance `itil` alone cannot read `sys_audit`: that takes `admin` or `audit_viewer` *(citations: `markdown/platform-security/access-control/r_SecurityJumpStartACLRules.md`, `markdown/platform-security/granular-admin-roles-for-auditing.md`)*; so add `audit_viewer` to this list, or leave the two `sys_audit` inputs out.
 
 ---
 

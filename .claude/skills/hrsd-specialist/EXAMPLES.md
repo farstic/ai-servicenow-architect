@@ -38,7 +38,7 @@ The baseline HRSD Lifecycle Events framework handles structured employee journey
 5. **LE Case progression** — Activity Set Context [`sn_hr_le_activity_set_context`] and Activity Status [`sn_hr_le_activity_status`] track it *(citation: `markdown/employee-service-management/lifecycle-events/components-installed-with-enterprise-onboarding-and-transitions.md`)*. Sub-state (`sub_state` — not documented in the bundled corpus — verify on the instance) tracks LE-specific stage if needed.
 6. **Closure** — the case closes by itself only if its HR service has **Automatically close case** *(citation: `markdown/employee-service-management/hr-service-delivery/configure-hr-service.md`)*.
 
-For an Internal Transfer specifically, the corpus names no shipped activity set; the engagement configures its own (no new tables).
+For an Internal Transfer specifically, the corpus names no shipped activity set, only a Store content pack, Employee Transfers, for pre-built HR service definitions *(citation: `markdown/impact/dc-hr-install.md`)*; without it the engagement configures its own (no new tables).
 
 (citation: markdown/employee-service-management/lifecycle-events/define-lifecycle-event-process.md)
 
@@ -117,7 +117,7 @@ Consult flags:
 ## Open Questions
 
 **For an administrator:**
-OQ-EV-1. **Existing baseline Internal Transfer LE template** — the corpus names none as shipped; has the engagement built an Internal Transfer LE type already? Verify in the Lifecycle Events Type [`sn_hr_le_type`] table.
+OQ-EV-1. **Existing baseline Internal Transfer LE template** — the corpus names none, only the Store content pack Employee Transfers (Part 1); is it installed, or has the engagement built an Internal Transfer LE type already? Verify in the Lifecycle Events Type [`sn_hr_le_type`] table.
 OQ-EV-2. **IT-task catalog item** — is Lifecycle Events for Enterprise [`com.sn_hr_lifecycle_ent`] active, and is there an "Internal Transfer — Access Reprovisioning" catalog item in the engagement's IT catalog, or does one need to be created? If yes-needs-creating, ITSM Specialist consult is appropriate.
 OQ-EV-3. **30-day check-in scheduling** — both Date triggers need a date field on an HR case or profile table. Confirm which field holds the transfer date, and where the case holds the new manager before Activity 3 runs.
 

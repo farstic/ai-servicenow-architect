@@ -32,6 +32,7 @@ import { bootstrapUser, buildWorld, fakeClaude, git, republishManifests, snowarc
 import { stage } from '../../scripts/lib/distribution.mjs';
 import { COVERAGE, isCovered } from '../../tools/snowarch/lib/licence/manifest.mjs';
 import { which } from '../../tools/snowarch/lib/which.mjs';
+import { bannerLines, bannerText } from '../../tools/snowarch/tests/helpers/banner.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 
 const isWindows = process.platform === 'win32';
@@ -317,7 +318,7 @@ test('AC 5 — --check says what is available, writes the cache, and the banner 
       input: '{"hook_event_name":"SessionStart","source":"startup"}',
       env: { ...process.env, CLAUDE_PROJECT_DIR: w.user } });
 
-  const lines = hook().trim().split('\n');
+  const lines = bannerLines(hook());
   assert.match(lines[0], /^Mode: /);
   assert.ok(lines.includes('A newer release is available (v9.2.0) — run ./snowarch upgrade.'),
     lines.join('\n'));
@@ -330,7 +331,7 @@ test('AC 5 — --check says what is available, writes the cache, and the banner 
   writeFileSync(join(w.user, '.local/upgrade-check.json'), `${JSON.stringify({
     ...cache, checkedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
   }, null, 2)}\n`);
-  assert.equal(hook().includes('newer release'), false,
+  assert.equal(bannerText(hook()).includes('newer release'), false,
     'a week-old check still produced a nudge');
 }, MINUTES);
 

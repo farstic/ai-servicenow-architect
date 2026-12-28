@@ -401,12 +401,13 @@ test('C35b — a comment cannot delete code: a `/*` in a line comment and a `*/`
   assert.match(sites[0].sentence, /^run .* docs sync to fetch the corpus$/);
 });
 
-test('C35b — and the file that found it: gen-governance\'s two sites are in the audit\'s output', () => {
-  // THE SAME DEFECT AGAINST THE REAL TREE, which is what the architect asked for. Two sites, from the file
+test('C35b — and the file that found it: gen-governance\'s sites are in the audit\'s output', () => {
+  // THE SAME DEFECT AGAINST THE REAL TREE, which is what the architect asked for. At first two sites, from the file
   // whose comment and regex happened to pair up. A fixture proves the mechanism; this proves the repository.
   const file = 'tests/contract/gen-governance.test.mjs';
   const sites = assertedLaunchers(file, readFileSync(resolve(root, file), 'utf8'));
-  assert.equal(sites.length, 2, `${file} has ${sites.length} asserted launcher(s), expected 2`);
+  // Four more came with the rules of ARC-09-C371.
+  assert.equal(sites.length, 6, `${file} has ${sites.length} asserted launcher(s), expected 6`);
 });
 
 test('C35b — a WINDOWS-spelled literal is a target: the cooked value, never the source text', () => {
