@@ -298,7 +298,7 @@ describe('AC 2 — test', () => {
 });
 
 describe('AC 10 — test --all --json', () => {
-  it('prints ONE object keyed by label with the eight fields, and nothing else on stdout', async () => {
+  it('prints ONE object keyed by label with the nine fields, and nothing else on stdout', async () => {
     const ws = workspace({ pdi: entry(), uat: entry({ environment: 'test' }) });
     try {
       const terminal = io([]);
@@ -310,7 +310,7 @@ describe('AC 10 — test --all --json', () => {
       expect(Object.keys(parsed.instances).sort()).toEqual(['pdi', 'uat']);
       for (const label of ['pdi', 'uat']) {
         expect(Object.keys(parsed.instances[label] ?? {}).sort()).toEqual(
-          ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'scripting', 'write']);
+          ['at', 'atf', 'auth', 'cmdb', 'fluent', 'nowAssist', 'release', 'scripting', 'write']);   // `release` since ARC-09-C297
       }
       expect(out).not.toContain(USERNAME);
       expect(out).not.toContain(PASSWORD);

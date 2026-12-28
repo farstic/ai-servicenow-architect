@@ -540,7 +540,7 @@ test('AC 5 — Node absent is a note in design-only and a FAIL for live', () => 
 
   const live = checkNode({ exec: noNode, floors: FLOORS, plat: 'darwin', mode: 'live' });
   assert.equal(live.status, 'fail');
-  assert.match(live.detail, /^live mode needs Node\.js \d+\+ — brew install node@22, or without Homebrew .*step 2b\)$/);
+  assert.match(live.detail, /^live mode needs Node\.js \d+\+ — brew install node@22, or without administrator rights .*step 2b\)$/);
   assert.match(checkLine(live), /^FAIL B00: live mode needs Node\.js \d+\+/);
 
   // Below the floor behaves the same way, in both modes.

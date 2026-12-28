@@ -5,13 +5,13 @@ set -eu
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if ! command -v node >/dev/null 2>&1; then
   echo "snowarch: Node.js 20+ is required and was not found on PATH." >&2
-  echo "  macOS: brew install node@22, or without Homebrew and without administrator rights: the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b) · Windows: winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b) · Linux: your distro package or nvm" >&2
+  echo "  macOS: brew install node@22, or without administrator rights the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b) · Windows: winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b) · Linux: your distro package or nvm" >&2
   exit 3
 fi
 MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 if [ "$MAJOR" -lt 20 ]; then
   echo "snowarch: Node.js 20+ is required; found $(node -v)." >&2
-  echo "  macOS: brew install node@22, or without Homebrew and without administrator rights: the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b) · Windows: winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b) · Linux: your distro package or nvm" >&2
+  echo "  macOS: brew install node@22, or without administrator rights the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b) · Windows: winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b) · Linux: your distro package or nvm" >&2
   exit 3
 fi
 exec node "$DIR/tools/snowarch/bin/snowarch.mjs" "$@"
