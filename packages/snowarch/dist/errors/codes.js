@@ -259,8 +259,8 @@ export const ERROR_CODES = [
     },
     {
         code: 'UNSUPPORTED_ON_THIS_INSTANCE',
-        meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance, or this server does not offer it. These tools stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
-        remedy: "take the route that the message names. For a server-side script: run it in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning",
+        meaning: "The tool is registered, the preset let it through, and the server refused without contacting the instance: the operation has no REST endpoint on any instance, it is a command that the ServiceNow SDK does not have (`snow_fluent_validate`), or this server does not offer it. These tools stay registered because removing the names would turn a clear refusal into UNKNOWN_TOOL, which reads as \"you spelled it wrong\" and sends you hunting a typo that is not there. They fail before any HTTP request, so nothing reaches the instance and nothing is half-done.",
+        remedy: "take the route that the message names. For a server-side script: run it in System Definition > Scripts - Background, or author a Fix Script and run it from the UI. Keep `sys_script_fix.name` to 40 characters — the platform truncates it over REST without an error (see `docs/PLATFORM-NOTES.md` PN-07); a write through this server returns a `VALUE_TRUNCATED` warning. For `snow_fluent_validate` there is `snow_fluent_build`: it reports the errors, writes into the project and needs WRITE_ENABLED",
         showInRule: false,
     },
     {
@@ -373,9 +373,9 @@ export const ERROR_CODES = [
     },
     {
         code: 'FLUENT_NOT_INSTALLED',
-        meaning: "The ServiceNow SDK is not on `PATH`.",
-        remedy: "install it globally — the doctor checks `PATH`, so a checkout-local install would pass here and fail there",
-        command: "npm i -g @servicenow/sdk",
+        meaning: "The ServiceNow SDK was not found, or npm did not say where its global programs are.",
+        remedy: "install it for your user",
+        command: "<npm> i -g @servicenow/sdk",
         showInRule: true,
     },
     {
@@ -554,7 +554,7 @@ export const ERROR_CODES = [
     },
 ];
 export const ERROR_CODE_NAMES = new Set(ERROR_CODES.map((e) => e.code));
-const fillLaunchers = (text, spell) => (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap) : text);
+const fillLaunchers = (text, spell) => (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm) : text);
 export function remedyFor(code, spell) {
     const entry = ERROR_CODES.find((e) => e.code === code);
     if (!entry)

@@ -116,6 +116,15 @@ export declare function maskPath(p: string, { sepChar }?: {
     sepChar?: string;
 }): string;
 /**
+ * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
+ * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
+ * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ */
+export declare function maskHome(text: string, { sepChar, homes }?: Partial<{
+    sepChar: string;
+    homes: string[];
+}>): string;
+/**
  * A file beside the store, as the reader can give it back to a command (ARC-09-C323): from the checkout, `.local/instances.json.bak-…`. The `<checkout>/…` of
  * `maskPath` is for prose: to a shell it is a redirection, and to a command no path.
  */

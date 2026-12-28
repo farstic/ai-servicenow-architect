@@ -16,7 +16,7 @@
  */
 import { FLAG_NAMES, PRESETS, applyDependencyRule, dependentsOf, expandPreset, matchPreset, requiresOf, } from '../utils/permissions.js';
 import { statusWords } from '../servicenow/probes.js';
-import { cliSpelling } from './tty.js';
+import { cliSpelling, npmSpelling } from './tty.js';
 /** Every line this screen prints fits here. A wrapped hint is indented under its annotation. */
 export const COLUMNS = 100;
 /** The short label a reader sees, derived from the flag key — never a second list to maintain. */
@@ -36,8 +36,8 @@ export const FLAG_MEANINGS = Object.freeze({
     ATF_ENABLED: 'execute ATF tests and suites, and create tests and steps with the two ATF tools (these need WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and ATF.',
     NOW_ASSIST_ENABLED: 'the Now Assist / generative-AI tools; needs a Now Assist licence on the '
         + 'instance.',
-    FLUENT_ENABLED: 'the ServiceNow SDK (Fluent) build and deploy tools; needs @servicenow/sdk, and '
-        + 'deploys also need WRITE.',
+    FLUENT_ENABLED: 'the ServiceNow SDK (Fluent) build and deploy tools; needs the ServiceNow SDK, in '
+        + 'the project that is built or installed for your user, and deploys also need WRITE.',
 });
 /** P-25: written on every entry, whatever the preset. One constant, consumed by S05's save. */
 export const ENTRY_DEFAULTS = Object.freeze({ toolPackage: 'full', maxRecords: 100 });
@@ -102,7 +102,7 @@ export function probeNote(status, recordedAt = null) {
             // fold wherever the words happen to land. It survived by luck in the case I measured, which is
             // not a property. The command has one home — `annotationCommand`, printed on its own line — and
             // the `--yes` transcript says what is wrong, which is what a non-interactive run can act on.
-            return `probe: ${statusWords(status)}${when} — those tools will fail until it is installed`;
+            return `probe: ${statusWords(status)}${when} — those tools will fail until it is installed; a project with its own can be built`;
     }
 }
 /**
@@ -179,17 +179,20 @@ function annotationParts(status, hint, row) {
             // note WRAPS — the row's prefix is 24 columns and a recorded date leaves under 60 for the text —
             // and my first version put `npm i -g @servicenow/sdk` inside it, which folded as
             // `… until you run: npm` / `i -g @servicenow/sdk`: a command broken in half, on a line a reader
-            // selects and pastes. So it is returned separately and printed on its own aligned line, which is
-            // exactly what ARC-07-C26 did with the change-later asides one row earlier.
-            return { head: statusWords(status), tail: ` — ${recommendOff}`,
-                command: 'npm i -g @servicenow/sdk' };
+            // selects and pastes. So `annotationCommand` has it and it is printed on its own aligned line, which
+            // is exactly what ARC-07-C26 did with the change-later asides one row earlier.
+            //
+            // THE EXCEPTION IS IN THE NOTE (ARC-09-C311): a build takes the SDK that the project itself has, and this probe has looked at no project.
+            return { head: statusWords(status), tail: ` — ${recommendOff}, unless your projects have their own` };
+        // No advice to turn it off (ARC-09-C330): nobody knows, and an SDK that is there would be turned off for an npm that failed.
+        case 'not known': return { head: statusWords(status), tail: ' — it is not known whether the ServiceNow SDK is installed' };
         case 'skipped': return { head: 'skipped', tail: '' };
         case undefined: return { head: 'not run', tail: '' };
         default: return { head: String(status), tail: '' };
     }
 }
 /** The command that clears this probe result, if naming one helps — ARC-07-W16. One definition. */
-export const annotationCommand = (status) => annotationParts(status).command ?? null;
+export const annotationCommand = (status, npm) => (status === 'not installed' ? `${npm} i -g @servicenow/sdk` : null);
 export function annotate(status, hint, recordedAt = null, row) {
     const { head, tail } = annotationParts(status, hint, row);
     // `not run` is never qualified: there is no probe, so there is no date to name — a provenance on
@@ -302,6 +305,7 @@ export function renderReviewScreen(input) {
     const { label, environment, preset, flags, probes, hints, probesRecordedAt } = input;
     // The DEFAULT keeps production behaviour: a Windows user still sees `.\snowarch.cmd`.
     const cli = input.cli ?? cliSpelling();
+    const npm = input.npm ?? npmSpelling();
     // LOCKED, not "is production": an acknowledged raise is still production — the banner says so —
     // and what the acknowledgement changes is whether the boxes may be touched.
     const locked = environment === 'prod' && input.prodAcknowledged !== true;
@@ -343,7 +347,7 @@ export function renderReviewScreen(input) {
         const prefix = `  ${row}  ${box} ${name} `;
         lines.push(...wrapRow(prefix, note));
         // ...and the command, whole, on its own line under the note it belongs to.
-        const command = locked ? null : annotationCommand(probes?.[PROBE_FIELD[flag]]);
+        const command = locked ? null : annotationCommand(probes?.[PROBE_FIELD[flag]], npm);
         if (command)
             lines.push(`${' '.repeat(prefix.length)}${command}`);
     });
