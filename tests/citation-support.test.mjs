@@ -227,9 +227,9 @@ test('ARC-09-C291 — it folds into the one ask beside a never-opened page, and 
 });
 
 test('ARC-09-C291 — the class is the eighth kind, shipped switched on beside citedUnread, and an unknown name is still dropped', () => {
-  assert.equal(KINDS.at(-1), 'unsupportedName');
-  assert.equal(KINDS.length, 8);
+  assert.equal(KINDS[7], 'unsupportedName');
+  assert.deepEqual(KINDS.slice(8), ['absence'], 'the ninth came with ARC-09-C419');
   assert.deepEqual(parseClasses('{"blocking":["unsupportedName","citedUnread","nonsense"]}').blocking, ['citedUnread', 'unsupportedName']);
   const shipped = parseClasses(readFileSync(join(root, 'tools', 'snowarch', 'lib', 'docs', 'grounding-classes.json'), 'utf8'));
-  assert.deepEqual(shipped.blocking, ['citedUnread', 'unsupportedName']);
+  assert.deepEqual(shipped.blocking, ['citedUnread', 'unsupportedName', 'absence']);
 });

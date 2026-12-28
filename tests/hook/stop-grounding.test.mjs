@@ -604,7 +604,7 @@ test('ARC-09-C263 M5 — parseClasses: the committed file is what lever 2 and C2
   // 2.2.5 and 2.2.6. Lever 2 (ARC-09-C267) asks about that one class, with the read routes of read-routes.mjs; the arm without the ask is this
   // file with an empty list. ARC-09-C291 adds unsupportedName: a line that cites a page for a name that the page does not print (name-support.mjs). A change to this list is a
   // measured decision, made in the file and here together.
-  assert.deepEqual(committed, { blocking: ['citedUnread', 'unsupportedName'], ubiquity: DEFAULT_UBIQUITY, source: 'file' });
+  assert.deepEqual(committed, { blocking: ['citedUnread', 'unsupportedName', 'absence'], ubiquity: DEFAULT_UBIQUITY, source: 'file' });
   assert.equal(DEFAULT_UBIQUITY, 500);
   assert.deepEqual(parseClasses('{"blocking":["coined","nonsense","falseAbsent"],"ubiquityPages":50}'),
     { blocking: ['falseAbsent', 'coined'], ubiquity: 50, source: 'file' }, 'known kinds only, in the check\'s own order');
@@ -641,14 +641,19 @@ test('ARC-09-C263 M5 hook — the shipped data, as lever 2 sets it: a page cited
   const absent = '`sn_customerservice_escalation` — not documented in the bundled corpus.';
   const coined = 'The `sn_zzz_made_up_table` holds it.';
   const cited = 'The escalation is described in (citation: markdown/csm/c_Esc.md).';
-  assert.equal(await ask(absent), null, 'falseAbsent is grader-only');
+  // The false absence is not named (falseAbsent is grader-only); the sentence is asked to be looked up once more, like every one of its kind (ARC-09-C419).
+  const again = await ask(absent);
+  assert.match(again.reason, /^Your reply says at 1 place that something is missing/);
+  assert.doesNotMatch(again.reason, /the corpus prints|You cited pages/);
   assert.equal(await ask(coined), null, 'coined is grader-only');
   const asked = await ask(cited);
   assert.equal(asked?.decision, 'block', 'citedUnread asks (lever 2): the pilot, at the old text and the old routes, judged it warranted on 22 of 25 flags');
   assert.match(asked.reason, /You cited pages that this session never opened: markdown\/csm\/c_Esc\.md\. Open each one now\./);
   const both = await ask(`${cited}\n${absent}`);
   assert.equal(both?.decision, 'block', 'a page cited beside a false absence: asked about');
-  assert.doesNotMatch(both.reason, /is documented|no page of the corpus|not documented/, 'and only the citation is asked: the false absence is computed and not asked');
+  const [first, second] = both.reason.split(' Your reply says at 1 place that something is missing');
+  assert.doesNotMatch(first, /is documented|no page of the corpus|not documented/, 'and only the citation is asked there: the false absence is computed and not asked');
+  assert.ok(second, 'the second look stands behind it');
   // The file's own list: citedUnread alone blocks; the other classes are computed all the same, for a replay or a grader.
   const committed = parseClasses(readFileSync(join(ROOT, 'tools/snowarch/lib/docs/grounding-classes.json'), 'utf8'));
   const computed = check(`${cited}\n${coined}`, { options: { blocking: committed.blocking, ubiquity: committed.ubiquity } });
