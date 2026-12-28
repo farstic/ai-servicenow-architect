@@ -27,6 +27,12 @@ export declare const CLASSIFIED: readonly string[];
  * identify the user.
  */
 export declare function maskProxyUrl(raw: string | undefined): string;
+/**
+ * `maskProxyUrl` for a text of another program (ARC-09-C330): the user part of an address becomes `***`, up to the LAST `@` before the first
+ * slash, as an address is read, so a password with an `@` in it goes whole. A name without a password goes too: it can be a token. The
+ * doctor has the same expression (tools/snowarch/lib/doctor/redact.mjs). The scheme has a bound, so that a long line costs no time.
+ */
+export declare const maskProxiesIn: (text: string) => string;
 /** Walk `cause` to the deepest system code. undici nests the real reason two levels down. */
 /** A request that was aborted — by our own deadline, or by a caller's signal. */
 export declare function isAbort(err: unknown): boolean;
