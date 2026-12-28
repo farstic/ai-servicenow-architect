@@ -14,7 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
-import { register } from './redact.mjs';
+import { register, whyNotJson } from './redact.mjs';
 
 /** The environments the file may name, and the two D-05 proposals. */
 export const ENVIRONMENTS = Object.freeze(['pdi', 'dev', 'test', 'prod']);
@@ -26,6 +26,8 @@ export const SENTENCE = Object.freeze({
     + 'the checkout',
   environmentRequired: 'environment is required: pdi|dev|test|prod — it is never guessed for a '
     + 'non-dev host',
+  /** The likely slip in a file written by hand: an editor that curls the quotes, or a template that drops them. */
+  quotes: ' — every value stands in straight double quotes',
   authFailed: (label) => `AUTHENTICATION_FAILED for "${label}" — nothing saved`,
   stillThere: (p) => `note: ${p} still holds your credentials — delete it when you no longer need it`,
   prodNotAcknowledged: (label, preset) => `PROD_WRITE_NOT_ACKNOWLEDGED — instance "${label}" is `
@@ -123,7 +125,8 @@ export async function readInstanceFile(path, { root, plat = process.platform, co
 
   let raw;
   try { raw = JSON.parse(readFileSync(path, 'utf8')); } catch (e) {
-    return { ok: false, reason: `${path} is not valid JSON: ${e.message}` };
+    // Before the password is registered below, so nothing of the parser's message is said (ARC-09-C371).
+    return { ok: false, reason: `${path} ${whyNotJson(e)}${e instanceof SyntaxError ? SENTENCE.quotes : ''}` };
   }
   if (!raw || typeof raw !== 'object' || typeof raw.instances !== 'object') {
     return { ok: false, reason: `${path} is not an instance file: it has no "instances" object` };

@@ -70,7 +70,8 @@ export function probeAuth({ url, username, password, timeoutMs = 10_000, env = p
     // A transport failure carries whatever code the platform gave it; there is no invented one,
     // because a code this module made up would look like a registry code and is not.
     req.on('error', (e) => done({ ok: false, status: null, code: e?.code ?? null,
-      detail: proxy ? `through proxy ${proxy}` : 'the request did not complete' }));
+      // No address: the request does not go through the proxy, and the variable can hold a password (ARC-09-C371).
+      detail: proxy ? 'HTTPS_PROXY is set, and this check does not go through it' : 'the request did not complete' }));
     req.on('timeout', () => { req.destroy(); done({ ok: false, status: null, code: TIMED_OUT,
       detail: `no answer within ${timeoutMs / 1000} s` }); });
     req.end();
