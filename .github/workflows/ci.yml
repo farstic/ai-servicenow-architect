@@ -1495,11 +1495,17 @@ jobs:
           Write-Host 'porcelain clean'
       - name: A checkout that git does not trust is told as one, without Node and with it
         # ARC-09-C393. GIT_TEST_ASSUME_DIFFERENT_OWNER is git's own switch for a folder of another account. Without Node
-        # it is bootstrap.ps1's question (exit 1, B01), with Node the preflight's (exit 3, B00).
+        # it is bootstrap.ps1's question (exit 1, B01), with Node the preflight's (exit 3, B00). Under the switch git still
+        # reads safe.directory, and GitHub's image allows every folder there (the first line shows it): the empty entry of a
+        # user file, which git reads after the system's, clears that and nothing else.
         shell: cmd
         env:
           GIT_TEST_ASSUME_DIFFERENT_OWNER: '1'
         run: |
+          git config --show-origin --get-all safe.directory
+          (echo [safe]& echo directory =)> "%RUNNER_TEMP%\distrust.gitconfig"
+          set "GIT_CONFIG_GLOBAL=%RUNNER_TEMP%\distrust.gitconfig"
+          git rev-parse --show-toplevel && exit /b 1
           call .\bootstrap.cmd --mode design --yes --docs skip --skip-claude-check > "%RUNNER_TEMP%\with-node.txt" 2>&1
           if not "%ERRORLEVEL%"=="3" ( type "%RUNNER_TEMP%\with-node.txt" & exit /b 1 )
           set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0;C:\Program Files\Git\cmd"

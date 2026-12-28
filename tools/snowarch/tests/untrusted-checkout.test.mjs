@@ -5,6 +5,8 @@
  * .mcp.json", and its remedy failed for the same reason.
  *
  * `GIT_TEST_ASSUME_DIFFERENT_OWNER=1` is git's own switch for a folder of another account: a real git refuses a real repository here, on every system.
+ * It still reads `safe.directory`, and GitHub's machines allow every folder there (`*`). An empty entry clears what stood before it, so the cases bring a
+ * user file of their own that has both, and hold on a machine with and without that setting.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,11 +41,20 @@ function checkout(t) {
   return root;
 }
 
-/** Git takes every folder for somebody else's until the test ends. */
+/** The environment in which git takes every folder for somebody else's. */
+function distrust(t) {
+  const file = join(tempDir('snowarch-c393-git-', t), 'gitconfig');
+  writeFileSync(file, '[safe]\n\tdirectory = *\n\tdirectory =\n');
+  return { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: file };
+}
+
+/** The same for this process, until the test ends. */
 function distrusted(t) {
-  const was = process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
-  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
-  t.after(() => { if (was === undefined) delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER; else process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = was; });
+  for (const [name, value] of Object.entries(distrust(t))) {
+    const was = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (was === undefined) delete process.env[name]; else process.env[name] = was; });
+  }
 }
 
 test('ARC-09-C393 — a folder git does not trust: the preflight says so, with the command that git gives', (t) => {
@@ -102,7 +113,7 @@ test('ARC-09-C393 — bootstrap.sh without Node says the same instead of "differ
   writeFileSync(join(root, 'engine.config.json'), '{\n  "git": "2.25.0",\n  "node": "20.0.0",\n  "upstream": "file:///nowhere"\n}\n');
   const run = (env) => spawnSync('bash', ['bootstrap.sh', '--mode', 'design', '--yes', '--docs', 'skip', '--skip-claude-check'],
     { cwd: root, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: root, TERM: 'dumb', ...env } });
-  const r = run({ GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' });
+  const r = run(distrust(t));
   const said = r.stdout + r.stderr;
   assert.equal(r.status, 1, said);
   assert.match(r.stderr, /safe\.directory/, 'git\'s own words are gone');
