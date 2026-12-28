@@ -83,6 +83,8 @@ const DNS_CODES = new Set([NOTFOUND, 'EAI_AGAIN']);
 const REFUSED_CODES = errnoNames(constants.errno.ECONNREFUSED, constants.errno.ETIMEDOUT,
   constants.errno.EHOSTUNREACH, constants.errno.ENETUNREACH, constants.errno.ECONNRESET,
   constants.errno.EPIPE);
+/** Refused, cut or timed out, in Node's own names; npm names the failure of its socket the same way, and two of its own. */
+export const isConnectionCode = (code) => REFUSED_CODES.has(code) || code === 'ERR_SOCKET_TIMEOUT' || code === 'EIDLETIMEOUT';
 export const TIMED_OUT = ERRNO_NAME.get(constants.errno.ETIMEDOUT);
 
 /**
