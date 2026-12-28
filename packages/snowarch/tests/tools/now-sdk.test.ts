@@ -126,7 +126,7 @@ describe('ARC-09-C311 — a build takes the SDK that the project itself has', ()
     // Without a folder it still answers for the one of the user, and there is none.
     expect((await refusal('snow_fluent_explain', { topic: 'tables' }, undefined)).code).toBe('FLUENT_NOT_INSTALLED');
     const definition = fluentToolManifest().find((d) => d.name === 'snow_fluent_explain')!;
-    expect(Object.keys(definition.inputSchema.properties)).toEqual(['topic', 'directory']);
+    expect(Object.keys(definition.inputSchema.properties as object)).toEqual(['topic', 'directory']);
     expect(definition.inputSchema.required).toEqual(['topic']);
   });
 
