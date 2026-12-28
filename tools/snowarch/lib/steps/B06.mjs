@@ -454,11 +454,14 @@ export async function fromInstanceFile(ctx) {
     return { status: 'fail', detail: e.message, remedy: `${advice[0].toLowerCase()}${advice.slice(1)}, then run ${SPELL.bootstrap} again` };
   }
   // ARC-09-C405 — the file is the whole truth, and what it takes the place of is not lost without a word.
+  // Not hidden by --quiet: who runs the installer with a file is who runs it with --quiet.
+  const must = ctx.must ?? ctx.line;
+  if (saved.setBack.length > 0) must?.(`WARN the instance file set back what was changed after it was written: ${saved.setBack.join(', ')}`);
   if (saved.kept) {
-    ctx.line?.(`WARN the store that was there is kept as ${pathToGiveBack(saved.kept)}${saved.gone.length > 0 ? `; no longer saved: ${saved.gone.join(', ')}` : ''}. `
+    must?.(`WARN the store that was there is kept as ${pathToGiveBack(saved.kept)}${saved.gone.length > 0 ? `; no longer saved: ${saved.gone.join(', ')}` : ''}. `
       + `It holds passwords: delete it when you no longer need it, or bring it back with ${SPELL.cli} store restore and its file name`);
   }
-  if (saved.keptOpen) ctx.line?.(`WARN that copy could not be made private: ${saved.keptOpen}`);
+  if (saved.keptOpen) must?.(`WARN that copy could not be made private: ${saved.keptOpen}`);
 
   ctx.line?.(SENTENCE.stillThere(ctx.instanceFile));
   const labels = Object.keys(instances);

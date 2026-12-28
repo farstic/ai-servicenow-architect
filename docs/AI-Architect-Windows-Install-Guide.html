@@ -2239,6 +2239,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   }
   // Two kinds of line that name git and whose way on is not "install Git" or "set the proxy". Asked first, whatever key the line has.
   function ownTip(d) {
+    if (/^Windows itself does not trust/i.test(d)) return { key: 'network', tip: 'Do what the line says.' };
     if (/certificate|TLS interception/i.test(d)) return { key: 'network', tip: 'See "SSL certificate problem" under If something goes wrong.' };
     if (/does not trust|could not (?:read|confirm)|cannot work in|is not a git clone/i.test(d)) {
       return { key: 'root', tip: 'Do what the Remedy line under it says.' + (/could not (?:read|confirm)/i.test(d) ? ' If there is none, send the line with your message (see "Asking for help").' : '') };
@@ -2268,7 +2269,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         if (s.indexOf('warn') === 0 && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }
         var warn = s.indexOf('warn') === 0;
         var own = ownTip(rest);
-        items.push(ocItem(own ? own.key : key, warn ? 'warn' : 'bad', rest + ' — ' + (own ? own.tip : tips[key] || 'Do what the line says.') + (warn ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run .\\bootstrap.cmd again.')));
+        items.push(ocItem(own ? own.key : key, warn ? 'warn' : 'bad', rest + ' — ' + (own ? own.tip : tips[key] || 'Do what the line says.') + (warn && !(own && own.key === 'root') ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run .\\bootstrap.cmd again.')));
       }
     });
     if (!items.length) items.push(ocItem('Check', 'warn', 'No check lines found. Paste the lines that start with ok B00 (or with FAIL B00 or WARN B00).'));

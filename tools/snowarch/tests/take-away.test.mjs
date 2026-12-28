@@ -26,8 +26,13 @@ function hold(t, dir) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'pack'), 'x');
   if (isWindows) {
-    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { cwd: dir, stdio: 'ignore' });
+    // It says from inside that it stands there, by a file beside the folder: on a busy machine the folder was gone before the process had started.
+    const there = join(tempDir('snowarch-c391-there-', t), 'there');
+    const child = spawn(process.execPath, ['-e', "require('fs').writeFileSync(process.argv[1], ''); setTimeout(() => {}, 60000)", there], { cwd: dir, stdio: 'ignore' });
     t.after(() => new Promise((done) => { child.on('exit', done); child.kill(); }));
+    const end = Date.now() + 30_000;
+    while (!existsSync(there) && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    assert.ok(existsSync(there), 'the control: the process that holds the folder never started');
   } else {
     chmodSync(dir, 0o500);
     t.after(() => { if (existsSync(dir)) chmodSync(dir, 0o700); });

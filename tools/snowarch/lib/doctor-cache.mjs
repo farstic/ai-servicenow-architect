@@ -16,6 +16,7 @@ import { doctorCachePath, doctorInputsPath, localDir, localPathFrom } from './lo
 import { isSecretKey, redact } from './redact.mjs';
 import { writeJsonAtomic } from './settings-local.mjs';
 import { makePrivateDir } from './private-dir.mjs';
+import { storeAsked } from './store-asked.mjs';
 
 /**
  * `.local/` follows `SNOWARCH_STATE_ROOT` (ARC-07-C43); everything else is a file in the repository.
@@ -65,7 +66,8 @@ export const inputsPath = doctorInputsPath;
 export function collectInputs(root, { stat = statSync, exists = existsSync } = {}) {
   const out = {};
   for (const [key, parts] of Object.entries(INPUT_FILES)) {
-    const p = pathIn(root, ...parts);
+    // The store is the one that the Mode line speaks of, which can be the one in the user's own folder (ARC-09-C309).
+    const p = key === 'storeMtime' ? storeAsked({ root }) : pathIn(root, ...parts);
     out[key] = exists(p) ? Math.round(stat(p).mtimeMs) : null;
   }
   return out;

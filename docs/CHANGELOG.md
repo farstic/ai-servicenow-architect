@@ -130,8 +130,8 @@ scripts no longer stops it.
 
 **A folder that OneDrive, Teams or SharePoint manages.** There the product's repair took its own folders for strangers and moved them away. It
 knows them now, and it never moves a folder. The installer warns when the file with your passwords would be synchronised. If `upgrade` of 2.2.5
-to 2.2.7 calls the product's own folders extra ("not in its signed file list"), do not move them: install anew in a folder outside OneDrive
-and take `.local` and `clients` along.
+to 2.2.7 calls the product's own folders extra ("not in its signed file list"), do not move them: install anew in a folder outside OneDrive,
+as "Reinstall in place" in the user guide describes. It says which files to take along.
 
 **A save that is blocked for a moment is tried again.** A virus scanner or OneDrive can hold a file while it is written. If the save still
 fails, the wizard gives you the command with all your answers but the password.
@@ -182,7 +182,8 @@ fails, the wizard gives you the command with all your answers but the password.
 - An upgrade ends with the Mode line again, names your instances in its advice, and keeps the report of its whole health check for the
   banner. An upgrade from 2.2.6 or 2.2.7 gains it too (ARC-09-C409).
 - An installer run with `--instance-file` that takes the place of saved instances keeps a copy of them and names the ones that are no
-  longer saved; they went with their passwords, without a word. A corrected file is read again (ARC-09-C405, ARC-09-C406).
+  longer saved; they went with their passwords, without a word. It also says which permissions and which default instance the file set
+  back, with `--quiet` too. A corrected file is read again (ARC-09-C405, ARC-09-C406).
 - The table of remedies on the install page has no empty slots, and the sections of `docs/TROUBLESHOOTING.md` that messages name are
   there (ARC-09-C407, ARC-09-C408). For maintainers: `tests/printed-commands.test.mjs` holds every command and every section that the
   product prints against what exists.

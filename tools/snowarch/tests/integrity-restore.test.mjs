@@ -406,3 +406,17 @@ test('C141 — a development tree, one with no version of record, or a folder th
   assert.deepEqual(readdirSync(elsewhere), [], 'it wrote into a folder that is not a checkout');
   rmSync(elsewhere, { recursive: true, force: true });
 });
+
+test('ARC-09-C386 — a file that could not be read for a moment is read once more, copied aside and put back; one that stays closed is refused', (t) => {
+  if (isWindows || process.getuid() === 0) { t.skip('a mode closes no file there; the wait of Windows is the same loop'); return; }
+  const root = release(t);
+  put(root, 'CLAUDE.md', 'my architect\n');
+  const file = join(root, 'CLAUDE.md');
+  chmodSync(file, 0o000);
+  assert.match(ensure(root).line, /CLAUDE\.md is a folder, or cannot be read/);
+  // Open again after the tree was listed: git is asked about the tag before the files are looked at again.
+  const opens = (cmd, args, opts) => { if (existsSync(file)) chmodSync(file, 0o644); return spawnSync(cmd, args, opts); };
+  const r = ensure(root, { run: opens });
+  assert.equal(r.state, 'restored', r.line);
+  assert.equal(read(join(root, KEPT), 'CLAUDE.md'), 'my architect\n');
+});

@@ -57,6 +57,16 @@ test('ARC-09-C398 — the line of E-05 runs as it is printed, after the report h
   }
 });
 
+test('ARC-09-C398 — the line of E-05 in Git Bash and PowerShell of Windows: $HOME too, whatever git and Windows make of the path', async (t) => {
+  const home = 'C:\\Users\\Ana M';
+  for (const [top, line] of [['C:/Users/Ana M/dev/outer', 'cd "$HOME/dev/outer"'], ['c:/users/ana m/dev', 'cd "$HOME/dev"'], ['D:/work', 'cd "D:/work"']]) {
+    const asked = () => ({ found: true, ok: true, stdout: `${top}\n`, stderr: '' });
+    const { results } = await runChecks(engineRepoChecks().filter((c) => c.id === 'E-05'),
+      { ...MAC, platform: 'win32', root: greenTree(t), home, config: {}, exec: asked, git: asked }, { home });
+    assert.equal(results[0].remedy, line);
+  }
+});
+
 test('E-03: the npm to try is named and not quoted, on Windows as npm.cmd in every shell', async (t) => {
   const root = greenTree(t);
   const bin = 'C:\\Program Files\\nodejs\\npm.cmd';

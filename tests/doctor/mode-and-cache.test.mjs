@@ -9,7 +9,7 @@
 // registration goes stale.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spellings } from '../../tools/snowarch/lib/text.mjs';
 
@@ -785,4 +785,42 @@ test('ARC-09-C309 — the banner and `mode` name one state for the store in the 
   assert.equal(reportedInstance({ root, state: null }).instance.label, 'acme');
   assert.match(report.modeLine, /acme|<label>/, report.modeLine);
   assert.match(report.modeLine, /^Mode: live/, report.modeLine);
+});
+
+/** A store in the user's own folder, and none in the checkout. */
+function userStore(t, label) {
+  const home = tempDir('snowarch-global-', t);
+  const path = join(home, 'snowarch', 'instances.json');
+  mkdirSync(join(home, 'snowarch'), { recursive: true, mode: 0o700 });
+  const write = (name) => writeFileSync(path, JSON.stringify({ version: 1, defaultInstance: name, instances: { [name]: {
+    url: 'https://dev12345.service-now.com', environment: 'pdi', auth: { method: 'basic', username: 'someone', password: 'x' }, preset: 'read-only', toolPackage: 'full',
+    maxRecords: 100, prodWriteAck: false } } }), { mode: 0o600 });
+  write(label);
+  const names = ['XDG_CONFIG_HOME', 'APPDATA', 'SNOW_STORE'];
+  const before = names.map((k) => process.env[k]);
+  t.after(() => names.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; }));
+  process.env.XDG_CONFIG_HOME = home;
+  process.env.APPDATA = home;
+  delete process.env.SNOW_STORE;
+  return { path, write };
+}
+
+test('ARC-09-C309 — a folder in design-only does not name an instance of the user\'s own store: it can be another client\'s', async (t) => {
+  userStore(t, 'acme');
+  const root = greenTree(t, { mode: 'design' });
+  await runDoctor({ root, config: readJson(root, 'engine.config.json'), quick: true, writeCache: true });
+  const { modeLine: line } = readJson(root, '.local/doctor-last.json');
+  assert.match(line, /^Mode: design-only/);
+  assert.doesNotMatch(line, /acme/, line);
+  assert.equal(deriveMode({ toggles: { enabled: false }, instances: [configured({ label: 'acme', loads: true })], probed: false, spell: SPELL }).qualifier.includes('"acme"'), true,
+    'the folder\'s own store is not named any more');
+});
+
+test('ARC-09-C309 — a change of the user\'s own store makes the kept line stale', async (t) => {
+  const { path } = userStore(t, 'acme');
+  const root = greenTree(t, { mode: 'live' });
+  await doctorAt(root);
+  assert.equal(cacheStale(root).stale, false);
+  utimesSync(path, new Date(), new Date(Date.now() + 5_000));
+  assert.deepEqual(cacheStale(root), { stale: true, reason: 'storeMtime changed' });
 });

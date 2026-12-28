@@ -46,7 +46,7 @@ import { makePrivateDir } from '../store/acl.js';
 import { isFolder } from '../store/cloud-files.js';
 import { verifyBody, type KeyRole, type ProductKey } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
-import { renameOver } from '../utils/files.js';
+import { renameOver, TRIES, waitAfter } from '../utils/files.js';
 import { takeAway } from '../utils/take-away.js';
 
 export const MANIFEST_FORMAT = 'snowarch-manifest/1';
@@ -574,6 +574,22 @@ function inTheWay(root: string, rel: string): string | null {
   return null;
 }
 
+/**
+ * ARC-09-C386 — a file that could not be read when the tree was checked stands in the list as missing. Another program can have held it for a moment, so it is
+ * read once more before a refusal is given, on Windows for a second. One that can be read now is an edited file: it is copied aside like the others.
+ */
+function lookAgain(root: string, modified: TreeDifference[], platform: NodeJS.Platform = process.platform): TreeDifference[] {
+  return modified.map((d) => {
+    if (d.why !== 'missing') return d;
+    const path = join(root, ...d.path.split('/'));
+    try { if (!lstatSync(path).isFile()) return d; } catch { return d; }
+    for (let n = 1; ; n += 1) {
+      try { readFileSync(path); return { ...d, why: 'changed' }; } catch { if (platform !== 'win32' || n === TRIES) return d; }
+      waitAfter(n);
+    }
+  });
+}
+
 /** Is `rel` still, byte for byte, what was copied to `folder`? What cannot be read is not known to be. */
 const stillAsCopied = (root: string, folder: string, rel: string): boolean => {
   try {
@@ -668,13 +684,14 @@ export function restoreBlocker(root: string, tag: string, modified: readonly Tre
  * moved. git does not stop at the first file it cannot replace, and it can be stopped between two of them, so after a
  * failed checkout the folder is removed only when every edited file still stands as it was copied (ARC-09-C386).
  */
-function restoreTree(root: string, tag: string, manifest: ManifestBody, modified: TreeDifference[],
+function restoreTree(root: string, tag: string, manifest: ManifestBody, found: TreeDifference[],
   { local, now, run, cli, projectDir }: { local?: string; now: () => Date; run: typeof spawnSync; cli: string; projectDir?: string },
   hashed: number): Ensured {
   const git = (args: string[], input?: string): SpawnSyncReturns<string> => run('git', args,
     { cwd: root, encoding: 'utf8', input, timeout: 60_000, windowsHide: true,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   const local0 = localOf(root, local);
+  const modified = lookAgain(root, found);
   const blocked = restoreBlocker(root, tag, modified, { manifestCommit: manifest.commit, run, cli });
   if (blocked) return refused(tag, blocked.reason, blocked.remedy, hashed, null);
   // A folder of its own: a second run in the same second would write over the first one's copies, or take them away with its own.

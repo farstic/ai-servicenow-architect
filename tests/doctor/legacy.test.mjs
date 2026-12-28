@@ -102,7 +102,7 @@ test('E-23 leaves ~/.claude.json byte-identical under --fix as well', async (t) 
 test('E-23 warns — never fails — when ~/.claude.json is not valid JSON, and prints no command that would show the file', async (t) => {
   const root = greenTree(t);
   const home = tempDir('snowarch-home-', t);
-  writeFileSync(join(home, '.claude.json'), '{ "projects": ');
+  writeFileSync(join(home, '.claude.json'), '{ "projects": x }');
   const r = await run('E-23', root, home);
   assert.equal(r.status, 'warn');
   assert.match(r.detail, /not valid JSON — Claude Code cannot read its own configuration/);
@@ -558,4 +558,18 @@ test('E-23 — a ~/.claude.json that this account may not read: access, and no a
   assert.match(r.detail, /cannot be read \(EACCES\)/);
   assert.match(r.remedy, /^give this account read access to ~\/\.claude\.json/);
   assert.doesNotMatch(r.remedy, /quotes/);
+});
+
+test('ARC-09-C398 — E-23: an empty or a cut-off ~/.claude.json is incomplete, and only a backup of Claude Code itself is named', async (t) => {
+  for (const text of ['', '{ "projects": { "/a": { "mcpSer']) {
+    const home = tempDir('snowarch-e23-cut-', t);
+    writeFileSync(join(home, '.claude.json'), text);
+    writeFileSync(join(home, '.claude.json.bak-20260101'), '{}');
+    const root = greenTree(t);
+    const without = await run('E-23', root, home);
+    assert.match(without.detail, /is incomplete/);
+    assert.doesNotMatch(without.remedy, /quotes|\.bak-/, 'the copy of the old setup holds its passwords');
+    writeFileSync(join(home, '.claude.json.backup.1700000000000'), '{}');
+    assert.match((await run('E-23', root, home)).remedy, /copy ~\/\.claude\.json\.backup\.1700000000000, its own backup, over ~\/\.claude\.json$/);
+  }
 });

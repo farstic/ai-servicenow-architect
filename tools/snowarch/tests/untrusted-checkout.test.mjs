@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { upgradeCommand } from '../lib/commands/upgrade.mjs';
 import { checkoutRefusal, checkoutTrouble, whyUnanswered } from '../lib/git.mjs';
@@ -185,6 +185,22 @@ test('ARC-09-C393 — the documentation is a repository of its own: both lines a
   assert.equal(pin.status, 'fail');
   assert.match(pin.detail, /^git does not trust /);
   assert.match(pin.remedy, /safe\.directory .*vendor\/ServiceNowDocs/);
+});
+
+test('ARC-09-C393 — git refuses the documentation that this run has just cloned, as on a drive without owners: the same command, not a report', async (t) => {
+  const root = checkout(t);
+  const upstream = realpathSync.native(checkout(t));      // git compares the path it is given, and the temp folder of a Mac is a link
+  execFileSync('git', ['branch', '-f', 'x'], { cwd: upstream, stdio: 'pipe' });
+  mkdirSync(join(root, 'vendor'), { recursive: true });
+  writeFileSync(join(root, 'vendor', 'docs-areas.txt'), 'markdown/a\n');
+  distrusted(t);
+  const trusted = [root, upstream, join(upstream, '.git')].map((p) => `\tdirectory = ${realpathSync.native(p).replace(/\\/g, '/')}\n`).join('');
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[safe]\n\tdirectory =\n${trusted}`);
+  const config = { docs: { upstream: pathToFileURL(upstream).href, pin: 'a'.repeat(40), family: 'x', areasFile: 'vendor/docs-areas.txt' } };
+  const r = await runB02({ root, config, docs: 'full', platform: process.platform, env: process.env, line: () => {} });
+  assert.equal(r.status, 'fail');
+  assert.match(r.detail, /^git does not trust .*ServiceNowDocs: /, r.detail);
+  assert.match(r.remedy ?? '', /safe\.directory .*vendor\/ServiceNowDocs/);
 });
 
 test('ARC-09-C393 — "no clone" is read from the disk, and git is asked in English: it translates its messages', (t) => {

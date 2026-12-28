@@ -107,6 +107,8 @@ export function createLogger({ command, quiet = false, verbose = false, json = f
     warn: (m) => write(err, 'warning: ', m),
     fail: (m) => write(err, 'error: ', m, { always: true }),
     note: (m) => write(err, '', m),
+    /** A line that `--quiet` does not hide: something of the user's was replaced (ARC-09-C405). */
+    must: (m) => write(out, '', m, { always: true }),
     debug: (m) => { if (verbose) write(err, 'debug: ', m); },
     /** The object a `--json` command prints. Never redacted-into: it is data, not prose. */
     json: (value) => { toFile('(json output)'); out.write(`${JSON.stringify(value, null, 2)}\n`); },

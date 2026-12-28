@@ -2695,7 +2695,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         var warn = s.indexOf('warn') === 0;
         if (warn && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }
         var own = ownTip(rest);
-        items.push(ocItem(own ? own.key : key, warn ? 'warn' : 'bad', rest + ' — ' + (own ? own.tip : tips[key] || 'Do what the line says.') + (warn ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run ./bootstrap.sh again.')));
+        items.push(ocItem(own ? own.key : key, warn ? 'warn' : 'bad', rest + ' — ' + (own ? own.tip : tips[key] || 'Do what the line says.') + (warn && !(own && own.key === 'root') ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run ./bootstrap.sh again.')));
       }
     });
     if (!items.length) items.push(ocItem('Check', 'warn', 'No check lines found. Paste the lines that start with ok B00 (or with FAIL B00 or WARN B00).'));

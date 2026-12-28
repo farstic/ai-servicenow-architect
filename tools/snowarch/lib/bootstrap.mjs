@@ -270,6 +270,7 @@ export async function bootstrapCommand({ flags, log, root = defaultRoot, argv = 
 
   const lines = [];
   const onLine = (line) => { lines.push(line); log.step(line); };
+  ctx.must = (line) => { lines.push(line); log.must(line); };
 
   // ARC-09-C265 — the folder a first `Status` looks for. Made here, once the plan is accepted and every time after, because a step
   // would have to be stale to reach an install made before this release (clients-dir.mjs says why it is not B01).

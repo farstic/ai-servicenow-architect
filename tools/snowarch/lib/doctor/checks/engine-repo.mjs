@@ -31,6 +31,7 @@ import { fail, ok, skip, warn } from './result.mjs';
 import { spellFor } from '../spell.mjs';
 import { parseJson } from '../../files.mjs';
 import { checkoutTrouble } from '../../git.mjs';
+import { underPrefix } from '../../../../../packages/snowarch/dist/store/paths.js';
 
 /** The four files that make a directory this checkout rather than any directory. */
 export const ROOT_MARKERS = Object.freeze(
@@ -290,9 +291,10 @@ function ranges(ids) {
   return out.join(', ');
 }
 
-/** The report writes the home folder as `~`, which no shell opens inside quotes, so the line has `$HOME` in its place (ARC-09-C398). Not on Windows: `cd` opens it there. */
+/** The report writes the home folder as `~`, which no shell opens inside quotes, so the line has `$HOME` in its place (ARC-09-C398): bash, zsh and PowerShell know it. */
 function belowHome(path, ctx) {
-  return ctx.platform !== 'win32' && ctx.home && path.startsWith(`${ctx.home}/`) ? `$HOME${path.slice(ctx.home.length)}` : path;
+  const rest = ctx.home ? underPrefix(path, ctx.home, ctx.platform === 'win32' ? '\\' : '/') : null;
+  return rest === null ? path : `$HOME${rest}`;
 }
 
 export function engineRepoChecks() {

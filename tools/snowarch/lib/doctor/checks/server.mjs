@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { serverDepsInstalled } from '../../instance.mjs';
+import { parseJson } from '../../files.mjs';
 import { productDir } from '../../spawn-env.mjs';
 import { licenceStatus, REFUSED } from '../../licence/state.mjs';
 import { NO_LICENCE_IN_FORCE } from './licence.mjs';
@@ -183,15 +184,17 @@ export function serverReport(ctx) {
 /** `live` when the recorded mode says so — design-only is the default, and its skips are expected. */
 const isLive = (ctx) => ctx.mode === 'live';
 
-/** `MCP_TIMEOUT` from the committed settings — never a literal (`01` §13, and S-06 measured it). */
+/**
+ * `MCP_TIMEOUT` as Claude Code takes it: the user's own `settings.local.json` before the committed settings — never a literal (`01` §13, and S-06 measured it).
+ */
 export function mcpTimeout(root, { read = readFileSync } = {}) {
-  try {
-    const value = Number(JSON.parse(read(join(root, '.claude', 'settings.json'), 'utf8'))
-      ?.env?.MCP_TIMEOUT);
-    return Number.isFinite(value) && value > 0 ? value : null;
-  } catch {
-    return null;
+  for (const file of ['settings.local.json', 'settings.json']) {
+    try {
+      const value = Number(parseJson(read(join(root, '.claude', file), 'utf8'))?.env?.MCP_TIMEOUT);
+      if (Number.isFinite(value) && value > 0) return value;
+    } catch { /* not there, or not readable: the next one */ }
   }
+  return null;
 }
 
 /** More than 60 % of the budget spent on a cold start is the S-06 warning, on an `ok` result. */
@@ -242,7 +245,7 @@ export async function adopt(ctx, id) {
       const note = headroomNote(result.data?.initializeMs, ctx.mcpTimeout ?? mcpTimeout(ctx.root));
       if (note) {
         return { ...adopted, status: 'warn', detail: `${adopted.detail} — ${note}`,
-          remedy: 'raise MCP_TIMEOUT in .claude/settings.json, or find out why start-up is slow' };
+          remedy: 'raise MCP_TIMEOUT under "env" in .claude/settings.local.json, or find out why start-up is slow' };
       }
     }
     return adopted;

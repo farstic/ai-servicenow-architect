@@ -494,3 +494,25 @@ test('ARC-09-C371 — an address with a sign-in in it is refused, and not shown'
   assert.match(reason, /^URL_HAS_CREDENTIALS — the address of "pdi" in /);
   assert.ok(!/admin|Win|ter2026/.test(reason), 'a part of the sign-in is in the message');
 });
+
+test('ARC-09-C405 — what was replaced or set back is said through the line that --quiet does not hide', async (t) => {
+  const root = makeCheckout({}, t);
+  const said = { line: [], must: [] };
+  const go = (over = {}) => fromInstanceFile({ root, instanceFile: instanceFile(basic(over), {}, t), contract, line: (l) => said.line.push(l), must: (l) => said.must.push(l),
+    probeAuth: async () => ({ ok: true }) });
+  await go();
+  const store = join(root, '.local', 'instances.json');
+  const now = JSON.parse(readFileSync(store, 'utf8'));
+  const [label] = Object.keys(now.instances);
+  now.instances[label].preset = 'read-only';
+  now.instances[label].flags = Object.fromEntries(Object.keys(now.instances[label].flags).map((f) => [f, 'false']));
+  now.instances.acme = { ...now.instances[label] };
+  writeFileSync(store, JSON.stringify(now), { mode: 0o600 });
+  await go();
+  assert.ok(said.must.some((l) => l.includes(`set back what was changed after it was written: the permissions of ${label}`)), String(said.must));
+  assert.ok(said.must.some((l) => l.includes('no longer saved: acme')), String(said.must));
+  assert.ok(!said.line.some((l) => /set back|no longer saved/.test(l)));
+  const shown = [];
+  createLogger({ command: 'bootstrap', quiet: true, noFile: true, out: { write: (x) => shown.push(x) }, err: { write: () => {} } }).must('WARN it');
+  assert.deepEqual(shown, ['WARN it\n']);
+});

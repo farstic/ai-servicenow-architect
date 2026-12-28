@@ -240,6 +240,13 @@ test('the summary counts fixable FAILURES, not fixable checks', () => {
   assert.equal(summary.fixable, 1, 'a fixable check that PASSED is nothing to fix');
 });
 
+test('ARC-09-C387 — the renderer says whose command a PowerShell line is: cmd.exe answers it with a syntax error', () => {
+  const text = (command) => renderText({ cli: LAUNCHER, checks: [check({ id: 'SV-04' })], report: buildReport({ checks: [check({ id: 'SV-04' })], summary: { ok: 0, warn: 0, fail: 1, skip: 0, fixable: 0 },
+    results: [{ id: 'SV-04', status: 'fail', detail: 'x', remedy: 'the certificate is not trusted', command, durationMs: 1 }] }) });
+  assert.match(text('$env:NODE_EXTRA_CA_CERTS = "<path>"'), /\n +in PowerShell: \$env:NODE_EXTRA_CA_CERTS = "<path>"\n/);
+  assert.match(text('export NODE_EXTRA_CA_CERTS=<path>'), /\n +export NODE_EXTRA_CA_CERTS=<path>\n/);
+});
+
 test('the renderer: FAIL shouts, the Mode line is last, colour only on a TTY', () => {
   const checks = [check({ id: 'E-00', fixable: true })];
   const report = buildReport({

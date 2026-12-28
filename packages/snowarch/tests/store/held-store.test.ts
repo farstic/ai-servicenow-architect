@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -24,7 +24,7 @@ import { cliSpelling } from '../../src/cli/tty.js';
 import type { AclTools } from '../../src/store/acl.js';
 import { loadStore, saveStore, StoreNotWritten } from '../../src/store/index.js';
 import { readDefaultLabel, readDefaultSummary, readStoreSummaries } from '../../src/store/label.js';
-import { migrateStore } from '../../src/store/migrations/index.js';
+import { migrateStore, saveOver, StoreWriteError } from '../../src/store/migrations/index.js';
 import type { Store } from '../../src/store/schema.js';
 import { fakeRest } from '../helpers/fake-rest.js';
 import { validStore } from '../helpers/broken-stores.js';
@@ -293,5 +293,36 @@ describe('ARC-09-C392 — a store that Windows PowerShell 5.1 or an older Notepa
   it('a mark is no pardon: text that is not JSON after it is refused as before', () => {
     writeFileSync(store, Buffer.concat([MARK, Buffer.from('{ "version": 1,')]), { mode: 0o600 });
     expect(loadStore(store)).toMatchObject({ error: { code: 'STORE_UNREADABLE', reason: 'not-json' } });
+  });
+});
+
+describe('ARC-09-C405 — an instance file saved over a store', () => {
+  const refusal = (over: () => unknown): StoreWriteError => { try { over(); } catch (e) { return e as StoreWriteError; } throw new Error('it was saved'); };
+
+  it.each([['a store that stands there', true], ['no store yet', false]])('is refused by another program, with %s: the sentence and the advice name it', (_what, stands) => {
+    if (!stands) unlinkSync(store);
+    Object.assign(held, { code: 'EPERM', times: 99, tries: 0, look: () => {} });
+    const e = refusal(() => saveOver(store, storeOf('second'), { acl: acl('win32') }));
+    expect(e).toBeInstanceOf(StoreWriteError);
+    expect(e.message).toContain('most likely another program has it open');
+    expect(e.advice?.('win32')).toBe('Close that program or wait a moment');
+    expect(e.advice?.('linux')).toMatch(/^Free some space/);
+  });
+
+  it('a slip that came into the store meanwhile is not said in the words of the parser, which quote the password', () => {
+    writeFileSync(store, `{ "version": 1, "instances": { "a": { "auth": { "password": \u201c${PASSWORD}` , { mode: 0o600 });
+    const e = refusal(() => saveOver(store, storeOf('second'), { acl: acl('linux') }));
+    expect(e.message).toMatch(/instances\.json is not valid JSON, so nothing was saved over it$/);
+    expect(e.message).not.toContain(PASSWORD.slice(0, 2));
+  });
+
+  it('what the file sets back is named: permissions, the acknowledgement for production, the default instance', () => {
+    const now = storeOf('first');
+    const entry = now.instances.first!;
+    writeFileSync(store, JSON.stringify({ ...now, instances: { first: { ...entry, prodWriteAck: !entry.prodWriteAck }, uat: entry }, defaultInstance: 'uat' }), { mode: 0o600 });
+    const { setBack, gone, kept } = saveOver(store, { ...now, instances: { first: entry, uat: entry } }, { acl: acl('linux') });
+    expect(setBack).toEqual(['the permissions of first', 'the default instance (it was uat)']);
+    expect([gone, kept]).toEqual([[], undefined]);
+    expect(saveOver(store, { ...now, instances: { first: entry, uat: entry } }, { acl: acl('linux') }).setBack).toEqual([]);
   });
 });

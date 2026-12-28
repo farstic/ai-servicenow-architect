@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
@@ -410,6 +411,13 @@ test('the fix log records paths and outcomes, never values', (t) => {
   const text = readFileSync(file, 'utf8');
   assert.match(text, /F4 SV-03 flags-incomplete \.local\/instances\.json → applied/);
   assert.equal(/password|secret|https?:\/\//i.test(text), false);
+});
+
+test('ARC-09-C397 — the log of --fix shortens the home folder in the words of a failed repair', (t) => {
+  const file = logFix(greenTree(t, { mode: 'design' }), [{ id: 'F1', check: 'E-03', kind: 'deps-missing', target: 'node_modules', result: 'failed',
+    detail: `npm could not write ${join(homedir(), 'AI-Arch', 'node_modules')}` }]);
+  assert.ok(!readFileSync(file, 'utf8').includes(homedir()));
+  assert.ok(readFileSync(file, 'utf8').includes(`could not write ${join('~', 'AI-Arch', 'node_modules')}`));
 });
 
 test('F7 clears the cache the re-run then rewrites', async (t) => {

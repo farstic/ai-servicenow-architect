@@ -610,8 +610,11 @@ export function syncCorpus({ root = process.cwd(), config, mode: requestedMode, 
 
   // ARC-09-C393 — the corpus is a repository of its own, and git can refuse it where it trusts the checkout around it. Every probe
   // below would then read as "nothing there", so this is asked first.
-  const refusal = existsSync(join(corpus, '.git')) ? checkoutRefusal(corpus) : null;
-  if (refusal?.kind === 'owner') throw new SyncError(refusalReason(refusal), EXIT.git, { trouble: refusal });
+  const askWhetherTrusted = () => {
+    const refusal = existsSync(join(corpus, '.git')) ? checkoutRefusal(corpus) : null;
+    if (refusal?.kind === 'owner') throw new SyncError(refusalReason(refusal), EXIT.git, { trouble: refusal });
+  };
+  askWhetherTrusted();
 
   let state = inspect(root, config, areas);
   // ARC-09-C244 — a switch to the whole corpus marks itself, so the run after an interrupted one can tell its debris
@@ -650,6 +653,7 @@ export function syncCorpus({ root = process.cwd(), config, mode: requestedMode, 
     phase(`clone (depth 1, blobless, ${mode})`, () => runMapped(
       ['clone', '--filter=blob:none', '--no-checkout', '--depth', '1', '--sparse',
         '--branch', docs.family, docs.upstream, CORPUS_DIR], root, ctx, retryAt('clone')));
+    askWhetherTrusted();   // on a drive that records no owner git refuses what it has just made
     state = inspect(root, config, areas);
   }
 

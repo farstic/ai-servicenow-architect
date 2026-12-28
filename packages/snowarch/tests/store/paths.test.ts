@@ -129,6 +129,7 @@ describe('masking — criterion 6 of the architect ruling', () => {
     ['not a folder whose name only begins like it', '/', '/Users/ivan-old/x /Users/ivan.old/x', '/Users/ivan-old/x /Users/ivan.old/x'],
     ['the second home as well', '/', 'at /private/home/ivan/x', 'at ~/x'],
     ['in either separator and any case', '\\', 'C:\\Users\\Иван Петров\\app and c:/users/иван петров/app', '~\\app and ~/app'],
+    ['not one whose name goes on in another alphabet', '\\', 'C:\\Users\\Иван Петровски\\x C:\\Users\\Иван Петров\\x', 'C:\\Users\\Иван Петровски\\x ~\\x'],
     ['in an address, as Node writes a module', '\\', 'file:///C:/Users/%D0%98%D0%B2%D0%B0%D0%BD%20%D0%9F%D0%B5%D1%82%D1%80%D0%BE%D0%B2/a.mjs:3', 'file:///~/a.mjs:3'],
   ])('maskHome replaces the home folder: %s', (_what, sepChar, text, masked) => {
     const homes = sepChar === '/' ? ['/Users/ivan', '/private/home/ivan/'] : ['C:\\Users\\Иван Петров', ''];

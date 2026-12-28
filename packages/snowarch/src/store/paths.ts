@@ -262,9 +262,10 @@ export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }:
     const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/');
     if (parts.join('') === '') return out;
     const drive = windows ? /^([a-z]):$/i.exec(parts[0] ?? '')?.[1] : undefined;
-    const spelled = parts.map((part, i) => (i === 0 && drive !== undefined ? `(?:${drive}:|(?<![\\w.~-])/${drive})`
+    const spelled = parts.map((part, i) => (i === 0 && drive !== undefined ? `(?:${drive}:|(?<![\\p{L}\\p{N}_.~\\-])/${drive})`
       : `(?:${literal(part)}|${literal(encodeURI(part))})`)).join(windows ? '[\\\\/]' : '/');
-    return out.replace(new RegExp(`${spelled}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
+    // Letters of every alphabet end no name: with the home of Иван, the folder of Иванов is somebody else's.
+    return out.replace(new RegExp(`${spelled}(?![\\p{L}\\p{N}_\\-]|\\.[\\p{L}\\p{N}_])`, windows ? 'giu' : 'gu'), '~');
   }, text);
 }
 

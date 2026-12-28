@@ -33,7 +33,8 @@ import { versionInfo } from '../version-info.mjs';
 import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
 import { stillWaiting } from './checks/server.mjs';
-import { deriveMode, modeLine, modeLineDetailed, storeAsked } from './mode.mjs';
+import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
+import { storeAsked } from '../store-asked.mjs';
 import { APPLY_QUESTION, applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
 import { contractSha, root as configRoot, version as engineVersion } from '../config.mjs';
@@ -278,6 +279,7 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
     toggles: { enabled: serverEnabled(root, config) },
     instances: probed ? instances : fromStore,
     defaultInstance: storeDefault(root),
+    ownStore: storeAsked({ root }) === storePath(root),
     probed,
     bootstrapped: existsSync(statePath(root)),
     // ARC-08-C16 — which entry carries the server. Our own record, read from

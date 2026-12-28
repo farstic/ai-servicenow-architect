@@ -86,18 +86,21 @@ export function envSummary(entry) {
 
 /** Every `~/.claude.json.bak-*` / `.backup*`: how many and when the newest was written. */
 export function backupFiles(home) {
-  if (!home || !existsSync(home)) return { count: 0, newest: null };
+  if (!home || !existsSync(home)) return { count: 0, newest: null, own: null };
+  let own = null;
   let count = 0;
   let newest = null;
   for (const name of readdirSync(home)) {
     if (!/^\.claude\.json\.(bak|backup)/.test(name)) continue;
     count += 1;
+    // `.backup` is Claude Code's own; `.bak-` is the old setup's, with its registrations and passwords, and nobody is sent to put that back.
+    if (name.startsWith(`${CLAUDE_JSON}.backup`) && (own === null || name > own)) own = name;
     try {
       const mtime = statSync(join(home, name)).mtime;
       if (newest === null || mtime > newest) newest = mtime;
     } catch { /* a file that vanished between the listing and the stat */ }
   }
-  return { count, newest: newest ? newest.toISOString().slice(0, 10) : null };
+  return { count, newest: newest ? newest.toISOString().slice(0, 10) : null, own };
 }
 
 /** The two container shapes the legacy wizard ever wrote (ARC-07-S08 accepted both). */
@@ -143,16 +146,24 @@ export function legacyChecks() {
           return ok(`no ~/${CLAUDE_JSON} — nothing to clean`, { entries: [], present: false });
         }
         let parsed;
+        let text = null;
         try {
-          parsed = JSON.parse(readFileSync(path, 'utf8'));
+          text = readFileSync(path, 'utf8');
+          parsed = JSON.parse(text);
         } catch (e) {
           // A WARN and never a FAIL: the doctor does not own this file, and a user whose Claude
           // Code configuration is broken has a problem the doctor can only describe.
           // The old registrations in it can hold passwords, so the parser's words are not said (ARC-09-C371).
-          return warn(`~/${CLAUDE_JSON} ${whyNotJson(e)} — Claude Code cannot read its own configuration`, {
+          const placed = /\((?:line|position)/.test(whyNotJson(e));
+          // Empty, or it ends before its last brace: a crash while it was written. There is nothing in it to correct.
+          const cutOff = text !== null && !/\}\s*$/.test(text);
+          const { own } = backupFiles(ctx.home);
+          return warn(`~/${CLAUDE_JSON} ${cutOff ? 'is incomplete' : whyNotJson(e)} — Claude Code cannot read its own configuration`, {
             // No command: Node prints the whole line of the file for a parse error, with the password in it.
-            remedy: e?.code ? `give this account read access to ~/${CLAUDE_JSON}` : `open ~/${CLAUDE_JSON} yourself, in an editor and not through Claude, and `
-              + (/\((?:line|position)/.test(whyNotJson(e)) ? 'correct it at the place named' : 'look for a value without straight double quotes'),
+            remedy: e?.code ? `give this account read access to ~/${CLAUDE_JSON}` : cutOff ? (own
+              ? `close Claude Code and copy ~/${own}, its own backup, over ~/${CLAUDE_JSON}`
+              : `close Claude Code and move ~/${CLAUDE_JSON} away: the next start makes a new one, and asks for the sign-in`) : `open ~/${CLAUDE_JSON} yourself, in an editor and not through Claude, and `
+              + (placed ? 'correct it at the place named' : 'look for a value without straight double quotes'),
             data: { present: true, parsed: false, entries: [] },
           });
         }
