@@ -598,3 +598,11 @@ test('ARC-09-C386 — a library synced from Teams or SharePoint: E-25 sees its f
   const told = await ask('E-34', false);
   assert.deepEqual([told.status, told.data.provider, started], ['warn', 'OneDrive', 1]);
 });
+
+test('ARC-09-C396 — E-26 says that a proxy address without http:// is read with it', async () => {
+  const ask = (address) => runById(checks, 'E-26', { root: '/r', platform: 'win32', env: { HTTPS_PROXY: address }, config: {}, home: '' });
+  const short = await ask('proxy.corp.example:8080');
+  assert.equal(short.status, 'ok');
+  assert.match(short.detail, /HTTPS_PROXY=proxy\.corp\.example:8080 \(read as http:\/\/…;/);
+  assert.doesNotMatch((await ask('http://proxy.corp.example:8080')).detail, /read as/);
+});

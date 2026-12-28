@@ -170,6 +170,14 @@ describe('criterion 5 - an empty variable means unset', () => {
     expect(env.HTTP_PROXY).toBe('http://keep:3128');
   });
 
+  it('ARC-09-C396 - an address without http:// is given it', () => {
+    const env: NodeJS.ProcessEnv = { HTTPS_PROXY: 'proxy.corp.example:8080', http_proxy: '10.1.2.3:3128', NO_PROXY: 'a.example:8080',
+      HTTP_PROXY: 'http://keep:3128' };
+    expect(sanitiseProxyEnv(env)).toEqual([]);
+    expect(env).toEqual({ HTTPS_PROXY: 'http://proxy.corp.example:8080', http_proxy: 'http://10.1.2.3:3128', NO_PROXY: 'a.example:8080',
+      HTTP_PROXY: 'http://keep:3128' });
+  });
+
   it('a whitespace value is NOT cleared', () => {
     // `" "` is a real, if broken, setting. Deleting it would hide the user's mistake behind
     // silence; leaving it means the parse error names the variable they actually set.

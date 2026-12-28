@@ -14,7 +14,9 @@ import { gitFetchReason } from '../lib/commands/upgrade.mjs';
 import { TLS_UNTRUSTED } from '../../../packages/snowarch/dist/servicenow/net-errors.js';
 import * as SENTENCE from '../lib/net-sentences.mjs';
 import { redact } from '../lib/redact.mjs';
+import { childEnv, withProxyScheme } from '../lib/spawn-env.mjs';
 import { spellings } from '../lib/text.mjs';
+import { withProxyScheme as serverWithProxyScheme } from '../../../packages/snowarch/dist/env-sanitise.js';
 import { tempDir } from './helpers/temp.mjs';
 
 /**
@@ -290,4 +292,25 @@ test('ARC-09-C371 — a slash in the password, or no scheme: the address is read
   }
   assert.equal(SENTENCE.proxyAddress('http://proxy.example:8080'), 'proxy.example:8080');
   assert.equal(SENTENCE.proxyHasName('http://proxy.example:8080'), false);
+});
+
+test('ARC-09-C396 — a proxy address without http:// is given it once, for git, npm and the server, and by the server itself', () => {
+  const secret = ['jo', 'e:', 'pw/', '1'].join('');
+  for (const [set, read] of [
+    ['proxy.corp.example:8080', 'http://proxy.corp.example:8080'],
+    ['10.1.2.3:8080', 'http://10.1.2.3:8080'],
+    [`${secret}@proxy.corp.example:8080`, `http://${secret}@proxy.corp.example:8080`],
+    ['http://proxy.corp.example:8080', 'http://proxy.corp.example:8080'],
+    ['HTTPS://proxy.corp.example', 'HTTPS://proxy.corp.example'],
+    ['socks5://proxy.corp.example', 'socks5://proxy.corp.example'],
+    ['', ''], [' ', ' '],
+  ]) {
+    assert.ok(withProxyScheme(set) === read && serverWithProxyScheme(set) === read, `the address of ${set.length} characters`);
+    // The name in any case: a copy of Windows' environment is an object, and its names are what they were set as.
+    for (const name of ['HTTPS_PROXY', 'https_proxy', 'Http_Proxy']) assert.ok(childEnv('/r', {}, { [name]: set })[name] === read);
+  }
+  assert.equal(childEnv('/r', {}, { NO_PROXY: 'host:80' }).NO_PROXY, 'host:80');
+  // What npm and Node do with the short form, which is why it must not reach them.
+  assert.equal(new URL('proxy.corp.example:8080').host, '');
+  assert.throws(() => new URL('10.1.2.3:8080'));
 });
