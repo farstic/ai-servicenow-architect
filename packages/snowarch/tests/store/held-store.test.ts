@@ -238,7 +238,7 @@ describe('ARC-09-C392 — a save that fails for good: the command says it, and t
 
   it('instance import: a save that fails after the first instance says how many are in the store, and a second run skips those', async () => {
     const old = join(base, 'old.json');
-    const entry = (name: string) => ({ name, url: `https://${name === 'one' ? 'dev12345' : 'dev12346'}.service-now.com`, environment: 'pdi', authMethod: 'basic', username: 'admin', password: PASSWORD });
+    const entry = (name: string) => ({ name, instanceUrl: `https://${name === 'one' ? 'dev12345' : 'dev12346'}.service-now.com`, environment: 'pdi', authMethod: 'basic', username: 'admin', password: PASSWORD });
     writeFileSync(old, JSON.stringify({ instances: [entry('one'), entry('two')] }));
     Object.assign(held, { code: 'EPERM', look: () => { held.times = held.tries === 1 ? 0 : 100; } });
     const first = await runImport({ path: old, yes: true }, io(), deps());

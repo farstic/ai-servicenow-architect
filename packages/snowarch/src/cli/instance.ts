@@ -389,7 +389,7 @@ export const CLIENT_ID_REQUIRED =
 export const PASSWORD_PROMPT = 'Password (nothing is shown while you type):';
 export const PASSWORD_REQUIRED =
   'Password is required — type it, or press Ctrl-C to abandon the wizard (nothing is saved)';
-/** ARC-09-C394 — `set-credentials` ended with "Nothing saved." alone when the pipe brought no password. */
+/** ARC-09-C394 — `set-credentials` and `add` ended with "Nothing saved." alone when the pipe brought no password. */
 export const PASSWORD_PIPED_EMPTY = 'No password came through the pipe (--password-stdin).';
 
 /**
@@ -852,12 +852,21 @@ export async function cloudSyncGate(storePath: string, options: { yes?: boolean;
  * The whole command. Seven steps, and every one of them can end it.
  */
 export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps = {}): Promise<AddResult> {
+  if (!options.json) return addSteps(options, terminal, terminal, deps);
   // `--json` means the OBJECT is the output. The step lines, the probe summary and the warning all
   // still happen — they are just not printed, because a caller parsing stdout gets one object or
   // it gets a parse error, and `test --json` already made that promise for this CLI.
-  const io: AddIo = options.json
-    ? { ...terminal, write: () => {} }
-    : terminal;
+  // ARC-09-C392 — a run that saved nothing has no object, and it ended with exit 1 and not one word: the last thing it said is its reason.
+  let last = '';
+  let said = false;
+  const result = await addSteps(options, { ...terminal, write: (text) => { last = text; } },
+    { ...terminal, write: (text) => { said = true; terminal.write(text); } }, deps);
+  if (!result.saved && !said) terminal.write(last);
+  return result;
+}
+
+/** The steps. `io` is what a reader follows, silent under `--json`; `terminal` is what is written in either case. */
+async function addSteps(options: AddOptions, io: AddIo, terminal: AddIo, deps: AddDeps): Promise<AddResult> {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
   // `resolveStorePath()` answers "which store would the SERVER read" and can legitimately say
@@ -1160,9 +1169,9 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
   for (;;) {
     io.write(`${stepHeader('credentials')}\n`);
     const credentials = await readCredentials(method, options, io, attempt, prior);
-    if (!credentials) {
-      io.write(`${NOTHING_SAVED}\n${resumeLines({
-        label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment, auth: method,
+    if (credentials === null || credentials === 'nothing piped') {
+      io.write(`${credentials === null ? '' : `${PASSWORD_PIPED_EMPTY}\n`}${NOTHING_SAVED}\n${resumeLines({
+        ...chosen(options), url: instanceUrl, environment: environment.environment, auth: method, username: options.username,
       })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
     }
@@ -1301,7 +1310,9 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     const message = `${e.sentence(platform)} ${NOTHING_SAVED}`;
     io.write(`${message}\n${resumeLines({
       label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment, auth: method, username: auth.username,
-      makeDefault: isDefault && !firstEver, ...(entry.preset === 'custom' ? {} : { preset: entry.preset }),
+      makeDefault: isDefault && !firstEver,
+      // Permissions set one by one have no preset to name: all six, as `--flags` takes them.
+      ...(entry.preset === 'custom' ? { flags: FLAG_NAMES.map((f) => `${labelOf(f)}=${entry.flags[f] === 'true' ? 'on' : 'off'}`).join(',') } : { preset: entry.preset }),
     })}\n`);
     return { saved: false, exitCode: EXIT_FAILED, message };
   }
@@ -1484,7 +1495,7 @@ async function readCredentials(
    * and `list` cannot disagree about which account is meant.
    */
   prior?: { username: string; reuse: boolean },
-): Promise<StoreInstance['auth'] | null> {
+): Promise<StoreInstance['auth'] | null | 'nothing piped'> {
   // The caller's streams, never `process.stdin` implicitly: a test that did not own the stream
   // would hang on a pipe nobody closes, which is exactly what happened the first time.
   const fromStdin = options.passwordStdin && attempt === 1
@@ -1510,7 +1521,7 @@ async function readCredentials(
   const password = fromStdin
     ? (fromStdin[0] ?? '')
     : await askRequiredSecret(io, PASSWORD_PROMPT, PASSWORD_REQUIRED);
-  if (!password) return null;
+  if (!password) return fromStdin ? 'nothing piped' : null;
 
   if (method === 'basic') return { method, username, password };
 
