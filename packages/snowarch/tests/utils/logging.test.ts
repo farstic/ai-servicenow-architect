@@ -62,7 +62,7 @@ describe('logger — LOG_LEVEL gating + REDACT_SENSITIVE_DATA', () => {
     try { new URL(`http://joe:${word}@proxy:8080`); } catch (e) { thrown = e; }
     const outer = Object.assign(new Error('the call failed', { cause: thrown }), { input: word });
     for (const data of [thrown, outer, { error: thrown }, [outer]]) logger.error('Tool execution error', data);
-    const shown = spy.mock.calls.map((c) => inspect(c, { depth: 9 })).join('\n');
+    const shown = spy.mock.calls.map((c: unknown[]) => inspect(c, { depth: 9 })).join('\n');
     expect(shown.includes(word)).toBe(false);
     expect(shown).toContain('ERR_INVALID_URL');
     expect(shown).toContain('the call failed');
