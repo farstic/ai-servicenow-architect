@@ -512,6 +512,14 @@ describe('ARC-09-C340 — a figure from all of them, and an error that is told',
     expect((await refusal('snow_devops_devops_insights_read', {})).message).toContain('ignored the field "status"');
   });
 
+  it('snow_devops_devops_insights_read has no figure of one pipeline where the table does not name the pipeline', async () => {
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    instance.tables = { sn_devops_deploy_task: [1, 2].map((n) => ({ sys_id: id(n), sys_created_on: now, status: 'success', pipeline: id(n) })) };
+    expect(await tool('snow_devops_devops_insights_read', { pipeline_sys_id: id(1) })).toMatchObject({ total_deployments: 1 });
+    for (const row of instance.tables.sn_devops_deploy_task!) delete row.pipeline;
+    expect((await refusal('snow_devops_devops_insights_read', { pipeline_sys_id: id(1) })).message).toContain('ignored the field "pipeline"');
+  });
+
   const TRAIN: Array<[string, Record<string, string>]> = [
     ['snow_ml_incident_classifier_train', { solution_type: 'classification' }], ['snow_ml_change_risk_train', { solution_type: 'regression' }]];
   it.each(TRAIN)('%s: what the instance refuses is an error, a refused sign-in too', async (name, more) => {
