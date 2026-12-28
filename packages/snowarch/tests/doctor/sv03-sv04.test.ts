@@ -90,7 +90,7 @@ const runDoctor = async (opts: Parameters<typeof runServerDoctor>[0] = {}) => {
  * paid for that twice hit the suite timeout, and it was paying for a handshake nobody was
  * asserting. The rules under test are SV-03's, so SV-03 is what runs.
  */
-const runCheck = async (id: string, opts: { env?: Record<string, string>; fluent?: () => { installed: boolean; where?: string; version?: string } } = {}) => {
+const runCheck = async (id: string, opts: { ctx?: object; env?: Record<string, string>; fluent?: () => { installed: boolean; where?: string; version?: string } } = {}) => {
   const saved = { ...process.env };
   process.env.HOME = home;
   process.env.USERPROFILE = home;
@@ -112,6 +112,7 @@ const runCheck = async (id: string, opts: { env?: Record<string, string>; fluent
       platform: 'linux' as NodeJS.Platform, env: {},
       probes: stubProbesFor({ platform: 'linux', env: {} }),
       fluent: opts.fluent ?? (() => ({ installed: false })),
+      ...opts.ctx,
     });
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
@@ -123,10 +124,13 @@ beforeEach(() => { home = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-sv-'
 afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
 describe('SV-02 — a store that does not load says what to do for its own case (ARC-09-C316)', () => {
-  const doctorAgain = /run \S*snowarch doctor again/;
+  const doctorAgain = /run \S*snowarch(?:\.cmd)? doctor again/;
   const sv02 = async (write: (path: string) => void) => {
     write(writeStore({ pdi: entry() }));
-    const result = await runCheck('SV-02');
+    // On Windows the mode that Node reports is made up (0666), and a check that is told `linux` stops at it: there the real platform is asked, with
+    // permissions that are in order.
+    const result = await runCheck('SV-02', process.platform === 'win32'
+      ? { ctx: { platform: 'win32', acl: { platform: 'win32', read: () => ({ ok: true, exposure: { who: [], read: false } }) } } } : {});
     expect(result.status).toBe('fail');
     expect(result.remedy).not.toContain('correct the store file');
     return result;
@@ -135,7 +139,7 @@ describe('SV-02 — a store that does not load says what to do for its own case 
   it('one that a newer release wrote: upgrade', async () => {
     const { detail, remedy } = await sv02((p) => writeFileSync(p, JSON.stringify({ version: 99, instances: {} }), { mode: 0o600 }));
     expect(detail).toContain('STORE_SCHEMA_NEWER');
-    expect(remedy).toMatch(/^run \S*snowarch upgrade, then run/);
+    expect(remedy).toMatch(/^run \S*snowarch(?:\.cmd)? upgrade, then run/);
     expect(remedy).toMatch(doctorAgain);
   });
 
