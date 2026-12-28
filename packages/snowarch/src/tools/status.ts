@@ -16,6 +16,7 @@ import { instanceManager, type LoadReport } from '../servicenow/instances.js';
 import { candidateAt, envPath, globalStorePath, maskPath, projectStorePath } from '../store/index.js';
 import { getPackageVersion } from '../utils/version.js';
 import type { ErrorCodeName } from '../errors/codes.js';
+import { ServiceNowError } from '../utils/errors.js';
 
 /** The five tools a session has when nothing is configured. `instance_switch` is NOT among
  *  them: there is nothing to switch to, and offering it would invite an error instead of a
@@ -111,6 +112,46 @@ export function serverStatus(): Record<string, unknown> {
   };
 }
 
+/**
+ * ARC-09-C375 — whether this process has said on which instance it stands, in an answer to `snow_core_capabilities_read`.
+ *
+ * A switch lives in the memory of its process. After a restart or a /mcp reconnect the server stands on the store's default, and the
+ * "write approved" to a question that was still open went there: to the other client, or to production. So with several instances a new
+ * process sends no change until the capabilities have been read once in it. That read comes before every change anyway, and the write
+ * question quotes it. With one instance there is nothing to mix up.
+ */
+let standing: 'new' | 'moved' | 'said' = 'new';
+/** `moved` (ARC-09-C374): the session's instance went out of the store, so also where one is left it is not the approved one. */
+const toBeSaid = (): boolean => standing === 'moved' || (standing === 'new' && instanceManager.loadedCount() > 1);
+
+export function assertInstanceConfirmed(): void {
+  if (!toBeSaid()) return;
+  throw new ServiceNowError(`This server process is new, or its instance is gone, and it stands on "${instanceManager.getCurrentName()}" now. `
+    + 'Nothing was sent. An approval that was given before does not hold for it: call snow_core_capabilities_read, and ask the write '
+    + 'question again with the instance that it names.', 'INSTANCE_NOT_CONFIRMED');
+}
+
+let noticeTaken = false;
+/** For the first answer that comes from an instance: which one it was, where nothing has said it yet. */
+export function takeInstanceNotice(label: string): string | null {
+  if (noticeTaken) return null;
+  noticeTaken = true;
+  return toBeSaid() ? `This server process is new, or its instance is gone: this answer comes from instance "${label}".` : null;
+}
+
+/**
+ * ARC-09-C374 — the store, read again before a change: a permission that was taken back in the terminal holds for the next change,
+ * whether or not the capabilities were read in between. The tool then runs on what `current()` gives. When the session's instance is
+ * gone the reload has moved it to the default already, so the change is refused here and does not go there.
+ */
+export function readStoreBeforeChange(): void {
+  const { changed } = reloadKeepingSession();
+  if (!changed) return;
+  throw new ServiceNowError(`Instance "${changed.from}", on which this session stood, is not loaded: ${changed.reason}. Nothing was sent. `
+    + (changed.to === null ? 'No instance is left.' : `The session is on "${changed.to}" now: read snow_core_capabilities_read before you ask for a change there.`),
+  'INSTANCE_NOT_LOADED');
+}
+
 /** ARC-09-C245 — the instance a session was on, when a reload could not keep it there, and why. */
 interface InstanceChange { from: string; to: string | null; reason: string }
 
@@ -134,6 +175,8 @@ function reloadKeepingSession(): { report: LoadReport; changed: InstanceChange |
   }
   if (!wasLoaded) return { report, changed: null };
   const refused = report.notLoaded.find((n) => n.label === from);
+  standing = 'moved';
+  noticeTaken = false;
   return {
     report,
     changed: {
@@ -170,6 +213,7 @@ export function currentCapabilities(): Record<string, unknown> {
     };
   }
   const rt = instanceManager.current();
+  standing = 'said';
   // Field by field, deliberately. The runtime holds a constructed client, and a spread here
   // would be one refactor away from carrying the config that built it.
   return {

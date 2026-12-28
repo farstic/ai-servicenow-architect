@@ -221,6 +221,12 @@ describe('ARC-09-C342: the items of a batch', () => {
     ]);
   });
 
+  it('ARC-09-C377 — a row that goes to an import table has the name of that table on its line', async () => {
+    const operations = ['/api/now/import/u_server_load', 'api/now/v1/import/u_server_load/insertMultiple?x=1'].map((url, i) => ({ id: `${i}`, method: 'POST', url, body: {} }));
+    await call(BATCH, { operations }, answered(operations.map(({ id }) => ({ id, status_code: 201, body: { result: [{ transform_map: 'x' }] } }))));
+    expect(lines()).toEqual(operations.map(() => item({ table: 'u_server_load', sysId: null, note: 'POST' })));
+  });
+
   it.each<[number, unknown, string]>([
     [400, { error: { message: 'Invalid table' } }, 'INVALID_REQUEST'],
     [401, { error: { message: 'User Not Authenticated' } }, 'AUTHENTICATION_FAILED'],
@@ -329,6 +335,10 @@ describe('ARC-09-C342: the line of the call itself says how far it came', () => 
     expect(said(INSTALL, answer(['Installed', 'Failed']))).toEqual(['ok', '1 of 2 packages installed']);
     expect(said(INSTALL, answer([]))).toEqual(['ok', 'not known whether the packages are installed']);
     expect(said(INSTALL, answer(['Installed'], false))).toEqual(['ok', undefined]);
+    // Against what was asked for, and a run that ended Failed is no installed batch.
+    expect(said(INSTALL, { ...answer(['Installed']), packages_asked: 2 })).toEqual(['ok', '1 of 2 packages installed, 1 not known']);
+    expect(said(INSTALL, { ...answer(['Installed', 'Installed']), packages_asked: 2, status_label: 'Failed' })).toEqual(['ok', '2 of 2 packages installed, and the install ended Failed']);
+    expect(said(INSTALL, { ...answer(['Installed', 'Installed']), packages_asked: 2, status_label: MARKER })).toEqual(['ok', '2 of 2 packages installed']);
     expect(text()).not.toContain(MARKER);
   });
 

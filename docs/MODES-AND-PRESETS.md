@@ -54,7 +54,7 @@ Code switched on, a `./snowarch` command that Claude runs may not be able to ope
   changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on.
 - **CMDB_WRITE** (`CMDB_WRITE_ENABLED`) — additionally, CI and relationship reconciliation writes into the CMDB.
 - **SCRIPTING** (`SCRIPTING_ENABLED`) — unlocks *writing* Script Includes, Business Rules, Client Scripts, ACLs, UI
-  Actions and update-set changes. ***Reading* them is always allowed.**
+  Actions, Service Portal widgets and update-set changes. ***Reading* them is always allowed.**
 - **ATF** (`ATF_ENABLED`) — *execute* ATF tests and suites, and create tests and steps with the two ATF tools (these need
   WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is
   always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and
@@ -69,7 +69,13 @@ Code switched on, a `./snowarch` command that Claude runs may not be able to ope
 
 A flag holds for the table, whichever tool writes it: the generic record tools, the imports, the note tools and a batch
 ask for the flag of the table as well. With SCRIPTING off none of them writes a business rule, and with NOW_ASSIST off,
-as in `pdi-developer`, none of them writes an AI agent.
+as in `pdi-developer`, none of them writes an AI agent. A batch address that can write any table (a batch inside a batch,
+GraphQL, the Import Set API) asks for all four: SCRIPTING, CMDB_WRITE, ATF and NOW_ASSIST.
+
+SCRIPTING covers the kinds of record that are known to hold a script or an access rule: business rules, Script Includes,
+client and UI scripts, UI pages and macros, scripted REST, scheduled jobs and scheduled imports, transform and mail scripts,
+Service Portal widgets, headers and footers, access rules and update sets. A script in a field of any other record, for
+example the condition of a notification or a `javascript:` default value, is written with WRITE alone.
 
 **The dependency rule**, enforced in the wizard and again in the server: `SCRIPTING_ENABLED` and `CMDB_WRITE_ENABLED`
 are writes, so declaring either without `WRITE_ENABLED` is a contradiction, resolved towards *less* access — the

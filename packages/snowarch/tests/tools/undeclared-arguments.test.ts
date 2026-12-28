@@ -1,6 +1,9 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { collectToolCatalog, routeToolInvocation } from '../../src/tools/index.js';
 import { dispatchWorkspaceAction } from '../../src/tools/workspace.js';
 import { FakeRestClient } from '../helpers/fake-rest.js';
@@ -38,6 +41,58 @@ async function attempt(name: string, args: Record<string, unknown>, client = new
     .then(() => undefined, (e: ServiceNowError) => e);
   return { error, client };
 }
+
+/**
+ * ARC-09-C383 — the other half: an argument that a tool declares and nowhere reads. The user approved a subflow with its inputs, and it
+ * was made without them. Read from the source: the name has to stand in the `case` of the tool or in a function that the case reaches.
+ */
+function reachedBy(): Map<string, string> {
+  const dir = fileURLToPath(new URL('../../src/', import.meta.url));
+  const functions = new Map<string, string>();
+  const cases = new Map<string, string>();
+  for (const file of ['tools', 'utils', 'servicenow'].flatMap((d) => readdirSync(join(dir, d)).filter((f) => f.endsWith('.ts')).map((f) => join(dir, d, f)))) {
+    const src = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+    for (const part of src.split(/^(?=(?:export )?(?:async )?function |(?:export )?const \w+)/m)) {
+      const [head, ...tools] = part.split(/\bcase '(snow_[a-z0-9_]+)':/);
+      const name = /^(?:export )?(?:(?:async )?function|const) (\w+)/.exec(part)?.[1];
+      if (name && !/ToolManifest$/.test(name)) functions.set(name, `${functions.get(name) ?? ''}${head}`);
+      // One dispatcher has no `case`: it asks for the name of its only tool.
+      const only = /if \(name !== '(snow_[a-z0-9_]+)'\) return null;/.exec(head)?.[1];
+      if (only) cases.set(only, head);
+      for (let i = 0; i < tools.length; i += 2) cases.set(tools[i]!, tools[i + 1]!.trim() === '' ? `case_${tools[i + 2]}` : tools[i + 1]!);
+    }
+  }
+  const all = (text: string, seen: Set<string>): string => [text, ...[...new Set(text.match(/\b\w+\b/g) ?? [])].map((name) => {
+    const body = functions.get(name) ?? (name.startsWith('case_') ? cases.get(name.slice(5)) : undefined);
+    if (body === undefined || seen.has(name)) return '';
+    seen.add(name);
+    return all(body, seen);
+  })].join('\n');
+  return new Map([...cases].map(([tool, text]) => [tool, all(text, new Set())]));
+}
+
+describe('ARC-09-C383 — what a tool declares, it reads', () => {
+  it('every declared argument stands in the code that the tool runs', () => {
+    const reached = reachedBy();
+    // A tool that always refuses reads none, and one that hands all its arguments on sends them all.
+    const whole = /\.\.\.args\b|= args(?: as \w+)?;|withSysIds\(client, args,/;
+    const read = collectToolCatalog().filter((t) => !t.unsupported && !whole.test(reached.get(t.name) ?? ''));
+    expect(read.length).toBeGreaterThan(250);
+    const unread = read.flatMap((t) => Object.keys((t.inputSchema as Schema).properties ?? {})
+      .filter((name) => !new RegExp(`\\b${name}\\b`).test(reached.get(t.name) ?? '')).map((name) => `${t.name}.${name}`));
+    expect(unread).toEqual([]);
+  });
+
+  it.each([
+    ['snow_flow_subflow_add', { name: 'x', inputs: [{ name: 'a' }] }, 'inputs'], ['snow_flow_flow_action_add', { name: 'x', inputs: [], outputs: [] }, 'outputs'],
+    ['snow_ws_uib_page_add', { title: 'x', path: 'x', layout: 'tabbed' }, 'layout'], ['snow_rpt_performance_analytics_read', { widget_sys_id: SYS, time_range: 'last_quarter' }, 'time_range'],
+  ])('%s refuses what it does not send, and its description says so', async (name, args, word) => {
+    const { error, client } = await attempt(name, args);
+    expect(error).toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining(`\`${word}\``) });
+    expect(client.calls).toEqual([]);
+    expect(collectToolCatalog().find((t) => t.name === name)!.description).toMatch(/(?:empty|only|own time range)/);
+  });
+});
 
 describe('ARC-09-C121 — every schema says it takes nothing else', () => {
   it('all 400 tools declare additionalProperties: false, and so does an object argument that declares its own properties', () => {

@@ -42,7 +42,7 @@ export const FLAG_MEANINGS: Readonly<Record<FlagName, string>> = Object.freeze({
     + 'still runs tests and NOW_ASSIST still starts agents when they are on.',
   CMDB_WRITE_ENABLED: 'additionally, CI and relationship reconciliation writes into the CMDB.',
   SCRIPTING_ENABLED: 'unlocks writing Script Includes, Business Rules, Client Scripts, ACLs, UI '
-    + 'Actions and update-set changes. Reading them is always allowed.',
+    + 'Actions, Service Portal widgets and update-set changes. Reading them is always allowed.',
   ATF_ENABLED: 'execute ATF tests and suites, and create tests and steps with the two ATF tools (these need WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and ATF.',
   NOW_ASSIST_ENABLED: 'the Now Assist / generative-AI tools; needs a Now Assist licence on the '
     + 'instance.',

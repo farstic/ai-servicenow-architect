@@ -76,6 +76,8 @@ export interface BatchInstall {
   plan?: { id?: string; name?: string; state?: string; url?: string; notes?: string };
   /** One entry per package, as the results list them; empty while the install is still running. */
   packages: BatchItem[];
+  /** How many were asked for: the plan can list fewer. */
+  packages_asked: number;
   rollback_id?: string;
   progress_id: string;
   results_id?: string;
@@ -271,7 +273,7 @@ export async function installBatch(client: ServiceNowClient, input: BatchInstall
   const progress = followed.progress;
   const resultsId = asText(started.links?.results?.id) ?? asText(progress.links?.results?.id);
   const label = labelOf(progress);
-  const base = { progress_id: progressId, ...(resultsId ? { results_id: resultsId } : {}), ...(rollbackId ? { rollback_id: rollbackId } : {}), budget_seconds: budgetSeconds };
+  const base = { packages_asked: input.packages.length, progress_id: progressId, ...(resultsId ? { results_id: resultsId } : {}), ...(rollbackId ? { rollback_id: rollbackId } : {}), budget_seconds: budgetSeconds };
 
   if (!followed.finished) {
     return {

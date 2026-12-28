@@ -226,6 +226,7 @@ describe('ARC-09-C334 — a deployment gets a change that somebody approves', ()
 
   it.each(['standard', 'Standard', ' standard '])('%j is refused: a standard change comes from its template', async (type) => {
     refused(await call('snow_devops_devops_change_add', { ...args, type }), /standard change.*template.*without assessment or approval/i);
+    refused(await call('snow_chg_change_request_add', { short_description: 'x', type }), /standard change.*template.*without assessment or approval/i);
   });
 
   it('the description promises no link', () => {
