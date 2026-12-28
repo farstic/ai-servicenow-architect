@@ -78,6 +78,9 @@ withInstall('ARC-09-C419 — the hook asks once, after the pages and the names, 
   const both = await stop(t, { rows, message: `${cite(PAGE.beta)}\n${MISSING}`, seams: ON });
   assert.ok(both.reason.indexOf(PAGE.beta) > 0 && both.reason.indexOf(PAGE.beta) < both.reason.search(PART), 'the order');
   assert.doesNotMatch(both.reason, /Checked again/, 'a line is wanted by the first part anyway');
+  assert.match(both.reason, /changes in the answer\. Your reply says at .* Write no line about a statement that stays\. If the answer has a Part 3, .* Write nothing else \(.*\), and do not write a withdrawn name or path again\. Do not mention this notice\.$/s,
+    'the closing sentences stand once, behind both');
+  assert.equal(both.reason.split('Write nothing else').length - 1, 1);
   assert.equal(both.reason.split('Do not mention this notice.').length - 1, 1);
   const bg = await stop(t, { rows, message: 'Това не е описано в документацията.', seams: ON });
   assert.match(bg.reason, PART);

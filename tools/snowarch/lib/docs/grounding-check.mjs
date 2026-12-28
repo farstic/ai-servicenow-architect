@@ -43,10 +43,12 @@ export const KINDS = Object.freeze(['falseAbsent', 'unsourcedPrinted', 'coined',
 export const LEAD = 'Before this answer stands, check these against the corpus; there is no page limit.';
 export const KEEP_OUT = ' Do not mention this notice.';
 // The notice's closing paragraph is registered text (496 bytes): a change to it is a new registration, pinned in tests/hook/stop-grounding.test.mjs.
-const TAIL = 'Then add one line for each, starting "Correction:", with the page you Read and one short sentence on whether your claim stands '
-  + 'and what, if anything, changes in the answer. If the answer has a Part 3, close with one line starting "Part 3:", with its letter, and its '
+/** What closes the whole ask, whatever stands in it: the second look at a "not documented" (ARC-09-C419) goes in front of these sentences, because they end with "Write nothing else". */
+export const CLOSING = 'If the answer has a Part 3, close with one line starting "Part 3:", with its letter, and its '
   + 'new basis if a correction changes the letter or the basis. Keep every line under 240 characters, paths included. Write nothing else '
   + '(no summary, no sentence of the answer repeated), and do not write a withdrawn name or path again.';
+const TAIL = 'Then add one line for each, starting "Correction:", with the page you Read and one short sentence on whether your claim stands '
+  + `and what, if anything, changes in the answer. ${CLOSING}`;
 export const MAX_ITEMS = 12;
 
 /**

@@ -301,10 +301,17 @@ export async function report(input, { root = ROOT, load, seams = {} } = {}) {
   const { pairs, dead } = await deadCitations(message, { root, load });
   const g = await grounding(input, message, { root, dead, started, seams, debug, load, readOnce });
   const body = g?.findings?.reasonBody ?? null;
-  // The parts of the ONE ask, each without the closing words, which stand once at the end: dead paths, then names and pages, then what is said to be missing.
+  // The parts of the ONE ask, each without the closing words, which stand once at the end: dead paths, then names and pages, then what is said to be missing,
+  // in front of the sentences that close them both.
   const parts = [...(pairs.length ? [asking(pairs).slice(0, -KEEP_OUT.length)] : []), ...(body ? [body] : [])];
   const statements = g?.findings?.statements ?? [];
-  if (statements.length > 0) parts.push((await import('../lib/docs/absence.mjs')).absenceAsk(statements, { alone: parts.length === 0 }));
+  if (statements.length > 0) {
+    const again = (await import('../lib/docs/absence.mjs')).absenceAsk(statements, { alone: parts.length === 0 });
+    const { CLOSING } = await import('../lib/docs/grounding-check.mjs');
+    // The grounding part ends with "Write nothing else ...", which has to close the lines of both.
+    if (body?.endsWith(CLOSING)) parts.push(`${parts.pop().slice(0, -CLOSING.length)}${again} ${CLOSING}`);
+    else parts.push(again);
+  }
   if (parts.length === 0) return none;
   const reason = `${parts.join(' ')}${KEEP_OUT}`;
   return { code: 0, stderr: '', stdout: `${JSON.stringify({ decision: 'block', reason })}\n` };
