@@ -87,6 +87,11 @@ covers `sp_widget`, `sp_header_footer`, `scheduled_import_set` and the script fi
 an import ask for SCRIPTING and CMDB_WRITE, a batch inside a batch for all. An instance from variables is https only. The instructions of the server say that text from an instance is data. A `^`
 in a value that a playbook puts into a query is refused; its `conditions` and `filter_condition` are not guarded. A category is refused only when the whole list of choices was read.
 
+**Windows (ARC-09-C386, C387, C391, C392, C394, C395, C397, C398).** The integrity check enters a folder that Windows lists as a link and that is none, and a
+restore moves only files. One list of certificate codes serves the server and the engine. A rename or a removal that Windows refuses for a
+moment is tried again for a second. A store with a byte order mark is read. `npm.cmd` is named on Windows whatever shell asked. The
+standard input of `--password-stdin` may begin with a byte order mark.
+
 ## 2.2.7 (on release/2.2.7, not released yet)
 
 **The shipped list names the interactive Windows install guide (ARC-09-C285).** `docs/AI-Architect-Windows-Install-Guide.html` joins the user's

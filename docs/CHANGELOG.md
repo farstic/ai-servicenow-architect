@@ -120,6 +120,17 @@ the Import Set API does not say which table it writes, so it needs SCRIPTING and
 skills, AI agents and agentic workflows are off by default since the December 2026 release. The Architect says so now, and says where
 they are switched on; what you already use stays on.
 
+**On Windows the installer says what is wrong, in words that run there.** The wrong folder, no network, an old or missing Node.js, a
+certificate of a company network, a folder that git does not trust and a failed npm step are each named as what they are, with a command
+for the window in which you read it. With Node.js 20 or later the installer starts without PowerShell, so a company policy against
+scripts no longer stops it.
+
+**A folder that OneDrive, Teams or SharePoint manages.** There the product's repair took its own folders for strangers and moved them away. It
+knows them now, and it never moves a folder. The installer warns when the file with your passwords would be synchronised.
+
+**A save that is blocked for a moment is tried again.** A virus scanner or OneDrive can hold a file while it is written. If the save still
+fails, the wizard gives you the command with all your answers but the password.
+
 ### Added
 
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
@@ -163,6 +174,17 @@ they are switched on; what you already use stays on.
 
 ### Fixed
 
+- `upgrade` shows the right plan on Windows without administrator rights (ARC-09-C390).
+- A temporary folder that cannot be removed at once no longer stops the installer or an upgrade (ARC-09-C391).
+- A proxy address without `http://` works, and the guides say that it holds for one window (ARC-09-C396).
+- Leaving the wizard with Ctrl+C is not reported as a fault, and a window that cannot hide a password says so before the first question
+  (ARC-09-C394).
+- A password piped from Windows PowerShell arrives unchanged with the documented line (ARC-09-C395).
+- A finding or a doctor report shows no account name when it has a space or stands in small letters (ARC-09-C397).
+- The commands that the product prints can be pasted into Windows PowerShell (ARC-09-C398).
+- On Windows a Mermaid block no longer lands as code in a Word file, and the check of a PDF takes the pages that you name
+  (ARC-09-C399).
+- The citation check at the end of an answer works under a user folder with other than English letters (ARC-09-C401).
 - Switching a permission off never acknowledges a production instance, and with your own set of switches a refusal names only the
   missing one (ARC-09-C374).
 - An instance set by variables must have an https address; an unknown word for its environment counts as production, and a file of
