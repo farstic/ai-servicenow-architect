@@ -443,7 +443,8 @@ export function verifyIdentifiers({ root = process.cwd(), corpusDir = 'vendor/Se
       }
       if (tier1) {
         if (roster.proposed.get(s.file)?.has(low)) pass(s, low, 'proposed');
-        else miss(s, low, 'platform-prefixed and not in the corpus: use its name, the marker, or a rename');
+        else miss(s, low, 'platform-prefixed and not in the corpus: use its name, the marker, or a rename; '
+          + 'or, when `docs lookup` says it is PRINTED run together with its label, a glued entry in identifier-allowlist.json');
       } else if (s.on && !CUSTOM.test(s.on) && idx.has(s.on)) {
         miss(s, low, `written on ${s.on}, which the corpus names, so no example reason covers it`);
       } else if (entries.has(`${s.file}\0${low}`)) {
