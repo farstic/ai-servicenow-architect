@@ -174,6 +174,11 @@ fails, the wizard gives you the command with all your answers but the password.
 
 ### Fixed
 
+- An installer run with `--instance-file` that takes the place of saved instances keeps a copy of them and names the ones that are no
+  longer saved; they went with their passwords, without a word. A corrected file is read again (ARC-09-C405, ARC-09-C406).
+- The table of remedies on the install page has no empty slots, and the sections of `docs/TROUBLESHOOTING.md` that messages name are
+  there (ARC-09-C407, ARC-09-C408). For maintainers: `tests/printed-commands.test.mjs` holds every command and every section that the
+  product prints against what exists.
 - `upgrade` shows the right plan on Windows without administrator rights (ARC-09-C390).
 - A temporary folder that cannot be removed at once no longer stops the installer or an upgrade (ARC-09-C391).
 - A proxy address without `http://` works, and the guides say that it holds for one window (ARC-09-C396).
