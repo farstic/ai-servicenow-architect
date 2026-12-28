@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  EXIT_FAILED, EXIT_OK, EXIT_POLICY, MISMATCH, credentialsUpdated,
+  EXIT_FAILED, EXIT_OK, EXIT_POLICY, MISMATCH, NOTHING_SAVED, credentialsUpdated,
   labelNotFound, mirrorDefault, parseFlagPairs, prodRaiseWarning, removeQuestion, runList,
   runRemove, runSetCredentials, runSetDefault, runSetFlags, runSetPreset, runTest, probeSummary,
   type AddIo, type ManageDeps,
@@ -286,6 +286,16 @@ describe('AC 2 — test', () => {
     } finally { ws.cleanup(); }
   });
 
+  it('ARC-09-C322: the instance answered 503: the status stands under the line that says only `auth: error`', async () => {
+    const ws = workspace({ pdi: entry() });
+    try {
+      const terminal = io([]);
+      expect(await runTest({ label: 'pdi' }, terminal, deps(ws, [503]))).toBe(EXIT_FAILED);
+      expect(terminal.written()).toContain('Probes: auth: error');
+      expect(terminal.written()).toMatch(/\nthe instance answered 503\n$/);
+    } finally { ws.cleanup(); }
+  });
+
   it('names an unknown label rather than probing something else', async () => {
     const ws = workspace({ pdi: entry() });
     try {
@@ -347,6 +357,21 @@ describe('AC 3 — set-credentials', () => {
       expect(await runSetCredentials({ label: 'pdi' }, terminal, deps(ws, [401]))).toBe(EXIT_FAILED);
       expect(bytes(ws)).toBe(before);
       expect(terminal.written()).toContain('AUTHENTICATION_FAILED');
+    } finally { ws.cleanup(); }
+  });
+
+  it('ARC-09-C322: an instance that answers 503 has not refused the password: the status is told, and nothing is asked again', async () => {
+    const ws = workspace({ pdi: entry() });
+    try {
+      const before = bytes(ws);
+      const terminal = io([''], [NEW_PASSWORD]);
+      const d = deps(ws, [503]);
+      expect(await runSetCredentials({ label: 'pdi' }, terminal, d)).toBe(EXIT_FAILED);
+      expect(terminal.written()).toContain(`the instance answered 503\n${NOTHING_SAVED}\n`);
+      expect(terminal.written()).not.toContain('AUTHENTICATION_FAILED');
+      expect(terminal.asked()).toHaveLength(1);
+      expect(d.calls).toEqual([503]);
+      expect(bytes(ws)).toBe(before);
     } finally { ws.cleanup(); }
   });
 

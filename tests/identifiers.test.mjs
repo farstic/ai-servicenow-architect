@@ -130,6 +130,8 @@ test('a name the corpus has passes; a platform-prefixed name it lacks fails, wha
   const r = run(fixture(t, 'Use `sys_user` and `sn_invented_table`.\n'));
   assert.deepEqual(names(r), ['sn_invented_table']);
   assert.match(formatIdentifiers(r).text, /^UNEXCUSED \.claude\/skills\/fx\/SKILL\.md:1 sn_invented_table — platform-prefixed/m);
+  // ARC-09-C361 — `docs lookup` finds a name that a page prints run together with its label; this check knows only the list, so it names it.
+  assert.match(formatIdentifiers(r).text, /when `docs lookup` says it is PRINTED run together with its label, a glued entry in identifier-allowlist\.json$/m);
   assert.equal(formatIdentifiers(r).code, 1);
 });
 

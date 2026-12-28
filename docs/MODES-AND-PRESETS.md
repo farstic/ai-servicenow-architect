@@ -263,7 +263,8 @@ Get-Secret -Name snow-pdi -AsPlainText | .\snowarch.cmd instance add pdi --url h
 
 `--password-stdin` reads stdin to its end, so every later question — the review screen and make-default — has
 nothing to read and the run saves nothing. (The cloud-sync question is no longer among them: ARC-07-W6 moved it
-ahead of every other question, so it is asked before the pipe is read.) Pass `--yes` with it (name `--preset` or `--flags`; add `--default` if
+ahead of every other question, so `add` asks it before the pipe is read, and `set-credentials` does not ask it: the
+store already stands in that folder, so it prints the warning and saves.) Pass `--yes` with it (name `--preset` or `--flags`; add `--default` if
 wanted), and `--username` too, or `add` stops at the Username prompt and `set-credentials` takes the password as the
 username.
 `--yes` also answers §6's cloud-sync question yes, so use `--global` if that applies. The pipe is for `--auth basic`:

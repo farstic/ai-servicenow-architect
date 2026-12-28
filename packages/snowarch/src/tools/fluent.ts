@@ -269,7 +269,7 @@ export function fluentToolManifest(): ToolDefinition[] {
     {
       name: 'snow_fluent_explain',
       description:
-        'Run `now-sdk explain <topic>` of the installed ServiceNow SDK to get its documentation on a topic. ' +
+        'Run `now-sdk explain <topic>` of the ServiceNow SDK that a project has, or of the one installed for the user, to get its documentation on a topic. ' +
         'Returns explanations of fluent APIs, types, patterns, and best practices.',
       inputSchema: {
         type: 'object',
@@ -278,6 +278,7 @@ export function fluentToolManifest(): ToolDefinition[] {
             type: 'string',
             description: 'Topic to explain (e.g., "GlideQuery", "table API", "scoped app")',
           },
+          directory: { type: 'string', description: 'Project directory, to ask the SDK that the project has (optional; without it, the one installed for the user)' },
         },
         required: ['topic'],
       },
@@ -517,7 +518,7 @@ export async function dispatchFluentAction(
     case 'snow_fluent_explain': {
       const topic = args.topic;
       if (!topic) throw new ServiceNowError('topic is required', 'INVALID_REQUEST');
-      const result = await runNowSdk(['explain', topic], 30000, machine);
+      const result = await runNowSdk(['explain', topic], 30000, machine, args.directory ? { project: resolve(args.directory) } : {});
       return { topic, output: result.stdout, stderr: result.stderr || undefined };
     }
 

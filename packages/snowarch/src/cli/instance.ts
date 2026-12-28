@@ -250,6 +250,14 @@ const noteOnceARun = (): ((auth: AuthProbe, method: StoreInstance['auth']['metho
 const roleMissingText = (auth: AuthProbe, note: string | undefined): string =>
   [auth.hint ?? 'the account cannot read sys_user over REST', note].filter((s): s is string => s !== undefined).join(' ');
 
+/**
+ * ARC-09-C322 — why nobody knows whether the credentials are right: no answer came, or one that says nothing about them (`error`, a 503 or a 404). Neither is
+ * a refusal, so neither counts as an attempt or asks for the password again. `undefined` when the sign-in was answered.
+ */
+const notAnswered = (auth: AuthProbe): string | undefined => (auth.status === 'unreachable' || auth.status === 'error'
+  ? auth.detail ?? 'the instance could not be reached'
+  : undefined);
+
 /** What a run that cannot ask says of a refused sign-in. */
 const refusalText = (auth: AuthProbe, note: string | undefined): string => (auth.status === 'role missing'
   ? roleMissingText(auth, note)
@@ -1135,8 +1143,13 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     const all = await (deps.probe ?? probeAll)(client, probeOptionsFor(auth, env));
     if (all.auth.status === 'ok') { probeResult = { auth: all.auth, last: toLastProbe(all) }; break; }
 
-    if (all.auth.status === 'unreachable') {
-      io.write(`${all.auth.detail ?? 'the instance could not be reached'}\n${NOTHING_SAVED}\n`);
+    const silent = notAnswered(all.auth);
+    if (silent !== undefined) {
+      // The command to resume with, as after three refused passwords: B06 tells the reader that it stands here.
+      io.write(`${silent}\n${NOTHING_SAVED}\n${resumeLines({
+        label: options.label, url: instanceUrl, environment: environment.environment,
+        auth: method, username: auth.username,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
     }
 
@@ -1787,8 +1800,9 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
       // ARC-09-C313 — the line above says `auth failed` or `role missing`, and neither word suggests that a Basic sign-in may be blocked for the account.
       const note = basicNoteFor(all.auth, entry.auth.method);
       if (note !== undefined) io.write(`${all.auth.status === 'role missing' ? roleMissingText(all.auth, note) : note}\n`);
-      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep: only the probe knows what to do.
-      if (reach.ok && all.auth.status === 'unreachable' && all.auth.detail) io.write(`${all.auth.detail}\n`);
+      // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep, or an answer that says nothing about it, as a 503: only the
+      // probe knows which.
+      if (reach.ok && notAnswered(all.auth) !== undefined && all.auth.detail) io.write(`${all.auth.detail}\n`);
     }
   }
 
@@ -1847,12 +1861,9 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
     const client = (deps.makeClient ?? probeClientFor)({ url: entry.url, auth });
     const all = await (deps.probe ?? probeAll)(client, probeOptionsFor(auth, env));
     if (all.auth.status === 'ok') {
-      // The same gate as `add`, in the same place — the last question before a file changes.
-      const gate = await cloudSyncGate(opened.opened.path, options, io, env);
-      if (!gate.ok) {
-        io.write(`${NOTHING_SAVED}\n`);
-        return EXIT_POLICY;
-      }
+      // `add`'s warning without `add`'s question (ARC-09-C305). The store already stands in that folder with the old password, so a stop would protect
+      // nothing: it would only lose the new one, and a password that came through the pipe leaves no input to answer with.
+      await cloudSyncGate(opened.opened.path, { ...options, yes: true }, io, env, deps.icloud);
       const at = (deps.now ?? (() => new Date().toISOString()))();
       const last = toLastProbe({ ...all, at });
       // Changing the METHOD drops the other method's fields rather than leaving them beside the
@@ -1870,8 +1881,9 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
       return EXIT_OK;
     }
 
-    if (all.auth.status === 'unreachable') {
-      io.write(`${all.auth.detail ?? 'the instance could not be reached'}\n${NOTHING_SAVED}\n`);
+    const silent = notAnswered(all.auth);
+    if (silent !== undefined) {
+      io.write(`${silent}\n${NOTHING_SAVED}\n`);
       return EXIT_FAILED;
     }
     if (options.passwordStdin || options.yes) {

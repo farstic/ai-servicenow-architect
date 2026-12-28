@@ -10,7 +10,7 @@ import {
   FIELD_MAP, FLAG_MAP, deletionAdvice, legacyStoreDir, legacyStorePath, normaliseLabel, planEntry,
   readLegacyStore, renderPlan, runImport, type ImportOptions,
 } from '../../src/cli/import-legacy.js';
-import { EXIT_OK, EXIT_USAGE, type AddIo, type ManageDeps } from '../../src/cli/instance.js';
+import { EXIT_OK, EXIT_POLICY, EXIT_USAGE, type AddIo, type ManageDeps } from '../../src/cli/instance.js';
 import { FLAG_NAMES } from '../../src/utils/permissions.js';
 import { removeTempDir, trackTempDir } from '../helpers/server-child.js';
 import { fakeRest } from '../helpers/fake-rest.js';
@@ -225,6 +225,29 @@ describe('AC 2 — the import itself', () => {
     await result;
     expect(d.calls).toHaveLength(2);
     expect(new Set(d.calls).size).toBe(2);
+  });
+});
+
+describe('ARC-09-C322 — an instance that answers 503 during the import', () => {
+  it('is skipped with the status it answered, and not with the bare word "error"', async () => {
+    const { terminal, result } = run({ path: legacy, yes: true }, [], { 'https://acme.service-now.com': 503 });
+    expect((await result).imported).toBe(1);
+    expect(terminal.written()).toContain('skipped: the instance answered 503 — add it fresh with:');
+  });
+});
+
+describe('ARC-09-C305 — an import into a checkout in Documents that iCloud copies', () => {
+  it('asks what `add` asks, and Enter imports nothing', async () => {
+    const dir = join(base, 'Documents', 'repo', '.local');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    store = join(dir, 'instances.json');
+    const terminal = io(['', '']);
+    const icloud = { platform: 'darwin' as const, home: base, euid: 501, read: () => '1\n' };
+    const r = await runImport({ path: legacy }, terminal, { ...deps(), home, icloud });
+    expect(r.exitCode).toBe(EXIT_POLICY);
+    expect(terminal.written()).toContain('WARN STORE_IN_CLOUD_SYNC_FOLDER');
+    expect(terminal.written()).toContain('Nothing imported.');
+    expect(existsSync(store)).toBe(false);
   });
 });
 

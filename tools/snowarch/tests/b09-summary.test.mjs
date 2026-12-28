@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DESIGN_CACHE_STEPS, doctorCounts, run as runB09, warningsFrom } from '../lib/steps/B09.mjs';
 import { EXPECTED_DIALOGS, spellings, summaryBlock, ADD_INSTANCE } from '../lib/text.mjs';
@@ -186,6 +186,21 @@ test('AC 2 — the live block names the instance and one dialog per expected dia
   // ...and the design-only run above has no such block: four of its five rows name an instance.
   const design = await runB09(ctxFor(root, { state: stateWith({ B01: { status: 'ok' } }) }));
   assert.doesNotMatch(design.next, /Change later/);
+});
+
+test('ARC-09-C309 — the live block names the instance of the store, where the default was changed after the install', async () => {
+  const root = makeCheckout();
+  const state = stateWith({
+    B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } },
+  });
+  mkdirSync(join(root, '.local'), { recursive: true });
+  writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'beta',
+    instances: { beta: { environment: 'prod', preset: 'read-only' } } }));
+  const r = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
+  assert.equal(r.next.split('\n')[1], 'Mode: live — instance=beta (prod) preset=read-only');
+  // The commands under it too: `alpha` is not in the store any more.
+  assert.match(r.next, /instance set-preset beta <preset>/);
+  assert.doesNotMatch(r.next, /alpha/);
 });
 
 test('a design-only run leaves the banner a cache; a live run\'s is not overwritten', async () => {

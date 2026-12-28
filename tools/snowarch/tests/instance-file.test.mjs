@@ -10,6 +10,8 @@ import {
 } from '../lib/instance-file.mjs';
 import { NO_TERMINAL, WIZARD_ABSENT, fromInstanceFile, run as runB06 } from '../lib/steps/B06.mjs';
 import { codeForStatus, probeAuth } from '../lib/probe-auth.mjs';
+import { spellings } from '../lib/text.mjs';
+import { ERROR_CODES } from '../../../packages/snowarch/dist/errors/codes.js';
 import { redact, reset } from '../lib/redact.mjs';
 import { fileURLToPath } from 'node:url';
 import { startStub } from './fixtures/sn-stub.mjs';
@@ -179,6 +181,32 @@ test('AC 8 — a wrong password is exactly one attempt, and nothing is saved', a
     assert.equal(stub.attempts, 1, 'a non-interactive path must never retry a rejected credential');
     assert.equal(existsSync(join(root, '.local', 'instances.json')), false, 'a store was written');
   } finally { await stub.close(); }
+});
+
+test('ARC-09-C313 — a refused sign-in from the file says what to do, with the registry\'s note on Basic authentication', async () => {
+  const from = (answer) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {},
+    probeAuth: async () => ({ ok: false, detail: null, ...answer }) });
+  for (const status of [401, 403]) {
+    const code = codeForStatus(status);
+    const r = await from({ status, code });
+    assert.equal(r.status, 'fail');
+    assert.ok(r.detail.includes(code), r.detail);
+    const note = ERROR_CODES.find((e) => e.code === code).basicNote;
+    assert.ok(note && r.remedy?.endsWith(note), `${status}: ${r.remedy}`);
+    assert.doesNotMatch(r.remedy, /snow_core|<cli>|<label>/, 'the rule text for a session is not for an operator');
+  }
+});
+
+test('ARC-09-C322 — an instance that is not up is told as one: no "null", and wait before the next run', async () => {
+  const from = (answer) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {},
+    probeAuth: async () => ({ ok: false, ...answer }) });
+  const down = await from({ status: 503, code: null, detail: 'the instance answered HTTP 503' });
+  assert.equal(down.detail, 'the instance answered HTTP 503 for "pdi" — nothing saved');
+  assert.equal(down.remedy, `wait until the instance is up, then run ${spellings().bootstrap} again`);
+  // With a code the line keeps its shape, and the reader is sent to the address and not to a bug report.
+  const gone = await from({ status: null, code: 'ENOTFOUND', detail: 'the request did not complete' });
+  assert.equal(gone.detail, 'ENOTFOUND for "pdi" — nothing saved (the request did not complete)');
+  assert.match(gone.remedy, /^check the address in the file/);
 });
 
 test('AC 5 — the right password saves a 0600 store with six string flags, and one attempt', async () => {

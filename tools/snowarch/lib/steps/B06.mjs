@@ -16,6 +16,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { storePath } from '../local-paths.mjs';
 import { codeForStatus, probeAuth } from '../probe-auth.mjs';
+import { TIMED_OUT } from '../probe-net.mjs';
+import { ERROR_CODES } from '../../../../packages/snowarch/dist/errors/codes.js';
 import { readInstanceFile, SENTENCE } from '../instance-file.mjs';
 import { productEnv } from '../spawn-env.mjs';
 import { TEXT } from './inputs.mjs';
@@ -80,6 +82,8 @@ const EXIT_USAGE_CODE = 2;
 // ARC-07-C10 — the wizard's own "nothing saved" code: a refusal, an abort, three failed attempts,
 // or a probe that failed. Every one of those is the operator's answer rather than a broken build.
 const EXIT_FAILED_CODE = 1;
+// ARC-09-C305 — the wizard's "policy" code: the reader chose not to save in this folder, or a rule of the product stopped the save.
+const EXIT_POLICY_CODE = 3;
 
 /**
  * The argv this step hands the wizard — EXPORTED so a test can drive the real CLI with it.
@@ -204,6 +208,8 @@ export const WIZARD = Object.freeze({
   // ARC-07-C10 — the wizard ran, asked, and did not get an answer it could save. Distinct from
   // USAGE because the remedy is the opposite: nothing is broken and the operator can finish it.
   REFUSED: 'refused',
+  // ARC-09-C305 — the wizard stopped because of the reader's own answer (the synced folder, a production instance) or of a rule.
+  STOPPED: 'stopped',
 });
 
 /**
@@ -256,6 +262,16 @@ export function wizardExitFailure(status) {
         + 'abandoned, or could not be verified. It printed the command to resume with, above in '
         + 'this terminal — run that when you have what it asked for: a valid label, or credentials '
         + 'the instance accepts' };
+  }
+  // ARC-09-C305 — EXIT 3 IS A LAWFUL STOP, and the recommended answer to the question about a synced folder. It was reported as an unknown fault, and
+  // "re-run to resume" leads back to the same question, so the place to run it is named. The other way here is a production instance that was not saved
+  // as read-only.
+  if (status === EXIT_POLICY_CODE) {
+    return { status: 'fail', klass: WIZARD.STOPPED,
+      detail: `the wizard stopped before it saved an instance (exit ${EXIT_POLICY_CODE}) — ${nothingSaved}. `
+        + 'Its own message is above, in this terminal',
+      remedy: 'nothing here is broken: you chose not to save here, or a rule stopped it. If this folder is synced to a cloud, '
+        + `move the checkout out of that folder and run ${SPELL.bootstrap} there; a production instance can be saved as read-only` };
   }
   return { status: 'fail', remedy: null,
     detail: `the instance wizard exited ${status ?? 'abnormally'} — ${nothingSaved}` };
@@ -351,6 +367,24 @@ export async function wizardAvailable(root, opts = {}) {
 }
 
 /**
+ * What to do about a sign-in from the file that did not succeed (ARC-09-C313, ARC-09-C322). It was "none recorded — please report this" for every one.
+ *
+ * This path always signs in with Basic, so the registry's note on Basic authentication fits each 401 and 403. The registry's own remedies for the two do not:
+ * they speak to a session that has the store, and here nothing was saved.
+ */
+function refusedRemedy({ code, status }) {
+  const again = `then run ${SPELL.bootstrap} again`;
+  const note = ERROR_CODES.find((e) => e.code === code)?.basicNote;
+  if (note) {
+    return `${status === 403 ? 'give the account a role that can read sys_user, or name another account in the file' : 'correct the user name or the password in the file'}, `
+      + `${again}. ${note}`;
+  }
+  return !code || code === TIMED_OUT
+    ? `wait until the instance is up, ${again}`
+    : `check the address in the file, and the network, ${again}`;
+}
+
+/**
  * The file path: read, propose, probe once, save.
  *
  * The probe comes before the save and there is no retry: a non-interactive run has nobody to ask
@@ -380,10 +414,11 @@ export async function fromInstanceFile(ctx) {
     const result = await probe({ url: entry.url, username: entry.auth.username,
       password: entry.auth.password, ...(ctx.env ? { env: ctx.env } : {}) });
     if (!result.ok) {
-      return { status: 'fail', remedy: null,
+      return { status: 'fail', remedy: refusedRemedy(result),
         detail: result.code === codeForStatus(401)
           ? SENTENCE.authFailed(label)
-          : `${result.code} for "${label}" — nothing saved${result.detail ? ` (${result.detail})` : ''}` };
+          // ARC-09-C322 — a 503 has no code in the registry, and "null" is not one: the status it answered is the news.
+          : `${result.code ?? result.detail} for "${label}" — nothing saved${result.code && result.detail ? ` (${result.detail})` : ''}` };
     }
   }
 
