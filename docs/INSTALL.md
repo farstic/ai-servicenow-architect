@@ -269,7 +269,7 @@ the disk loses. `--docs sparse` keeps only the areas that the specialists cite (
 
 The first only says whether a newer release is out (exit code 4 means yes). The second prints its plan and changes nothing until you accept it. If you already have the newest release, it may run steps of the install once more without asking (`already at …, with steps still to run`). The plan names the release and the steps that will run again. Your instances stay as they are: if their file needs a new format, it is converted after a backup; apart from that migration, the only field it writes is each one's `lastProbe`. At its end stand the `DOCTOR:` line, each warning and failure with its remedy and, when nothing failed, the `Mode:` line. Restart `claude` afterwards.
 
-`--to vX.Y.Z` takes a specific release and prints how to return to the one you came from. If the download fails, see [proxy](TROUBLESHOOTING.md#proxy_unreachable) or [TLS](TROUBLESHOOTING.md#tls_ca_untrusted). Claude is told of a newer release only after a check that you ran: nothing looks by itself.
+`--to vX.Y.Z` takes a specific release and prints how to return to the one you came from. If the download fails, see [proxy](TROUBLESHOOTING.md#proxy_unreachable) or [TLS](TROUBLESHOOTING.md#tls_ca_untrusted). The start of a session names a newer release only after a check that you ran: nothing looks by itself.
 
 ### Uninstall
 

@@ -771,7 +771,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
               <tbody>
                 <tr><td>WRITE</td><td>Create, update and delete records: incidents, catalog items, users, agile work. Also installs applications and plugins. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on: for a read-only instance, use the <code class="ic">read-only</code> preset.</td></tr>
                 <tr><td>CMDB_WRITE</td><td>Also write configuration items and their relationships in the CMDB: create, change, import, merge, retire or delete them. Needs WRITE.</td></tr>
-                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. With it off, WRITE alone can still create a flow or change a system property.</td></tr>
+                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. With it off, Claude stops before a new flow or a new field, because it needs SCRIPTING for the update set. That is a rule and not a lock: WRITE alone is enough for both, and for a system property.</td></tr>
                 <tr><td>ATF</td><td>Create and run Automated Test Framework tests. Creating or changing them also needs WRITE. Reading tests and results is always allowed.</td></tr>
                 <tr><td>NOW_ASSIST</td><td>The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance.</td></tr>
                 <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) tools: create and build Fluent projects. Needs WRITE and the ServiceNow SDK, in the project that is built or installed for your user (see <a href="#optional">Optional tools</a>). If you do not use it, switch it off.</td></tr>
@@ -1739,7 +1739,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "proxy",
    "see": "github.com or registry.npmjs.org cannot be reached, the installer says cannot reach proxy or no route to github.com, or you are behind a company proxy",
-   "do": "Ask your IT team whether both addresses are open, and for the proxy address if there is one: your browser finds a proxy by itself, Git and Node.js do not. Set it with the command in \"If something goes wrong\", then run the command that failed again. If the screen says cannot reach proxy, check the address. If the proxy asks for a user name and password, write them into the address, as in http://name:password@proxy.example.com:8080; in them, write %40 for @, %3A for :, %2F for / and %23 for #. A proxy that takes only a Windows sign-in (NTLM, Kerberos) is not supported: ask your IT team for an exception for both addresses and for your instance.",
+   "do": "Ask your IT team whether both addresses are open, and for the proxy address if there is one: your browser finds a proxy by itself, Git and Node.js do not. Set it with the command in \"If something goes wrong\", then run the command that failed again. If the screen says cannot reach proxy, check the address. If the proxy asks for a user name and password, write them into the address, as in http://name:password@proxy.example.com:8080; in them, write %40 for @, %3A for :, %2F for /, %23 for #, %3F for ?, %25 for %, %24 for $ and %5C for a backslash. A proxy that takes only a Windows sign-in (NTLM, Kerberos) is not supported: ask your IT team for an exception for both addresses and for your instance.",
    "k": "proxy network https_proxy unreachable timeout github npm registry dns b04 no route firewall 443 407 user name password sign-in ntlm kerberos"
   },
   {
@@ -1783,7 +1783,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "cloud-sync",
    "see": "WARN STORE_IN_CLOUD_SYNC_FOLDER, or: this checkout is inside a cloud-synced folder",
-   "do": "A sync tool such as OneDrive would copy your password file. Stop the wizard: if it asks whether to go on in this folder, press Enter; if it does not ask, press Ctrl+C. Nothing is saved. Then do Steps 4 and 5 again, in your user folder.",
+   "do": "A sync tool such as OneDrive would copy your password file. Stop the wizard: if it asks whether to go on in this folder, press Enter; if it does not ask, press Ctrl+C. Nothing is saved then. Do Steps 4 to 6 again, in your user folder. If you see this only at the end of the install, your password is already saved in the old folder: when the new folder works, copy your clients folder into it, delete the old folder and empty the Recycle Bin.",
    "href": "#step-4",
    "link": "Step 4",
    "k": "cloud sync onedrive sharepoint dropbox google drive store_in_cloud_sync_folder synced"

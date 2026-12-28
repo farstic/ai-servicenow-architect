@@ -846,7 +846,7 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 |---|---|
 | WRITE | Create, update and delete records: incidents, catalog items, users. Also install applications and plugins. To make an instance read-only, use the `read-only` preset: with only WRITE off, ATF still runs tests and NOW_ASSIST still starts agents when they are on. |
 | CMDB_WRITE | Also write configuration items and their relationships in the CMDB: create, change, import, merge, retire or delete them. Needs WRITE. |
-| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Every configuration change needs it too, for its update set. Needs WRITE. |
+| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. Claude needs SCRIPTING too for every change that it captures in an update set, such as a new flow or field. Other configuration, such as a system property, needs only WRITE. |
 | ATF | Create Automated Test Framework tests and their steps, which also needs WRITE, and run them. Reading tests and results is always allowed. |
 | NOW_ASSIST | The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance. |
 | FLUENT | The ServiceNow SDK (Fluent) tools. Creating or building a project also needs WRITE. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off. |
@@ -1064,7 +1064,7 @@ It asks for the user name first, with the current one shortened in brackets: pre
 
 It opens the permissions screen of question 7 with that set. Press Return to apply it, or type `q` and press Return to leave everything as it was.
 
-**Switch single permissions on or off.** Write each permission as NAME=on or NAME=off. This example allows record changes, but no changes to configuration items and their relationships in the CMDB. Run:
+**Switch single permissions on or off.** Write each permission as NAME=on or NAME=off. This example allows record changes, but none to the tables of the CMDB, whose names begin with `cmdb`. Run:
 
 ```
 ./snowarch instance set-flags pdi WRITE=on CMDB_WRITE=off

@@ -887,7 +887,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
               <tbody>
                 <tr><td>WRITE</td><td>Create, update and delete records: incidents, catalog items, users. Also install applications and plugins. To make an instance read-only, use the <code class="ic">read-only</code> preset: with only WRITE off, ATF still runs tests and NOW_ASSIST still starts agents when they are on.</td></tr>
                 <tr><td>CMDB_WRITE</td><td>Also write configuration items and their relationships in the CMDB: create, change, import, merge, retire or delete them. Needs WRITE.</td></tr>
-                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Every configuration change needs it too, for its update set. Needs WRITE.</td></tr>
+                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. Claude needs SCRIPTING too for every change that it captures in an update set, such as a new flow or field. Other configuration, such as a system property, needs only WRITE.</td></tr>
                 <tr><td>ATF</td><td>Create Automated Test Framework tests and their steps, which also needs WRITE, and run them. Reading tests and results is always allowed.</td></tr>
                 <tr><td>NOW_ASSIST</td><td>The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance.</td></tr>
                 <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) tools. Creating or building a project also needs WRITE. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off.</td></tr>
@@ -1044,7 +1044,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="stack"><div data-cmd="c-preset"></div></div>
         <p>It opens the permissions screen of question 7 with that set. Press Return to apply it, or type <code class="ic">q</code> and press Return to leave everything as it was.</p>
         <h3><b>■</b>Switch single permissions on or off</h3>
-        <p>Write each permission as <code class="ic">NAME=on</code> or <code class="ic">NAME=off</code>. This example allows record changes, but no changes to configuration items and their relationships in the CMDB.</p>
+        <p>Write each permission as <code class="ic">NAME=on</code> or <code class="ic">NAME=off</code>. This example allows record changes, but none to the tables of the CMDB, whose names begin with <code class="ic">cmdb</code>.</p>
         <div class="stack"><div data-cmd="c-flags"></div></div>
         <div class="tool" id="perm-builder">
           <div class="tool-h"><span id="pb-label">Permissions builder</span><span id="pb-preset">preset full</span></div>

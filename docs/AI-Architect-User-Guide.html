@@ -538,7 +538,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p class="live-only">To check the instance itself, ask a question that only reads, for example <i>How many open incidents are there?</i>, or <a href="#inst-test">test the instance</a>. If <code class="ic">/mcp</code> lists only five tools, no saved instance loaded: the <a href="#health">full health check</a> says why.</p>
 
         <h3 id="banner"><b>■</b>The session banner</h3>
-        <p>The banner tells you and Claude what this folder is before you type a word. You see the lines that begin with <code class="ic">Mode:</code>, <code class="ic">Licence:</code> and <code class="ic">Docs on disk:</code>. Claude also gets the others in this table: to read them, ask <i>What does the session banner say?</i></p>
+        <p>The banner tells you and Claude what this folder is before you type a word. You see the lines that begin with <code class="ic">Mode:</code>, <code class="ic">Licence:</code> and <code class="ic">Docs on disk:</code>. You see the others in this table too, but each comes only when there is something to say.</p>
         <div class="tw trouble"><table>
           <thead><tr><th>Line</th><th>What it says</th></tr></thead>
           <tbody>
@@ -622,7 +622,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p>Expect questions before a deliverable: the AI Architect surfaces its assumptions and open questions first, even when that slows the answer. It says plainly when a request goes against ServiceNow practice, and what to do instead. It does not state a table, a feature or a mode from memory: what it says about ServiceNow comes from the bundled documentation, with the page it read (see <a href="#docs">ServiceNow documentation</a>).</p>
 
         <h3 id="request-flow"><b>■</b>What happens to a request</h3>
-        <p>In a gateway's domain the reply begins with the answer, in two or three plain sentences. The steps and the decisions that are yours follow, then the gateway's Envelope; the last line says where the reply was saved. When the request needs a custom object, the question about it opens the reply instead. Every substantial request goes through these steps, in this order:</p>
+        <p>In a gateway's domain the reply begins with the answer, in two or three plain sentences. The steps and the decisions that are yours follow, then the gateway's Envelope; the last line says where the reply was saved. When the request names or needs a custom object, the question about it opens the reply instead. Every substantial request goes through these steps, in this order:</p>
         <ol>
           <li><b>Restatement.</b> The task in one sentence.</li>
           <li><b>Engagement context.</b> If you named a client, it reads that client's engagement-state file and the Envelopes it lists.</li>
@@ -1272,7 +1272,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="tw trouble"><table>
           <thead><tr><th>Permission</th><th>What it allows</th></tr></thead>
           <tbody>
-            <tr><td><code class="ic">WRITE</code></td><td>Create, update and delete records: incidents, catalog items, users, agile work. Install applications and plugins. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on: to make an instance read-only, use the <code class="ic">read-only</code> preset. Reading records is never limited by these permissions, but the Now Assist tools need NOW_ASSIST even when they only read, and checking an SDK project needs FLUENT.</td></tr>
+            <tr><td><code class="ic">WRITE</code></td><td>Create, update and delete records: incidents, catalog items, users, agile work. Install applications and plugins. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on: to make an instance read-only, use the <code class="ic">read-only</code> preset. Reading records is never limited by these permissions, but the Now Assist tools need NOW_ASSIST even when they only read.</td></tr>
             <tr><td><code class="ic">CMDB_WRITE</code></td><td>Also write configuration items and their relationships: create, change, import, merge, retire or delete them. Needs WRITE.</td></tr>
             <tr><td><code class="ic">SCRIPTING</code></td><td>Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets, which every configuration change needs (see <a href="#capture">Update sets</a>). Needs WRITE.</td></tr>
             <tr><td><code class="ic">ATF</code></td><td>Create Automated Test Framework tests and their steps, which also needs WRITE, and run them. A step that runs a server script also needs SCRIPTING.</td></tr>
@@ -1756,7 +1756,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <li>Add the same setting to the <code class="ic">env</code> part of <code class="ic">.claude/settings.local.json</code> in your folder, so that the connection gets it too. If the file has no <code class="ic">env</code> part, add one; keep the file valid JSON<span class="os-win">, and write every backslash of a Windows path twice</span>:
             <div class="stack"><div data-term="ca-json" data-label="In the settings file"></div></div>
           </li>
-          <li>Git reads none of this: it has a setting of its own. When Git shows the message, run <code class="ic">git config --global http.sslCAInfo "&lt;path to the PEM&gt;"</code>; on Windows, <code class="ic">git config --global http.sslBackend schannel</code> makes Git trust what Windows trusts, without a file. Each counts for every git repository on this computer. For one window only, set the file there instead: <code class="ic os-mac">export GIT_SSL_CAINFO=&lt;path to the PEM&gt;</code><span class="os-or"> or </span><code class="ic os-win">$env:GIT_SSL_CAINFO = "&lt;path to the PEM&gt;"</code>. Then run the command that failed again.</li>
+          <li>Git reads none of this: it has a setting of its own. When Git shows the message, run <code class="ic">git config --global http.sslCAInfo "&lt;path to the PEM&gt;"</code>; on Windows, <code class="ic">git config --global http.sslBackend schannel</code> makes Git trust what Windows trusts, without a file. Each counts for every git repository on this computer. For one window only, set the file there instead: <code class="ic os-mac">export GIT_SSL_CAINFO="&lt;path to the PEM&gt;"</code><span class="os-or"> or </span><code class="ic os-win">$env:GIT_SSL_CAINFO = "&lt;path to the PEM&gt;"</code>. Then run the command that failed again.</li>
           <li>Restart Claude: the certificate is read once, when a program starts.</li>
         </ol>
         <div class="call bad"><strong>Never switch certificate checks off</strong><p>Never set <code class="ic">NODE_TLS_REJECT_UNAUTHORIZED=0</code>. It turns verification off for the whole program: on an inspected network that means trusting the inspecting gateway and every other certificate with it.</p></div>
@@ -3899,7 +3899,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   ],
   [
    "Session banner",
-   "The few lines you see when a session starts: the Mode line, the Licence line and the documentation on disk. Claude gets them too, and notices with them."
+   "The few lines you see when a session starts: the Mode line, the Licence line, the documentation on disk and, at times, notices. Claude gets them too."
   ],
   [
    "Mode line",
