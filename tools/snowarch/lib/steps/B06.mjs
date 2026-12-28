@@ -80,6 +80,8 @@ const EXIT_USAGE_CODE = 2;
 // ARC-07-C10 — the wizard's own "nothing saved" code: a refusal, an abort, three failed attempts,
 // or a probe that failed. Every one of those is the operator's answer rather than a broken build.
 const EXIT_FAILED_CODE = 1;
+// ARC-09-C305 — the wizard's "policy" code: the reader chose not to save in this folder, or a rule of the product stopped the save.
+const EXIT_POLICY_CODE = 3;
 
 /**
  * The argv this step hands the wizard — EXPORTED so a test can drive the real CLI with it.
@@ -204,6 +206,8 @@ export const WIZARD = Object.freeze({
   // ARC-07-C10 — the wizard ran, asked, and did not get an answer it could save. Distinct from
   // USAGE because the remedy is the opposite: nothing is broken and the operator can finish it.
   REFUSED: 'refused',
+  // ARC-09-C305 — the wizard stopped because of the reader's own answer (the synced folder, a production instance) or of a rule.
+  STOPPED: 'stopped',
 });
 
 /**
@@ -256,6 +260,16 @@ export function wizardExitFailure(status) {
         + 'abandoned, or could not be verified. It printed the command to resume with, above in '
         + 'this terminal — run that when you have what it asked for: a valid label, or credentials '
         + 'the instance accepts' };
+  }
+  // ARC-09-C305 — EXIT 3 IS A LAWFUL STOP, and the recommended answer to the question about a synced folder. It was reported as an unknown fault, and
+  // "re-run to resume" leads back to the same question, so the place to run it is named. The other way here is a production instance that was not saved
+  // as read-only.
+  if (status === EXIT_POLICY_CODE) {
+    return { status: 'fail', klass: WIZARD.STOPPED,
+      detail: `the wizard stopped before it saved an instance (exit ${EXIT_POLICY_CODE}) — ${nothingSaved}. `
+        + 'Its own message is above, in this terminal',
+      remedy: 'nothing here is broken: you chose not to save here, or a rule stopped it. If this folder is synced to a cloud, '
+        + `move the checkout out of that folder and run ${SPELL.bootstrap} there; a production instance can be saved as read-only` };
   }
   return { status: 'fail', remedy: null,
     detail: `the instance wizard exited ${status ?? 'abnormally'} — ${nothingSaved}` };
