@@ -1347,7 +1347,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p>Before any call that changes the instance, the AI Architect asks exactly this, and waits:</p>
         <div class="stack"><div data-term="write-q" data-label="On screen in Claude"></div></div>
         <p>Answer <code class="ic">write approved</code>. Then Claude shows its own permission question for that tool: every one of the 163 tools that change an instance is on Claude's ask list. Approve that too. The 237 tools that only read run without a question. Any other answer leaves the change unmade. After the change you get its result, with any warnings first.</p>
-        <div class="call bad"><strong>What is not an approval</strong><p>Your first request, however detailed (<i>deploy it</i>, <i>go ahead</i>) — only the <i>Write approved.</i> line of prompt pattern PP-19 can count, see <a href="#deploy">Deploy an approved result</a>; a <i>yes</i> to a routing or review proposal; an earlier general go-ahead that did not name this change; a <i>yes</i> to a read; switching to live mode, or raising a preset in your terminal; a request that lists the records. The AI Architect never infers approval from the context or the urgency.</p></div>
+        <div class="call bad"><strong>What is not an approval</strong><p>Your first request, however detailed (<i>deploy it</i>, <i>go ahead</i>); the filled-in prompt pattern PP-19, see <a href="#deploy">Deploy an approved result</a>; a <i>yes</i> to a routing or review proposal; an earlier general go-ahead that did not name this change; a <i>yes</i> to a read; switching to live mode, or raising a preset in your terminal; a request that lists the records. The AI Architect never infers approval from the context or the urgency.</p></div>
         <p>The question takes three shapes:</p>
         <ul>
           <li>One change: <code class="ic">About to &lt;action&gt; on instance "&lt;label&gt;" — write approved?</code></li>
@@ -1380,9 +1380,9 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="call warn"><strong>Your own ServiceNow session follows the capture</strong><p>Pointing capture at an update set sets your account's own update-set preference. Changes you then make by hand in ServiceNow, with the same account, land in that update set too, until it is switched back. A browser session that was already open keeps its old update set until you log in again. After an AI agent build the AI Architect offers to point capture back; after any other change, ask for it (it is a change with its own question), or switch your update set in ServiceNow yourself.</p></div>
 
         <h3 id="deploy"><b>■</b>Deploy an approved result</h3>
-        <p>When a design is approved, its baseline-first verdict is A or B, and its Code Reviewer pass is done (or knowingly skipped), you can have it built on your instance. Prompt pattern PP-19 has the form, shown below. Its <i>Write approved.</i> line can count as your approval for that one change: leave it out if you want to be asked first.</p>
+        <p>When a design is approved, its baseline-first verdict is A or B, and its Code Reviewer pass is done (or knowingly skipped), you can have it built on your instance. Prompt pattern PP-19 has the form, shown below. It is a request and no approval: the write question still comes.</p>
         <div class="stack"><div data-term="deploy" data-label="On screen in Claude (PP-19, filled in)"></div></div>
-        <p>Expect the engagement question if none is named, the write question, and Claude's permission question. With the pattern's <i>Write approved.</i> line, the write question may come only for the update set, or not at all: Claude's own permission question is then the last one before the change. Do not use the pattern for several results at once, or for a result that has not been through the reviews after its build.</p>
+        <p>Expect the engagement question if none is named, the write question, and Claude's permission question. The write question comes before the change: answer it then. Do not use the pattern for several results at once, or for a result that has not been through the reviews after its build.</p>
 
         <h3><b>■</b>Warnings after a change</h3>
         <p>A change that succeeded can come back with a warning. The AI Architect shows each warning in full before anything else, and the correction is a new change with its own question:</p>
@@ -3093,7 +3093,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "prod-raise": "You are enabling WRITE (and CMDB_WRITE, SCRIPTING, ATF, NOW_ASSIST, FLUENT) on a PRODUCTION instance. Every write still needs an explicit \"write approved\" in Claude and is recorded in .local/audit.jsonl.\nType the instance label to confirm [[acme-prod]]\n~ … the permissions screen; the key alone applies it …\nApplying: preset full — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=on\nSaved \"acme-prod\" (preset full · prodWriteAck true).",
   "write-q": "About to <action> on instance \"{label}\" — write approved?\n❯ [[write approved]]",
   "preflight": "Pre-flight on \"{label}\": preset=read-only · <flags read>. <tool> needs gate `<gate>` = <flags needed>; <flag> is off — not calling it, and not asking for write approval.",
-  "deploy": "❯ [[Deploy Script Include named <ArtefactName> to the instance.]]\n  [[Update Set: <name> — create if it does not exist.]]\n  [[§1.1 status: confirmed Verdict A — baseline only.]]\n  [[Code Reviewer: passed.]]\n  [[Write approved.]]\nWhich engagement is this for?\n~ … then the write question, if one still comes, and Claude's own permission question …",
+  "deploy": "❯ [[Deploy Script Include named <ArtefactName> to the instance.]]\n  [[Update Set: <name> — create if it does not exist.]]\n  [[§1.1 status: confirmed Verdict A — baseline only.]]\n  [[Code Reviewer: passed.]]\nWhich engagement is this for?\n~ … then the write question, and Claude's own permission question …",
   "audit": "{\"ts\":\"<time>\",\"instance\":\"{label}\",\"environment\":\"pdi\",\"tool\":\"snow_core_record_add\",\"gate\":\"write\",\"table\":\"incident\",\"sysId\":\"<sys_id>\",\"query\":null,\"result\":\"ok\",\"ms\":312,\"source\":\"mcp\",\"licence\":\"{licId}\"}",
   "doctor": "snowarch doctor {ver} — <date> <time> UTC (quick: no · network: yes · section: all)\n~ … a block per section — prereqs, repo, docs, roster, contract, legacy, host, server — one line per check …\nCapabilities: docx yes (<program>) · PDF QA no · draw.io yes (<program>) · Mermaid no\nDOCTOR: <n> ok, 1 warn (E-23), 0 fail, <n> skipped\nMode: live — instance={label} (pdi) preset=pdi-developer — doctor <date> <n> ok",
   "doctor-design": "snowarch doctor {ver} — <date> <time> UTC (quick: no · network: yes · section: all)\n~ … a block per section — prereqs, repo, docs, roster, contract, legacy, host, server — one line per check …\nCapabilities: docx yes (<program>) · PDF QA no · draw.io yes (<program>) · Mermaid no\nDOCTOR: <n> ok, 0 warn, 0 fail, <n> skipped\nMode: design-only — no ServiceNow instance configured; run {cli} mode live, or /snowarch setup-instance inside Claude",
@@ -3943,7 +3943,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   ],
   [
    "Write approved",
-   "Your answer to the question the AI Architect asks before each change on an instance. Only the Write approved line of prompt pattern PP-19 can take its place; nothing else counts as approval."
+   "Your answer to the question the AI Architect asks before each change on an instance. Nothing else counts as approval."
   ],
   [
    "Update set",

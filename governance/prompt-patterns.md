@@ -400,16 +400,14 @@ Conventions:
 > Update Set: {{UPDATE_SET_NAME — create if it does not exist}}.
 > §1.1 status: {{confirmed Verdict A — baseline only / Verdict B — new field(s) on a baseline table: name them}}.
 > Code Reviewer: {{passed / waived — reason}}.
-> Write approved.
 
 **Example (filled):**
 > Deploy Script Include named SLABreachRiskCalculator to the instance.
 > Update Set: SLA Risk — May 2026.
 > §1.1 status: confirmed Verdict A — baseline tables only (incident, task_sla, contract_sla, sys_user_group).
 > Code Reviewer: passed.
-> Write approved.
 
-*Note: "Write approved" in the template body counts as the §2.1 explicit approval for this specific write. Do not use this pattern for bulk approvals or for artefacts that have not completed the §6.2 post-build sequence.*
+*Note: The Architect asks `write approved?` before each write; the approval is your answer to that question, never a part of this request. Do not use this pattern for bulk approvals or for artefacts that have not completed the §6.2 post-build sequence.*
 
 ---
 
