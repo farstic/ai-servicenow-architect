@@ -38,6 +38,23 @@ export function proxyAddress(url) {
   } catch { return masked; }
 }
 
+/** Every variable that git and curl take a proxy from. */
+const PROXY_VARIABLES = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'];
+export const PROXY_NOT_READABLE = 'HTTPS_PROXY (or http.proxy of git) is no address that git can read: write the characters / @ : # of the name and the '
+  + 'password as %2F %40 %3A %23';
+
+/**
+ * What git wrote, fit to be printed (ARC-09-C371). Git quotes a proxy address that it cannot read, whole, and curl the part before the first slash: such a line
+ * is replaced. In every other line the value of each proxy variable is masked, wherever it stands.
+ */
+export function gitSaid(text, env = process.env) {
+  const values = PROXY_VARIABLES.map((name) => env[name]).filter(Boolean);
+  return String(text ?? '').split('\n').map((line) => {
+    if (/Invalid proxy URL|Unsupported proxy/i.test(line)) return `${/^\s*fatal:/.test(line) ? 'fatal: ' : ''}${PROXY_NOT_READABLE}`;
+    return values.reduce((said, value) => said.split(value).join(maskProxy(value)), line);
+  }).join('\n');
+}
+
 /** The host a URL points at, for the DNS message. `file://` fixtures have none. */
 export function upstreamHost(upstream) {
   try { return new URL(upstream).hostname || null; } catch { return null; }

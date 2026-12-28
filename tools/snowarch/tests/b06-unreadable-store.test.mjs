@@ -111,7 +111,7 @@ const WORDS = {
   cannotReadWindows: `give this account read access to the file, or ask the account that owns it or an administrator to do so, then run ${CLI} mode live again; a backup is not the fix`,
   linkToNowhere: `it, or a folder on the way to it, is a link to a place that is not there now: connect the drive or repair the link, then run ${CLI} mode live again`,
   cannotReadOther: (errno) => `the system could not read it (${errno}), so it is not a permissions problem: look at what is at that path, move it aside, which starts an empty store, and run ${CLI} mode live again`,
-  invalid: `run ${CLI} instance list, which names the field that is wrong, then correct it in the file yourself, in an editor, or restore a backup if ${CLI} store backups lists one (${CLI} store restore with its file name), or move the file aside, and run ${CLI} mode live again`,
+  invalid: `run ${CLI} instance list, which names the field that is wrong, then correct it in the file yourself, in an editor and not through Claude, or restore a backup if ${CLI} store backups lists one (${CLI} store restore with its file name), or move the file aside, and run ${CLI} mode live again`,
 };
 /** The remedy for a store that cannot be read as JSON, by why it cannot. */
 const remedyFor = (p) => (p.reason === 'cannot-read' ? WORDS.cannotRead : WORDS.notJson);

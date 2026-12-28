@@ -30,6 +30,7 @@ export const SENTENCE = Object.freeze({
     + 'non-dev host',
   /** The likely slip in a file written by hand: an editor that curls the quotes, or a template that drops them. */
   quotes: ' — every value stands in straight double quotes',
+  utf8: ' — save the file as UTF-8',
   authFailed: (label) => `AUTHENTICATION_FAILED for "${label}" — nothing saved`,
   stillThere: (p) => `note: ${p} still holds your credentials — delete it when you no longer need it`,
   prodNotAcknowledged: (label, preset) => `PROD_WRITE_NOT_ACKNOWLEDGED — instance "${label}" is `
@@ -126,13 +127,21 @@ export async function readInstanceFile(path, { root, plat = process.platform, co
   const location = checkLocation(path, root, { run: gitRun });
   if (!location.ok) return location;
 
-  let raw;
-  try { raw = parseJson(readFileSync(path, 'utf8')); } catch (e) {
+  let raw; let text = '';
+  try { text = readFileSync(path, 'utf8').replace(/^\uFEFF/, ''); raw = parseJson(text); } catch (e) {
     // Before the password is registered below, so nothing of the parser's message is said (ARC-09-C371).
-    return { ok: false, reason: `${path} ${whyNotJson(e)}${e instanceof SyntaxError ? SENTENCE.quotes : ''}` };
+    const why = whyNotJson(e);
+    const hint = !(e instanceof SyntaxError) || /\((?:line|position)/.test(why) && text.trimStart().startsWith('{') ? '' : text.trimStart().startsWith('{') && !text.includes('\0') ? SENTENCE.quotes : SENTENCE.utf8;
+    return { ok: false, reason: `${path} ${why}${hint}` };
   }
   if (!raw || typeof raw !== 'object' || typeof raw.instances !== 'object') {
     return { ok: false, reason: `${path} is not an instance file: it has no "instances" object` };
+  }
+
+  // Before anything else is said of the entries: the address goes into messages, and no address of an instance has an `@` (ARC-09-C371).
+  const signIn = Object.keys(raw.instances ?? {}).find((label) => String(raw.instances[label]?.url ?? '').includes('@'));
+  if (signIn !== undefined) {
+    return { ok: false, reason: `URL_HAS_CREDENTIALS — the address of "${signIn}" in ${path} holds a user name or a password, which does not belong there; use https://<host>` };
   }
 
   // Registered BEFORE anything is logged, and before validation — a file that fails the schema is

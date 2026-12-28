@@ -17,6 +17,7 @@
 // project-scope MCP servers, the same secret-free entry is registered per-checkout (`local`) or,
 // as a last resort, per-machine (`user`). Everything to do with `~/.claude.json` goes through
 // `registration-claude.mjs`, which calls the CLI that owns that file.
+import { sayWhyStopped } from './log.mjs';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from './exit.mjs';
@@ -259,6 +260,7 @@ export async function modeCommand({ flags = {}, positional = [], log, root = def
       // `saveState` comment above names by hand: "if B00 then fails — no network, Node gone".
       await undo();
       saveState(root, state);
+      sayWhyStopped(log, flags, lines);
       return preflight.code;
     }
   }
@@ -280,7 +282,7 @@ export async function modeCommand({ flags = {}, positional = [], log, root = def
   // ARC-06-C14 — BEFORE the state is saved and before the closing block is built, so the record
   // and the sentence both describe the machine as it is being left. `stoppedAt` is the switch not
   // happening: B07 writes the mode, so a run that stopped short never became live.
-  if (outcome.code !== EXIT_OK) await undo();
+  if (outcome.code !== EXIT_OK) { await undo(); sayWhyStopped(log, flags, lines); }
   saveState(root, state);
 
   const closing = closingBlock({ outcome, state, root, serverKey, wantsLive, env, readLabel });

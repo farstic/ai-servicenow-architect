@@ -28,7 +28,8 @@ record then belonged to nobody.
 
 **A switch that is off holds for every tool.** With SCRIPTING off, the generic record tools and a batch could still write a business
 rule or an access rule. They now ask for the switch of the table that they write. With the preset `pdi-developer` they therefore no
-longer write the tables of AI agents and Now Assist skills; the preset `full` allows it.
+longer write the tables of AI agents and Now Assist skills; the preset `full` allows it. The switch covers the
+kinds of record that are known to hold a script; `docs/MODES-AND-PRESETS.md` names them.
 
 **The skills follow the Australia documentation.** Every statement of the skills and sub-agents was read against it: over 580 are
 corrected, about 100 missing mechanisms are added, and features that Australia calls deprecated, replaced or renamed are named as
@@ -107,7 +108,9 @@ With a name in the proxy address it now warns and goes on; without one it says t
 
 **A change goes to the instance that you approved it for.** With several instances saved, a restart of the connection could put the
 session back on the default one, and an approved change went there. Now nothing is changed until Claude has read which instance the
-session is on, and the first answer names it. A permission that you take back in the terminal holds for the very next change.
+session is on, and the first answer names it, also when it is an error. The approval has to be given again when the instance that you
+meant did not load, was lost for a moment, or has another address now. A permission that you take back in the terminal holds for the
+very next change.
 
 **Passwords stay where they are saved.** A slip in an instance file showed the beginning of the password on the screen and in the log, and
 a failed sign-in check could show the password of a company proxy. Neither is shown now. The guides and the messages say to correct
@@ -190,6 +193,14 @@ fails, the wizard gives you the command with all your answers but the password.
 - On Windows a Mermaid block no longer lands as code in a Word file, and the check of a PDF takes the pages that you name
   (ARC-09-C399).
 - The citation check at the end of an answer works under a user folder with other than English letters (ARC-09-C401).
+- On a Mac and on Linux `./snowarch doctor --fix` closes a file with saved passwords that others can read; it said that there was nothing
+  to do (ARC-09-C403).
+- An instance from variables that is refused is told with its reason and the variable to correct. An address with a user name or a
+  password in it is refused and not shown (ARC-09-C376, ARC-09-C371).
+- What git says of a proxy address shows no part of its password, and neither does the log of the server (ARC-09-C371).
+- Every package of tools (`MCP_TOOL_PACKAGE`) has the five core tools (ARC-09-C375).
+- `--quiet` prints why the installer or a change of mode stopped (ARC-09-C366).
+- An instance file that Notepad or PowerShell saved with a byte order mark is read (ARC-09-C371).
 - Switching a permission off never acknowledges a production instance, and with your own set of switches a refusal names only the
   missing one (ARC-09-C374).
 - An instance set by variables must have an https address; an unknown word for its environment counts as production, and a file of
@@ -257,7 +268,7 @@ fails, the wizard gives you the command with all your answers but the password.
 - `snow_ntf_attachment_upload` stores the file or refuses; it stored a damaged file for some inputs and said "Uploaded"
   (ARC-09-C342).
 - `snow_fluent_query` refuses an operator that it does not know; NOT LIKE was sent as "=" (ARC-09-C350).
-- The tools of the ServiceNow SDK find an installed SDK on Windows, take the project's own one first, show the SDK's own error, and
+- The tools of the ServiceNow SDK find an installed SDK on Windows, show the SDK's own error (a build takes the project's own SDK first), and
   print no proxy password (ARC-09-C311, ARC-09-C330).
 - The documentation search reads the title of a page with a long header, and finds a name that a page prints run together with its
   label. For 81 such names it had said that the documentation does not have them (ARC-09-C319, ARC-09-C320).

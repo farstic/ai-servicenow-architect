@@ -635,7 +635,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <tr><td><code class="ic">platform</code></td><td>Your Windows version. Shown for information.</td></tr>
           </tbody>
         </table></div>
-        <p>Every line must start with <code class="ic">ok</code>. If one does not, that line says what to do. Do it, then run <code class="ic">.\bootstrap.cmd</code> again; it continues from where it stopped.</p>
+        <p>Every line should start with <code class="ic">ok</code>. A <code class="ic">FAIL</code> line says what to do: do it, then run <code class="ic">.\bootstrap.cmd</code> again; it continues from where it stopped. A <code class="ic">WARN</code> line does not stop the installer: carry on, and do what it says, if it asks for anything, when the install has finished.</p>
 
 
         <div class="tool" style="box-shadow:none">
@@ -787,7 +787,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
               <tbody>
                 <tr><td>WRITE</td><td>Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on.</td></tr>
                 <tr><td>CMDB_WRITE</td><td>Also write configuration items and their relationships in the CMDB. Needs WRITE.</td></tr>
-                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE.</td></tr>
+                <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE.</td></tr>
                 <tr><td>ATF</td><td>Run Automated Test Framework tests. Reading tests and results is always allowed.</td></tr>
                 <tr><td>NOW_ASSIST</td><td>The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance.</td></tr>
                 <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off.</td></tr>
@@ -1741,7 +1741,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "preflight-line",
    "see": "A line in the installer's check (Step 6a) is not ok",
-   "do": "The line says what to do. Do it, then run .\\bootstrap.cmd again; it continues where it stopped.",
+   "do": "A FAIL line says what to do: do it, then run .\\bootstrap.cmd again; it continues where it stopped. A WARN line does not stop the installer; see 6a.",
    "href": "#step-6",
    "link": "Step 6a",
    "k": "b00 preflight bootstrap fail check"
@@ -2244,7 +2244,8 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         else items.push(ocItem(key, 'ok', rest));
       } else {
         if (s.indexOf('warn') === 0 && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }
-        items.push(ocItem(key, s.indexOf('warn') === 0 ? 'warn' : 'bad', rest + ' — ' + (tips[key] || 'Do what the line says.') + ' Then run .\\bootstrap.cmd again.'));
+        var warn = s.indexOf('warn') === 0;
+        items.push(ocItem(key, warn ? 'warn' : 'bad', rest + ' — ' + (tips[key] || 'Do what the line says.') + (warn ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run .\\bootstrap.cmd again.')));
       }
     });
     if (!items.length) items.push(ocItem('Check', 'warn', 'No check lines found. Paste the lines that start with ok B00 (or with FAIL B00 or WARN B00).'));

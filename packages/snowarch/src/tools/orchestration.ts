@@ -448,7 +448,9 @@ export async function dispatchOrchestrationAction(
       const blocked = steps.findIndex((step) => step.closed.length > 0);
       if (!dryRun && blocked >= 0) {
         // The preset that it names has to open this tool too, or the next try is refused for the playbook itself.
-        const refusal = gateError({ ...steps[blocked].closed[0], missing: [...flagsOf(steps.flatMap((step) => step.closed)), 'NOW_ASSIST_ENABLED'] });
+        // With preset custom the command names switches and no preset, and NOW_ASSIST is on already.
+        const missing = flagsOf(steps.flatMap((step) => step.closed));
+        const refusal = gateError({ ...steps[blocked].closed[0], missing: currentInstance().preset === 'custom' ? missing : [...missing, 'NOW_ASSIST_ENABLED'] });
         refusal.message = `Nothing was sent. steps[${blocked}] (${steps[blocked].tool_name}): ${refusal.message}`;
         throw refusal;
       }

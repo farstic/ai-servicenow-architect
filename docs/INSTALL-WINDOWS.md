@@ -531,7 +531,7 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 |---|---|
 | WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on. |
 | CMDB_WRITE | Also write configuration items and their relationships in the CMDB. Needs WRITE. |
-| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
+| SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs, UI Actions, Service Portal widgets and scheduled imports, and change update sets. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |
 | NOW_ASSIST | The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance. |
 | FLUENT | The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off. |
@@ -830,7 +830,7 @@ It shows a plan first and changes nothing until you accept it. Your instances an
 | After Ctrl+C: Terminate batch job (Y/N)? (Windows asks it in its own language) | The installer and the settings commands are started by a .cmd file, and Windows asks whether to end it. Type `Y`, or the letter that the question shows for yes, and press Enter. When the PS line is back, go on. |
 | Cannot load PSReadline module | Harmless. Continue. |
 | warning: refs/tags/... is not a commit! | Harmless. Continue. |
-| A line in the installer's check (Step 6a) is not ok | The line says what to do. Do it, then run .\bootstrap.cmd again; it continues where it stopped. |
+| A line in the installer's check (Step 6a) is not ok | A FAIL line says what to do: do it, then run .\bootstrap.cmd again; it continues where it stopped. A WARN line does not stop the installer; see 6a. |
 | github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window as shown below, then run the command that failed again. The setting lasts only for that PowerShell window: set it again in each new window, before git clone, .\bootstrap.cmd or claude. |
 | SSL certificate problem, unable to get local issuer certificate, TLS interception detected or TLS_CA_UNTRUSTED | Usually your company inspects internet traffic, and Git or Node.js does not trust the company's certificate yet, although Windows does. Let both trust what Windows trusts. For Git, run git config --global http.sslBackend schannel. For the AI Architect, run [Environment]::SetEnvironmentVariable("NODE_USE_SYSTEM_CA", "1", "User"), then close PowerShell and open a new window; Node.js 22.19, 24.6 and every later version know this setting. Then run the command that failed again. If Git now says that it could not check whether the certificate was revoked, ask your IT team whether you may run git config --global http.schannelCheckRevoke false. If nothing of this helps, ask your IT team for the company's root certificate as a PEM file, and show them the message; the file docs/TROUBLESHOOTING.md in the AI-Arch folder (TLS_CA_UNTRUSTED) shows where the certificate goes. Never switch certificate checks off. |
 | The login check (question 6) fails | Check the address, user name and password. Press Ctrl+C and run .\bootstrap.cmd again. |

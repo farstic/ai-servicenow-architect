@@ -53,8 +53,14 @@ describe('probeReachability — a reached instance', () => {
     expect(!r.ok && r.code).toBe('PROXY_AUTH_REQUIRED');
     expect(!r.ok && r.cause).toBe('407');
     // The remedy is the actionable half: where the credentials go, and what will not work.
-    expect(!r.ok && r.remedy).toContain('HTTPS_PROXY=http://user:pass@proxy:port');
-    expect(!r.ok && r.remedy).toContain('NTLM');
+    const nameless = await probe(responding(407), { HTTPS_PROXY: PROXY_PLAIN });
+    expect(!nameless.ok && nameless.remedy).toContain('HTTPS_PROXY=http://user:pass@proxy:port');
+    expect(!nameless.ok && nameless.remedy).toContain('NTLM');
+    // ARC-09-C365 — with a name in the address they are there already, and were refused.
+    for (const refused of [r, await probe(throwing(new Error('Proxy response 407')), { HTTPS_PROXY: PROXY_WITH_AUTH })]) {
+      expect(!refused.ok && refused.remedy).toMatch(/^the proxy refused the name and password of HTTPS_PROXY.*%40 %3A %2F %23.*NTLM/);
+      expect(!refused.ok && refused.remedy.includes(PROXY_PASSWORD)).toBe(false);
+    }
     // The story's open point: 407 can also arrive as a THROW, depending on the proxy agent.
     const thrown407 = await probe(throwing(Object.assign(new Error('Proxy response 407'), {})),
       { HTTPS_PROXY: PROXY_WITH_AUTH });

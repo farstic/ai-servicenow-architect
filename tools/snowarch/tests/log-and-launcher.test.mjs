@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createLogger } from '../lib/log.mjs';
+import { createLogger, sayWhyStopped } from '../lib/log.mjs';
 import { register, reset } from '../lib/redact.mjs';
 import { licensedEnv } from './helpers/licence-hook/index.mjs';
 import { tempDir } from './helpers/temp.mjs';
@@ -149,4 +149,17 @@ test('the launcher is committed executable and LF-only', () => {
   assert.ok(text.split('\n').length <= 20, 'the launcher is meant to be readable at a glance');
   const attrs = readFileSync(join(repoRoot, '.gitattributes'), 'utf8');
   assert.match(attrs, /^snowarch text eol=lf$/m, 'nothing stops a Windows clone giving it CRLF');
+});
+
+test('ARC-09-C366 — a run that stops under --quiet says why, once, and one that did not stop says nothing', () => {
+  const out = sink(); const err = sink();
+  const said = (quiet, stoppedAt) => {
+    out.lines.length = 0; err.lines.length = 0;
+    const log = createLogger({ command: 'bootstrap', quiet, noFile: true, out, err });
+    sayWhyStopped(log, { quiet }, stoppedAt ? ['[B00/09] preflight … FAIL', 'FAIL B00: no route', 'Remedy: a cable', 'stopped at B00 — exit 3 (prerequisite)'] : ['ok']);
+    return [...out.lines, ...err.lines].join('');
+  };
+  assert.equal(said(true, 'B00'), 'error: FAIL B00: no route\nerror: Remedy: a cable\nerror: stopped at B00 — exit 3 (prerequisite)\n');
+  assert.equal(said(false, 'B00'), '', 'without --quiet the runner has printed these lines already');
+  assert.equal(said(true, null), '');
 });

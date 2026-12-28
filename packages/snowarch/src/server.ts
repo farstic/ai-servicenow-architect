@@ -119,6 +119,8 @@ export function createServer(): Server {
     // with an `await` between them, and a switch that arrived at the same time made the line name the instance that the
     // session had just left. For the switch itself this is where the session came FROM, the one fact that its line needs.
     let runtime = instanceManager.loadedCount() > 0 ? instanceManager.current() : null;
+    /** The instance that the tool has run on, for the notice of an answer that is an error too. A switch names its instance itself. */
+    let asked: string | null = null;
     // One line in the audit trail for a call that ended, a refusal as well as a success (`audit/line.ts` says which calls
     // have one). A name that exists in no configuration has none: it reached no instance and changed nothing, there is no
     // declaration to say what it would have done, and a line for it would record a typo as an attempted write.
@@ -148,7 +150,7 @@ export function createServer(): Server {
       if (!runtime) {
         // The refusal carries the STORE's reason when the store had one (ARC-09-S06): a v1 file
         // against a v2 build is not "no instance configured", it is one command away from working.
-        const refusal = unconfiguredRefusal(instanceManager.getReport().configErrors);
+        const refusal = unconfiguredRefusal(instanceManager.getReport());
         throw new ServiceNowError(refusal.message, refusal.code);
       }
 
@@ -170,6 +172,7 @@ export function createServer(): Server {
       // ARC-09-C121 refuses it in the router, with its own message: a write the caller believes
       // goes to another instance would land on this one, which is worse than a refusal.
       const { client, label } = runtime;
+      if (!tool.sessionMutates) asked = label;
       const result = await runWithInstance(runtime, () => routeToolInvocation(client, name, args));
       audit({ answer: result });
 
@@ -181,7 +184,7 @@ export function createServer(): Server {
         logger.warn(`${name}: result truncated to ${cap} chars (${capped.strategy})`);
       }
 
-      return { content: withNotice([{ type: 'text' as const, text: capped.text }], tool.sessionMutates ? null : label) };
+      return { content: withNotice([{ type: 'text' as const, text: capped.text }], asked) };
     } catch (error) {
       logger.error(`Tool execution error: ${name}`, error);
 
@@ -190,7 +193,7 @@ export function createServer(): Server {
       // Includes a sentence about cut values when the tool had already written some before it threw
       // (ARC-09-C93); the text itself is built, and tested, in utils/tool-error.ts.
       return {
-        content: withNotice([{ type: 'text' as const, text: toolErrorText(error) }]),
+        content: withNotice([{ type: 'text' as const, text: toolErrorText(error) }], asked),
         isError: true,
       };
     }
@@ -207,17 +210,19 @@ export function createServer(): Server {
 
     try {
       if (instanceManager.loadedCount() === 0) {
-        const refusal = unconfiguredRefusal(instanceManager.getReport().configErrors);
+        const refusal = unconfiguredRefusal(instanceManager.getReport());
         throw new ServiceNowError(refusal.message, refusal.code);
       }
-      const client = instanceManager.getClient();
+      const runtime = instanceManager.current();
       // Resource reads need an instance for the same reason tool calls do.
-      const result = await runWithInstance(instanceManager.current(), () => readResource(client, uri));
+      const result = await runWithInstance(runtime, () => readResource(runtime.client, uri));
       const mimeType = uri === 'servicenow://query-syntax' ? 'text/markdown' : 'application/json';
       const text = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
 
+      // ARC-09-C375 — an @-mention after a restart comes from the store's default as well; the syntax page comes from no instance.
+      const notice = uri === 'servicenow://query-syntax' ? null : takeInstanceNotice(runtime.label);
       return {
-        contents: [{ uri, mimeType, text }],
+        contents: [{ uri, mimeType, text }, ...(notice === null ? [] : [{ uri, mimeType: 'text/plain', text: notice }])],
       };
     } catch (error) {
       logger.error(`Resource read error: ${uri}`, error);

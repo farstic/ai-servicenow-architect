@@ -243,6 +243,26 @@ describe('AC 2 — test', () => {
     } finally { ws.cleanup(); }
   });
 
+  it('ARC-09-C371 — an address with a sign-in in it: nothing is asked, and neither this command nor the list shows it', async () => {
+    const word = ['Win', 'ter2026'].join('');
+    const ws = workspace({ pdi: entry({ url: `https://admin:${word}@dev12345.service-now.com` }) });
+    try {
+      for (const run of [(t: ReturnType<typeof io>) => runTest({ label: 'pdi' }, t, deps(ws)), (t: ReturnType<typeof io>) => runTest({ label: 'pdi', json: true }, t, deps(ws)),
+        (t: ReturnType<typeof io>) => runSetCredentials({ label: 'pdi' }, t, deps(ws))]) {
+        const terminal = io([]);
+        expect(await run(terminal)).toBe(EXIT_FAILED);
+        expect(terminal.written().includes('admin') || terminal.written().includes(word)).toBe(false);
+        expect(terminal.written()).toMatch(/URL_HAS_CREDENTIALS|"auth": "error"/);
+      }
+      for (const json of [false, true]) {
+        const terminal = io([]);
+        runList({ json }, terminal, deps(ws));
+        expect(terminal.written()).toContain('pdi');
+        expect(terminal.written().includes('admin') || terminal.written().includes(word)).toBe(false);
+      }
+    } finally { ws.cleanup(); }
+  });
+
   it('a 401 exits 1 with the credentials and the preset untouched', async () => {
     const ws = workspace({ pdi: entry() });
     try {

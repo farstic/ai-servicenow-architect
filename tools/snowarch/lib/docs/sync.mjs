@@ -128,7 +128,7 @@ export { maskProxy, upstreamHost } from '../net-sentences.mjs';
  */
 export function classifyGitFailure(stderr, { upstream, pin, env = process.env, spell } = {}) {
   needSpell(spell, 'classifyGitFailure');
-  const text = String(stderr ?? '');
+  const text = SENTENCE.gitSaid(stderr, env);
   const low = text.toLowerCase();
   const proxy = env.HTTPS_PROXY || env.https_proxy || null;
   const host = SENTENCE.upstreamHost(upstream) ?? 'the upstream';

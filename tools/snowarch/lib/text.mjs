@@ -73,6 +73,8 @@ export { isWindowsShell, needSpell, spellings };
  */
 export const ADD_INSTANCE = (cli = POSIX.cli) =>
   `${cli} mode live, or /snowarch setup-instance inside Claude`;
+/** On a checkout that is live already `mode live` starts no wizard. */
+export const ADD_ANOTHER = (cli) => `${cli} instance add <label>, or /snowarch setup-instance inside Claude`;
 
 /**
  * ARC-07-W17 — these name the READER'S shell, not both shells.
@@ -364,7 +366,7 @@ export function changeLaterBlock({ label, platform, env } = {}) {
  * is the sort of hedge that makes a user distrust every other line in the summary.
  */
 export function nextBlock({ mode, dialogs = EXPECTED_DIALOGS, serverKey, root = ROOT_SLOT, platform, env,
-  licenceInForce = true } = {}) {
+  licenceInForce = true, liveWithout = false } = {}) {
   const s = spellings({ platform, env });
   // ARC-09-C157 — the folder by name, on a line of its own so it copies cleanly: "here" sent the Windows colleague's
   // `claude` one folder up (2026-10-15), where it loads none of this product and /mcp shows nothing.
@@ -386,7 +388,7 @@ export function nextBlock({ mode, dialogs = EXPECTED_DIALOGS, serverKey, root = 
   lines.push(mode === 'live'
     ? `      In Claude, /mcp should show: ${serverKey} ✔ connected · /snowarch status quotes the `
       + 'Mode line above.'
-    : `      Add a live instance later: run ${ADD_INSTANCE(s.cli)}.`);
+    : liveWithout ? `      Add a live instance: run ${ADD_ANOTHER(s.cli)}.` : `      Add a live instance later: run ${ADD_INSTANCE(s.cli)}.`);
   return lines.join('\n');
 }
 
@@ -402,7 +404,7 @@ export function summaryBlock({ mode, instance = null, qualifier = null, counts =
     // on, and the one run that saw the failure is the one run that should have said what it was.
     ...failures.map((f) => `      ${f}`),
     modeLine({ mode, instance, qualifier }),
-    nextBlock({ mode, dialogs, serverKey, root, platform, env, licenceInForce }),
+    nextBlock({ mode, dialogs, serverKey, root, platform, env, licenceInForce, liveWithout: qualifier !== null }),
   ];
   // ARC-07-W12 — LIVE ONLY, and not for tidiness: four of the five rows name an instance, and in
   // design-only there is none. The design ending already carries its own change line, which is the

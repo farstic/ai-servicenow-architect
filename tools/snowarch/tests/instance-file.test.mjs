@@ -11,6 +11,7 @@ import {
 } from '../lib/instance-file.mjs';
 import { NO_TERMINAL, WIZARD_ABSENT, fromInstanceFile, run as runB06 } from '../lib/steps/B06.mjs';
 import { codeForStatus, probeAuth } from '../lib/probe-auth.mjs';
+import { TIMED_OUT } from '../lib/probe-net.mjs';
 import { spellings } from '../lib/text.mjs';
 import { ERROR_CODES } from '../../../packages/snowarch/dist/errors/codes.js';
 import { redact, reset } from '../lib/redact.mjs';
@@ -464,4 +465,32 @@ test('ARC-09-C405 — a file that takes the place of saved instances keeps a pri
   // The same label with another password is a loss as well.
   assert.equal((await go({ auth: { method: 'basic', username: USER, password: ['Another', '-8821'].join('') } })).status, 'ok');
   assert.equal(copies().length, 2);
+});
+
+test('ARC-09-C371 — a correct file with a byte order mark is read, and one in UTF-16 is told how to save it', async (t) => {
+  const path = instanceFile(basic(), {}, t);
+  const text = readFileSync(path, 'utf8');
+  writeFileSync(path, `\uFEFF${text}`);
+  assert.equal((await readInstanceFile(path, { root: makeCheckout({}, t), contract })).ok, true);
+  writeFileSync(path, Buffer.from(`\uFEFF${text}`, 'utf16le'));
+  const { reason } = await readInstanceFile(path, { root: makeCheckout({}, t), contract });
+  assert.match(reason, /is not valid JSON.* — save the file as UTF-8$/);
+  assert.doesNotMatch(reason, /quotes/);
+});
+
+test('ARC-09-C365 — where only the proxy leads out, the remedy names the way that uses it', async () => {
+  for (const answer of [{ code: 'ENOTFOUND', detail: 'x' }, { code: TIMED_OUT, detail: 'x' }]) {
+    const go = (env) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {}, env, probeAuth: async () => ({ ok: false, status: null, ...answer }) });
+    assert.match((await go({ HTTPS_PROXY: 'http://proxy.example:8080' })).remedy, /^save the instance with \S+ instance add pdi, which uses the proxy, then run /);
+    assert.doesNotMatch((await go({})).remedy, /proxy/);
+  }
+});
+
+test('ARC-09-C371 — an address with a sign-in in it is refused, and not shown', async (t) => {
+  const word = ['Win', '/ter', '2026'].join('');
+  const path = instanceFile(basic({ url: `https://admin:${word}@dev12345.service-now.com` }), {}, t);
+  const { ok, reason } = await readInstanceFile(path, { root: makeCheckout({}, t), contract });
+  assert.equal(ok, false);
+  assert.match(reason, /^URL_HAS_CREDENTIALS — the address of "pdi" in /);
+  assert.ok(!/admin|Win|ter2026/.test(reason), 'a part of the sign-in is in the message');
 });

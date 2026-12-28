@@ -73,7 +73,7 @@ export function probeAuth({ url, username, password, timeoutMs = 10_000, env = p
       // No address: the request does not go through the proxy, and the variable can hold a password (ARC-09-C371).
       detail: proxy ? 'HTTPS_PROXY is set, and this check does not go through it' : 'the request did not complete' }));
     req.on('timeout', () => { req.destroy(); done({ ok: false, status: null, code: TIMED_OUT,
-      detail: `no answer within ${timeoutMs / 1000} s` }); });
+      detail: `no answer within ${timeoutMs / 1000} s${proxy ? '; HTTPS_PROXY is set, and this check does not go through it' : ''}` }); });
     req.end();
   });
 }

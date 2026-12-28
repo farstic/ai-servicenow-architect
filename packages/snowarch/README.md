@@ -235,23 +235,24 @@ a decision someone made on purpose, on a date, in a file.
 
 `MCP_TOOL_PACKAGE` selects a subset of the catalogue. The default is `full`, and **`full` is
 what the AI ServiceNow Architect needs** — a bundle hides tools the engine cites by name.
+Every bundle has the five core tools that need no instance, and they are in the numbers.
 
 | `MCP_TOOL_PACKAGE` | Tools |
 |---|---:|
 | `full` | 400 |
-| `agile_manager` | 13 |
-| `ai_developer` | 34 |
-| `catalog_builder` | 14 |
-| `change_coordinator` | 19 |
-| `devops_engineer` | 24 |
-| `integration_engineer` | 29 |
-| `itam_analyst` | 12 |
-| `itom_engineer` | 21 |
-| `knowledge_author` | 13 |
-| `platform_developer` | 56 |
-| `portal_developer` | 37 |
-| `service_desk` | 22 |
-| `system_administrator` | 78 |
+| `agile_manager` | 18 |
+| `ai_developer` | 39 |
+| `catalog_builder` | 19 |
+| `change_coordinator` | 23 |
+| `devops_engineer` | 29 |
+| `integration_engineer` | 34 |
+| `itam_analyst` | 17 |
+| `itom_engineer` | 26 |
+| `knowledge_author` | 18 |
+| `platform_developer` | 61 |
+| `portal_developer` | 42 |
+| `service_desk` | 27 |
+| `system_administrator` | 83 |
 
 The value is read once, at start-up: the catalogue is fixed for the life of the process, so
 `tools/list` answers the same way all session. An unknown name falls back to `full` with a
@@ -405,7 +406,7 @@ Generated from `src/errors/codes.ts` via `dist/contract.json`.
 | `FLUENT_NOT_ENABLED` | raise the preset; a `prod` instance additionally needs `--ack-prod` |
 | `FLUENT_NOT_INSTALLED` | install it for your user |
 | `INSTANCE_NOT_CONFIRMED` | read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name |
-| `INSTANCE_NOT_LOADED` | read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement |
+| `INSTANCE_NOT_LOADED` | read the reason in the message or in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement. One that is gone from the store: add it again, or go on with the instance that the message names, after a new write question |
 | `INSTANCE_REFUSED` | the instance's own rule refused the record — read the message, correct the fields it names and send the write again, as a new write with its own approval; do not change roles |
 | `INSTANCE_SENT_WEB_PAGE` | open `<host>` in a browser and sign in, wait for its home page, then try again; a developer instance wakes when you sign in at developer.servicenow.com |
 | `INSTANCE_UNUSABLE` | the message says which field is impossible |

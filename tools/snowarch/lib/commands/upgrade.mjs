@@ -36,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { localDir, storePath } from '../local-paths.mjs';
 
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../exit.mjs';
-import { gitCertificateTrouble, proxyAuthReason, REVOCATION_UNCHECKED } from '../net-sentences.mjs';
+import { gitCertificateTrouble, gitSaid, proxyAuthReason, REVOCATION_UNCHECKED } from '../net-sentences.mjs';
 import { branchState, checkoutRefusal, describe, git, isShallow, refusalReason, versionTag } from '../git.mjs';
 import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
@@ -1033,8 +1033,9 @@ const stepLine = (n, title) => `[U${n}/7] ${title}`;
 // ARC-09-C366 — the reason stands in the error line itself: under `--quiet` it is the only one on the screen.
 export const blockedLine = ({ line } = {}) => (line ? `upgrade: ${line}; nothing was changed` : 'upgrade: nothing was changed');
 export function fetchFailLine(stderr, { remote = 'origin', env = process.env } = {}) {
-  const first = String(stderr ?? '').split('\n').map((l) => l.trim()).find(Boolean);
-  return classifyGitFetchError(stderr, { remote, env }).line ?? `upgrade: git could not fetch the release tags${first ? ` (${first})` : ''}; nothing was changed`;
+  const said = gitSaid(stderr, env);
+  const first = said.split('\n').map((l) => l.trim()).find(Boolean);
+  return classifyGitFetchError(said, { remote, env }).line ?? `upgrade: git could not fetch the release tags${first ? ` (${first})` : ''}; nothing was changed`;
 }
 
 export const QUIET_NEEDS_YES = '--quiet hides the plan and the question: use it together with --yes';
@@ -1095,7 +1096,7 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   const fetched = run('git', fetchArgs, { cwd: root, encoding: 'utf8', env: childEnv(root, { ...env, ...NO_PROMPT_ENV, ...ENGLISH_ENV }),
     timeout: FETCH_TIMEOUT_MS, stdio: 'pipe' });
   if (fetched.status !== 0) {
-    const stderr = String(fetched.stderr ?? fetched.error?.message ?? '').trim();
+    const stderr = gitSaid(fetched.stderr ?? fetched.error?.message ?? '', env).trim();
     if (stderr) for (const line of stderr.split('\n')) log.step(line);
     const originUrl = git(root, ['config', '--get', `remote.${remote}.url`], { ...opts, allowFail: true });
     const launcher = spellings({ platform, env }).cli;

@@ -29,6 +29,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { normalizeInstanceUrl, proposeEnvironment, type Environment } from './url.js';
+import { shownUrl } from '../store/start.js';
 import {
   COLUMNS, ENTRY_DEFAULTS, labelOf, resolveFlags, wrapText, type ReviewIo,
 } from './preset-ui.js';
@@ -240,7 +241,7 @@ export function planEntry(entry: LegacyEntry, taken: ReadonlySet<string>,
   const { label, note } = normaliseLabel(String(entry.name ?? ''));
   if (note) notes.push(note);
 
-  const blank: PlannedEntry = { label, url: String(entry.instanceUrl ?? ''), environment: null,
+  const blank: PlannedEntry = { label, url: shownUrl(String(entry.instanceUrl ?? '')), environment: null,
     auth: 'basic', preset: 'read-only', flags: completeFlags({}), notes };
 
   if (!LABEL_RULE.test(label)) return { ...blank, skip: `skipped: "${entry.name}" is not a usable label` };

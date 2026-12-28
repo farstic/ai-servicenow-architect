@@ -299,7 +299,7 @@ npm i -g @servicenow/sdk
 
 ### INSTANCE_NOT_CONFIRMED
 
-**Meaning.** Several instances are loaded, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.
+**Meaning.** Several instances are configured, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.
 
 **Remedy.** read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name
 
@@ -307,9 +307,9 @@ npm i -g @servicenow/sdk
 
 ### INSTANCE_NOT_LOADED
 
-**Meaning.** The instance is in the store but was not loaded, and the store carries the reason.
+**Meaning.** The instance is in the store but was not loaded, or it is gone from the store, or its address there is another one now. The message gives the reason.
 
-**Remedy.** read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement
+**Remedy.** read the reason in the message or in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement. One that is gone from the store: add it again, or go on with the instance that the message names, after a new write question
 
 ```
 ./snowarch instance list

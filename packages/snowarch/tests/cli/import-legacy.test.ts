@@ -397,6 +397,16 @@ describe('the reader and the tables', () => {
     expect(terminal.written()).toContain('LEGACY_STORE_NOT_FOUND');
   });
 
+  it('ARC-09-C371 — an address with a sign-in in it is skipped, and the plan does not show it', () => {
+    const word = ['Win', 'ter2026'].join('');
+    for (const name of ['half', 'NOT A LABEL!', 'taken']) {
+      const planned = planEntry({ name, instanceUrl: `https://admin:${word}@dev12345.service-now.com`,
+        authMethod: 'basic', username: 'u', password: 'example-half' }, new Set(['taken']));
+      expect(planned.skip).toContain('skipped');
+      expect(planned.url.includes('admin') || planned.url.includes(word)).toBe(false);
+    }
+  });
+
   it('an incomplete oauth entry is skipped with the reason, never half-imported', () => {
     const planned = planEntry({ name: 'half', instanceUrl: 'https://dev12345.service-now.com',
       authMethod: 'oauth', username: 'u', password: 'example-half' }, new Set());
