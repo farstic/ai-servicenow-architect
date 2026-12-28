@@ -252,8 +252,8 @@ function homeFolders(): string[] {
 
 /**
  * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
- * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
- * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ * either separator and any case, because the program spells the path its own way, and the drive also as Git Bash writes it, `/c`; and in an
+ * address (`file://`), where Node percent-encodes a space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
  */
 export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }: Partial<{ sepChar: string; homes: string[] }> = {}): string {
   const windows = sepChar === '\\';
@@ -261,7 +261,9 @@ export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }:
   return homes.reduce((out, home) => {
     const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/');
     if (parts.join('') === '') return out;
-    const spelled = parts.map((part) => `(?:${literal(part)}|${literal(encodeURI(part))})`).join(windows ? '[\\\\/]' : '/');
+    const drive = windows ? /^([a-z]):$/i.exec(parts[0] ?? '')?.[1] : undefined;
+    const spelled = parts.map((part, i) => (i === 0 && drive !== undefined ? `(?:${drive}:|(?<![\\w.~-])/${drive})`
+      : `(?:${literal(part)}|${literal(encodeURI(part))})`)).join(windows ? '[\\\\/]' : '/');
     return out.replace(new RegExp(`${spelled}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
   }, text);
 }
