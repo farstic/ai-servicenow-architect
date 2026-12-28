@@ -390,7 +390,7 @@ function refusedRemedy({ code, status }, { label, proxied }) {
       + `${again}. ${note}`;
   }
   if (status === 429) return `wait a few minutes, ${again}`;   // the address is right: another try at once is one more sign-in
-  if (proxied && !status) return `save the instance with ${SPELL.cli} instance add ${label}, which uses the proxy, ${again}`;   // this check goes directly
+  if (proxied && !status) return `save the instance with ${SPELL.cli} instance add ${label}, which uses the proxy, ${again} without --instance-file`;   // this check goes directly
   return !code || code === TIMED_OUT
     ? `wait until the instance is up, ${again}`
     : `check the address in the file, and the network, ${again}`;
@@ -450,7 +450,8 @@ export async function fromInstanceFile(ctx) {
   try {
     saved = saveOver(storePath(ctx.root), { version: file.store.version, defaultInstance: file.defaultInstance, instances });
   } catch (e) {
-    return { status: 'fail', detail: e.message, remedy: `see that the folder .local can be written and has room, then run ${SPELL.bootstrap} again` };
+    return { status: 'fail', detail: e.message, remedy: 'see that the folder .local can be written and has room, and close a program that holds the file '
+      + `(a virus scanner lets go of it after a moment), then run ${SPELL.bootstrap} again` };
   }
   // ARC-09-C405 — the file is the whole truth, and what it takes the place of is not lost without a word.
   if (saved.kept) {

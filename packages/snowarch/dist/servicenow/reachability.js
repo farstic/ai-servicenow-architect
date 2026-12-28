@@ -27,7 +27,7 @@ export async function probeReachability(url, { timeoutMs = 10_000, env = process
                 ok: false,
                 code: 'PROXY_AUTH_REQUIRED',
                 cause: String(PROXY_AUTH_STATUS),
-                remedy: fillRemedy('PROXY_AUTH_REQUIRED', { host, proxy: proxyOf(env) }),
+                remedy: proxyAuthRemedy(host, proxyOf(env)),
                 latencyMs: elapsed(),
             };
         }
@@ -41,7 +41,7 @@ export async function probeReachability(url, { timeoutMs = 10_000, env = process
                 ok: false,
                 code: 'PROXY_AUTH_REQUIRED',
                 cause: String(PROXY_AUTH_STATUS),
-                remedy: fillRemedy('PROXY_AUTH_REQUIRED', { host, proxy: proxyOf(env) }),
+                remedy: proxyAuthRemedy(host, proxyOf(env)),
                 latencyMs: elapsed(),
             };
         }
@@ -58,6 +58,11 @@ export async function probeReachability(url, { timeoutMs = 10_000, env = process
         };
     }
 }
+/** With a name in the address a 407 is a refusal of it: "put them in the proxy URL" is no advice there (ARC-09-C365, as tools/snowarch/lib/net-sentences.mjs says it). */
+const proxyAuthRemedy = (host, proxy) => (proxy !== undefined && /[^/]@/.test(proxy)
+    ? 'the proxy refused the name and password of HTTPS_PROXY (407): check them, and write characters such as @ : / # in them as %40 %3A %2F %23; '
+        + 'NTLM and Kerberos proxies are not supported'
+    : fillRemedy('PROXY_AUTH_REQUIRED', { host, proxy }));
 /** A thrown 407, in the shapes a proxy agent produces. */
 function isProxyAuth(err) {
     const seen = new Set();

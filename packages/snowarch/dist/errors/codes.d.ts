@@ -123,13 +123,13 @@ export declare const ERROR_CODES: readonly [{
     readonly showInRule: true;
 }, {
     readonly code: "INSTANCE_NOT_LOADED";
-    readonly meaning: "The instance is in the store but was not loaded, and the store carries the reason.";
-    readonly remedy: "read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement";
+    readonly meaning: "The instance is in the store but was not loaded, or it is gone from the store, or its address there is another one now. The message gives the reason.";
+    readonly remedy: "read the reason in the message or in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement. One that is gone from the store: add it again, or go on with the instance that the message names, after a new write question";
     readonly command: "<cli> instance list";
     readonly showInRule: true;
 }, {
     readonly code: "INSTANCE_NOT_CONFIRMED";
-    readonly meaning: "Several instances are loaded, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.";
+    readonly meaning: "Several instances are configured, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.";
     readonly remedy: "read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name";
     readonly showInRule: false;
 }, {
@@ -152,7 +152,7 @@ export declare const ERROR_CODES: readonly [{
     readonly showInRule: false;
 }, {
     readonly code: "PROD_WRITE_NOT_ACKNOWLEDGED";
-    readonly meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`.";
+    readonly meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`. An instance from variables is raised by the variable that the message names, and by no command.";
     readonly remedy: "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal";
     readonly showInRule: true;
 }, {

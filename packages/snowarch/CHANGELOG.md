@@ -97,6 +97,9 @@ restore moves only files. One list of certificate codes serves the server and th
 moment is tried again for a second. A store with a byte order mark is read. `npm.cmd` is named on Windows whatever shell asked. The
 standard input of `--password-stdin` may begin with a byte order mark.
 
+**After the last look at the safety part (ARC-09-C309, C375, C376).** Every error of the store speaks in the refusal, which names the read that goes
+on once it is repaired. The capabilities name what did not load. A call that is refused here no longer says that its answer comes from an instance.
+
 ## 2.2.7 (on release/2.2.7, not released yet)
 
 **The shipped list names the interactive Windows install guide (ARC-09-C285).** `docs/AI-Architect-Windows-Install-Guide.html` joins the user's

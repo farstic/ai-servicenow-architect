@@ -93,6 +93,8 @@ export declare function checkProdPosture(entry: {
     preset: string;
     effectiveFlags: Flags;
     prodWriteAck: boolean;
+    /** ARC-09-C376 — it stands in SN_INSTANCE_ variables, which no command changes: the refusal names them. */
+    fromVariables?: boolean;
 }, cli: string): ProdPosture;
 export interface GateResult {
     ok: boolean;

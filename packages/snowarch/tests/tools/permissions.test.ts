@@ -406,6 +406,17 @@ describe('the refusal message names the instance and the remedy — criterion 5 
     }
   });
 
+  it('ARC-09-C376 — an instance from variables is sent to its variables, and to no command of the store', () => {
+    asInstance({ label: 'acme', preset: 'custom', fromVariables: true, effectiveFlags: expandPreset('read-only') }, () => {
+      const said = gateError({ ok: false, code: 'SCRIPTING_NOT_ENABLED', missing: ['WRITE_ENABLED', 'SCRIPTING_ENABLED'] }).message;
+      expect(said).toContain('WRITE_ENABLED=true and SCRIPTING_ENABLED=true');
+      expect(said).not.toMatch(/set-flags|set-preset/);
+    });
+    asInstance({ label: 'acme', preset: 'custom', environment: 'prod', fromVariables: true, effectiveFlags: expandPreset('read-only') }, () => {
+      expect(gateError({ ok: false, code: 'WRITE_NOT_ENABLED', missing: ['WRITE_ENABLED'] }).message).toContain('SN_INSTANCE_ACME_PROD_WRITE_ACK=true');
+    });
+  });
+
   it('an unrecognised code still produces a usable sentence rather than "undefined"', () => {
     asInstance({}, () => {
         // The cast is the point of the case, not a way around the type. Since ARC-05-S06 the

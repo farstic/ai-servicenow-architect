@@ -481,7 +481,7 @@ test('ARC-09-C371 — a correct file with a byte order mark is read, and one in 
 test('ARC-09-C365 — where only the proxy leads out, the remedy names the way that uses it', async () => {
   for (const answer of [{ code: 'ENOTFOUND', detail: 'x' }, { code: TIMED_OUT, detail: 'x' }]) {
     const go = (env) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {}, env, probeAuth: async () => ({ ok: false, status: null, ...answer }) });
-    assert.match((await go({ HTTPS_PROXY: 'http://proxy.example:8080' })).remedy, /^save the instance with \S+ instance add pdi, which uses the proxy, then run /);
+    assert.match((await go({ HTTPS_PROXY: 'http://proxy.example:8080' })).remedy, /^save the instance with \S+ instance add pdi, which uses the proxy, then run \S+ again without --instance-file$/);
     assert.doesNotMatch((await go({})).remedy, /proxy/);
   }
 });

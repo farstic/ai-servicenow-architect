@@ -190,6 +190,8 @@ fails, the wizard gives you the command with all your answers but the password.
 - A password piped from Windows PowerShell arrives unchanged with the documented line (ARC-09-C395).
 - A finding or a doctor report shows no account name when it has a space or stands in small letters (ARC-09-C397).
 - The commands that the product prints can be pasted into Windows PowerShell (ARC-09-C398).
+- The banner of a session and `./snowarch mode` name the same instance when the store is the one in your user folder (ARC-09-C309).
+- `instance list` says why an instance does not load, and an instance from variables is told the variable and no command (ARC-09-C376).
 - On Windows a Mermaid block no longer lands as code in a Word file, and the check of a PDF takes the pages that you name
   (ARC-09-C399).
 - The citation check at the end of an answer works under a user folder with other than English letters (ARC-09-C401).

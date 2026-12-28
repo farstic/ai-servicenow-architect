@@ -9,7 +9,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
@@ -18,6 +19,7 @@ import { enginePrereqChecks } from '../../tools/snowarch/lib/doctor/checks/engin
 import { engineRepoChecks } from '../../tools/snowarch/lib/doctor/checks/engine-repo.mjs';
 import { hostChecks } from '../../tools/snowarch/lib/doctor/checks/host.mjs';
 import { legacyChecks } from '../../tools/snowarch/lib/doctor/checks/legacy.mjs';
+import { runChecks } from '../../tools/snowarch/lib/doctor/runner.mjs';
 import { notAtRoot } from '../../tools/snowarch/lib/doctor/index.mjs';
 import { fixtureHome } from './helpers/legacy-home.mjs';
 import { contextFor, greenTree, runById } from './helpers/tree.mjs';
@@ -37,6 +39,22 @@ test('the folder to go to stands in quotes, in both places that print one', asyn
     remedies.push((await check.run({ ...MAC, root, config: {}, exec: asked, git: asked })).remedy);
   }
   assert.deepEqual(remedies, [`cd "${other}"`]);
+});
+
+test('ARC-09-C398 — the line of E-05 runs as it is printed, after the report has written the home folder in short', { skip: process.platform === 'win32' ? 'bash and zsh are the subject' : false }, async (t) => {
+  const home = tempDir('home of ', t);
+  const other = join(home, 'dev', 'an outer checkout');
+  mkdirSync(other, { recursive: true });
+  const root = greenTree(t);
+  const asked = (name, args) => ({ found: true, ok: true, stdout: args.includes('--show-toplevel') ? `${other}\n` : '', stderr: '' });
+  const report = await runChecks(engineRepoChecks().filter((c) => c.id === 'E-05'), { ...MAC, root, home, config: {}, exec: asked, git: asked }, { home });
+  const { remedy } = report.results[0];
+  assert.ok(!remedy.includes(home), 'the home folder is in the report');
+  for (const shell of ['bash', 'zsh']) {
+    const r = spawnSync(shell, ['-c', `${remedy} && pwd -P`], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+    if (r.error) continue;                                        // Ubuntu's image has no zsh
+    assert.equal(r.stdout.trim(), realpathSync(other), `${shell}: ${remedy}: ${r.stderr}`);
+  }
 });
 
 test('E-03: the npm to try is named and not quoted, on Windows as npm.cmd in every shell', async (t) => {

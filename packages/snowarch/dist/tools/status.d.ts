@@ -1,26 +1,23 @@
+/**
+ * The three tools that describe the SERVER rather than a ServiceNow instance.
+ *
+ * They exist because an unconfigured checkout used to show a crashed MCP server: the
+ * process called `process.exit(1)` when it found no instance, so the one moment a user most
+ * needs the server to explain itself was the moment it was not running (P-21). These need
+ * no instance, so they stay callable in that state.
+ *
+ * Nothing here returns a credential. `snow_core_capabilities_read` in particular is what the
+ * ARC-08 doctor diffs against the store, so it names each field explicitly rather than
+ * spreading an object that happens to carry an auth block.
+ */
+import { type LoadReport } from '../servicenow/instances.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 /** The five tools a session has when nothing is configured. `instance_switch` is NOT among
  *  them: there is nothing to switch to, and offering it would invite an error instead of a
  *  remedy. */
 export declare const CORE_TOOLS_UNCONFIGURED: readonly ["snow_core_instances_index", "snow_core_instances_reload", "snow_core_current_instance_read", "snow_core_capabilities_read", "snow_core_status_read"];
 export { NO_INSTANCE_MESSAGE } from '../no-instance.js';
-/**
- * Why an instance tool is refusing, in the words of the ACTUAL reason.
- *
- * ARC-09-S06. "No instance is configured" is true whenever nothing loaded, and for a store whose
- * schema this build does not read it is the least useful true thing that can be said: the user has
- * instances, they are in the file, and the remedy is one command that the generic sentence does not
- * name. A schema `configError` therefore speaks for itself — its own code, its own message — and
- * everything else keeps the sentence it always had.
- *
- * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
- * several, so it names the command that prints the one for the case.
- */
-export declare const STORE_ERRORS_THAT_SPEAK: readonly ["STORE_SCHEMA_OUTDATED", "STORE_SCHEMA_NEWER", "STORE_UNREADABLE"];
-export declare function unconfiguredRefusal(configErrors: readonly {
-    code: string;
-    message: string;
-}[]): {
+export declare function unconfiguredRefusal(report: Pick<LoadReport, 'source' | 'configErrors' | 'notLoaded'>): {
     code: ErrorCodeName;
     message: string;
 };

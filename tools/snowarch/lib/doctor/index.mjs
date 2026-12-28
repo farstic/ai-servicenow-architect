@@ -32,7 +32,7 @@ import { versionInfo } from '../version-info.mjs';
 import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
 import { stillWaiting } from './checks/server.mjs';
-import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
+import { deriveMode, modeLine, modeLineDetailed, storeAsked } from './mode.mjs';
 import { APPLY_QUESTION, applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
 import { contractSha, root as configRoot, version as engineVersion } from '../config.mjs';
@@ -181,7 +181,7 @@ export function findRoot(from) {
  * from the one asked.
  */
 function storeSummaries(root, config) {
-  const path = process.env.SNOW_STORE || storePath(root);
+  const path = storeAsked({ root });
   try {
     return readStoreSummaries(path).map((i) => ({ ...i, status: 'configured' }));
   } catch {
@@ -191,7 +191,7 @@ function storeSummaries(root, config) {
 
 /** The store's default instance, from the same store `storeSummaries` reads (ARC-09-C309): what the Mode line needs to name the instance a new session starts on. */
 function storeDefault(root) {
-  const path = process.env.SNOW_STORE || storePath(root);
+  const path = storeAsked({ root });
   try {
     return readDefaultLabel(path)?.label ?? null;
   } catch {

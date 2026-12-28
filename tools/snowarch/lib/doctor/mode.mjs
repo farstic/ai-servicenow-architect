@@ -58,6 +58,14 @@ function holdsInstances(path) {
   }
 }
 
+/** The store that the Mode line, `mode` and the installer's last screen speak of: one rule for the three. */
+export function storeAsked({ root, env = process.env }) {
+  const path = env.SNOW_STORE || storePath(root);
+  // Not there is an answer of its own: the server then reads the store in the user's own folder (`--global`), unless SNOW_STORE names one. A drive that is
+  // not connected is another thing, and nobody can say what the store on it holds.
+  return standsAt(path).state === 'missing' && !env.SNOW_STORE ? globalStorePath() : path;
+}
+
 /**
  * The instance that `./snowarch mode` and the installer's last screen name (ARC-09-C309): the store's answer, as the quick doctor and the session's banner give
  * it, from the store that they read. Both named the one that B06 recorded, and B06 does not run again when the default changes or an instance is removed, so
@@ -66,10 +74,7 @@ function holdsInstances(path) {
  * `variant` says why there is none, as a key of `MODE_VARIANTS`; it is `null` when there is one, and when nobody knows.
  */
 export function reportedInstance({ root, state, env = process.env }) {
-  let path = env.SNOW_STORE || storePath(root);
-  // Not there is an answer of its own: the server then reads the store in the user's own folder (`--global`), unless SNOW_STORE names one. A drive that is
-  // not connected is another thing, and nobody can say what the store on it holds.
-  if (standsAt(path).state === 'missing' && !env.SNOW_STORE) path = globalStorePath();
+  const path = storeAsked({ root, env });
   if (standsAt(path).state === 'missing') return { instance: null, variant: 'unconfigured' };
   if (!holdsInstances(path)) return { instance: recordedInstance(state), variant: null };
   const entries = readStoreSummaries(path);

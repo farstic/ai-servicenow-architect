@@ -224,14 +224,14 @@
     },
     {
       "code": "INSTANCE_NOT_CONFIRMED",
-      "meaning": "Several instances are loaded, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.",
+      "meaning": "Several instances are configured, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.",
       "remedy": "read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name",
       "showInRule": false
     },
     {
       "code": "INSTANCE_NOT_LOADED",
-      "meaning": "The instance is in the store but was not loaded, and the store carries the reason.",
-      "remedy": "read the reason in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement",
+      "meaning": "The instance is in the store but was not loaded, or it is gone from the store, or its address there is another one now. The message gives the reason.",
+      "remedy": "read the reason in the message or in the instance listing; a `prod` instance without `prodWriteAck` needs the acknowledgement. One that is gone from the store: add it again, or go on with the instance that the message names, after a new write question",
       "command": "<cli> instance list",
       "showInRule": true
     },
@@ -362,7 +362,7 @@
     },
     {
       "code": "PROD_WRITE_NOT_ACKNOWLEDGED",
-      "meaning": "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`.",
+      "meaning": "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`. An instance from variables is raised by the variable that the message names, and by no command.",
       "remedy": "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal",
       "showInRule": true
     },

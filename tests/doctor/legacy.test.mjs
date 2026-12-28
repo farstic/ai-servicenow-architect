@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spellings } from '../../tools/snowarch/lib/text.mjs';
 
@@ -539,4 +539,17 @@ test('ARC-08-C34 — the same run\'s --json and cache still carry no folder', as
   assert.doesNotMatch(travelling, /"textDetail"/,
     'textDetail is now in the report a stranger pastes — it exists to stay out of it');
   assert.ok(root);
+});
+
+test('E-23 — a ~/.claude.json that this account may not read: access, and no advice about quotes', async (t) => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) return;
+  const home = tempDir('snowarch-e23-', t);
+  const path = join(home, '.claude.json');
+  writeFileSync(path, '{}');
+  chmodSync(path, 0o000);
+  const r = await run('E-23', greenTree(t), home);
+  assert.equal(r.status, 'warn', r.detail);
+  assert.match(r.detail, /cannot be read \(EACCES\)/);
+  assert.match(r.remedy, /^give this account read access to ~\/\.claude\.json/);
+  assert.doesNotMatch(r.remedy, /quotes/);
 });

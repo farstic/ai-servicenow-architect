@@ -485,7 +485,8 @@ export async function dispatchFluentAction(client, name, args, machine = thisMac
             if (!topic)
                 throw new ServiceNowError('topic is required', 'INVALID_REQUEST');
             // No folder of a project (ARC-09-C378): this tool asks nobody, and the SDK in a repository is a program that the repository chose.
-            const result = await runNowSdk(['explain', topic], 30000, machine, { otherwise: `. To ask the one that a project has, run this yourself in the folder of the project: ${machine.npm} exec now-sdk explain <topic>` });
+            // The package by its name: without it npm takes `now-sdk` for a package and offers whatever stands under that name on the registry.
+            const result = await runNowSdk(['explain', topic], 30000, machine, { otherwise: `. To ask the one that a project has, run this yourself in the folder of the project: ${machine.npm} exec --package=@servicenow/sdk -- now-sdk explain <topic>` });
             return { topic, output: result.stdout, stderr: result.stderr || undefined };
         }
         case 'snow_fluent_init': {

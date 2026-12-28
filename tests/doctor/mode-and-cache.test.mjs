@@ -37,7 +37,7 @@ import { projectEntryEnabled } from '../../tools/snowarch/lib/settings-local.mjs
 // ARC-07-C42 — the parser and the command's own flag declaration, so neither is retyped here.
 import { COMMANDS, parseArgs } from '../../tools/snowarch/lib/cli.mjs';
 import { deriveMode, doctorStamp, flagSummary, flagsUnknown, modeLine,
-  modeLineDetailed } from '../../tools/snowarch/lib/doctor/mode.mjs';
+  modeLineDetailed, reportedInstance } from '../../tools/snowarch/lib/doctor/mode.mjs';
 import { MODE_VARIANTS } from '../../tools/snowarch/lib/text.mjs';
 import { capabilitiesLine, renderSummaryLine,
   summaryLine } from '../../tools/snowarch/lib/doctor/report-text.mjs';
@@ -756,4 +756,25 @@ test('ARC-09-C309 — a probed run names the instance the server is on (`active`
   assert.equal(deriveMode({ toggles: { enabled: true }, defaultInstance: 'prodr', instances: refused, spell: SPELL }).instance.label, 'alpha');
   // the old shape, with neither: the first it loaded
   assert.equal(deriveMode({ toggles: { enabled: true }, instances: plain, spell: SPELL }).instance.label, 'alpha');
+});
+
+test('ARC-09-C309 — the banner and `mode` name one state for the store in the user\'s own folder', async (t) => {
+  const root = greenTree(t, { mode: 'live' });
+  const home = tempDir('snowarch-global-', t);
+  const dir = join(home, 'snowarch');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, 'instances.json'), JSON.stringify({ version: 1, defaultInstance: 'acme', instances: { acme: {
+    url: 'https://dev12345.service-now.com', environment: 'pdi', auth: { method: 'basic', username: 'someone', password: 'x' }, preset: 'read-only', toolPackage: 'full',
+    maxRecords: 100, prodWriteAck: false } } }), { mode: 0o600 });
+  const names = ['XDG_CONFIG_HOME', 'APPDATA', 'SNOW_STORE'];
+  const before = names.map((k) => process.env[k]);
+  t.after(() => names.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; }));
+  process.env.XDG_CONFIG_HOME = home;
+  process.env.APPDATA = home;
+  delete process.env.SNOW_STORE;
+  assert.equal(existsSync(join(root, '.local', 'instances.json')), false);
+  const { report } = await doctorAt(root);
+  assert.equal(reportedInstance({ root, state: null }).instance.label, 'acme');
+  assert.match(report.modeLine, /acme|<label>/, report.modeLine);
+  assert.match(report.modeLine, /^Mode: live/, report.modeLine);
 });

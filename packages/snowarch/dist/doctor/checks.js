@@ -228,6 +228,7 @@ function windowsStoreVerdict(path, source, ctx) {
         remedy: `icacls "${shown}" /inheritance:r /grant:r ${me}:${flags}" "*S-1-5-18:${flags}"` };
 }
 // ─── SV-03 — per instance ────────────────────────────────────────────────────
+const CORRECT_THE_VARIABLE = 'correct the variable where the server gets it, and start the server again';
 export const svInstances = {
     id: 'SV-03',
     title: 'instances',
@@ -243,10 +244,12 @@ export const svInstances = {
         // A refusal recorded at load time is the authority here. `checkProdPosture` is re-run below
         // for loaded instances, but an instance refused for prod posture never becomes an entry, so
         // reading only the loaded set would report "0 problems" on exactly the store that has one.
+        const fromVariables = report.source === 'env-instances';
         const prodRefusals = report.notLoaded.filter((n) => n.code === 'PROD_WRITE_NOT_ACKNOWLEDGED');
         if (prodRefusals.length > 0) {
             const first = prodRefusals[0];
-            return fail('SV-03', 'instances', first.message, `${cli} instance set-preset ${first.label} <preset> --ack-prod`);
+            return fail('SV-03', 'instances', first.message, fromVariables ? CORRECT_THE_VARIABLE
+                : `${cli} instance set-preset ${first.label} <preset> --ack-prod`);
         }
         if (loaded.length === 0 && report.notLoaded.length === 0) {
             return skip('SV-03', 'instances', 'no instances configured');
@@ -265,7 +268,8 @@ export const svInstances = {
                 continue;
             if (!/^https:\/\/[^/]+$/.test(entry.url)) {
                 problems.push(`${i.name}: url is not a bare https origin`);
-                remedy ??= `${cli} instance set-url ${i.name} https://<host>`;
+                // No command changes an address alone (ARC-09-C398).
+                remedy ??= `save it again: ${cli} instance add ${i.name} --replace --url https://<host> (its permissions are asked anew)`;
             }
             // THE FILE's flags, not the loaded entry's: `completeFlags` fills every absent flag from the
             // preset, so the runtime always has six and the question "which did the user state?" has no
@@ -318,8 +322,9 @@ export const svInstances = {
             }
         }
         for (const n of report.notLoaded) {
-            problems.push(`${n.label}: ${n.code}`);
-            remedy ??= `read the reason in ${cli} instance list`;
+            problems.push(`${n.label}: ${n.code} — ${n.message}`);
+            // The list reads the store, and an instance from variables is not in it (ARC-09-C376).
+            remedy ??= fromVariables ? CORRECT_THE_VARIABLE : `read the reason in ${cli} instance list`;
         }
         if (problems.length > 0) {
             return fail('SV-03', 'instances', problems.join('; '), remedy);

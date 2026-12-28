@@ -122,12 +122,10 @@ export function nowAssistToolManifest() {
         },
         {
             name: 'snow_na_ms_copilot_topics_read',
-            description: 'List VA topics exposed to Microsoft Copilot 365 via Custom Engine Agent integration ',
+            description: 'List VA topics exposed to Microsoft Copilot 365 via Custom Engine Agent integration: all of them, in one answer',
             inputSchema: {
                 type: 'object',
-                properties: {
-                    limit: { type: 'number', description: 'Max results (default: 20)' },
-                },
+                properties: {},
                 required: [],
             },
             gate: 'now_assist',

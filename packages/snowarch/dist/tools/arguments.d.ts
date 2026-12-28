@@ -1,6 +1,6 @@
 import type { ToolDefinition } from './types.js';
 type Schema = Record<string, unknown>;
-/** `schema` closed at the top, and one level down for an object argument that declares its own properties. A copy. */
+/** `schema` closed at the top, and below for each object and each item of a list that declares its own properties. A copy. */
 export declare function closeSchema(schema: Schema): Schema;
 /** A tool definition whose schema is closed. A copy; the definition it came from is not touched. */
 export declare const closeTool: (tool: ToolDefinition) => ToolDefinition;

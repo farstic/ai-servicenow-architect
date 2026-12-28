@@ -197,6 +197,21 @@ describe('AC 1 — list', () => {
     } finally { ws.cleanup(); }
   });
 
+  it('an instance that does not load is listed with its reason under the table, and --json keeps its shape', () => {
+    const ws = workspace({ pdi: entry(), acme: entry({ environment: 'prod', preset: 'full', prodWriteAck: false }), old: entry({ url: 'https://someone@dev12345.service-now.com' }) });
+    try {
+      const terminal = io([]);
+      expect(runList({}, terminal, deps(ws))).toBe(EXIT_OK);
+      const lines = terminal.written().split('\n').filter((l) => l.includes('is not loaded'));
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toMatch(/^"acme" is not loaded: .*--ack-prod.*PROD_WRITE_NOT_ACKNOWLEDGED/);
+      expect(lines[1]).toMatch(/^"old" is not loaded: .*instance add old --replace.*URL_HAS_CREDENTIALS/);
+      const json = io([]);
+      runList({ json: true }, json, deps(ws));
+      expect(json.written()).not.toContain('is not loaded');
+    } finally { ws.cleanup(); }
+  });
+
   it('an empty store is a sentence and exit 0, not an error', () => {
     const ws = workspace({});
     try {

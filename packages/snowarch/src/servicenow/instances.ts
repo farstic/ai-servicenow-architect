@@ -20,7 +20,7 @@ import {
   type StoreError, type StoreInstance, type StoreSource,
 } from '../store/index.js';
 import { FLAG_NAMES, type FlagName, type Flags, type InstanceRuntime } from './context.js';
-import { holdsSignIn, startInstance, type StartCandidate } from '../store/start.js';
+import { holdsSignIn, startInstance, type StartCandidate, signInRefusal } from '../store/start.js';
 import { cliSpelling } from '../cli/tty.js';
 import {
   applyDependencyRule, checkPresetMismatch, checkProdPosture, expandPreset, type PresetName,
@@ -235,8 +235,7 @@ class InstanceManager {
   private register(label: string, inst: StoreInstance): boolean {
     if (holdsSignIn(inst.url)) {
       this.report.notLoaded.push({ label, code: 'URL_HAS_CREDENTIALS',
-        message: 'its address holds a user name or a password, which does not belong there; save it again with '
-          + `${cliSpelling()} instance add ${label} --replace --url https://<host>` });
+        message: signInRefusal(label) });
       return false;
     }
     return this.registerClient(label, {
@@ -306,6 +305,7 @@ class InstanceManager {
       toolPackage: 'full',
       maxRecords: meta.maxRecords,
       prodWriteAck: meta.prodWriteAck,
+      fromVariables: this.report.source === 'env-instances',
       client: new ServiceNowClient(config),
       warnings: allWarnings,
     });

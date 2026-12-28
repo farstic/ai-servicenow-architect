@@ -2930,15 +2930,10 @@
   },
   {
     "name": "snow_na_ms_copilot_topics_read",
-    "description": "List VA topics exposed to Microsoft Copilot 365 via Custom Engine Agent integration ",
+    "description": "List VA topics exposed to Microsoft Copilot 365 via Custom Engine Agent integration: all of them, in one answer",
     "inputSchema": {
       "type": "object",
-      "properties": {
-        "limit": {
-          "type": "number",
-          "description": "Max results (default: 20)"
-        }
-      },
+      "properties": {},
       "required": [],
       "additionalProperties": false
     },
@@ -6212,7 +6207,7 @@
   },
   {
     "name": "snow_intg_transform_map_exec",
-    "description": "[Unsupported] Not available over REST: running a transform map on an import set. Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in; snow_fluent_request_batch can call it when all four switches are on: SCRIPTING, CMDB_WRITE, ATF and NOW_ASSIST.",
+    "description": "[Unsupported] Not available over REST: running a transform map on an import set. Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in; snow_fluent_request_batch can call it when SCRIPTING and CMDB_WRITE are on.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7472,7 +7467,8 @@
             "required": [
               "name",
               "value"
-            ]
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -9969,7 +9965,8 @@
               "id",
               "method",
               "url"
-            ]
+            ],
+            "additionalProperties": false
           },
           "minItems": 1,
           "maxItems": 50
@@ -10277,7 +10274,8 @@
             },
             "required": [
               "tool_sys_id"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "active": {
@@ -10554,7 +10552,8 @@
             "required": [
               "tool_name",
               "args_template"
-            ]
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -10613,7 +10612,8 @@
                 "required": [
                   "tool_name",
                   "args_template"
-                ]
+                ],
+                "additionalProperties": false
               }
             }
           },

@@ -55,7 +55,7 @@ import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, StoreNotWritten, type SaveStoreOptions, type SaveStoreResult,
   type StoreAclOutcome } from '../store/index.js';
 import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
-import { holdsSignIn, shownUrl, startOfStore, type StartsOn } from '../store/start.js';
+import { holdsSignIn, loadRefusal, shownUrl, startOfStore, type StartsOn } from '../store/start.js';
 import { FLAG_NAMES, expandPreset, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
 
 export const EXIT_OK = 0;
@@ -1745,6 +1745,14 @@ export function runList(options: ManageOptions, io: AddIo, deps: ManageDeps = {}
 
   const json = listJson(opened.opened.path, opened.opened.store);
   io.write(options.json ? `${JSON.stringify(json, null, 2)}\n` : `${listTable(json)}\n`);
+
+  // Several messages send a reader here for the reason why an instance does not load (ARC-09-C376).
+  if (!options.json) {
+    for (const [label, entry] of Object.entries(opened.opened.store.instances)) {
+      const refusal = loadRefusal(label, entry);
+      if (refusal) io.write(`"${label}" is not loaded: ${refusal}\n`);
+    }
+  }
 
   // The footer exists so nobody concludes an instance is gone when it is merely in the other
   // store. Not printed in `--json`: a footer is prose, and the object already carries the truth.

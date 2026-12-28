@@ -287,6 +287,11 @@ function ranges(ids) {
   return out.join(', ');
 }
 
+/** The report writes the home folder as `~`, which no shell opens inside quotes, so the line has `$HOME` in its place (ARC-09-C398). Not on Windows: `cd` opens it there. */
+function belowHome(path, ctx) {
+  return ctx.platform !== 'win32' && ctx.home && path.startsWith(`${ctx.home}/`) ? `$HOME${path.slice(ctx.home.length)}` : path;
+}
+
 export function engineRepoChecks() {
   return [
     defineCheck({
@@ -322,7 +327,7 @@ export function engineRepoChecks() {
         return agrees
           ? ok(ctx.root, { root: ctx.root, toplevel: top.stdout.trim() })
           : fail(`git reports the top level as ${top.stdout.trim()}, not ${ctx.root}`, {
-            remedy: `cd "${top.stdout.trim()}"`,
+            remedy: `cd "${belowHome(top.stdout.trim(), ctx)}"`,
             data: { root: ctx.root, toplevel: top.stdout.trim() },
           });
       },

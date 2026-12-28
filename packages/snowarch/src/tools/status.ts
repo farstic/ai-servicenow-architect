@@ -44,27 +44,29 @@ const refusedRemedy = (report: Pick<LoadReport, 'source'>): string => (report.so
  * ARC-09-S06. "No instance is configured" is true whenever nothing loaded, and for a store whose
  * schema this build does not read it is the least useful true thing that can be said: the user has
  * instances, they are in the file, and the remedy is one command that the generic sentence does not
- * name. A schema `configError` therefore speaks for itself — its own code, its own message — and
- * everything else keeps the sentence it always had.
+ * name. A `configError` therefore speaks for itself — its own code, its own message — and only where
+ * there is none does the sentence stand that it always had.
  *
  * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
  * several, so it names the command that prints the one for the case.
  *
  * ARC-09-C376 — and so does an instance that is configured and was refused: a pipeline that worked must read why it stopped.
  */
-export const STORE_ERRORS_THAT_SPEAK = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER', 'STORE_UNREADABLE'] as const;
+const NAMES_ITS_COMMAND: readonly string[] = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER'];
+/** A reading does not read the store again, and neither does the refusal of one: this call does. */
+const THEN_READ = ' When that is repaired, call snow_core_capabilities_read.';
 
 export function unconfiguredRefusal(report: Pick<LoadReport, 'source' | 'configErrors' | 'notLoaded'>):
 { code: ErrorCodeName; message: string } {
-  const own = report.configErrors.find((e) => (STORE_ERRORS_THAT_SPEAK as readonly string[]).includes(e.code));
+  const own = report.configErrors[0];
   if (!own && report.notLoaded.length > 0) {
     const reasons = report.notLoaded.map((n) => `Instance "${n.label}" is not loaded — ${n.message}`).join('; ');
     const remedy = refusedRemedy(report);
-    return { code: report.notLoaded[0]!.code as ErrorCodeName, message: `${reasons}. ${remedy[0]!.toUpperCase()}${remedy.slice(1)}.` };
+    return { code: report.notLoaded[0]!.code as ErrorCodeName, message: `${reasons}. ${remedy[0]!.toUpperCase()}${remedy.slice(1)}.${report.source === 'env-instances' ? '' : THEN_READ}` };
   }
   if (!own) return { code: 'NO_INSTANCE_CONFIGURED', message: NO_INSTANCE_MESSAGE(cliSpelling()) };
-  const more = own.code === 'STORE_UNREADABLE' ? ` — run ${cliSpelling()} instance list in a terminal: it says what to do` : '';
-  return { code: own.code as ErrorCodeName, message: `${own.message}${more}` };
+  const more = NAMES_ITS_COMMAND.includes(own.code) ? '' : ` — run ${cliSpelling()} instance list in a terminal: it says what to do`;
+  return { code: own.code as ErrorCodeName, message: `${`${own.message}${more}`.replace(/\.$/, '')}.${THEN_READ}` };
 }
 
 /** Set by the server so the status tool can report the real number without importing it. */
@@ -265,6 +267,7 @@ export function currentCapabilities(): Record<string, unknown> {
       ? { code: report.configErrors[0].code, message: report.configErrors[0].message }
       : null,
     configWarnings: rt.warnings,
+    ...(report.notLoaded.length === 0 ? {} : { notLoaded: report.notLoaded.map((n) => ({ label: n.label, code: n.code })) }),
     ...moved,
   };
 }

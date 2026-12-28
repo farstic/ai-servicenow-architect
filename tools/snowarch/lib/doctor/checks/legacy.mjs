@@ -146,7 +146,7 @@ export function legacyChecks() {
           // The old registrations in it can hold passwords, so the parser's words are not said (ARC-09-C371).
           return warn(`~/${CLAUDE_JSON} ${whyNotJson(e)} — Claude Code cannot read its own configuration`, {
             // No command: Node prints the whole line of the file for a parse error, with the password in it.
-            remedy: `open ~/${CLAUDE_JSON} yourself, in an editor and not through Claude, and `
+            remedy: e?.code ? `give this account read access to ~/${CLAUDE_JSON}` : `open ~/${CLAUDE_JSON} yourself, in an editor and not through Claude, and `
               + (/\((?:line|position)/.test(whyNotJson(e)) ? 'correct it at the place named' : 'look for a value without straight double quotes'),
             data: { present: true, parsed: false, entries: [] },
           });

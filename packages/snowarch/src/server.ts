@@ -192,8 +192,10 @@ export function createServer(): Server {
 
       // Includes a sentence about cut values when the tool had already written some before it threw
       // (ARC-09-C93); the text itself is built, and tested, in utils/tool-error.ts.
+      // A call that was refused here asked no instance, so it does not say that its answer comes from one (ARC-09-C375).
+      const refusedHere = /^(INVALID_REQUEST|LICENCE_NOT_VALID|INTEGRITY_NOT_VERIFIED|[A-Z_]+_NOT_ENABLED)$/.test(String((error as { code?: unknown } | null)?.code));
       return {
-        content: withNotice([{ type: 'text' as const, text: toolErrorText(error) }], asked),
+        content: withNotice([{ type: 'text' as const, text: toolErrorText(error) }], refusedHere ? null : asked),
         isError: true,
       };
     }

@@ -179,7 +179,7 @@ export const ERROR_CODES = [
   },
   {
     code: 'PROD_WRITE_NOT_ACKNOWLEDGED',
-    meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`.",
+    meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`. An instance from variables is raised by the variable that the message names, and by no command.",
     remedy: "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal",
     showInRule: true,
   },

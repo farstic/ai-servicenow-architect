@@ -268,6 +268,10 @@ export function gateError(result: GateResult, cli: string = cliSpelling()): Serv
     const alone = `${cli} instance set-flags ${rt.label} ${switches.join(' ')}`;
     remedy = prod ? `Instance "${rt.label}" is tagged prod. Raising it requires: ${alone} --ack-prod` : `Run: ${alone}`;
   }
+  if (rt.fromVariables) {
+    const values = [...(result.missing ?? []).map((f) => `${f}=true`), ...(prod ? [`SN_INSTANCE_${rt.label.toUpperCase()}_PROD_WRITE_ACK=true`] : [])];
+    remedy = `It comes from variables: set ${values.join(' and ') || 'the switch'} where this server gets them, and start the server again`;
+  }
   return new ServiceNowError(`${what} for instance "${rt.label}" (preset ${rt.preset}). ${remedy}`, code);
 }
 
