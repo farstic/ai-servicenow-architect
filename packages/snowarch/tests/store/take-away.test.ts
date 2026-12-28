@@ -24,8 +24,8 @@ vi.mock('node:fs', async (original) => {
 
 const dirs: string[] = [];
 const folder = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'snowarch-c391-'));
-  trackTempDir(dir); dirs.push(dir);
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-c391-')));
+  dirs.push(dir);
   mkdirSync(join(dir, 'held', 'inner'), { recursive: true });
   writeFileSync(join(dir, 'held', 'inner', 'pack'), 'x');
   return join(dir, 'held');

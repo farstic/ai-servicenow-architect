@@ -183,7 +183,7 @@ if ($Upstream -match '^https?://') {
   $NetErr = (& git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 ls-remote --exit-code $Upstream HEAD 2>&1 | Out-String)
   if ($LASTEXITCODE -ne 0) {
     if ($NetErr -match 'ould not resolve host') { Die 'B00' ($MSG_DNS_FMT -f $UpHost) $MSG_NET 3 }
-    if ($NetErr -match 'CRYPT_E_(NO_REVOCATION_CHECK|REVOCATION_OFFLINE)') { Die 'B00' $MSG_REVOKED $MSG_CERT 3 }
+    if ($NetErr -match 'CRYPT_E_(NO_REVOCATION_CHECK|REVOCATION_OFFLINE)') { Die 'B00' $MSG_REVOKED '' 3 }
     if ($NetErr -match 'SSL certificate problem|SEC_E_(UNTRUSTED_ROOT|CERT_|WRONG_PRINCIPAL)|(CERT|CRYPT)_E_') { Die 'B00' $MSG_TLS $MSG_CERT 3 }
     Die 'B00' ("cannot reach {0}" -f $UpHost) $MSG_NET 3
   }

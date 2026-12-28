@@ -130,6 +130,7 @@ const posix = corpus.split('\\\\').join('/');
 console.log(JSON.stringify({
   skills: collectSkills(root).length, pages: diskPages(corpus).sort(), roster: rosterFiles(root).length,
   glob: makeGlob()(posix + '/**/b.md').length, size: directorySize(corpus), scan: scanFiles(root).length }));`;
+  // unlicensed start: the child calls the walks alone, which read no licence
   const plain = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }));
   assert.ok(plain.skills > 20 && plain.scan > 20 && plain.size === 8);
   assert.deepEqual(plain.pages, ['markdown/it-service-management/a.md', 'markdown/it-service-management/deeper/b.md']);

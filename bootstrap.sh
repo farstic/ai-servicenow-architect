@@ -141,7 +141,7 @@ case "$UPSTREAM" in
     if [ -n "${NET_RC:-}" ] ; then
       case "$NET" in
         *"ould not resolve host"*) die B00 "$(printf "$MSG_DNS_FMT" "$UP_HOST")" "$MSG_NET" 3 ;;
-        *CRYPT_E_NO_REVOCATION_CHECK*|*CRYPT_E_REVOCATION_OFFLINE*) die B00 "$MSG_REVOKED" "$MSG_CERT" 3 ;;
+        *CRYPT_E_NO_REVOCATION_CHECK*|*CRYPT_E_REVOCATION_OFFLINE*) die B00 "$MSG_REVOKED" "" 3 ;;
         *"SSL certificate problem"*|*SEC_E_UNTRUSTED_ROOT*|*SEC_E_CERT_*|*SEC_E_WRONG_PRINCIPAL*|*CERT_E_*|*CRYPT_E_*) die B00 "$MSG_TLS" "$MSG_CERT" 3 ;;
         *) die B00 "cannot reach $UP_HOST" "$MSG_NET" 3 ;;
       esac

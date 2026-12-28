@@ -159,7 +159,7 @@ export const run = async (ctx) => {
     // The whole log goes to the file logger; only the classified sentence goes to the console.
     const output = `${e.stdout ?? ''}\n${e.stderr ?? ''}`;
     ctx.log?.debug?.(output);
-    return { status: 'fail', ...classifyNpmFailure(output, { logPath: ctx.log?.logFile ?? null, platform: ctx.plat, env: ctx.env }) };
+    return { status: 'fail', ...classifyNpmFailure(output, { logPath: ctx.log?.logFile ?? null, platform: ctx.plat ?? ctx.platform, env: ctx.env }) };
   }
   ctx.log?.debug?.(log);
 
@@ -168,7 +168,7 @@ export const run = async (ctx) => {
   if (missing.length > 0) {
     return { status: 'fail',
       // `npm ci` removes node_modules itself before it installs, so running the step again is the whole remedy (ARC-09-C388).
-      remedy: `run ${spellings({ platform: ctx.plat, env: ctx.env }).bootstrap} again: it installs them anew`,
+      remedy: `run ${spellings({ platform: ctx.plat ?? ctx.platform, env: ctx.env }).bootstrap} again: it installs them anew`,
       detail: `npm ci finished but ${missing.length} of ${deps.length} server dependencies do not `
         + `resolve from dist/server.js (${missing.slice(0, 3).join(', ')})` };
   }
