@@ -54,6 +54,8 @@ export interface StoreRefusalDetail {
   platform?: string | undefined;
   /** What to run when it is repaired, as a clause. The installer's step when absent; the doctor names itself. */
   again?: string | undefined;
+  /** Claude Code started the command (`CLAUDECODE`): with its sandbox on, a rule that keeps the store from Claude keeps it from the command too (ARC-09-C372). */
+  inClaude?: boolean | undefined;
 }
 
 /** The part of an error that decides the second line. */
@@ -79,6 +81,8 @@ export interface StoreRefusalOptions {
   platform: string;
   /** Where to run the chmod, as a clause: `from the checkout run chmod 600 .local/instances.json`. */
   chmod: string;
+  /** As in `StoreRefusalDetail`. */
+  inClaude?: boolean | undefined;
 }
 
 export interface StoreRefusalWords {
@@ -131,6 +135,10 @@ export function storeRefusalLine2(error: StoreRefusalInput, o: StoreRefusalOptio
       return `${nothing}: ${kept} If ${cli} store backups lists a backup, run ${cli} store restore with its file name `
         + `(only ${cli} store migrate and store restore write backups, so there may be none). If it lists none, move the file aside, which starts an empty store, and ${addAgain}.`;
     case 'permission':
+      if (o.inClaude) {
+        return `${nothing}: ${kept} Claude Code started this command, and its sandbox may keep the file closed: run the command in your own terminal. `
+          + 'If it is refused there too, that message says what to do.';
+      }
       return platform === 'win32'
         ? `${nothing}: ${kept} This account cannot read it: give this account read access to the file, or ask the account that owns it or an administrator to do so. A backup is not the fix.`
         : `${nothing}: ${kept} This account cannot read it: ${chmod} as the account that owns the file; `
@@ -167,6 +175,10 @@ export function storeRefusalWords(code: string, cli: string, file: string, detai
     + `if it lists none, move the file aside, which starts an empty store, and ${again}`;
   switch (kindOf(code, detail.reason, detail.errno)) {
     case 'permission':
+      if (detail.inClaude) {
+        return { code: 'STORE_UNREADABLE', what: 'cannot be read',
+          remedy: 'run it in your own terminal: Claude Code started it, and its sandbox may keep the file closed' };
+      }
       return { code: 'STORE_UNREADABLE', what: 'cannot be read', remedy: detail.platform === 'win32'
         ? `give this account read access to the file, or ask the account that owns it or an administrator to do so, then ${again}; a backup is not the fix`
         : `give this account read access: run chmod 600 ${file} (from the checkout) as the account that owns the file, or ask that account or an administrator `

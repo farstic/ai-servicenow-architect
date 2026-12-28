@@ -41,7 +41,8 @@ Every preset writes **all six** flags as the byte-exact strings the server compa
 plus `toolPackage: "full"` (the only tool package in 2.0.0) and
 `maxRecords: 100` (the default page size for record queries on that instance, 1–1000). No `instance …`
 sub-command changes these two; if you need a different `maxRecords`, edit the store entry yourself, in an editor and not through
-Claude: the file holds your passwords, and what Claude reads stands in the session's transcript. Stored `flags` disagreeing with the table are reported as
+Claude: the file holds your passwords, and what Claude reads stands in the session's transcript. With the sandbox of Claude
+Code switched on, a `./snowarch` command that Claude runs may not be able to open the file at all: run it in your own terminal. Stored `flags` disagreeing with the table are reported as
 `PRESET_FLAGS_MISMATCH` and **the preset wins**; omitting `flags` is not a disagreement — it takes the preset.
 
 ## 3. The six flags in plain language (in brackets, the key as written in the store and the environment)

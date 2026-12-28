@@ -25,7 +25,7 @@ import { checkFluent } from '../servicenow/probes.js';
 import { resolveAuditPath } from '../audit/writer.js';
 import { storeEntry } from './store-entry.js';
 import type { Check, CheckContext, CheckResult } from './types.js';
-import { bootstrapSpelling, cliSpelling, npmSpelling } from '../cli/tty.js';
+import { bootstrapSpelling, cliSpelling, npmSpelling, startedByClaude } from '../cli/tty.js';
 import { remedyFor } from '../errors/codes.js';
 
 
@@ -192,7 +192,7 @@ export const svStore: Check = {
         const { code, message, reason, errno } = errors[0]!;
         return fail('SV-02', 'store', `${notes.join('; ')}; ${code}: ${message}`, code === 'STORE_NOT_FOUND'
           ? `correct the path in SNOW_STORE, or add an instance: ${cli} instance add`
-          : storeRefusalWords(code, cli, pathToGiveBack(res.path), { reason, errno, platform: ctx.platform, again: `run ${cli} doctor again` }).remedy);
+          : storeRefusalWords(code, cli, pathToGiveBack(res.path), { reason, errno, platform: ctx.platform, again: `run ${cli} doctor again`, inClaude: startedByClaude(ctx.env) }).remedy);
       }
     }
 

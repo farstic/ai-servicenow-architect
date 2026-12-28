@@ -174,7 +174,8 @@ export async function storeRefused(error, consequence, platform = process.platfo
   const { storeRefusalWords } = await import('../../../../packages/snowarch/dist/store/refusal.js');
   // ARC-09-C316 — the remedy is the one for the class: the loader's error says WHY a store could not be read (`reason`, and the system's `errno`), and a
   // Windows run is told no POSIX command.
-  const w = storeRefusalWords(error.code, SPELL.cli, STORE_FILE, { reason: error.reason, errno: error.errno, platform });
+  const w = storeRefusalWords(error.code, SPELL.cli, STORE_FILE, { reason: error.reason, errno: error.errno, platform,
+    inClaude: Boolean(process.env.CLAUDECODE) });
   return { status: 'fail', detail: `${w.code} — ${STORE_FILE} ${w.what}, so ${consequence} and nothing was changed`, remedy: w.remedy };
 }
 
