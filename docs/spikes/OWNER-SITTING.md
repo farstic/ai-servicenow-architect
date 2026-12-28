@@ -600,6 +600,8 @@ domain-managed one.
 > a resolved absolute path, recorded as `mcpJsonOverrideSha`) gets built then. It is deliberately
 > not built now. **(4) S-04** — conhost raw-mode masked input, which ARC-07's wizard needs.
 > **(5) AC 4** — a GPO-locked `MachinePolicy`, which no runner can apply.
+> Since ARC-09-C389 a Windows cell of CI does (5): it sets the policy in the registry, where Group Policy writes it.
+> And with Node 20 or later the chain of (2) is `bootstrap.cmd` → `node`, without PowerShell.
 >
 
 > **S-04, the masked-input matrix (ARC-07-S01, 2026-09-10).** Criterion 6 is eight cells: Windows

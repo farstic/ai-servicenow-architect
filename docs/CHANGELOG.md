@@ -129,7 +129,9 @@ for the window in which you read it. With Node.js 20 or later the installer star
 scripts no longer stops it.
 
 **A folder that OneDrive, Teams or SharePoint manages.** There the product's repair took its own folders for strangers and moved them away. It
-knows them now, and it never moves a folder. The installer warns when the file with your passwords would be synchronised.
+knows them now, and it never moves a folder. The installer warns when the file with your passwords would be synchronised. If `upgrade` of 2.2.5
+to 2.2.7 calls the product's own folders extra ("not in its signed file list"), do not move them: install anew in a folder outside OneDrive
+and take `.local` and `clients` along.
 
 **A save that is blocked for a moment is tried again.** A virus scanner or OneDrive can hold a file while it is written. If the save still
 fails, the wizard gives you the command with all your answers but the password.

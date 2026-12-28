@@ -1362,10 +1362,11 @@ jobs:
     # PowerShell 5.1 exists to run them, so every claim about them is made here or not at all.
     #
     # What this job can prove: S-08 (a Bypass call works under Restricted), the Node-free path with
-    # Node and Git Bash both removed, exit-code propagation from cmd and from powershell.exe, and
-    # the root refusal. What it cannot: a double-click, a GPO-locked MachinePolicy, Ctrl-C, and
+    # Node and Git Bash both removed, exit-code propagation from cmd and from powershell.exe, the
+    # root refusal, and a company's script policy, set in the registry where Group Policy writes it
+    # (ARC-09-C389). What it cannot: a double-click, Ctrl-C through cmd and node, and
     # anything needing Claude Code in a Windows console — those are the owner's sitting (S-03/S-04,
-    # AC 1 and AC 4), recorded as deferred rather than quietly skipped.
+    # AC 1), recorded as deferred rather than quietly skipped.
     name: windows launcher
     runs-on: windows-latest
     steps:

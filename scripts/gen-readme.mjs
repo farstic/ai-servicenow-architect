@@ -31,6 +31,7 @@ import { readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { checkoutTrouble } from '../tools/snowarch/lib/git.mjs';
 import { SAMPLE_ROOT } from '../tools/snowarch/lib/text.mjs';
 
 // `fileURLToPath`, never `new URL(...).pathname` — `/C:/…` on Windows is not a path.
@@ -101,7 +102,11 @@ export function remediesTable(remedies) {
   };
   // ARC-09-C270 — a second cause of the same check is a row of its own, right after the check's (`claudeCode.offPath`: installed, and
   // the folder the native installer used is not on PATH). The reader who has just run that installer looks for THEIR words here.
-  const OFF_PATH_LABEL = { claudeCode: 'Claude Code is installed, but its folder is not on PATH' };
+  const SECOND = [['offPath', { claudeCode: 'Claude Code is installed, but its folder is not on PATH' }],
+    ['certificate', { network: 'A company certificate is not trusted (TLS interception)' }]];
+  // ARC-09-C393 — a folder that git does not trust is a second cause of the first check. The remedy is git's own line, which the program reads from git
+  // and `checkoutTrouble` completes, so it is asked there: a copy in remedies.json would be a second author of it.
+  const untrusted = { default: checkoutTrouble('fatal: detected dubious ownership in repository', '<the folder of the AI Architect>').remedy };
   // ARC-09-C302 — one column for each platform, each filled from that platform's own sentence. The first column used to be headed "macOS / Linux" and
   // took the darwin sentence, so a Linux reader was told `xcode-select` and `brew`; remedies.json has had a linux sentence in every row since ARC-06-S04.
   // A cell holds ONE line of the page: a line break inside it cuts the row on GitHub, and the Windows remedy for "not at the checkout root" has two lines
@@ -116,7 +121,8 @@ export function remediesTable(remedies) {
     .filter(([id]) => !id.startsWith('$'))
     .flatMap(([id, r]) => [
       `| ${LABEL[id] ?? id} | ${cells(r)} |`,
-      ...(r.offPath ? [`| ${OFF_PATH_LABEL[id] ?? `${id}, second cause`} | ${cells(r.offPath)} |`] : []),
+      ...(id === 'root' ? [`| git does not trust the folder: it belongs to another account | ${cells(untrusted)} |`] : []),
+      ...SECOND.flatMap(([key, label]) => (r[key] ? [`| ${label[id] ?? `${id}, second cause`} | ${cells(r[key])} |`] : [])),
     ]);
   return ['| If | macOS | Linux | Windows |', '|---|---|---|---|', ...rows].join('\n');
 }

@@ -1747,6 +1747,14 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "b00 preflight bootstrap fail check"
   },
   {
+   "id": "upgrade-extra",
+   "see": "upgrade: … files are in folders … manages but not in its signed file list, and the names are folders of the AI Architect itself, such as .claude/skills",
+   "do": "Your folder is inside OneDrive or another sync tool, and your older release takes its own folders for extra files. Do not move them: the AI Architect needs them. Install again in a folder outside OneDrive (Step 4). Before Step 6, move .local (your settings, your saved password and your licence) and clients (your work) from the old folder into the new one.",
+   "href": "#step-4",
+   "link": "Step 4",
+   "k": "upgrade onedrive teams sharepoint sync extra files folders signed list move skills"
+  },
+  {
    "id": "proxy",
    "see": "github.com is unreachable, or you are behind a company proxy",
    "do": "Ask your IT team for the proxy address, set it in the window as shown below, then run the command that failed again. The setting lasts only for that PowerShell window: set it again in each new window, before git clone, .\\bootstrap.cmd or claude.",

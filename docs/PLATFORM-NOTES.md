@@ -622,14 +622,15 @@ installer by default — no measured failure, and no action known to be needed. 
 future long-path failure is not investigated from scratch.
 
 **What is verified where.** Verified by CI on `windows-latest`, every run: `-ExecutionPolicy Bypass`
-working under a Restricted *process* policy; the design-only path with Node **and** Git Bash removed
+working under a Restricted *process* policy; a script policy set in the registry, where Group Policy writes it
+(`HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell`), which stops `bootstrap.ps1` and not `bootstrap.cmd`
+with Node 20 or later (ARC-09-C389); the design-only path with Node **and** Git Bash removed
 by rebuilding PATH; exit codes 0/2/3 from `cmd` and from `powershell.exe`; Node reading the state
 PowerShell wrote; `snowarch.cmd` with and without Node; and the POSIX launcher under Git Bash
 answering `MINGW64_NT` and printing the `winget` remedies rather than `apt`.
 
 Pending the owner's Windows sitting, and recorded in the owner-sitting list (in the engineering checkout) rather than
 assumed: the **double-click** experience (the `%CMDCMDLINE%` pause detection is a cmd convention,
-not a documented contract), **Ctrl-C** propagation through `cmd` → `powershell` → `node`, a
-**GPO-locked** `MachinePolicy` (which no runner can apply), and whether Claude Code expands
+not a documented contract), **Ctrl-C** propagation through `cmd` → `node`, and whether Claude Code expands
 `${CLAUDE_PROJECT_DIR}` in `.mcp.json` on native Windows (S-03) — the fallback for which is
 deliberately not built until that spike runs.
