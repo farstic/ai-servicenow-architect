@@ -136,6 +136,12 @@ export async function readInstanceFile(path, { root, plat = process.platform, co
     return { ok: false, reason: `${path} is not an instance file: it has no "instances" object` };
   }
 
+  // Before anything else is said of the entries: the address goes into messages, and no address of an instance has an `@` (ARC-09-C371).
+  const signIn = Object.keys(raw.instances ?? {}).find((label) => String(raw.instances[label]?.url ?? '').includes('@'));
+  if (signIn !== undefined) {
+    return { ok: false, reason: `URL_HAS_CREDENTIALS — the address of "${signIn}" in ${path} holds a user name or a password, which does not belong there; use https://<host>` };
+  }
+
   // Registered BEFORE anything is logged, and before validation — a file that fails the schema is
   // still a file with a password in it, and the failure message is the first thing printed.
   for (const entry of Object.values(raw.instances)) {

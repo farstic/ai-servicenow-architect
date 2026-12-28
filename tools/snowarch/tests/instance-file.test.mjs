@@ -446,3 +446,12 @@ test('ARC-09-C365 — where only the proxy leads out, the remedy names the way t
     assert.doesNotMatch((await go({})).remedy, /proxy/);
   }
 });
+
+test('ARC-09-C371 — an address with a sign-in in it is refused, and not shown', async (t) => {
+  const word = ['Win', '/ter', '2026'].join('');
+  const path = instanceFile(basic({ url: `https://admin:${word}@dev12345.service-now.com` }), {}, t);
+  const { ok, reason } = await readInstanceFile(path, { root: makeCheckout({}, t), contract });
+  assert.equal(ok, false);
+  assert.match(reason, /^URL_HAS_CREDENTIALS — the address of "pdi" in /);
+  assert.ok(!/admin|Win|ter2026/.test(reason), 'a part of the sign-in is in the message');
+});
