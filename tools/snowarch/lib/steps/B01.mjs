@@ -22,6 +22,7 @@ import { FILE, TEXT } from './inputs.mjs';
 import { INPUTS } from '../inputs.mjs';
 import { makePrivateDir } from '../private-dir.mjs';
 import { checkoutTrouble } from '../git.mjs';
+import { ENGLISH_ENV } from '../spawn-env.mjs';
 
 export const id = 'B01';
 export const title = 'workspace';
@@ -85,7 +86,7 @@ export function committedFilesUnchanged(root, files, run = defaultRun) {
 }
 
 const defaultRun = (args, cwd) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' });
+  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...ENGLISH_ENV } });
 
 export const run = async (ctx) => {
   const plat = ctx.plat ?? process.platform;

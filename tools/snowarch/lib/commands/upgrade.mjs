@@ -37,7 +37,7 @@ import { localDir, storePath } from '../local-paths.mjs';
 
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../exit.mjs';
 import { gitCertificateTrouble, gitSaid, proxyAuthReason, REVOCATION_UNCHECKED } from '../net-sentences.mjs';
-import { branchState, checkoutRefusal, describe, git, isShallow, refusalReason, versionTag } from '../git.mjs';
+import { branchState, checkoutRefusal, describe, git, isShallow, refusalReason, STATUS_TIMEOUT_MS, versionTag, whyUnanswered } from '../git.mjs';
 import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
 import { loadConfig, root as defaultRoot, version as readVersion } from '../config.mjs';
@@ -1072,10 +1072,13 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   const state = (() => {
     try { return loadState(root, spellings({ platform, env })); } catch { return null; }
   })();
-  const dirty = git(root, ['status', '--porcelain', '--untracked-files=no'], { ...opts, allowFail: true });
+  let unanswered = null;
+  const dirty = git(root, ['status', '--porcelain', '--untracked-files=no'],
+    { ...opts, allowFail: true, timeoutMs: STATUS_TIMEOUT_MS, onFail: (e) => { unanswered = e; } });
   if (dirty === null) {
+    // ARC-09-C393 — no answer is not "no checkout": git can be missing, or too slow for the time it has.
     const refusal = checkoutRefusal(root, opts);
-    log.fail(refusal ? `upgrade: ${refusalReason(refusal)}` : 'upgrade: this is not a git checkout — the upgrade moves a tree, and there is none');
+    log.fail(`upgrade: ${refusal ? refusalReason(refusal) : whyUnanswered(unanswered, STATUS_TIMEOUT_MS)}`);
     return EXIT_USAGE;
   }
   if (dirty.trim() !== '') {

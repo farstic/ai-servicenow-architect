@@ -13,7 +13,7 @@ import * as B02 from '../lib/steps/B02.mjs';
 import { corpusNamesDir } from '../lib/local-paths.mjs';
 import { loadNamesIndex } from '../lib/docs/names-index.mjs';
 import { CORPUS_TEXT, stepLine } from '../lib/steps/format.mjs';
-import { ATTRIBUTION, CORPUS_DIR, EXIT as DOCS_EXIT, SyncError } from '../lib/docs/sync.mjs';
+import { ATTRIBUTION, CORPUS_DIR, EXIT as DOCS_EXIT, SyncError, gitFailure } from '../lib/docs/sync.mjs';
 import { docsStatus } from '../lib/docs/status.mjs';
 import { spellings } from '../lib/text.mjs';
 
@@ -284,6 +284,17 @@ test('each docs exit code maps to the remedy that situation actually needs', () 
     assert.equal(r.status, 'fail');
     assert.match(r.detail, /^cannot reach github\.com \(DNS\)/, 'ARC-03 owns the network sentences');
   }
+
+  // ARC-09-C388 — what was recognised is not told as a fault to report, and what was not still is.
+  const said = (stderr) => {
+    const { said: detail, way } = gitFailure(stderr, { upstream: 'https://github.com/x/y', pin: 'a'.repeat(40), env: {}, spell: FRAME_SPELL });
+    return mapSyncFailure(new SyncError(detail, DOCS_EXIT.git, { way }), FRAME_SPELL).remedy;
+  };
+  const again = `then run ${FRAME_SPELL.bootstrap} again`;
+  for (const stderr of ['Could not resolve host: github.com', 'Received HTTP code 407 from proxy after CONNECT', 'SSL certificate problem: self signed',
+    'schannel: CRYPT_E_NO_REVOCATION_CHECK (0x80092012)']) assert.equal(said(stderr), `do what the line above says, ${again}`, stderr);
+  assert.equal(said('fatal: write error: No space left on device'), `free some space, ${again}`);
+  for (const stderr of ['fatal: remote error: upload-pack: not our ref', 'fatal: something new']) assert.equal(said(stderr), null, stderr);
 
   const unknown = mapSyncFailure(new SyncError('something else', 99), FRAME_SPELL);
   assert.equal(unknown.remedy, `run ${FRAME_SPELL.cli} docs sync`);
