@@ -193,7 +193,7 @@ test('ARC-09-C313 — a refused sign-in from the file says what to do, with the 
     assert.ok(r.detail.includes(code), r.detail);
     const note = ERROR_CODES.find((e) => e.code === code).basicNote;
     assert.ok(note && r.remedy?.endsWith(note), `${status}: ${r.remedy}`);
-    assert.doesNotMatch(r.remedy, /snow_core|<cli>|<label>/, 'the rule text for a session is not for an operator');
+    assert.doesNotMatch(r.remedy, /snow_[a-z]|<cli>|<label>/, 'the rule text for a session is not for an operator');
   }
 });
 
