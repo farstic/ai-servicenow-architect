@@ -95,7 +95,7 @@ export function deploymentToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_deploy_cmdb_data_import',
-      description: 'Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true). Rows of a class of configuration items go through identification and '
+      description: 'Import rows into the CMDB (requires CMDB_WRITE_ENABLED=true for a table of the CMDB, else WRITE_ENABLED=true and the switch of that table). Rows of a class of configuration items go through identification and '
         + 'reconciliation, all with one request: a row that the instance recognises updates that CI and adds no second one. Rows of another table are created '
         + 'one by one. The answer says of each row what became of it. **[Write]**',
       inputSchema: {
