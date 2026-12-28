@@ -176,6 +176,10 @@ test('ARC-08-C23 — both maskers match a prefix under either separator', () => 
   // A trailing separator on the prefix, in either spelling, is not a different prefix.
   assert.equal(underPrefix(`${WIN_HOME}/x`, `${WIN_HOME}\\`, '\\'), '/x');
 
+  // ARC-09-C397 — and any case: PowerShell hands on the folder as it was typed.
+  assert.equal(underPrefix('c:\\users\\SOMEONE\\ai-arch', WIN_HOME, '\\'), '\\ai-arch');
+  assert.equal(underPrefix('/HOME/a/b', '/home/a', '/'), null);
+
   // POSIX: `\` is a legal FILENAME character, so the two are not interchangeable here. One
   // direction only, as in #229 — the reverse would match paths that do not exist.
   assert.equal(underPrefix('/home/a/b', '/home/a', '/'), '/b');

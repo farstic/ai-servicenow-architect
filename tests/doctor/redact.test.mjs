@@ -60,6 +60,11 @@ test('AC 5 — a home directory becomes ~, on both separators', () => {
   assert.equal(maskPath('/home/me', '/home/me'), '~');
   assert.equal(maskPath('C:\\Users\\me\\.local\\x', 'C:\\Users\\me'), '~\\.local\\x');
   assert.equal(maskPath('/srv/checkout/.local/x', '/home/me'), '/srv/checkout/.local/x');
+  // ARC-09-C397 — on Windows in the case, and with the separators, in which the folder was typed.
+  assert.equal(maskPath('at c:\\users\\ME\\ai-arch', 'C:\\Users\\me'), 'at ~\\ai-arch');
+  assert.equal(maskPath('c:/users/me', 'C:\\Users\\me'), '~');
+  assert.equal(maskPath('C:\\Users\\me-too\\x', 'C:\\Users\\me'), 'C:\\Users\\me-too\\x');
+  assert.equal(maskPath('/HOME/me/x', '/home/me'), '/HOME/me/x');
 });
 
 test('AC 5 — a proxy keeps its host and loses its credentials', () => {
