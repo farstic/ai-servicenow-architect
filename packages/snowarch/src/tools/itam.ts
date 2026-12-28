@@ -285,13 +285,15 @@ export async function dispatchItamAction(
     case 'snow_itam_assets_index': {
       const table = args.asset_class || 'alm_asset';
       const own: string[] = [];
-      if (args.state) own.push(await filterByLabel(client, table, 'install_status', args.state));
+      const unsure: string[] = [];
+      if (args.state) own.push(await filterByLabel(client, table, 'install_status', args.state, unsure));
       if (args.assigned_to) own.push(refersTo('assigned_to', args.assigned_to, USER));
       if (args.location) own.push(refersTo('location', args.location, LOCATION));
       const resp = await client.queryRecords({
         table,
         query: inEveryPart(args.query, own),
         asked: args.query,
+        unsure,
         limit: args.limit || 25,
         fields: 'sys_id,display_name,asset_tag,serial_number,install_status,assigned_to,location,cost,purchase_date,sys_updated_on',
       });

@@ -774,7 +774,7 @@ export class ServiceNowClient {
 
       // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
       return {
-        ...describePage({ count, total, limit, offset: params.offset ?? 0, table: params.table, query, ...checked }),
+        ...describePage({ count, total, limit, offset: params.offset ?? 0, table: params.table, query, ...checked, word_not_checked: [...params.unsure ?? []] }),
         records: response.result,
       };
     } catch (error) {

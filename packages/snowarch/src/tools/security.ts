@@ -96,7 +96,7 @@ export function securityToolManifest(): ToolDefinition[] {
         properties: {
           state: { type: 'string', description: 'Filter by state: open (every active record), closed (every other), or the number that the instance stores for a state' },
           severity: { type: 'number', description: 'Filter by severity (1=High, 2=Medium, 3=Low)' },
-          category: { type: 'string', description: 'Filter by incident category' },
+          category: { type: 'string', description: 'Filter by category: its label on this instance (for example Phishing), or the value that is stored' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
           query: { type: 'string', description: 'Additional encoded query string' },
         },
@@ -156,7 +156,7 @@ export function securityToolManifest(): ToolDefinition[] {
         type: 'object',
         properties: {
           state: { type: 'string', description: 'Filter by state: its label on this instance, or the number that is stored' },
-          category: { type: 'string', description: 'Filter by risk category' },
+          category: { type: 'string', description: 'Filter by category: its label on this instance, or the value that is stored' },
           limit: { type: 'number', description: 'Max records to return (default 25)' },
         },
         required: [],
@@ -384,8 +384,9 @@ export async function dispatchSecurityAction(
       const parts: string[] = [];
       if (args.state) parts.push(choiceFilter('state', args.state, OPEN_OR_CLOSED));
       if (args.severity) parts.push(`severity=${inQuery(args.severity)}`);
-      if (args.category) parts.push(`category=${inQuery(args.category)}`);
-      return await client.queryRecords({ table: 'sn_si_incident', query: inEveryPart(args.query, parts), asked: args.query, limit: args.limit ?? 25 });
+      const unsure: string[] = [];
+      if (args.category) parts.push(await filterByLabel(client, 'sn_si_incident', 'category', args.category, unsure));
+      return await client.queryRecords({ table: 'sn_si_incident', query: inEveryPart(args.query, parts), asked: args.query, unsure, limit: args.limit ?? 25 });
     }
     case 'snow_sec_vulnerabilities_index': {
       // No page names either field on this table, so the instance is asked before the list is filtered by one (ARC-09-C186).
@@ -418,9 +419,10 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_grc_risks_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(await filterByLabel(client, 'sn_risk_risk', 'state', args.state));
-      if (args.category) parts.push(`category=${inQuery(args.category)}`);
-      return await client.queryRecords({ table: 'sn_risk_risk', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+      const unsure: string[] = [];
+      if (args.state) parts.push(await filterByLabel(client, 'sn_risk_risk', 'state', args.state, unsure));
+      if (args.category) parts.push(await filterByLabel(client, 'sn_risk_risk', 'category', args.category, unsure));
+      return await client.queryRecords({ table: 'sn_risk_risk', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
     }
     case 'snow_sec_grc_risk_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -437,9 +439,10 @@ export async function dispatchSecurityAction(
         parts.push(`sys_idIN${ids.join(',')}`);
       }
       // Two fields (markdown/governance-risk-compliance/policy-and-compliance-management/t_CreateAControl.md:109-140): a control in Monitor can be non-compliant.
-      if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_control', 'state', args.state, 'Compliant and Non-compliant are values of status.'));
-      if (args.status) parts.push(await filterByLabel(client, 'sn_compliance_control', 'status', args.status));
-      return await client.queryRecords({ table: 'sn_compliance_control', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+      const unsure: string[] = [];
+      if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_control', 'state', args.state, unsure, 'Compliant and Non-compliant are values of status.'));
+      if (args.status) parts.push(await filterByLabel(client, 'sn_compliance_control', 'status', args.status, unsure));
+      return await client.queryRecords({ table: 'sn_compliance_control', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
     }
     case 'snow_sec_threat_intelligence_read': {
       if (!args.query) throw new ServiceNowError('query is required', 'INVALID_REQUEST');
@@ -500,8 +503,9 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_compliance_policies_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_policy', 'state', args.state));
-      return await client.queryRecords({ table: 'sn_compliance_policy', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+      const unsure: string[] = [];
+      if (args.state) parts.push(await filterByLabel(client, 'sn_compliance_policy', 'state', args.state, unsure));
+      return await client.queryRecords({ table: 'sn_compliance_policy', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
     }
     case 'snow_sec_compliance_assessment_read': {
       if (!args.policy_sys_id && !args.control_sys_id) throw new ServiceNowError('policy_sys_id or control_sys_id is required', 'INVALID_REQUEST');
@@ -510,9 +514,10 @@ export async function dispatchSecurityAction(
     }
     case 'snow_sec_audit_results_index': {
       const parts: string[] = [];
-      if (args.state) parts.push(await filterByLabel(client, 'sn_audit_result', 'state', args.state));
-      if (args.severity) parts.push(await filterByLabel(client, 'sn_audit_result', 'severity', args.severity));
-      return await client.queryRecords({ table: 'sn_audit_result', query: parts.join('^'), asked: parts.join('^'), limit: args.limit ?? 25 });
+      const unsure: string[] = [];
+      if (args.state) parts.push(await filterByLabel(client, 'sn_audit_result', 'state', args.state, unsure));
+      if (args.severity) parts.push(await filterByLabel(client, 'sn_audit_result', 'severity', args.severity, unsure));
+      return await client.queryRecords({ table: 'sn_audit_result', query: parts.join('^'), asked: parts.join('^'), unsure, limit: args.limit ?? 25 });
     }
     default:
       return null;

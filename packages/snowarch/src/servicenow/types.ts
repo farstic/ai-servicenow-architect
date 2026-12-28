@@ -72,6 +72,8 @@ export interface QueryRecordsParams {
    * table does not have the column, they are left out and the answer says so; a refusal would be about something that the caller never wrote.
    */
   unasked?: readonly string[];
+  /** ARC-09-C346 — the conditions in `query` with a word that no choice list could vouch for (`filterByLabel`). The answer says so. */
+  unsure?: readonly string[];
 }
 
 export interface QueryRecordsResponse {
@@ -96,6 +98,8 @@ export interface QueryRecordsResponse {
   filter_not_checked?: string[];
   /** ARC-09-C349: the tool's own conditions that were not sent, because the instance does not filter the table by their columns. */
   condition_left_out?: string[];
+  /** ARC-09-C346: the conditions that hold a word as the caller gave it, because the instance showed no choices to look it up in. */
+  word_not_checked?: string[];
   /** ARC-09-C329: all of this in one sentence. */
   summary?: string;
 }
