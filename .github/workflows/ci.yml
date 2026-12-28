@@ -1468,6 +1468,23 @@ jobs:
           $p = (git status --porcelain --untracked-files=no)
           if ($p) { Write-Host $p; exit 1 }
           Write-Host 'porcelain clean'
+      - name: A checkout that git does not trust is told as one, without Node and with it
+        # ARC-09-C393. GIT_TEST_ASSUME_DIFFERENT_OWNER is git's own switch for a folder of another account. Without Node
+        # it is bootstrap.ps1's question (exit 1, B01), with Node the preflight's (exit 3, B00).
+        shell: cmd
+        env:
+          GIT_TEST_ASSUME_DIFFERENT_OWNER: '1'
+        run: |
+          call .\bootstrap.cmd --mode design --yes --docs skip --skip-claude-check > "%RUNNER_TEMP%\with-node.txt" 2>&1
+          if not "%ERRORLEVEL%"=="3" ( type "%RUNNER_TEMP%\with-node.txt" & exit /b 1 )
+          set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0;C:\Program Files\Git\cmd"
+          where node && exit /b 1
+          call .\bootstrap.cmd --mode design --yes --docs skip --skip-claude-check > "%RUNNER_TEMP%\no-node.txt" 2>&1
+          if not "%ERRORLEVEL%"=="1" ( type "%RUNNER_TEMP%\no-node.txt" & exit /b 1 )
+          type "%RUNNER_TEMP%\no-node.txt"
+          findstr /c:"safe.directory" "%RUNNER_TEMP%\with-node.txt" || exit /b 1
+          findstr /c:"safe.directory" "%RUNNER_TEMP%\no-node.txt" || exit /b 1
+          findstr /c:"git cannot work in this folder" "%RUNNER_TEMP%\no-node.txt" || exit /b 1
       - name: The same from powershell.exe, and $LASTEXITCODE propagates
         shell: powershell
         run: |

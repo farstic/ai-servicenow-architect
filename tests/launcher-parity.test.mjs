@@ -176,13 +176,15 @@ test('the launcher is short — it is a launcher, not a second implementation', 
   //
   // Raised 220 → 221 (total 248 → 251) by ARC-09-C387: one arm for the certificate that Windows could not check, and two generated lines,
   // its sentence and the Remedy line of a certificate.
-  assert.ok(lines - generated <= 221,
+  //
+  // Raised 221 → 222 (total 251 → 252) by ARC-09-C393: git is asked whether it works in this folder before it is asked what differs.
+  assert.ok(lines - generated <= 222,
     `${lines - generated} hand-written lines (${lines} total, ${generated} generated)`);
   // Raised 231 → 233 (total only; the hand-written count is unchanged) by ARC-09-C157: two GENERATED lines, the
   // folder slot MSG_ROOT_SLOT and the Next block's second line, because the line now names the folder `claude`
   // has to start in. The one hand-written line that prints it changed in place.
   // Raised 233 → 238 by ARC-09-C259: the five hand-written lines above. Raised 238 → 248 by ARC-09-C270: its six and four.
-  assert.ok(lines <= 251, `${lines} total lines`);
+  assert.ok(lines <= 252, `${lines} total lines`);
 });
 
 test('the state and the cache bash writes are the ones Node reads', async () => {
@@ -633,7 +635,8 @@ test('the Windows launcher is a launcher too — the budget, with the region rep
   // be unset, so the path is made only when it is), the `if` that looks for it only when there is no `claude` on PATH at all, and the
   // line that used to be one `if` and is now two because the command it finds is kept for the second look.
   // Raised 307 → 308 by ARC-09-C387, for bootstrap.sh's 220 → 221.
-  assert.ok(lines - generated <= 308,
+  // Raised 308 → 310 by ARC-09-C393, for bootstrap.sh's 221 → 222: PowerShell reads the exit code on a line of its own.
+  assert.ok(lines - generated <= 310,
     `${lines - generated} hand-written lines (${lines} total, ${generated} generated)`);
 });
 
