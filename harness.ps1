@@ -10,12 +10,17 @@ try {
   Check (-not $admin) 'no administrator rights'
   Check ($env:USERPROFILE.Contains(' ')) 'a profile folder with a space'
   Set-Location -LiteralPath $env:USERPROFILE
-  cmd.exe /d /c "git clone --quiet --branch v2.2.6 https://github.com/farstic/snowarch.git AI-Arch 2>&1" | Out-Host
+  cmd.exe /d /c "git -c advice.detachedHead=false clone --quiet --branch v2.2.6 https://github.com/farstic/snowarch.git AI-Arch 2>&1" | Out-Host
   Set-Location -LiteralPath (Join-Path $env:USERPROFILE 'AI-Arch')
   cmd.exe /d /c ".\bootstrap.cmd --mode design --yes --skip-claude-check > `"$Out\install.txt`" 2>&1 < nul"
   Write-Host "install of 2.2.6: exit $LASTEXITCODE"
   $origin = (cmd.exe /d /c 'git config --get remote.origin.url') -join ''
   if ($Case -eq 'fail') { cmd.exe /d /c 'git config --global protocol.file.allow never' }   # the copy is made over https, the upgrade then cannot read it
+
+  # The runner has no Claude Code, and the upgrade rightly refuses without one: a stand-in that answers its version, and nothing else.
+  $bin = Join-Path $env:USERPROFILE 'bin'; [void](New-Item -ItemType Directory -Force $bin)
+  [IO.File]::WriteAllText((Join-Path $bin 'claude.cmd'), "@echo 2.1.355 (Claude Code)`r`n")
+  $env:PATH = "$bin;$env:PATH"
 
   $script:asked = 0
   function global:Read-Host([string]$Prompt) {
@@ -25,7 +30,11 @@ try {
     return $a
   }
   # The very line of the owner.
-  Invoke-Expression "irm $Url | iex"
+  $line = "irm $Url | iex"
+  # GitHub's file server can be busy for a moment (503, seen here): the owner pastes the line once more, and so does this.
+  for ($try = 1; $try -le 4; $try++) {
+    try { Invoke-Expression $line; break } catch { if ($_.FullyQualifiedErrorId -notmatch 'WebCmdlet' -or $try -eq 4) { throw }; Write-Host "try ${try}: $($_.Exception.Message)"; Start-Sleep -Seconds 20 }
+  }
 
   $now = (cmd.exe /d /c 'git describe --tags --exact-match 2>nul') -join ''
   Check (((cmd.exe /d /c 'git config --get remote.origin.url') -join '') -eq $origin) "origin is what it was ($origin)"
@@ -41,7 +50,7 @@ try {
     Check (-not ($t -match '(?i)service-now\.com|LIC-\d|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}')) 'no address of an instance, licence number or e-mail'
     Check ($t.Contains('Точка 1') -or $t.Contains('Надграждането не стана')) 'Cyrillic is whole in the file'
     Check (-not $t.Contains([string][char]0xFFFD)) 'no replacement character in the file'
-    if ($Case -eq 'fail') { Check ($t.Contains('Надграждането не стана')) 'the failed upgrade is said'; Check (-not $t.Contains('Точка К1')) 'and nothing more is asked' }
+    if ($Case -eq 'fail') { Check ($t.Contains('Надграждането не стана')) 'the failed upgrade is said'; Check ($t -match "transport 'file' not allowed") 'and it failed where it was made to'; Check (-not $t.Contains('Точка К1')) 'and nothing more is asked' }
     else { Check ($t.Contains('Точка К8')) 'every question was asked' }
     Check (-not (Test-Path (Join-Path $env:TEMP 'snowarch-rc1-*'))) 'the private copy is gone from TEMP'
   }
