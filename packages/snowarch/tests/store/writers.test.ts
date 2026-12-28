@@ -70,7 +70,9 @@ describe('every call to saveStore in product source is on the list, with its rea
   });
 
   it('every entry says why its calls are safe, and the list is not vacuous', () => {
-    expect(WRITERS.length).toBeGreaterThanOrEqual(5);
+    // Four since ARC-09-C405: the installer's step saves through `saveOver`, which keeps what it takes the place of.
+    expect(WRITERS.length).toBeGreaterThanOrEqual(4);
+    expect(readFileSync(join(ROOT, 'tools/snowarch/lib/steps/B06.mjs'), 'utf8')).toMatch(/\bsaveOver\(storePath\(ctx\.root\)/);
     for (const w of WRITERS) expect(w.safe.length, w.file).toBeGreaterThan(40);
   });
 
