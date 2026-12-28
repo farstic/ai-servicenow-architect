@@ -293,7 +293,8 @@ export const svInstances: Check = {
 
       if (!/^https:\/\/[^/]+$/.test(entry.url)) {
         problems.push(`${i.name}: url is not a bare https origin`);
-        remedy ??= `${cli} instance set-url ${i.name} https://<host>`;
+        // No command changes an address alone (ARC-09-C398).
+        remedy ??= `save it again: ${cli} instance add ${i.name} --replace --url https://<host> (its permissions are asked anew)`;
       }
 
       // THE FILE's flags, not the loaded entry's: `completeFlags` fills every absent flag from the

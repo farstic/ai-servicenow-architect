@@ -1231,7 +1231,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p>There is no command to rename an instance or to change its address or environment. Add it again under the same label with <code class="ic">--replace</code>: it runs the wizard for that label again and asks for the credentials again. The address comes from <a href="#add-instance">the check above</a>; replace <code class="ic">&lt;environment&gt;</code> with <code class="ic">pdi</code>, <code class="ic">dev</code>, <code class="ic">test</code> or <code class="ic">prod</code>. List your instances first and stop on any error, as under <a href="#add-instance">Add an instance</a>.</p>
         <div class="stack os-mac"><div data-cmd="i-replace-mac"><noscript><div class="shell-lab">macOS</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>./snowarch instance add &lt;label&gt; --url https://&lt;your-instance&gt;.service-now.com --env &lt;environment&gt; --replace</code></div></noscript></div></div>
         <div class="stack os-win"><div data-cmd="i-replace-win"><noscript><div class="shell-lab">Windows</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>.\snowarch.cmd instance add &lt;label&gt; --url https://&lt;your-instance&gt;.service-now.com --env &lt;environment&gt; --replace</code></div></noscript></div></div>
-        <p>It shows the wizard's screens from question 2 on, and ends with <code class="ic">Saved instance …</code>. A production instance is saved as not acknowledged again. Removing it and adding it again also works; a different label always means remove and add. If the health check suggests a command <code class="ic">instance set-url</code>, use this one: that command does not exist.</p>
+        <p>It shows the wizard's screens from question 2 on, and ends with <code class="ic">Saved instance …</code>. A production instance is saved as not acknowledged again. Removing it and adding it again also works; a different label always means remove and add.</p>
         <p>If the login check failed while you were adding an instance, run the same add command again. The installer is not the way: it keeps a store that has a default instance and does not start the wizard.</p>
 
         <h3 id="remove"><b>■</b>Remove an instance</h3>
@@ -1549,7 +1549,6 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <tr><td><code class="ic">SV-09</code></td><td>The store's format version (v1 in this release).</td><td>No: <a href="#upgrading">upgrade</a>, or <a href="#migrate">migrate the store</a></td></tr>
           </tbody>
         </table></div>
-        <p class="muted">Check SV-03's remedy for an address with a path names a command <code class="ic">instance set-url</code>, which does not exist: use <a href="#replace">Fix a wrong address</a> instead.</p>
         <div data-chk="health"></div>
       </section>
 
