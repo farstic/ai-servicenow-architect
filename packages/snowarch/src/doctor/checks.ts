@@ -364,8 +364,7 @@ export const svInstances: Check = {
     const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform, ctx.env) });
     const remedies = warnings.map((n) => {
       if (n.includes('FLUENT_NOT_INSTALLED')) return n.endsWith(DOCTOR_ONCE_MORE) ? `run ${cli} doctor once more` : `${sdk.remedy}: ${sdk.command}`;
-      return n.includes('toolPackage') ? 'for all the tools, set "toolPackage" to "full" in the store file'
-        : `set every flag explicitly: ${cli} instance set-preset <label> <preset>`;
+      return `set every flag explicitly: ${cli} instance set-preset <label> <preset>`;
     });
     const result = warn('SV-03', 'instances', notes.join('; '), [...new Set(remedies)].join('; '));
     // `fixable` is a FLAG here (ARC-08-S06 owns the repair); the hint says which entry and which

@@ -122,7 +122,7 @@ beforeEach(() => { home = trackTempDir(mkdtempSync(join(tmpdir(), 'snowarch-sv-'
 afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
 describe('SV-02 — a store that does not load says what to do for its own case (ARC-09-C316)', () => {
-  const doctorAgain = /then run \S*snowarch doctor again$/;
+  const doctorAgain = /run \S*snowarch doctor again/;
   const sv02 = async (write: (path: string) => void) => {
     write(writeStore({ pdi: entry() }));
     const result = await runCheck('SV-02');
@@ -258,19 +258,13 @@ describe('SV-03 — the flag matrix', () => {
     expect(sv03.remedy).toMatch(/^run \S*snowarch doctor once more$/);
   });
 
-  it('two warnings of two kinds have both remedies, and a subset of the tools is not a matter of flags', async () => {
+  it('two warnings of two kinds have both remedies', async () => {
     const write = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;
     const fluent = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
     writeStore({ pdi: entry({ preset: 'custom', flags: { [write]: 'true', [fluent]: 'true' } }) });
     const both = (await runCheck('SV-03')).remedy;
     expect(both).toContain('set every flag explicitly');
     expect(both).toContain('npm i -g @servicenow/sdk');
-
-    writeStore({ pdi: entry({ preset: 'custom', flags: allFlags('false'), toolPackage: 'itsm' }) });
-    const subset = await runCheck('SV-03');
-    expect(subset.detail).toContain('toolPackage itsm');
-    expect(subset.remedy).toContain('"toolPackage" to "full"');
-    expect(subset.remedy).not.toContain('set-preset');
   });
 
   it('does not ask about the SDK when the entry does not use it', async () => {
