@@ -54,7 +54,7 @@ describe('ARC-09-C333 — the whole playbook is checked before its first step, i
     ['a tool that the CI/CD API could do and this server does not', { tool_name: 'snow_deploy_deployment_rollback', args_template: { update_set_sys_id: 'x' } }, /steps\[1\]: .*does not back out an update set\. .*Release date.*update_set\/back_out/],
     ['an argument that the tool does not declare', { tool_name: 'snow_core_record_add', args_template: { table: 'u_note', fields: {}, values: {} } }, /steps\[1\]: snow_core_record_add takes no `values`/],
     ['arguments that are no object', { tool_name: 'snow_core_record_add', args_template: 'x' }, /args_template must be an object/],
-    ['a word that a step does not have', { ...add({ x: 1 }), conditions: 'context.go' }, /steps\[1\] takes tool_name, args_template, condition, on_error, and not conditions/],
+    ['a word that a step does not have', { ...add({ x: 1 }), conditions: 'context.go' }, /takes no `playbook\.steps\[1\]\.conditions`.*an item of `playbook\.steps` takes tool_name, args_template, condition, on_error\./],
     ['another word in on_error', add({ x: 1 }, { on_error: 'ignore' }), /on_error is stop, skip, continue, and not "ignore"/],
     ['a step that is no object', 'snow_core_record_add', /`playbook\.steps\[1\]` takes an object/],
   ])('%s: refused, and nothing is sent', async (_what, step, says) => {
