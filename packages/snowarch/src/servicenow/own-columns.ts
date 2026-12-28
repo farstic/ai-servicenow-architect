@@ -76,7 +76,7 @@ const NOT_PRINTED: Readonly<Record<string, readonly string[]>> = {
   sys_data_policy_rule: ['mandatory'],
   sys_data_source: ['name', 'type'],
   sys_email: ['recipients', 'subject'],
-  sys_flow_context: ['flow', 'status'],
+  sys_flow_context: ['flow', 'state'],
   sys_hub_action_instance: ['category', 'name'],
   sys_hub_action_type_definition: ['active'],
   sys_hub_flow: ['active', 'category', 'description'],
