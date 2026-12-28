@@ -790,7 +790,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
                 <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE.</td></tr>
                 <tr><td>ATF</td><td>Run Automated Test Framework tests. Reading tests and results is always allowed.</td></tr>
                 <tr><td>NOW_ASSIST</td><td>The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance.</td></tr>
-                <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK installed on this computer. If you do not use it, switch it off.</td></tr>
+                <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off.</td></tr>
               </tbody>
             </table></div>
             <p style="margin:0">Not sure which to allow? Try the choices in the <a href="#sim">wizard practice</a> above, or later with the <a href="#perm-builder">permissions builder</a>.</p>
@@ -813,6 +813,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             </table></div>
             <div class="call ok" style="margin:0"><strong>The AI Architect always asks before it changes anything</strong><p>Even with every permission on, before each change on your instance the AI Architect asks you a question of this form, and waits for your answer:</p><p><code class="ic">About to &lt;action&gt; on instance "pdi" — write approved?</code></p><p>Permissions only say what it may ask for. Changing them here is not an approval.</p></div>
             <div data-term="saved" data-label="On screen when it is saved"></div>
+            <p>The <code class="ic">Release:</code> line names the ServiceNow release of your instance. <code class="ic">not read</code> there is no fault: the account may not read it.</p>
           </div>
         </div>
 
@@ -1307,9 +1308,9 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "proxy": "~ network: HTTPS_PROXY=unset · NO_PROXY=unset · NODE_EXTRA_CA_CERTS=unset",
   "q4": "[4/7] Authentication\nAuthentication?\n[1] basic — username + password (recommended for PDI; no instance-side setup) · Enter picks this\n[2] oauth_ropc — OAuth password grant (legacy; needs client id + secret AND a user password;\n    instances can disable it)\n[[1]]\nAuthentication → basic",
   "q5": "[5/7] Credentials\nUsername (a ServiceNow user on this instance — admin on a PDI) [[admin]]\nPassword (nothing is shown while you type):",
-  "q6": "[6/7] Checking the login and what this account may do (read-only, a few seconds) …\n~ [INFO] Querying ServiceNow table: sys_user\n~ [INFO] Querying ServiceNow table: sys_user_has_role\n~ [INFO] Querying ServiceNow table: sys_update_set\n~ … four more lines like these",
+  "q6": "[6/7] Checking the login and what this account may do (read-only, a few seconds) …\n~ [INFO] Querying ServiceNow table: sys_user\n~ [INFO] Querying ServiceNow table: sys_user_has_role\n~ [INFO] Querying ServiceNow table: sys_properties\n~ … five more lines like these",
   "q7": "[7/7] Permissions\nPermissions for instance \"{label}\" (environment pdi) — what Claude's tools may do there.\nProposed: full (everything on)\n1  [x] WRITE        probe: ok\n2  [x] CMDB_WRITE   probe: ok\n3  [x] SCRIPTING    probe: ok\n4  [x] ATF          probe: ok\n5  [x] NOW_ASSIST   probe: ok\n6  [x] FLUENT       probe: ok\n~ Enter = apply as shown · a number opens that flag · \"preset \u003cname>\" switches · \"?\" explains",
-  "saved": "Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off\nSaved instance \"{label}\" (pdi · basic · preset custom · default).\nProbes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok\nSaved to .local\\instances.json in this folder — readable only by you.\n[B06/09] instance … ok (92 s)",
+  "saved": "Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off\nSaved instance \"{label}\" (pdi · basic · preset custom · default).\nProbes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok\nRelease: Australia (glide-australia-02-11-2026)\nSaved to .local\\instances.json in this folder — readable only by you.\n[B06/09] instance … ok (92 s)",
   "end": "[B07/09] Claude settings … ok (0.3 s)\n[B08/09] verify … ok (12 s)\n[B09/09] summary … ok (4 s)\nHealth check (quick): 16 ok · 1 warn (E-31 the licence) · 0 fail · 26 more run with .\\snowarch.cmd doctor\nMode: live — instance={label} (pdi) preset=custom\nNext: run `claude` in this folder: C:\\Users\\you\\AI-Arch\nYou will see one workspace-trust dialog — answer Yes.\n~ … a short list of commands for changing settings later …\nPress any key to continue . . .",
   "lic": "Licence: ok · {licId} · until 2026-12-31",
   "mcp": "Project MCPs (C:\\Users\\you\\AI-Arch\\.mcp.json)\n√   servicenow                  400 tools",
@@ -1873,7 +1874,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "k": "FLUENT",
-   "d": "ServiceNow SDK tools. Needs the SDK on this computer."
+   "d": "ServiceNow SDK tools. Needs the SDK in the project that is built, or installed for your user."
   }
  ],
  "presets": {

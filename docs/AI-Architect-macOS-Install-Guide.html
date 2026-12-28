@@ -677,7 +677,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div data-timer="s4-clone"></div>
         <div data-term="clone" data-label="On screen"></div>
         <p>Your line should now show <code class="ic">AI-Arch</code> before the <code class="ic">%</code>. Some versions of git also print <code class="ic">warning: refs/tags/... is not a commit!</code>. It is harmless.</p>
-        <div class="call acc"><strong>Why this folder</strong><p>The installer keeps your ServiceNow password in a file inside this folder (<code class="ic">.local/instances.json</code>) and makes that file, and the folder <code class="ic">.local</code> around it, readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves. This guide puts the folder directly in your home folder, for three reasons. <b>Not in Desktop or Documents:</b> a Mac can keep those two folders in iCloud Drive, and then your password file would be copied to iCloud with them. The AI Architect warns when its folder is inside iCloud Drive, OneDrive, Dropbox or Google Drive, but it cannot tell when Desktop or Documents are kept in iCloud. <b>Not in Desktop, Documents or Downloads:</b> macOS guards these folders and can ask whether Terminal may use the files in them. <b>No spaces in the name:</b> a folder name with a space in it has not been tested, and every command that names it would need quotation marks. If you prefer another folder, use its name in these commands and in <a href="#daily">Every day</a>.</p></div>
+        <div class="call acc"><strong>Why this folder</strong><p>The installer keeps your ServiceNow password in a file inside this folder (<code class="ic">.local/instances.json</code>) and makes that file, and the folder <code class="ic">.local</code> around it, readable only by your account (file mode 0600, folder mode 0700). It does this in whatever folder you choose, and the wizard says so when it saves. This guide puts the folder directly in your home folder, for three reasons. <b>Not in Desktop or Documents:</b> a Mac can keep those two folders in iCloud Drive, and then your password file would be copied to iCloud with them. The AI Architect warns when its folder is inside iCloud Drive, OneDrive, Dropbox or Google Drive, and it reads the Mac's setting for Desktop and Documents too (measured on macOS 26; on an older Mac it may stay silent). <b>Not in Desktop, Documents or Downloads:</b> macOS guards these folders and can ask whether Terminal may use the files in them. <b>No spaces in the name:</b> a folder name with a space in it has not been tested, and every command that names it would need quotation marks. If you prefer another folder, use its name in these commands and in <a href="#daily">Every day</a>.</p></div>
         <p class="muted">If git says the folder <i>already exists</i>, you already have a copy. Either continue with Step 5 in that folder, or pick another name and use it in both of the last two commands.</p>
 
         <div data-chk="step-4"></div>
@@ -888,7 +888,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
                 <tr><td>SCRIPTING</td><td>Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE.</td></tr>
                 <tr><td>ATF</td><td>Run Automated Test Framework tests. Reading tests and results is always allowed.</td></tr>
                 <tr><td>NOW_ASSIST</td><td>The Now Assist (generative AI) tools. Needs a Now Assist licence on the instance.</td></tr>
-                <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK installed on this Mac. If you do not use it, switch it off.</td></tr>
+                <tr><td>FLUENT</td><td>The ServiceNow SDK (Fluent) build and deploy tools. Needs the ServiceNow SDK, in the project that is built or installed for your user. If you do not use it, switch it off.</td></tr>
               </tbody>
             </table></div>
             <p style="margin:0">On a Mac where the ServiceNow SDK is not installed yet (it is optional; see <a href="#optional">Optional tools</a>), the FLUENT line says <code class="ic">ServiceNow SDK not installed — recommend: off (type 6)</code>, as above. Switch FLUENT off as shown below; you can switch it on later.</p>
@@ -912,6 +912,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             </table></div>
             <div class="call ok" style="margin:0"><strong>The AI Architect always asks before it changes anything</strong><p>Even with every permission on, before each change on your instance it asks you a question of this form and waits for your answer: <code class="ic">About to &lt;action&gt; on instance "pdi" — write approved?</code> Permissions only say what it <i>may</i> ask for. Changing them here is not an approval.</p></div>
             <div data-term="saved" data-label="On screen when it is saved"></div>
+            <p>The <code class="ic">Release:</code> line names the ServiceNow release of your instance. <code class="ic">not read</code> there is no fault: the account may not read it.</p>
           </div>
         </div>
 
@@ -1524,9 +1525,9 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "proxy": "~ network: HTTPS_PROXY=unset · NO_PROXY=unset · NODE_EXTRA_CA_CERTS=unset",
   "q4": "[4/7] Authentication\nAuthentication?\n  [1] basic — username + password (recommended for PDI; no instance-side setup) · Enter picks this\n  [2] oauth_ropc — OAuth password grant (legacy; needs client id + secret AND a user password;\n                   instances can disable it)\n> [[1]]\nAuthentication → basic",
   "q5": "[5/7] Credentials\nUsername (a ServiceNow user on this instance — admin on a PDI): [[admin]]\nPassword (nothing is shown while you type):",
-  "q6": "[6/7] Checking the login and what this account may do (read-only, a few seconds) …\n~ [INFO] Querying ServiceNow table: sys_user\n~ [INFO] Querying ServiceNow table: sys_user_has_role\n~ [INFO] Querying ServiceNow table: sys_update_set\n~ … four more lines like these",
+  "q6": "[6/7] Checking the login and what this account may do (read-only, a few seconds) …\n~ [INFO] Querying ServiceNow table: sys_user\n~ [INFO] Querying ServiceNow table: sys_user_has_role\n~ [INFO] Querying ServiceNow table: sys_properties\n~ … five more lines like these",
   "q7": "[7/7] Permissions\nPermissions for instance \"{label}\" (environment pdi) — what Claude's tools may do there.\nProposed: full (everything on)\n  1  [x] WRITE        probe: ok\n  2  [x] CMDB_WRITE   probe: ok\n  3  [x] SCRIPTING    probe: ok\n  4  [x] ATF          probe: ok\n  5  [x] NOW_ASSIST   probe: ok\n  6  [x] FLUENT       probe: ServiceNow SDK not installed — recommend: off (type 6), unless your\n                      projects have their own\n                      npm i -g @servicenow/sdk\n~ Enter = apply as shown · a number opens that flag · \"preset <name>\" switches · \"?\" explains",
-  "saved": "Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off\nSaved instance \"{label}\" (pdi · basic · preset custom · default).\nProbes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok\nFLUENT: off.\nSaved to .local/instances.json in this folder — readable only by you (0600).\n[B06/09] instance … ok (92 s)",
+  "saved": "Applying: preset custom — WRITE=on CMDB_WRITE=on SCRIPTING=on ATF=on NOW_ASSIST=on FLUENT=off\nSaved instance \"{label}\" (pdi · basic · preset custom · default).\nProbes: auth: ok · write: ok · cmdb_write: ok · scripting: ok · atf: ok · now_assist: ok\nFLUENT: off.\nRelease: Australia (glide-australia-02-11-2026)\nSaved to .local/instances.json in this folder — readable only by you (0600).\n[B06/09] instance … ok (92 s)",
   "end": "[B07/09] Claude settings … ok (0.3 s)\n[B08/09] verify … ok (12 s)\n[B09/09] summary … ok (4 s)\nHealth check (quick): 16 ok · 1 warn (E-31 the licence) · 0 fail · 26 more run with ./snowarch doctor\nMode: live — instance={label} (pdi) preset=custom\nNext: run `claude` in this folder: /Users/you/AI-Arch\n      You will see one workspace-trust dialog — answer Yes.\n      (If you are already inside Claude Code in this folder: exit it and start `claude` again.)\n      In Claude, /mcp should show: servicenow ✔ connected · /snowarch status quotes the Mode line above.\n~ … a short list of commands for changing settings later …\nyou@MacBook-Air AI-Arch %",
   "lic": "Licence: ok · {licId} · until 2026-12-31\n  valid until:  2026-12-31 (UTC, 43 days)\n  revocation list: none held\n  nothing is refused while the licence is in force",
   "mcp": "Project MCPs (/Users/you/AI-Arch/.mcp.json)\n✔   servicenow                  400 tools",
@@ -2348,7 +2349,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "k": "FLUENT",
-   "d": "ServiceNow SDK tools. Needs the SDK on this Mac."
+   "d": "ServiceNow SDK tools. Needs the SDK in the project that is built, or installed for your user."
   }
  ],
  "presets": {
