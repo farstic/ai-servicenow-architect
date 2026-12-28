@@ -54,9 +54,12 @@ export function spellings(where = {}) {
       setVar: 'export NAME=VALUE' };
 }
 
-/** The command that sets `name` for the programs started from this shell (ARC-09-C387): PowerShell has no `export`. */
+/**
+ * The command that sets `name` for the programs started from this shell (ARC-09-C387), as it stands in a sentence: PowerShell has no `export`. On Windows
+ * it is said whose command it is, because the reader can sit in cmd.exe, and nothing tells the two apart from here.
+ */
 export const setVariable = (name, value, where = {}) =>
-  spellings(where).setVar.replace('NAME', () => name).replace('VALUE', () => value);
+  (isWindowsShell(where) ? 'in PowerShell: ' : '') + spellings(where).setVar.replace('NAME', () => name).replace('VALUE', () => value);
 
 /**
  * The POSIX rendering, named — ARC-07-C31.

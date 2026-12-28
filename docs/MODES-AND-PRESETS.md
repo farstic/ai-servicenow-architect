@@ -242,7 +242,8 @@ This folder is inside Dropbox — the saved password file would sync with it.
 ```
 
 `Documents` redirected into OneDrive with the word OneDrive nowhere in the path is caught by the `%OneDrive%` variables, and a library
-synced from Teams or SharePoint by the list OneDrive keeps in the registry and by the mark Windows puts on such folders.
+synced from Teams or SharePoint by the list OneDrive keeps in the registry and by the mark Windows puts on such folders. Where only
+that mark speaks, the wizard warns and goes on without the question.
 
 **What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed into a transcript.
 

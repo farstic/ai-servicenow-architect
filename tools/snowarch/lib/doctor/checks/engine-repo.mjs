@@ -22,13 +22,14 @@ import { spellings } from '../../text.mjs';
 import { defineCheck } from '../registry.mjs';
 import { hookEntry, isOurPostWriteHook, isOurReadFailureHook, isOurSessionStartHook, isOurStopHook, projectEntryEnabled }
   from '../../settings-local.mjs';
-import { RUNNING_STEP_ENV } from '../../spawn-env.mjs';
+import { ENGLISH_ENV, RUNNING_STEP_ENV } from '../../spawn-env.mjs';
 import { which } from '../../which.mjs';
 import { whyNotJson } from '../../redact.mjs';
 
 import { credentialKeys, credentialLines, CREDENTIAL_EXT } from './credential-shape.mjs';
 import { fail, ok, skip, warn } from './result.mjs';
 import { spellFor } from '../spell.mjs';
+import { parseJson } from '../../files.mjs';
 import { checkoutTrouble } from '../../git.mjs';
 
 /** The four files that make a directory this checkout rather than any directory. */
@@ -43,18 +44,20 @@ const MCP_JSON = '.mcp.json';
 /** `git`, run in the checkout. `ok` is exit 0; the doctor never reads git's stderr into a report. */
 const gitIn = (ctx) => {
   const exec = ctx.exec ?? makeExec({ env: ctx.env, plat: ctx.platform });
-  return (args) => exec('git', ['-C', ctx.root, ...args]);
+  return (args) => exec('git', ['-C', ctx.root, ...args], { env: ENGLISH_ENV });
 };
 
-const readJson = (root, rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'));
+const readJson = (root, rel) => parseJson(readFileSync(join(root, rel), 'utf8'));
 
-/** Committed-and-unmodified, as git sees it. `null` when git could not answer at all, or does not trust the folder (ARC-09-C393): E-05 says that. */
+/**
+ * Committed-and-unmodified, as git sees it. `null` when git could not answer: it is not there, it does not trust the folder (E-05 says that), or it failed.
+ * Only its exit code 1 means "it differs" (ARC-09-C393), and in a folder git does not trust that code stands for the refusal, so the folder is asked too.
+ */
 export function isUnmodified(git, rel) {
   const r = git(['diff', '--quiet', 'HEAD', '--', rel]);
   if (!r.found) return null;
   if (r.ok) return true;
-  const top = git(['rev-parse', '--show-toplevel']);
-  return !top.ok && checkoutTrouble(top.stderr, '').kind !== 'other' ? null : false;
+  return r.status === 1 && git(['rev-parse', '--show-toplevel']).ok ? false : null;
 }
 
 /**
@@ -318,7 +321,7 @@ export function engineRepoChecks() {
         if (!top.found || !top.ok) {
           // git's own absence is E-01's finding. Saying it twice would have the operator fix one
           // problem and read two lines about it.
-          const trouble = top.found && !top.timedOut ? checkoutTrouble(top.stderr, ctx.root) : null;
+          const trouble = top.found && !top.timedOut ? checkoutTrouble(top.stderr, ctx.root, { platform: ctx.platform }) : null;
           if (trouble?.kind === 'owner') return fail(trouble.detail, { remedy: trouble.remedy, data: { root: ctx.root } });
           return warn(trouble ? trouble.detail : `${ctx.root} (git could not confirm the repository root)`,
             { ...(trouble?.remedy ? { remedy: trouble.remedy } : {}), data: { root: ctx.root } });

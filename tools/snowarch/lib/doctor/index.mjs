@@ -19,6 +19,7 @@ import { spellings } from '../text.mjs';
 import { loadStateOrReason } from '../state.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { statePath, storePath } from '../local-paths.mjs';
+import { parseJson } from '../files.mjs';
 
 import { loadContract } from '../../../../packages/contract/lib/contract.mjs';
 import { EXIT_OK, EXIT_USAGE, EXIT_PREREQ } from '../exit.mjs';
@@ -125,7 +126,7 @@ function readVersion(root) {
  */
 export function serverEnabled(root, config) {
   try {
-    const settings = JSON.parse(
+    const settings = parseJson(
       readFileSync(join(root, '.claude', 'settings.local.json'), 'utf8'));
     const disabled = Array.isArray(settings.disabledMcpjsonServers)
       ? settings.disabledMcpjsonServers : [];
@@ -138,7 +139,7 @@ export function serverEnabled(root, config) {
 /** The recorded mode, or `null`. An unreadable state file is E-11's finding, not this one's. */
 export function readMode(root) {
   try {
-    return JSON.parse(readFileSync(statePath(root), 'utf8'))?.mode ?? null;
+    return parseJson(readFileSync(statePath(root), 'utf8'))?.mode ?? null;
   } catch {
     return null;
   }

@@ -70,9 +70,15 @@ export const MODE = Object.freeze({ sparse: 'sparse', full: 'full' });
  */
 export const EXIT = { ok: 0, incomplete: 1, dirty: 4, git: 5, upstream: 6 };
 
-/** Carries the exit code out of the library so the CLI does not have to guess from the message. */
+/**
+ * Carries the exit code out of the library so the CLI does not have to guess from the message.
+ * `trouble` is `checkoutTrouble`'s answer when git refused the corpus's folder; `way`, for a failure of git that was
+ * recognised, is what `gitFailure` says of the way on.
+ */
 export class SyncError extends Error {
-  constructor(message, code) { super(message); this.name = 'SyncError'; this.code = code; }
+  constructor(message, code, { trouble = null, way = null } = {}) {
+    super(message); this.name = 'SyncError'; this.code = code; this.trouble = trouble; this.way = way;
+  }
 }
 
 /**
@@ -107,6 +113,7 @@ const withLongPaths = (args) => (isWindows() ? ['-c', 'core.longpaths=true', ...
  */
 import * as SENTENCE from '../net-sentences.mjs';
 import { needSpell, spellings } from '../launcher-spelling.mjs';
+import { checkoutRefusal, refusalReason } from '../git.mjs';
 import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 export { maskProxy, upstreamHost } from '../net-sentences.mjs';
@@ -126,8 +133,17 @@ export { maskProxy, upstreamHost } from '../net-sentences.mjs';
  * All four call sites already pass a `ctx` built in one place per module, so putting it there is one
  * edit per module instead of four, and the four cannot come to different conclusions about the shell.
  */
-export function classifyGitFailure(stderr, { upstream, pin, env = process.env, spell } = {}) {
-  needSpell(spell, 'classifyGitFailure');
+export function classifyGitFailure(stderr, ctx = {}) {
+  needSpell(ctx.spell, 'classifyGitFailure');
+  return gitFailure(stderr, ctx).said;
+}
+
+/**
+ * The same with `way` (ARC-09-C388): `'said'` when the sentence names what the reader can do, `'space'` for a full disk, and `null` when there is
+ * nothing for a user to do: a line of git's that nobody recognised, or a pin that only a maintainer can move.
+ */
+export function gitFailure(stderr, { upstream, pin, env = process.env, spell } = {}) {
+  const said = (sentence, way = 'said') => ({ said: sentence, way });
   const text = SENTENCE.gitSaid(stderr, env);
   const low = text.toLowerCase();
   const proxy = env.HTTPS_PROXY || env.https_proxy || null;
@@ -137,27 +153,28 @@ export function classifyGitFailure(stderr, { upstream, pin, env = process.env, s
   // and sending someone to check their DNS is sending them to the wrong problem. (S-07 record,
   // "proxy misconfiguration" transcript.)
   if (proxy && (low.includes('could not resolve proxy') || low.includes('failed to connect to'))) {
-    return SENTENCE.proxyUnreachable(proxy);
+    return said(SENTENCE.proxyUnreachable(proxy));
   }
   if (!proxy && low.includes('could not resolve host')) {
-    return SENTENCE.dnsFailure(host);
+    return said(SENTENCE.dnsFailure(host));
   }
   // ARC-09-C365 — the proxy was reached, and refused the sign-in or was given none.
-  if (/\b407\b|proxy authentication required/.test(low)) return SENTENCE.proxyAuthReason(proxy);
+  if (/\b407\b|proxy authentication required/.test(low)) return said(SENTENCE.proxyAuthReason(proxy));
   const certificate = SENTENCE.gitCertificateTrouble(text);
-  if (certificate === 'revocation') return SENTENCE.REVOCATION_UNCHECKED;
+  if (certificate === 'revocation') return said(SENTENCE.REVOCATION_UNCHECKED);
+  if (certificate === 'windows') return said(SENTENCE.UNTRUSTED_BY_WINDOWS);
   if (certificate) {
-    return SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.git });
+    return said(SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.git }));
   }
   if (low.includes('not our ref') || low.includes("couldn't find remote ref")
       || low.includes('could not find remote ref')) {
-    return SENTENCE.unfetchablePin(pin, spell.cli);
+    return said(SENTENCE.unfetchablePin(pin, spell.cli), null);
   }
   if (low.includes('no space left on device')) {
-    return SENTENCE.noDiskSpaceDocs;
+    return said(SENTENCE.noDiskSpaceDocs, 'space');
   }
   const first = text.split('\n').map((l) => l.trim()).find(Boolean) ?? '(no stderr)';
-  return `git failed: ${first}`;
+  return said(`git failed: ${first}`, null);
 }
 
 /**
@@ -301,7 +318,8 @@ const runMapped = (args, cwd, ctx, retry = null) => {
         // suffix says how the retrying ENDED. Both halves matter: a failure that only ever prints
         // the last attempt reads as a first attempt, and one that prints `(2 attempts)` after
         // `attempt 2 of 3` reads as a third attempt owed and skipped.
-        throw new SyncError(`${classifyGitFailure(stderr, ctx)}${stopSuffix(stderr, attempt)}`, EXIT.git);
+        const { said, way } = gitFailure(stderr, ctx);
+        throw new SyncError(`${said}${stopSuffix(stderr, attempt)}`, EXIT.git, { way });
       }
       retry.say(retryLine(plan, retry.phase));
       retry.sleep(plan.waitMs);
@@ -589,6 +607,11 @@ export function syncCorpus({ root = process.cwd(), config, mode: requestedMode, 
     say(`[docs] ${label} … ${((Date.now() - t) / 1000).toFixed(1)} s`);
     return r;
   };
+
+  // ARC-09-C393 — the corpus is a repository of its own, and git can refuse it where it trusts the checkout around it. Every probe
+  // below would then read as "nothing there", so this is asked first.
+  const refusal = existsSync(join(corpus, '.git')) ? checkoutRefusal(corpus) : null;
+  if (refusal?.kind === 'owner') throw new SyncError(refusalReason(refusal), EXIT.git, { trouble: refusal });
 
   let state = inspect(root, config, areas);
   // ARC-09-C244 — a switch to the whole corpus marks itself, so the run after an interrupted one can tell its debris

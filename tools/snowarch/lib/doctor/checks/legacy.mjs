@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { whyNotJson } from '../../redact.mjs';
 import { isWindowsShell } from '../../launcher-spelling.mjs';
 import { defineCheck } from '../registry.mjs';
+import { maskPath } from '../redact.mjs';
 
 import { CREDENTIAL_KEY } from './credential-shape.mjs';
 import { ok, warn } from './result.mjs';
@@ -40,10 +41,14 @@ export const STALE = JSON.parse(readFileSync(join(here, 'stale-registrations.jso
 export const CLAUDE_JSON = '.claude.json';
 export const LEGACY_STORE = ['.config', 'servicenow-mcp', 'instances.json'];
 
-/** `~/…` for anything under the home directory. The report never prints a real home path. */
+/**
+ * `~/…` for anything under the home directory. The report never prints a real home path. By the report's own rule, which knows both separators and
+ * any case: Claude Code writes the folders of a Windows computer with forward slashes (ARC-09-C397).
+ */
 export const tildify = (p, home) => {
   const s = String(p);
-  return home && s.startsWith(home) ? `~${s.slice(home.length)}` : s;
+  const masked = maskPath(s, home);
+  return masked.startsWith('~') ? masked : s;
 };
 
 /**

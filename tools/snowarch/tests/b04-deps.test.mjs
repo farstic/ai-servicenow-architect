@@ -99,6 +99,25 @@ test('ARC-09-C388 — npm\'s own code decides, in both spellings, and not a word
   for (const code of TLS_UNTRUSTED) assert.equal(win(`npm error code ${code}\n`).detail, NPM_SENTENCE.tls, code);
 });
 
+test('ARC-09-C388 — a connection that this computer refuses is no file in use', () => {
+  const log = 'npm error code EACCES\r\nnpm error syscall connect\r\nnpm error errno EACCES\r\n'
+    + 'npm error request to https://registry.npmjs.org/zod failed, reason: connect EACCES 104.16.1.35:443\r\n';
+  for (const platform of ['win32', 'linux']) {
+    for (const code of ['EACCES', 'EPERM']) {
+      const { detail, remedy } = classifyNpmFailure(log.replaceAll('EACCES', code), { platform, env: {} });
+      assert.equal(detail, `the connection to registry.npmjs.org was refused on this computer (${code} 104.16.1.35:443)`);
+      assert.match(remedy, /^a firewall or security program may block Node\.js: ask your IT team to allow it, and run /);
+    }
+  }
+  assert.match(classifyNpmFailure('npm error code EACCES\nnpm error syscall mkdir\n', { platform: 'linux', env: {} }).detail, /^permission denied/);
+});
+
+test('ARC-09-C387 — a variable\'s command says that it is PowerShell\'s, since cmd.exe does not know it', () => {
+  const remedy = (env) => classifyNpmFailure('npm error code SELF_SIGNED_CERT_IN_CHAIN\n', { platform: 'win32', env }).remedy;
+  assert.match(remedy({}), /^in PowerShell: \$env:NODE_EXTRA_CA_CERTS = "/);
+  assert.match(remedy({ MSYSTEM: 'MINGW64' }), /^export NODE_EXTRA_CA_CERTS=/);
+});
+
 test('ARC-09-C388 — a file in use on Windows is told as one, with its path', () => {
   for (const code of ['EPERM', 'EBUSY', 'EACCES']) {
     const r = classifyNpmFailure(`npm error code ${code}\r\nnpm error path C:\\AI-Arch\\node_modules\\zod\r\n`, { platform: 'win32', env: {} });

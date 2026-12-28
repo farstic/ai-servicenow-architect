@@ -29,6 +29,7 @@ MSG_UPSTREAM_LOCAL='corpus upstream is local — no probe'
 MSG_UPSTREAM_SCHEME_FMT='corpus upstream is %s — not probed (this check speaks HTTPS)'
 MSG_TLS='TLS interception detected — set GIT_SSL_CAINFO (or git config http.sslCAInfo) to your corporate CA bundle and re-run; the MCP server needs the same bundle via NODE_EXTRA_CA_CERTS (docs/TROUBLESHOOTING.md)'
 MSG_REVOKED='Windows could not check whether the certificate was withdrawn; some company networks block that check — ask your IT team; the switch for it in git is: git config --global http.schannelCheckRevoke false'
+MSG_WINDOWS_CERT='Windows itself does not trust the certificate that git was shown — ask your IT team to install the company'\''s root certificate in Windows, and re-run'
 MSG_CERT='ask your IT team for the company root certificate as a .pem file, set it as the line above says, and re-run; on Windows git can trust what Windows trusts instead: git config --global http.sslBackend schannel'
 MSG_DOCTOR='DOCTOR: unavailable until Node 20+ is installed (design-only is complete)'
 MSG_MODE='Mode: design-only'
@@ -144,7 +145,8 @@ case "$UPSTREAM" in
       case "$NET" in
         *"ould not resolve host"*) die B00 "$(printf "$MSG_DNS_FMT" "$UP_HOST")" "$MSG_NET" 3 ;;
         *CRYPT_E_NO_REVOCATION_CHECK*|*CRYPT_E_REVOCATION_OFFLINE*) die B00 "$MSG_REVOKED" "" 3 ;;
-        *"SSL certificate problem"*|*SEC_E_UNTRUSTED_ROOT*|*SEC_E_CERT_*|*SEC_E_WRONG_PRINCIPAL*|*CERT_E_*|*CRYPT_E_*) die B00 "$MSG_TLS" "$MSG_CERT" 3 ;;
+        *SEC_E_UNTRUSTED_ROOT*|*SEC_E_CERT_*|*SEC_E_WRONG_PRINCIPAL*|*CERT_E_*|*CRYPT_E_*|*TRUST_E_*) die B00 "$MSG_WINDOWS_CERT" "" 3 ;;
+        *"SSL certificate problem"*) die B00 "$MSG_TLS" "$MSG_CERT" 3 ;;
         *) die B00 "cannot reach $UP_HOST" "$MSG_NET" 3 ;;
       esac
     fi
@@ -190,8 +192,12 @@ STEPS=''
 record() { STEPS="$STEPS${STEPS:+,}
     \"$1\": { \"status\": \"$2\", \"inputsHash\": null, \"finishedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"durationMs\": ${3:-0} }" ; write_state "$STEPS" ; }
 record B00 ok
-git rev-parse --show-toplevel >/dev/null || die B01 "git cannot work in this folder; its own words stand above" "when git speaks of ownership, run the git config line it gives, or clone again from this account; when it says not a git repository, this folder is no clone (a ZIP cannot be installed): clone it instead, docs/INSTALL.md has the command" 1
-git diff --quiet HEAD -- .mcp.json .claude/settings.json 2>/dev/null || \
+git_refused() { die B01 "git cannot work in this folder; its own words stand above" "when git speaks of ownership, run the git config line it gives, or clone again from this account; when it says not a git repository, this folder is no clone (a ZIP cannot be installed): clone it instead, docs/INSTALL.md has the command" 1 ; }
+git rev-parse --show-toplevel >/dev/null || git_refused
+# ARC-09-C393: only 1 is "it differs"; any other code is git that failed, in a damaged repository for one.
+DIFF_RC=0 ; git diff --quiet HEAD -- .mcp.json .claude/settings.json || DIFF_RC=$?
+[ "$DIFF_RC" -le 1 ] || git_refused
+[ "$DIFF_RC" = 0 ] || \
   die B01 ".mcp.json or .claude/settings.json differs from the committed version" \
     "run: git checkout -- .mcp.json   (never edit this file; per-machine values belong in .claude/settings.local.json)" 1
 step B01 workspace ok ; record B01 ok

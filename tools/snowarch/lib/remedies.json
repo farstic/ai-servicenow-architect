@@ -36,10 +36,10 @@
     "win32": "check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run",
     "default": "check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run",
     "certificate": {
-      "darwin": "ask your IT team for the company's root certificate as a .pem file and put its path where the line above has <...>; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts",
-      "linux": "ask your IT team for the company's root certificate as a .pem file and put its path where the line above has <...>; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts",
-      "win32": "ask your IT team for the company's root certificate as a .pem file and put its path where the line above has <...>; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts",
-      "default": "ask your IT team for the company's root certificate as a .pem file and put its path where the line above has <...>; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts"
+      "darwin": "ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts",
+      "linux": "ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts",
+      "win32": "ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts",
+      "default": "ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts"
     }
   },
   "node": {

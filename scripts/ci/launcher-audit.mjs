@@ -341,7 +341,7 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '~', kind: 'PINNED', n: 1, why: 'the assertion claims this sentence is absent' },
   ]],
   ['tools/snowarch/tests/instance-file.test.mjs', [
-    { at: 'wait until the instance is up, then run ~ again', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/steps/B06.mjs)' },
+    { at: 'wait until the instance is up, then run ~ again', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/steps/B02.mjs)' },
   ]],
   ['tools/snowarch/tests/instance-root-entry.test.mjs', [
     { at: 'usage: ~ instance <command>', kind: 'PINNED', n: 1, why: 'the assertion claims this sentence is absent' },
@@ -364,7 +364,8 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '~ instance', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
     { at: '~ instance set-preset pdi', kind: 'EXPECTED_RENDERING', n: 1, why: 'outside the product index' },
     { at: '~ mode live', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
-    { at: '~ ~ npm export NAME=VALUE', kind: 'EXPECTED_RENDERING', n: 3, why: 'no product line carries this sentence' },
+    { at: '~ ~ npm export NAME=VALUE', kind: 'EXPECTED_RENDERING', n: 1, why: 'no product line carries this sentence' },
+    { at: '~ ~ npm.cmd export NAME=VALUE', kind: 'EXPECTED_RENDERING', n: 2, why: 'no product line carries this sentence' },
     { at: '~ ~ npm.cmd $env:NAME = "VALUE"', kind: 'EXPECTED_RENDERING', n: 1, why: 'no product line carries this sentence' },
   ]],
 ]));

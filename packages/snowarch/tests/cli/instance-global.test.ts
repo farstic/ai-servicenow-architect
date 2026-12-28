@@ -430,6 +430,18 @@ describe('AC 4b — a checkout in Documents, with iCloud\'s "Desktop & Documents
     expect(savedPassword(store)).toBe(NEW_PASSWORD);
   });
 
+  it('a folder that only looks synchronised to Windows is warned of, and Enter does not stop there', async () => {
+    const { store } = inDocuments();
+    const link = (name: string) => ({ name, isDirectory: () => false, isSymbolicLink: () => true });
+    const windows = { platform: 'win32' as const, realpath: () => 'C:\\Data\\AI-Arch\\.local', mountPoints: () => [],
+      readdir: () => [link('Data')], lstat: () => ({ isDirectory: () => true, isSymbolicLink: () => false, dev: 1 }) };
+    const terminal = io([]);
+    const gate = await cloudSyncGate(store, {}, terminal, process.env, { platform: 'linux' }, windows);
+    expect(gate.ok).toBe(true);
+    expect(gate.warning).toContain('a synced folder of Windows');
+    expect(terminal.written()).not.toContain('Enter picks this');
+  });
+
   it('--yes proceeds with the warning, as it does for every other provider', async () => {
     const { store, icloud } = inDocuments();
     const gate = await cloudSyncGate(store, { yes: true }, io([]), process.env, icloud);

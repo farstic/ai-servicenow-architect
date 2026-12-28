@@ -134,20 +134,25 @@ export function tlsIntercepted({ tool = TOOL.git, setVar } = {}) {
 }
 
 /**
- * ARC-09-C387 — what git's stderr says about a certificate: `'untrusted'`, `'revocation'`, or `null`. Git for Windows can check certificates with
+ * ARC-09-C387 — what git's stderr says about a certificate: `'untrusted'`, `'windows'`, `'revocation'`, or `null`. Git for Windows can check certificates with
  * Windows itself (http.sslBackend=schannel), and then the words are Windows', not OpenSSL's: `schannel: … SEC_E_UNTRUSTED_ROOT`. Not every line of
  * schannel's is about a certificate (a handshake that was cut is not), so its codes are named. Windows also asks whether the certificate was
  * withdrawn, and a company network can block that question.
+ *
+ * `'windows'` is its own answer (ARC-09-C393): git checks with Windows already then, and there it reads no .pem file of its own settings.
  */
 export function gitCertificateTrouble(stderr) {
   const text = String(stderr ?? '');
   if (/CRYPT_E_(?:NO_REVOCATION_CHECK|REVOCATION_OFFLINE)|0x800920(?:12|13)\b/i.test(text)) return 'revocation';
-  return /SSL certificate problem|unable to get local issuer|self[- ]signed certificate|SEC_E_(?:UNTRUSTED_ROOT|CERT_|WRONG_PRINCIPAL)|(?:CERT|CRYPT|TRUST)_E_/i
-    .test(text) ? 'untrusted' : null;
+  if (/SEC_E_(?:UNTRUSTED_ROOT|CERT_|WRONG_PRINCIPAL)|(?:CERT|CRYPT|TRUST)_E_/i.test(text)) return 'windows';
+  return /SSL certificate problem|unable to get local issuer|self[- ]signed certificate/i.test(text) ? 'untrusted' : null;
 }
 
 export const REVOCATION_UNCHECKED = 'Windows could not check whether the certificate was withdrawn; some company networks block that check — '
   + 'ask your IT team; the switch for it in git is: git config --global http.schannelCheckRevoke false';
+
+export const UNTRUSTED_BY_WINDOWS = 'Windows itself does not trust the certificate that git was shown — ask your IT team to install the company\'s '
+  + 'root certificate in Windows, and re-run';
 
 /** The Remedy line under git's certificate sentence, for the launchers that run without Node. */
 export const CERTIFICATE_FOR_GIT = 'ask your IT team for the company root certificate as a .pem file, set it as the line above says, and re-run; '

@@ -31,6 +31,7 @@ export const NODE_MODULES = 16 * MB;
 export const NPM_SENTENCE = Object.freeze({
   dns: `cannot reach ${REGISTRY} (DNS)`,
   network: `the connection to ${REGISTRY} was refused, cut or timed out`,
+  blocked: `the connection to ${REGISTRY} was refused on this computer`,
   tls: 'TLS interception detected — npm does not trust the certificate it was shown',
   integrity: 'lockfile integrity mismatch — this checkout is inconsistent',
   denied: 'permission denied',
@@ -88,6 +89,12 @@ export function classifyNpmFailure(log, { logPath = null, tail = 20, platform = 
   if (code === 'EINTEGRITY') {
     return { detail: NPM_SENTENCE.integrity,
       remedy: `run: git checkout -- package-lock.json (git status shows what else differs), ${again}` };
+  }
+  // The same codes for a connection: a firewall or a security program of a company forbids Node.js to make it (ARC-09-C388).
+  if (['EACCES', 'EPERM'].includes(code) && /^npm (?:ERR!|error) syscall connect\s*$/m.test(text)) {
+    const address = new RegExp(`connect ${code} (\\S+)`).exec(text)?.[1];
+    return { detail: `${NPM_SENTENCE.blocked} (${code}${address ? ` ${address}` : ''})`,
+      remedy: `a firewall or security program may block Node.js: ask your IT team to allow it, ${again}` };
   }
   if (FILE_CODES.includes(code)) {
     const path = /^npm (?:ERR!|error) path (.+?)\s*$/m.exec(text)?.[1];

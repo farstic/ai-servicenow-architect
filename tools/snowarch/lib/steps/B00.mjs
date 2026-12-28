@@ -31,6 +31,7 @@ import { which } from '../which.mjs';
 import { INPUTS } from '../inputs.mjs';
 import { GB, gigabytes, megabytes } from '../size.mjs';
 import { checkoutTrouble } from '../git.mjs';
+import { ENGLISH_ENV } from '../spawn-env.mjs';
 
 export const id = 'B00';
 export const title = 'preflight';
@@ -80,7 +81,8 @@ export function makeExec({ env = process.env, plat = process.platform,
   timeoutMs = PROBE_TIMEOUT_MS,
   // And the file system, for the native install's file (ARC-09-C270).
   exists: fileExists = existsSync } = {}) {
-  const exec = (name, args) => {
+  // `extra`: variables for this one call, over what the child inherits.
+  const exec = (name, args, { env: extra } = {}) => {
     const bin = resolveBin(name, { env, platform: plat });
     if (!bin) return { found: false, ok: false, stdout: '', stderr: '' };
     try {
@@ -101,7 +103,7 @@ export function makeExec({ env = process.env, plat = process.platform,
       const useBatch = plat === 'win32' && isBatch(bin);
       const call = useBatch ? batchCommand(bin, args, { env }) : { file: bin, args, options: {} };
       const stdout = run(call.file, call.args,
-        { encoding: 'utf8', stdio: 'pipe', timeout: timeoutMs, ...call.options });
+        { encoding: 'utf8', stdio: 'pipe', timeout: timeoutMs, ...(extra ? { env: { ...process.env, ...extra } } : {}), ...call.options });
       return { found: true, ok: true, stdout, stderr: '', bin };
     } catch (e) {
       return { found: true, ok: false, stdout: String(e.stdout ?? ''),
@@ -138,12 +140,12 @@ export function checkRoot({ root, cwd, exec, plat }) {
   if (!samePath(cwd, root, plat)) {
     return fail('root', `not at the repository root — run: ${remedy}`, remedy);
   }
-  const top = exec('git', ['-C', root, 'rev-parse', '--show-toplevel']);
+  const top = exec('git', ['-C', root, 'rev-parse', '--show-toplevel'], { env: ENGLISH_ENV });
   if (!top.found || !top.ok) {
     // git's own absence is check 2's finding, not this one's — reporting it twice would have the
     // operator fix one problem and see two lines about it.
     // Any other refusal is said here, in git's words (ARC-09-C393): every later step asks git too, and would guess.
-    const trouble = top.found && !top.timedOut ? checkoutTrouble(top.stderr, root) : null;
+    const trouble = top.found && !top.timedOut ? checkoutTrouble(top.stderr, root, { platform: plat }) : null;
     if (trouble && trouble.kind !== 'other') return fail('root', trouble.detail, trouble.remedy);
     return warn('root', trouble ? trouble.detail : `${root} (git could not confirm the repository root)`);
   }

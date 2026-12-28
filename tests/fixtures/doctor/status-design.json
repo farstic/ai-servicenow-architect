@@ -572,7 +572,7 @@
     {
       "id": "E-34",
       "section": "host",
-      "title": "iCloud Desktop & Documents",
+      "title": "cloud folder the path does not show",
       "status": "skip",
       "severity": "warn",
       "detail": "not in the --quick subset",

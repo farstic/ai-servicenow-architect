@@ -113,6 +113,7 @@ export function region({ shell = 'bash', remedies: r = remedies, text: t = text,
     set('MSG_TLS', sentences.tlsIntercepted({ tool: sentences.TOOL.git })),
     // ARC-09-C387 — a certificate that Windows could not check, and the way on for both: git is what these launchers ask, so git's.
     set('MSG_REVOKED', sentences.REVOCATION_UNCHECKED),
+    set('MSG_WINDOWS_CERT', sentences.UNTRUSTED_BY_WINDOWS),
     set('MSG_CERT', sentences.CERTIFICATE_FOR_GIT),
     set('MSG_DOCTOR', t.doctorUnavailable),
     set('MSG_MODE', t.modeDesign),

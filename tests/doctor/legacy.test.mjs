@@ -239,6 +239,12 @@ test('tildify shortens a home path and leaves everything else alone', () => {
   assert.equal(tildify('/home/x/.claude.json', '/home/x'), '~/.claude.json');
   assert.equal(tildify('/opt/elsewhere', '/home/x'), '/opt/elsewhere');
   assert.equal(tildify('/opt/elsewhere', ''), '/opt/elsewhere');
+  assert.equal(tildify('/home/xavier/a', '/home/x'), '/home/xavier/a', 'another account whose name begins the same');
+  // Claude Code writes the folders of a Windows computer with forward slashes, and a reader types them in any case (ARC-09-C397).
+  const home = 'C:\\Users\\Ivan Petrov';
+  for (const p of ['C:\\Users\\Ivan Petrov\\work\\acme', 'C:/Users/Ivan Petrov/work/acme', 'c:\\users\\ivan petrov\\work\\acme']) {
+    assert.equal(tildify(p, home).replaceAll('\\', '/'), '~/work/acme', p);
+  }
 });
 
 // AC 7 — the property, as a test rather than as a promise.

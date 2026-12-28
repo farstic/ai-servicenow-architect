@@ -14,6 +14,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { engineRepoChecks } from '../lib/doctor/checks/engine-repo.mjs';
+import { serverEnabled } from '../lib/doctor/index.mjs';
 import { parseJson, renameOver } from '../lib/files.mjs';
 import { storeVersion } from '../lib/inputs.mjs';
 import { checkLicence } from '../lib/licence/core.mjs';
@@ -22,6 +24,7 @@ import { INVALID_JSON, SETTINGS_LOCAL, applyToggles } from '../lib/settings-loca
 import { readInstanceFile } from '../lib/instance-file.mjs';
 import { keyPair, licence, licenceText, productKeys } from './helpers/licence.mjs';
 import { tempDir } from './helpers/temp.mjs';
+import { runById } from '../../../tests/doctor/helpers/tree.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const MARK = String.fromCharCode(0xFEFF);
@@ -75,6 +78,14 @@ test('no file of the engine is renamed into place without the second try', () =>
   assert.deepEqual(files.filter((f) => existsSync(join(REPO, f)) && /\brenameSync\b/.test(readFileSync(join(REPO, f), 'utf8'))), ['tools/snowarch/lib/files.mjs']);
 });
 
+test('nor of the server, but for the audit trail: it is rotated during a tool call, which may not stand still for a second', () => {
+  const files = execFileSync('git', ['ls-files', 'packages/snowarch/src'], { cwd: REPO, encoding: 'utf8' }).split('\n').filter((f) => f.endsWith('.ts'));
+  assert.ok(files.length > 50);
+  const code = (f) => readFileSync(join(REPO, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(files.filter((f) => existsSync(join(REPO, f)) && /\brenameSync\b/.test(code(f))),
+    ['packages/snowarch/src/audit/writer.ts', 'packages/snowarch/src/utils/files.ts']);
+});
+
 test('JSON with a byte order mark is read by every reader of a file that a person may write', async (t) => {
   assert.deepEqual(parseJson(`${MARK}{"a":1}`), { a: 1 });
   assert.throws(() => parseJson(`${MARK}${MARK}{}`), SyntaxError, 'one mark, and no more');
@@ -87,6 +98,17 @@ test('JSON with a byte order mark is read by every reader of a file that a perso
   writeFileSync(store, `${MARK}${JSON.stringify({ version: 1, instances: { acme: { url: 'https://dev12345.service-now.com' } } })}`);
   assert.equal(storeVersion(root), '1');
   assert.deepEqual([storeHostValues(store).read, storeHostValues(store).hosts], [true, ['dev12345.service-now.com']]);
+
+  // The doctor's readers of the same file: the Mode line, the hook (E-08), a password in the wrong place (E-09), the toggles (E-10).
+  const config = { mcp: { serverKey: 'servicenow' } };
+  writeFileSync(join(root, SETTINGS_LOCAL), `${MARK}${JSON.stringify({ disabledMcpjsonServers: ['servicenow'], env: { SERVICENOW_PASSWORD: ['not', 'one'].join('-') } })}`);
+  writeFileSync(join(root, '.mcp.json'), '{}');
+  writeFileSync(join(root, '.claude', 'settings.json'), `${MARK}{ "env": { "MCP_TIMEOUT": "1" } }`);
+  assert.equal(serverEnabled(root, config), false);
+  const ask = (id) => runById(engineRepoChecks(), id, { root, config, env: {}, platform: process.platform, exec: () => ({ found: false, ok: false, stdout: '', stderr: '' }) });
+  assert.equal((await ask('E-08')).status, 'ok', 'settings.json was not read');
+  assert.match((await ask('E-09')).detail, /settings\.local\.json: key .*SERVICENOW_PASSWORD/);
+  assert.doesNotMatch((await ask('E-10')).detail, /valid JSON/);
 
   // The settings: what the user has in them stays.
   writeFileSync(join(root, SETTINGS_LOCAL), `${MARK}{ "model": "x" }`);

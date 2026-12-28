@@ -85,7 +85,11 @@ export function mapSyncFailure(error, spell) {
       return { status: 'fail', detail: message, remedy: null };
     case DOCS_EXIT.git:
     case DOCS_EXIT.upstream:
-      return { status: 'fail', detail: message, remedy: null };
+      // ARC-09-C393 — git refused the corpus's folder: its own command. ARC-09-C388 — a failure that was recognised has its way on in the sentence,
+      // and "please report this" under it sends the reader away from it. Null is for a line of git's that nobody recognised.
+      if (error.trouble) return { status: 'fail', detail: error.trouble.detail, remedy: error.trouble.remedy };
+      return { status: 'fail', detail: message,
+        remedy: error.way ? `${error.way === 'space' ? 'free some space' : 'do what the line above says'}, then run ${spell.bootstrap} again` : null };
     default:
       return { status: 'fail', detail: message, remedy: `run ${spell.cli} docs sync` };
   }

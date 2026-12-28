@@ -99,12 +99,15 @@ test('ARC-09-C387 — the certificate command is the one the shell has, and the 
     probe: async (o) => ({ ok: false, status: null, code: 'SELF_SIGNED_CERT_IN_CHAIN', tls: true,
       detail: classifyNetFailure({ code: 'SELF_SIGNED_CERT_IN_CHAIN' }, { host: 'github.com', platform: o.platform, env: o.env }) }) });
   const windows = await answer('win32', {});
-  assert.ok(windows.detail.includes('$env:NODE_EXTRA_CA_CERTS = "<your corporate CA bundle .pem>"'), windows.detail);
+  assert.ok(windows.detail.includes('in PowerShell: $env:NODE_EXTRA_CA_CERTS = "<your corporate CA bundle .pem>"'), windows.detail);
   assert.doesNotMatch(windows.detail, /\bexport /);
   assert.match((await answer('win32', { SHELL: '/usr/bin/bash' })).detail, / export NODE_EXTRA_CA_CERTS=</);
   for (const plat of ['win32', 'darwin', 'linux']) {
     const r = await answer(plat, {});
     assert.match(r.remedy, /root certificate/);
+    // The runner prints it again at the end of the run, far from the line that holds the command.
+    assert.doesNotMatch(r.remedy, /line above/);
+    assert.match(r.remedy, /NODE_EXTRA_CA_CERTS to its path/);
     assert.doesNotMatch(r.remedy, /check your network/);
   }
 });
@@ -116,8 +119,15 @@ test('ARC-09-C387 — git\'s certificate errors in Windows\' own words are certi
   // Not about a certificate: a connection that was cut in the handshake.
   const cut = `${url}schannel: failed to receive handshake, SSL/TLS connection failed`;
   const docs = (text) => classifyGitFailure(text, { upstream: 'https://github.com/', spell: SPELL, env: {} });
-  assert.match(docs(untrusted), /^TLS interception detected/);
+  // With Windows' own check a .pem file and `http.sslBackend schannel` change nothing: the certificate has to be in Windows.
+  const byHost = `${url}schannel: SNI or certificate check failed: SEC_E_WRONG_PRINCIPAL (0x80090322)`;
+  for (const said of [docs(untrusted), gitFetchReason(untrusted, { env: {} }).reason, docs(byHost)]) {
+    assert.match(said, /^Windows itself does not trust the certificate that git was shown — ask your IT team to install .* in Windows/);
+    assert.doesNotMatch(said, /sslCAInfo|GIT_SSL_CAINFO|schannel/);
+  }
   assert.equal(gitFetchReason(untrusted, { env: {} }).kind, 'tls');
+  const openssl = `${url}SSL certificate problem: unable to get local issuer certificate`;
+  assert.match(docs(openssl), /^TLS interception detected.*http\.sslCAInfo/);
   for (const said of [docs(revoked), gitFetchReason(revoked, { env: {} }).reason]) assert.match(said, /http\.schannelCheckRevoke false$/);
   assert.match(docs(cut), /^git failed: /);
   assert.equal(gitFetchReason(cut, { env: {} }).kind, 'proxy');

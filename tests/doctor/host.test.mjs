@@ -254,7 +254,7 @@ test('ARC-09-C305 — E-34 is a check of the full doctor: it starts a process, s
   const e25 = checks.find((c) => c.id === 'E-25');
   assert.ok(e34, 'the host section has no E-34');
   assert.deepEqual([e34.section, e34.severity, e34.quick, e34.network, e34.spawns, e34.fixable], ['host', 'warn', false, false, true, false]);
-  assert.equal(e34.title, 'iCloud Desktop & Documents');
+  assert.equal(e34.title, 'cloud folder the path does not show');
   // E-25 is unchanged: quick, and it starts nothing (a quick check may not: runner.mjs).
   assert.deepEqual([e25.quick, e25.spawns], [true, false]);
   // It comes right after E-25, because the registry's order is the report's.
@@ -273,7 +273,7 @@ test('ARC-09-C305 — E-34 answers every row of the shared fixture, and asks the
     if (row.platform !== 'darwin') {
       // `ok` and not `skip`: the snapshots hold every platform to one answer for the same install, and a system without the setting has nothing to warn about.
       assert.equal(r.status, 'ok', say);
-      assert.equal(r.detail, 'only a Mac has Desktop & Documents Folders', say);
+      assert.equal(r.detail, row.platform === 'win32' ? 'OneDrive names no other folder' : 'only a Mac has Desktop & Documents Folders', say);
       assert.equal(r.data.provider, null, say);
     } else if (row.folder === null) {
       assert.equal(r.status, 'ok', say);
@@ -597,6 +597,7 @@ test('ARC-09-C386 — a library synced from Teams or SharePoint: E-25 sees its f
   assert.equal(started, 0, 'a process was started for what a listing answers');
   const told = await ask('E-34', false);
   assert.deepEqual([told.status, told.data.provider, started], ['warn', 'OneDrive', 1]);
+  assert.equal(told.remedy, 'move the checkout to a local path such as %USERPROFILE%\\AI-Arch');
 });
 
 test('ARC-09-C396 — E-26 says that a proxy address without http:// is read with it', async () => {
