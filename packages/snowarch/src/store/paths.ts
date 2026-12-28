@@ -199,6 +199,9 @@ export function resolveStorePath({ global = false }: { global?: boolean } = {}):
  * remedy or a log line should read the way the caller wrote it. The replacement is 1:1 in length,
  * which is what makes slicing by the original prefix's length correct.
  *
+ * ANY CASE on Windows (ARC-09-C397): the folder is `c:\users\ivan` when it was typed so, PowerShell hands it on as it was typed, and the account name
+ * stood in the report that is made to be sent.
+ *
  * ONE DIRECTION, as in #229: `\` is a legal filename character on POSIX, so the two are treated as
  * interchangeable only where the platform says they are.
  */
@@ -206,7 +209,7 @@ export function underPrefix(path: string, prefix: string, sepChar: string = sep)
   if (!prefix) return null;
   const trimmed = prefix.endsWith('/') || prefix.endsWith('\\') ? prefix.slice(0, -1) : prefix;
   if (!trimmed) return null;
-  const norm = (v: string) => (sepChar === '\\' ? v.replace(/\\/g, '/') : v);
+  const norm = (v: string) => (sepChar === '\\' ? v.replace(/\\/g, '/').toLowerCase() : v);
   const a = norm(path);
   const b = norm(trimmed);
   if (a === b) return '';

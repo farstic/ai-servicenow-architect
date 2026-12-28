@@ -20,7 +20,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { redact } from './redact.mjs';
 import { byValueEntries, ENV_WORDS, hostSource, isPublicLabel, maskByValue, PRODUCT_STEMS, STEM_ANY, STEM_SIBLING, stemOf,
-  storeHostValues, usableStems } from './mask-values.mjs';
+  HOME_PATH, storeHostValues, usableStems } from './mask-values.mjs';
+import { maskHome } from '../../../packages/snowarch/dist/store/paths.js';
 import { FINDING_PATH } from './finding-path.mjs';
 import { renameOver } from './files.mjs';
 
@@ -50,7 +51,7 @@ function preMask(text) {
  * shapes it would otherwise break: a secret can contain anything, a URL or an e-mail carries names, and names by value
  * come only after the product's own shapes are held aside.
  */
-export function maskFinding(text, { engagement = '', aliases = [], labels = [], storeUrls = [], usernames = [] } = {}) {
+export function maskFinding(text, { engagement = '', aliases = [], labels = [], storeUrls = [], usernames = [], home = {} } = {}) {
   const held = [];
   const hold = (s) => { held.push(s); return `\u0001${held.length - 1}\u0001`; };
   const seen = new Map();
@@ -87,8 +88,10 @@ export function maskFinding(text, { engagement = '', aliases = [], labels = [], 
   });
   // 3. E-mails whole, before a name rule can break their shape.
   out = out.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<e-mail>');
-  // 4. Home paths (json-boundary's HOME_PATH shape) and the OneDrive folder that names the organisation.
-  out = out.replace(/(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/\s"'`,;:]*/g, '~');
+  // 4. This computer's own home by its value, whatever its name holds and wherever it stands (ARC-09-C397); then the shape of other people's; and the
+  //    OneDrive folder that names the organisation. `home` is a test's seam: another home, and another platform's separator.
+  out = maskHome(out, home);
+  out = out.replace(HOME_PATH, '~');
   out = out.replace(/OneDrive - [^\\/\n]+/g, 'OneDrive - <org>');
   // 5. Network names: IPv4 addresses; the store's own hosts with a dot, whole, on a domain the TLD list may not know
   //    (ARC-09-C242); hosts on the TLD list; ServiceNow hosts written bare.

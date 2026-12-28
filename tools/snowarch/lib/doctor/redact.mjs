@@ -16,6 +16,7 @@
 import { sep } from 'node:path';
 
 import { redact as redactText, register } from '../redact.mjs';
+import { windowsPath } from '../mask-values.mjs';
 
 export { register };
 
@@ -49,10 +50,11 @@ export function maskPath(value, home) {
   // simply does not apply — a path is printed as it is rather than half-masked against a guess.
   if (typeof value !== 'string' || !home) return value;
   const norm = home.endsWith(sep) ? home.slice(0, -1) : home;
-  if (value === norm) return '~';
-  // Both separators: a Windows path can reach a POSIX runner through a fixture, and the reverse.
-  const escaped = norm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return value.replace(new RegExp(`${escaped}([\\\\/])`, 'g'), '~$1');
+  // Both separators: a Windows path can reach a POSIX runner through a fixture, and the reverse. And a Windows home in any case, with either separator
+  // inside it: the folder is quoted as it was typed (ARC-09-C397).
+  const windows = windowsPath(norm);
+  const escaped = norm.split(windows ? /[\\/]/ : '/').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(windows ? '[\\\\/]' : '/');
+  return value.replace(new RegExp(`^${escaped}$`, windows ? 'i' : ''), '~').replace(new RegExp(`${escaped}([\\\\/])`, windows ? 'gi' : 'g'), '~$1');
 }
 
 /**

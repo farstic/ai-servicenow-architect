@@ -695,9 +695,11 @@ export const svAudit: Check = {
  * the S-13 addendum. Kept as a separate exported function so ARC-08 can re-home this check as
  * an engine check without moving the walk.
  */
-export function pollutingAncestors(dir: string, home: string = homedir()): string[] {
+export function pollutingAncestors(dir: string, home: string = homedir(), platform: NodeJS.Platform = process.platform): string[] {
   const found: string[] = [];
-  const stop = resolve(home);
+  // On Windows two spellings of one folder differ in case alone, and the working folder comes as it was typed (ARC-09-C397).
+  const key = (p: string): string => (platform === 'win32' ? p.toLowerCase() : p);
+  const stop = key(resolve(home));
   let cur = resolve(dir);
   for (;;) {
     // THE HOME DIRECTORY IS NOT AN ANCESTOR PROJECT. `~/.claude/skills` is the USER scope, and
@@ -711,7 +713,7 @@ export function pollutingAncestors(dir: string, home: string = homedir()): strin
     // home. S-13, which this walk was ported from, measured the doubling with a decoy in a real
     // ancestor PROJECT and a scratch directory that was not under the home; the home case was never
     // measured, and the generalisation was wrong.
-    if (cur === stop) break;
+    if (key(cur) === stop) break;
     if (existsSync(join(cur, '.claude', 'skills'))) found.push(cur);
     const up = dirname(cur);
     if (up === cur || cur === parse(cur).root) break;
