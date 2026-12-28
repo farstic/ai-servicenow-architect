@@ -35,7 +35,7 @@ Playbooks are checked whole before the first step, and each write in a playbook 
 record.
 
 **Reads say how much they show (ARC-09-C329, C344, C346, C347, C349, C352, C354).** Lists share one answer (`utils/list-page.ts`):
-total, cut or not, where to read on, table and query. Columns in a filter are checked against the dictionary, words against the
+total, cut or not, where to read on, table and query. Columns in a filter are held against the instance by a count, words against the
 choices of the instance, a condition of the tool stands in every ^NQ part, and a figure that is not known is null.
 
 **Writes say what was stored (ARC-09-C336 to C341, C345, C348, C351).** Arguments are taken as the declared type or refused

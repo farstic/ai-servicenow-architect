@@ -108,6 +108,7 @@ SLABreachRiskCalculator.prototype = {
 ### Defensive Business Rule
 
 ```javascript
+// The shape only: for major incidents use a Major Incident Trigger Rule, which needs no code.
 // async; "Priority changes to 1" stands in the rule's condition: changesTo() does not work in an async script
 (function executeRule(current, previous /*null when async*/) {
     'use strict';

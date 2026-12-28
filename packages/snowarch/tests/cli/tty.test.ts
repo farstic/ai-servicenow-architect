@@ -389,3 +389,45 @@ describe('the tests themselves leak nothing', () => {
     expect(PASSWORD).toHaveLength(7);            // the assembly really did produce a value
   });
 });
+
+describe('ARC-09-C363 — a letter outside plain English at the hidden prompt', () => {
+  /** The bytes of `text`, cut in two after `at` bytes, as a slow terminal or a paste boundary may deliver them. */
+  const cut = (text: string, at: number): Buffer[] => {
+    const all = Buffer.from(text, 'utf8');
+    return [all.subarray(0, at), all.subarray(at)];
+  };
+  const answer = async (send: (stdin: FakeStdin) => void, env: NodeJS.ProcessEnv = {}) => {
+    const { io, stdin, stdout } = fakeIo();
+    const { exit } = recordingExit();
+    const pending = promptSecret('Password:', { io, exit, env, platform: 'darwin' });
+    send(stdin);
+    return { value: await pending, shown: stdout.written };
+  };
+  const WORDS: ReadonlyArray<readonly [string, string]> = [
+    ['an accent', 'é'], ['a pound sign', 'a£b'], ['Cyrillic', secretOf('паро', 'ла', '1')], ['an emoji', 'x😀y'], ['an accent of its own', 'e\u0301z']];
+
+  for (const [name, word] of WORDS) {
+    it(`${name}: typed whole, and split at every byte, it is what was typed`, async () => {
+      expect((await answer((s) => s.type(word, '\r'))).value).toBe(word);
+      for (let at = 1; at < Buffer.byteLength(word); at += 1) {
+        const got = await answer((s) => { for (const part of cut(word, at)) s.emit('data', part); s.type('\r'); });
+        expect(got.value, `split after ${at} bytes`).toBe(word);
+      }
+    });
+
+    it(`${name}: Backspace takes away one whole character, and one asterisk stands for it`, async () => {
+      const whole = await answer((s) => s.type(`ab${word}`, '\x7f', '\r'), { SNOWARCH_MASK: 'asterisk' });
+      const characters = [...new Intl.Segmenter().segment(word)].map((x) => x.segment);
+      expect(whole.value).toBe(`ab${characters.slice(0, -1).join('')}`);
+      expect(whole.shown.split('*').length - 1).toBe(2 + characters.length);
+      expect(whole.shown.split('\b \b').length - 1).toBe(1);
+    });
+  }
+
+  it('an arrow key and Ctrl-U do what they did, after such a letter too', async () => {
+    expect((await answer((s) => s.type('é', '\x1b[D', 'ü', '\r'))).value).toBe('éü');
+    const cleared = await answer((s) => s.type('éü', '\x15', 'ok', '\r'), { SNOWARCH_MASK: 'asterisk' });
+    expect(cleared.value).toBe('ok');
+    expect(cleared.shown.split('\b \b').length - 1).toBe(2);
+  });
+});
