@@ -241,8 +241,8 @@ test('the summary counts fixable FAILURES, not fixable checks', () => {
 });
 
 test('ARC-09-C387 — the renderer says whose command a PowerShell line is: cmd.exe answers it with a syntax error', () => {
-  const text = (command) => renderText({ cli: LAUNCHER, checks: [check({ id: 'SV-04' })], report: buildReport({ checks: [check({ id: 'SV-04' })], summary: { ok: 0, warn: 0, fail: 1, skip: 0, fixable: 0 },
-    results: [{ id: 'SV-04', status: 'fail', detail: 'x', remedy: 'the certificate is not trusted', command, durationMs: 1 }] }) });
+  const text = (command) => renderText({ cli: LAUNCHER, checks: [check({ id: 'E-00' })], report: buildReport({ checks: [check({ id: 'E-00' })], summary: { ok: 0, warn: 0, fail: 1, skip: 0, fixable: 0 },
+    results: [{ id: 'E-00', status: 'fail', detail: 'x', remedy: 'the certificate is not trusted', command, durationMs: 1 }] }) });
   assert.match(text('$env:NODE_EXTRA_CA_CERTS = "<path>"'), /\n +in PowerShell: \$env:NODE_EXTRA_CA_CERTS = "<path>"\n/);
   assert.match(text('export NODE_EXTRA_CA_CERTS=<path>'), /\n +export NODE_EXTRA_CA_CERTS=<path>\n/);
 });
