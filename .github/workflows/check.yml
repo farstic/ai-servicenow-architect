@@ -1,0 +1,45 @@
+# Throwaway: the owner's early Windows check of 2.2.7-rc.1, run here first. The branch goes away after the owner's run.
+name: windows check of rc.1
+on:
+  push:
+    branches: ['check/windows-rc1']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ['yes', 'empty', 'none', 'fail']
+    steps:
+      - uses: actions/checkout@v4
+      - name: The script, as the owner runs it, by an ordinary account
+        shell: powershell
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          $user = 'Ana Petrova'; $plain = 'Pw-' + [guid]::NewGuid().ToString()
+          $secret = ConvertTo-SecureString $plain -AsPlainText -Force
+          New-LocalUser -Name $user -Password $secret | Out-Null
+          Add-LocalGroupMember -Group 'Users' -Member $user -ErrorAction SilentlyContinue
+          $dir = 'C:\check'; $out = 'C:\check\out'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item harness.ps1 $dir
+          icacls $dir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+          $url = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/windows-rc1.ps1"
+          $i = New-Object System.Diagnostics.ProcessStartInfo
+          $i.FileName = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          $i.Arguments = "-NoProfile -ExecutionPolicy Bypass -File $dir\harness.ps1 -Case $env:CASE -Url $url -Out $out"
+          $i.UserName = $user; $i.Domain = '.'; $i.Password = $secret; $i.LoadUserProfile = $true
+          $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.WorkingDirectory = $dir
+          $p = [System.Diagnostics.Process]::Start($i); $p.WaitForExit()
+          Write-Host "harness exit $($p.ExitCode)"
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          foreach ($f in 'install.txt', 'window.txt', 'report.txt', 'verdict.txt') {
+            Write-Host "===== $f"
+            if (Test-Path "$out\$f") { [IO.File]::ReadAllText("$out\$f", [Text.Encoding]::UTF8) -split "`r?`n" | ForEach-Object { Write-Host $_ } }
+          }
+          if (-not (Test-Path "$out\verdict.txt") -or -not ([IO.File]::ReadAllText("$out\verdict.txt")).StartsWith('GOOD')) { exit 1 }
+          exit 0
