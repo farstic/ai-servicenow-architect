@@ -121,14 +121,16 @@ describe('ARC-09-C311 — a build takes the SDK that the project itself has', ()
     expect(await build(project)).toBe('the project');
   });
 
-  it('and `explain` of a project asks the project\'s own too, when it is told where that is', async () => {
+  it('ARC-09-C378 — and `explain` takes no folder: it asks nobody, so a repository must not choose the program that runs', async () => {
     install(join(project, 'node_modules'), NAMES, says('the project'));
-    expect((await call('snow_fluent_explain', { topic: 'tables', directory: project })).output).toBe('the project');
-    // Without a folder it still answers for the one of the user, and there is none.
-    expect((await refusal('snow_fluent_explain', { topic: 'tables' }, undefined)).code).toBe('FLUENT_NOT_INSTALLED');
     const definition = fluentToolManifest().find((d) => d.name === 'snow_fluent_explain')!;
-    expect(Object.keys(definition.inputSchema.properties as object)).toEqual(['topic', 'directory']);
-    expect(definition.inputSchema.required).toEqual(['topic']);
+    expect(Object.keys(definition.inputSchema.properties as object)).toEqual(['topic']);
+    // An argument that is sent all the same changes nothing, and the answer says how to ask the project's own.
+    const error = await refusal('snow_fluent_explain', { topic: 'tables', directory: project }, undefined);
+    expect(error.code).toBe('FLUENT_NOT_INSTALLED');
+    expect(error.message).toContain('exec now-sdk explain <topic>');
+    install(globalRoot(), NAMES, says('the user'));
+    expect((await call('snow_fluent_explain', { topic: 'tables', directory: project })).output).toBe('the user');
   });
 
   const refused = (directory: string) => build(directory).then((said) => said, (e: { code: string; message: string }) => `${e.code}: ${e.message}`);

@@ -133,16 +133,24 @@ test('the hand-over keeps the terminal, the checkout and the exit code', async (
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the dependency check RESOLVES rather than guessing a path', (t) => {
+test('the dependency check looks in the two places where npm puts the packages of this checkout, and nowhere above it', (t) => {
   // npm hoists `@modelcontextprotocol/sdk` to the repository root in this workspace, so the
   // nested tree under the server package is absent on a correctly installed checkout — the
-  // forwarder refused to run on a machine where everything was fine. `createRequire` asks the
-  // question Node will ask when the CLI starts.
+  // forwarder refused to run on a machine where everything was fine. Either place answers yes.
   assert.equal(serverDepsInstalled(root), true);
-  const empty = tempDir('no-deps-', t);
-  try {
-    mkdirSync(join(empty, 'packages', 'snowarch'), { recursive: true });
-    writeFileSync(join(empty, 'packages', 'snowarch', 'package.json'), '{"name":"x"}');
-    assert.equal(serverDepsInstalled(empty), false);
-  } finally { rmSync(empty, { recursive: true, force: true }); }
+  const above = tempDir('no-deps-', t);
+  const checkout = join(above, 'checkout');
+  const put = (folder) => {
+    const sdk = join(folder, 'node_modules', '@modelcontextprotocol', 'sdk');
+    mkdirSync(sdk, { recursive: true });
+    writeFileSync(join(sdk, 'package.json'), '{"name":"@modelcontextprotocol/sdk","version":"0.0.0"}');
+  };
+  mkdirSync(join(checkout, 'packages', 'snowarch'), { recursive: true });
+  writeFileSync(join(checkout, 'packages', 'snowarch', 'package.json'), '{"name":"x"}');
+  assert.equal(serverDepsInstalled(checkout), false);
+  // ARC-09-C378 — Node looks up to the root of the drive, and on Windows any account may put a folder there.
+  put(above);
+  assert.equal(serverDepsInstalled(checkout), false, 'the packages of a folder above the checkout were taken');
+  put(join(checkout, 'packages', 'snowarch'));
+  assert.equal(serverDepsInstalled(checkout), true);
 });
