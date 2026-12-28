@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { localDir, storePath } from '../local-paths.mjs';
 
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../exit.mjs';
+import { PROXY_AUTH_MISSING } from '../net-sentences.mjs';
 import { branchState, describe, git, isShallow, versionTag } from '../git.mjs';
 import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
@@ -373,9 +374,7 @@ export function gitFetchReason(stderr = '', { remote = 'origin' } = {}) {
       + 'docs/TROUBLESHOOTING.md#tls_ca_untrusted' };
   }
   if (/\b407\b|proxy authentication required/i.test(text)) {
-    return { kind: 'proxy-auth', reason: 'the proxy demanded authentication (407) — put the '
-      + 'credentials in HTTPS_PROXY, or ask for an exception for this host '
-      + '(docs/TROUBLESHOOTING.md#proxy_auth_required)' };
+    return { kind: 'proxy-auth', reason: PROXY_AUTH_MISSING };
   }
   // ARC-09-C190 — the remote wanted a credential it was not given, or says it has no such repository, which is how a
   // private one answers a stranger. The fetch runs with prompts off, so this is git's answer at once, not a wait.

@@ -103,6 +103,9 @@ export function bypassesProxy(host, noProxy) {
   });
 }
 
+/** What `tunnel` calls a proxy's 407. */
+export const PROXY_AUTH = 'EPROXY_407';
+
 /** The proxy in force for `host`, or null. `env` is a parameter so tests never touch the real one. */
 export function proxyFor(host, env = process.env) {
   const configured = env.HTTPS_PROXY || env.https_proxy || null;
@@ -120,6 +123,7 @@ export function proxyFor(host, env = process.env) {
  */
 export function classifyNetFailure(err, { host, proxy = null } = {}) {
   const code = err?.code ?? null;
+  if (proxy && code === PROXY_AUTH) return SENTENCE.proxyHasName(proxy) ? SENTENCE.proxyWantsSignIn(proxy) : SENTENCE.PROXY_AUTH_MISSING;
   if (isTlsCode(code)) return SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.node });
   if (DNS_CODES.has(code)) {
     return proxy ? SENTENCE.proxyUnreachable(proxy) : SENTENCE.dnsFailure(host);
@@ -250,7 +254,9 @@ export async function probeNetwork({ target = DEFAULT_TARGET, env = process.env,
       detail: `${host} answered HTTP ${status}` };
   } catch (e) {
     return { ok: false, status: null, proxy: SENTENCE.maskProxy(proxy),
-      code: e?.code ?? null, detail: classifyNetFailure(e, { host, proxy }) };
+      code: e?.code ?? null, detail: classifyNetFailure(e, { host, proxy }),
+      // The proxy was reached and a name is there to sign in with: git and npm will, this check does not (ARC-09-C365).
+      ...(e?.code === PROXY_AUTH && proxy && SENTENCE.proxyHasName(proxy) ? { signInLeftToGit: true } : {}) };
   } finally {
     clearTimeout(ceiling);
   }

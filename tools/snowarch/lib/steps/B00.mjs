@@ -343,6 +343,7 @@ export async function checkNetwork({ env, plat, probe = probeNetwork, target, up
         + (r.proxy ? ` via proxy ${r.proxy}` : '')
         + (attempt > 1 ? ` after ${attempt} attempts` : ''));
     }
+    if (r.signInLeftToGit) return warn('network', r.detail);
     const reason = probeRetryReason(r);
     const waitMs = RETRY_WAITS_MS[attempt - 1];
     if (reason === null || waitMs === undefined) {

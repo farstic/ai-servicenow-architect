@@ -23,7 +23,8 @@ export const TOOL = Object.freeze({ git: 'git', node: 'node' });
  */
 export function maskProxy(url) {
   if (!url) return null;
-  return String(url).replace(/\/\/[^/]*@/, '//***@');
+  // Everything up to the last `@`: a password may hold a `/`, and the address may come without a scheme (ARC-09-C365).
+  return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, (whole, scheme) => `${scheme ?? ''}***@`);
 }
 
 /** `host:port` from a proxy URL, for the message. Falls back to the masked URL if it will not parse. */
@@ -42,6 +43,21 @@ export function upstreamHost(upstream) {
 export const proxyUnreachable = (proxy) =>
   `cannot reach proxy ${proxyAddress(proxy)} (HTTPS_PROXY) — fix the proxy address, `
   + 'or unset HTTPS_PROXY / add github.com to NO_PROXY, and re-run';
+
+/**
+ * ARC-09-C365 — a proxy that answers 407 was REACHED. The check never handles a password, so with a name in the address it cannot say more than
+ * that; without one the way on is the one that `upgrade` gives for git's own 407.
+ */
+export const proxyWantsSignIn = (proxy) =>
+  `proxy ${proxyAddress(proxy)} reached, and it asks for a sign-in: this check signs in nowhere, git and npm use the name and password `
+  + 'of HTTPS_PROXY as they stand';
+export const PROXY_AUTH_MISSING = 'the proxy demanded authentication (407) — put the credentials in HTTPS_PROXY, or ask for an exception '
+  + 'for this host (docs/TROUBLESHOOTING.md#proxy_auth_required)';
+
+/** Whether a proxy address carries a name to sign in with. The answer is a yes or a no; nothing of the address leaves here. */
+export function proxyHasName(url) {
+  try { return new URL(/^[a-z]+:\/\//i.test(url) ? url : `http://${url}`).username !== ''; } catch { return String(url).includes('@'); }
+}
 
 export const dnsFailure = (host) =>
   `cannot reach ${host} (DNS) — check your network and re-run`;
