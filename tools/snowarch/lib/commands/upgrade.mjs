@@ -27,7 +27,7 @@
  *   hook reads it. A banner that could fetch would be a banner that could hang a session start.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 
 import { CACHE_FILE } from '../doctor-cache.mjs';
 import { tmpdir } from 'node:os';
@@ -537,10 +537,12 @@ const OUTPUT_MISSING = Object.freeze({
  * about `state.registration`, and the test reported B07 stale on a tree where nothing had changed.
  * A test that constructs its own version of the thing under test is measuring its own copy.
  */
-export function planContext({ root, config, ctx = {}, state = null }) {
+export function planContext({ root, config, ctx = {}, state = null, checkout = root }) {
   return {
+    // ARC-09-C390 — `checkout` is whose `.local` is meant: the licence, the store, the manifest and the names index are its, and an upgrade does not
+    // move them. A plan made in a worktree used to reach them over a link, which Windows lets a normal account not create; the plan then had no licence.
     ...stepContext({ root, config, env: ctx.env ?? process.env, node: ctx.node ?? nodeInfo(),
-      flags: { yes: true }, state, licence: ctx.licence }),
+      flags: { yes: true }, state, licence: ctx.licence ?? licenceStatus(checkout), local: localDir(checkout) }),
     mode: state?.mode ?? ctx.mode ?? 'design',
     // ARC-09-C244 — the recorded mode as effectiveDocsMode reads it: an unmarked sparse plans B02 for the whole corpus.
     docs: state?.docs?.mode ? effectiveDocsMode(state.docs) : (ctx.docs ?? MODE.full),
@@ -590,16 +592,10 @@ export function rerunAtTag(root, tag, { ctx, state, run = spawnSync, keepWorktre
   try {
     // The store and the state are the CHECKOUT's, not the tag's: an upgrade does not move them,
     // and B06's inputs are mostly about them. A worktree without them would read `storePresent=no`
-    // and call B06 stale on every upgrade — the opposite of this row's point.
-    // ARC-07-C43 head 2 — TWO ROOTS, and only one is this checkout's state. The SOURCE follows
-    // `SNOWARCH_STATE_ROOT` because it IS the checkout's `.local/`; the link's LOCATION is a path
-    // inside the worktree just created, which is another tree — redirecting that would put the
-    // link somewhere the upgrade is not looking.
-    const local = localDir(root);
-    if (existsSync(local)) {
-      try { symlinkSync(local, join(at, '.local'), 'dir'); } catch { /* already there */ }
-    }
-
+    // and call B06 stale on every upgrade — the opposite of this row's point. So the checkout goes to
+    // the context as a value (ARC-09-C390), and nothing in the worktree leads to it: a link needs a right
+    // that a normal Windows account does not have, and the commands that empty and remove a worktree
+    // could walk through a junction into the saved passwords.
     let config = ctx.config;
     try { config = JSON.parse(readFileSync(join(at, 'engine.config.json'), 'utf8')); } catch { /* the tag's, or ours */ }
 
@@ -611,7 +607,7 @@ export function rerunAtTag(root, tag, { ctx, state, run = spawnSync, keepWorktre
     // `mode` and `docs` come from the RECORDED state, because that is what the upgrade re-runs
     // under: an upgrade does not ask the two questions again, it repeats the answers already on
     // disk. `node` is this machine's, because it is this machine that will run the steps.
-    const tagCtx = planContext({ root: at, config, ctx, state });
+    const tagCtx = planContext({ root: at, config, ctx, state, checkout: root });
 
     // ARC-09-C198 — the runner keeps none of the steps of a record that is not this checkout's, so the plan names
     // every step that record holds, and says which of the two it is; a step with no record keeps "never recorded".
@@ -777,8 +773,8 @@ function samePath(a, b) {
 
 /**
  * ARC-09-C241 — the shared worktree back to what the tag holds, before this release plans in it: the target's code ran
- * there and may have changed it. It is our own scratch checkout, so it is reset in place. `.local`, the link to the
- * checkout's own state that rerunAtTag makes, is left out of both the check and the clean. False when it cannot be
+ * there and may have changed it. It is our own scratch checkout, so it is reset in place. `.local` is left out of both
+ * the check and the clean: a target from before ARC-09-C390 makes a link there to the checkout's own state. False when it cannot be
  * made clean, and the fallback then makes a worktree of its own.
  *
  * reset --hard and clean -fd are destructive, and `git -C ""` runs in the current directory, so nothing runs in `at`

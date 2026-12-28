@@ -12,7 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { localDir } from '../local-paths.mjs';
+import { localDir, localOf } from '../local-paths.mjs';
 import { manifestSays, manifestSource, refreshManifest } from '../licence/fetch.mjs';
 import { PRODUCT_KEYS } from '../licence/keys.mjs';
 import { cachedManifest, releaseTagOf } from '../licence/manifest.mjs';
@@ -43,7 +43,7 @@ export const inputs = INPUTS.B01.resolve;
 export function outputMissing(ctx) {
   const tag = releaseTagOf(ctx.root);
   if (!tag || !manifestSource(ctx.config)) return false;
-  return cachedManifest(ctx.root, tag, { keys: ctx.licenceKeys ?? PRODUCT_KEYS, local: localDir(ctx.root) }).state !== 'held';
+  return cachedManifest(ctx.root, tag, { keys: ctx.licenceKeys ?? PRODUCT_KEYS, local: localOf(ctx) }).state !== 'held';
 }
 
 export const REGISTRATION_REMEDY =
