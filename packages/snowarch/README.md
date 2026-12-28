@@ -165,8 +165,9 @@ anything else — `TRUE`, `1`, `yes`, unset — is off.
 | `pdi-developer` | on | on | on | on | off | off |
 | `full` | on | on | on | on | on | on |
 
-`CMDB_WRITE`, `SCRIPTING`, `ATF` and `NOW_ASSIST` additionally require `WRITE`: a tool
-gated on one of them is refused while `WRITE` is off, and the refusal names `WRITE` first.
+`CMDB_WRITE` and `SCRIPTING` additionally require `WRITE`: a tool gated on one of them is
+refused while `WRITE` is off, and the refusal names `WRITE` first. `ATF` and `NOW_ASSIST` do
+not: with `WRITE` off a test run and an agentic playbook can still start.
 
 <!-- /generated:presets -->
 

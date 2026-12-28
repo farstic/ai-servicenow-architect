@@ -1263,7 +1263,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="tw trouble"><table>
           <thead><tr><th>Permission</th><th>What it allows</th></tr></thead>
           <tbody>
-            <tr><td><code class="ic">WRITE</code></td><td>Create, update and delete records: incidents, catalog items, users, update sets. Without it, everything is read-only. Reading is never limited by these permissions.</td></tr>
+            <tr><td><code class="ic">WRITE</code></td><td>Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on. Reading is never limited by these permissions.</td></tr>
             <tr><td><code class="ic">CMDB_WRITE</code></td><td>Also write configuration items and their relationships. Needs WRITE.</td></tr>
             <tr><td><code class="ic">SCRIPTING</code></td><td>Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions, and change update sets — which every configuration change needs (see <a href="#capture">Update sets</a>). Needs WRITE.</td></tr>
             <tr><td><code class="ic">ATF</code></td><td>Create Automated Test Framework tests and their steps, which also needs WRITE, and run them. A step that runs a server script also needs SCRIPTING.</td></tr>
@@ -3763,7 +3763,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
  "flags": [
   {
    "k": "WRITE",
-   "d": "Create, update and delete records, and update sets. Off means read-only."
+   "d": "Create, update and delete records, and update sets. With it off, ATF still runs tests and NOW_ASSIST still starts agents."
   },
   {
    "k": "CMDB_WRITE",

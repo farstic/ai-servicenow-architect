@@ -20,7 +20,7 @@ import { exposureSentence, isProductFolder, realAclTools, type Exposure } from '
 import { maskPath, pathToGiveBack, resolveStorePath, standsAt, underPrefix } from '../store/paths.js';
 import { storeRefusalWords } from '../store/refusal.js';
 import { CURRENT_SCHEMA_VERSION } from '../store/migrations/index.js';
-import { FLAG_NAMES, checkProdPosture } from '../utils/permissions.js';
+import { FLAG_NAMES, checkProdPosture, dependentsOf } from '../utils/permissions.js';
 import { checkFluent } from '../servicenow/probes.js';
 import { resolveAuditPath } from '../audit/writer.js';
 import { storeEntry } from './store-entry.js';
@@ -41,7 +41,8 @@ const WRITE_FLAG = FLAG_NAMES.find((f) => f.startsWith('WRITE'))!;
 const FLUENT_FLAG = FLAG_NAMES.find((f) => f.startsWith('FLUENT'))!;
 /** The end of the warning about an npm that did not answer in time, which is also how its remedy is told from the one for a missing SDK. */
 const DOCTOR_ONCE_MORE = 'Run the doctor once more';
-const REQUIRES_WRITE = FLAG_NAMES.filter((f) => f !== WRITE_FLAG && f !== FLUENT_FLAG);
+/** From the server's own table (ARC-09-C381): a list made here named ATF and NOW_ASSIST too, whose tools start without WRITE. */
+const REQUIRES_WRITE = dependentsOf(WRITE_FLAG);
 
 /**
  * Where `dist/` is, relative to this module once built.
