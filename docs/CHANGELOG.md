@@ -166,6 +166,8 @@ they are switched on; what you already use stays on.
 
 ### Fixed
 
+- An upgrade ends with the Mode line again, names your instances in its advice, and keeps the report of its whole health check for the
+  banner. An upgrade from 2.2.6 or 2.2.7 gains it too (ARC-09-C409).
 - On a Mac and on Linux `./snowarch doctor --fix` closes a file with saved passwords that others can read; it said that there was nothing
   to do (ARC-09-C403).
 - An instance from variables that is refused is told with its reason and the variable to correct. An address with a user name or a

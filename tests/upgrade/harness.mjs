@@ -21,6 +21,7 @@
  *
  * No network: the origin is a path, the clone is `file://`, and nothing here resolves a hostname.
  */
+import { scanRepo } from '../../tools/snowarch/lib/docs/citations.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { npmCommand, spawnFor } from '../../tools/snowarch/lib/spawn-batch.mjs';
@@ -450,7 +451,7 @@ export function republishManifests(licences, dir, tags) {
 }
 
 export async function buildWorld(t, { claudeFloor = null, modules = 'link', schemaBump = true, extraFile = null,
-  unsigned = [], altered = [], foreign = [], coverage = {}, b07Literal = false, prerelease = null } = {}) {
+  unsigned = [], altered = [], foreign = [], coverage = {}, b07Literal = false, prerelease = null, uncited = false } = {}) {
   const marks = [];
   const worldStart = process.hrtime.bigint();
   const scratch = tempDir('snowarch-upgrade-', t);
@@ -475,6 +476,14 @@ export async function buildWorld(t, { claudeFloor = null, modules = 'link', sche
   phase(`modules-${modules}`, marks, () => placeModules(work, modules));
 
   phase('rewrite-version', marks, () => rewriteVersion(work, '9.0.0'));
+  // ARC-09-C409 — the product cites 900 pages, the fixture corpus has six, so the whole doctor of this world ends with a FAIL (E-16) and the upgrade keeps
+  // silent about the mode. `uncited` takes the citations out of the texts, for a case that needs an upgrade whose doctor has nothing to fail.
+  if (uncited) {
+    for (const { file } of scanRepo({ root: work }).citations) {
+      const path = join(work, file);
+      writeFileSync(path, readFileSync(path, 'utf8').replaceAll('markdown/', 'a page of '));
+    }
+  }
 
   // ARC-09-C13 — REGENERATE WHAT THE REWRITTEN CONFIG IMPLIES. The lines above deliberately give
   // the fixture a different corpus upstream and pin from the real checkout, and several generated
