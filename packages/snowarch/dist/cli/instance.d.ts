@@ -4,6 +4,7 @@ import { type Environment } from './url.js';
 import { type ReviewIo } from './preset-ui.js';
 import { type StoreLabel } from './format.js';
 import { maskUsername } from '../store/paths.js';
+import { type WindowsSyncSeams } from '../store/cloud-files.js';
 import { type IcloudSeams } from '../store/icloud.js';
 import { probeReachability } from '../servicenow/reachability.js';
 import { probeAll, type LastProbe, type ProbeClient } from '../servicenow/probes.js';
@@ -199,7 +200,7 @@ export declare const CLIENT_ID_PROMPT = "Client ID: ";
 export declare const CLIENT_ID_REQUIRED = "Client ID is required for OAuth \u2014 type it, or q to abandon the wizard (nothing is saved)";
 export declare const PASSWORD_PROMPT = "Password (nothing is shown while you type):";
 export declare const PASSWORD_REQUIRED = "Password is required \u2014 type it, or press Ctrl-C to abandon the wizard (nothing is saved)";
-/** ARC-09-C394 — `set-credentials` ended with "Nothing saved." alone when the pipe brought no password. */
+/** ARC-09-C394 — `set-credentials` and `add` ended with "Nothing saved." alone when the pipe brought no password. */
 export declare const PASSWORD_PIPED_EMPTY = "No password came through the pipe (--password-stdin).";
 /**
  * ARC-07-W2 — the prompt SAYS THE SHAPE, so the first answer is likelier to be right.
@@ -445,7 +446,7 @@ export { probeOptionsFor } from '../servicenow/probe-client.js';
 export declare function cloudSyncGate(storePath: string, options: {
     yes?: boolean;
     global?: boolean;
-}, io: AddIo, env?: NodeJS.ProcessEnv, icloud?: IcloudSeams): Promise<{
+}, io: AddIo, env?: NodeJS.ProcessEnv, icloud?: IcloudSeams, windows?: WindowsSyncSeams): Promise<{
     ok: boolean;
     warning?: string;
 }>;

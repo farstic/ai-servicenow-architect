@@ -29,6 +29,7 @@ import { wrapFields, wrapRow, applyingLine, COLUMNS, dependencyViolation, ENTRY_
 import { combinedListJson, listAllTable, listJson, listTable, otherStoreFooter, precedenceNote, probesJson, storeLabelFor, } from './format.js';
 import { appendAudit } from '../audit/writer.js';
 import { accessClause, globalStorePath, maskPath, maskUsername, standsAt, } from '../store/paths.js';
+import { UNKNOWN_WINDOWS_SYNC } from '../store/cloud-files.js';
 import { findCloudSync } from '../store/icloud.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
@@ -304,7 +305,7 @@ export const CLIENT_ID_PROMPT = 'Client ID: ';
 export const CLIENT_ID_REQUIRED = 'Client ID is required for OAuth — type it, or q to abandon the wizard (nothing is saved)';
 export const PASSWORD_PROMPT = 'Password (nothing is shown while you type):';
 export const PASSWORD_REQUIRED = 'Password is required — type it, or press Ctrl-C to abandon the wizard (nothing is saved)';
-/** ARC-09-C394 — `set-credentials` ended with "Nothing saved." alone when the pipe brought no password. */
+/** ARC-09-C394 — `set-credentials` and `add` ended with "Nothing saved." alone when the pipe brought no password. */
 export const PASSWORD_PIPED_EMPTY = 'No password came through the pipe (--password-stdin).';
 /**
  * ARC-07-W2 — the prompt SAYS THE SHAPE, so the first answer is likelier to be right.
@@ -682,15 +683,15 @@ export { probeOptionsFor } from '../servicenow/probe-client.js';
  * this sentence anywhere. When the global store is itself synced, the alternative is dropped: the
  * remedy's parenthetical would otherwise offer a place that has the same problem.
  */
-export async function cloudSyncGate(storePath, options, io, env = process.env, icloud) {
+export async function cloudSyncGate(storePath, options, io, env = process.env, icloud, windows) {
     // ARC-09-C305: the named vendors first, then a checkout in `~/Documents` or `~/Desktop` with iCloud's
     // "Desktop & Documents Folders" on. The second reads the setting only for a store that is in one of
     // those two folders, so a store anywhere else costs nothing.
-    const hit = findCloudSync(dirname(storePath), { env, icloud });
+    const hit = findCloudSync(dirname(storePath), { env, icloud, windows });
     if (!hit)
         return { ok: true };
     const globalPath = globalStorePath();
-    const globalSynced = findCloudSync(dirname(globalPath), { env, icloud }) !== null;
+    const globalSynced = findCloudSync(dirname(globalPath), { env, icloud, windows }) !== null;
     const values = { provider: hit.provider, root: hit.root, global: maskPath(dirname(globalPath)) };
     const meaning = fillMeaning('STORE_IN_CLOUD_SYNC_FOLDER', values);
     const remedy = globalSynced || options.global
@@ -705,6 +706,10 @@ export async function cloudSyncGate(storePath, options, io, env = process.env, i
     // question yes"). Unchanged: there is nobody to ask, and the warning is the record.
     if (options.yes)
         return { ok: true, warning };
+    // ARC-09-C386 — a folder that only looks synchronised to Windows is warned of and no more: that rule was never tried beside a real OneDrive,
+    // and to stop there would end an installation for nothing.
+    if (hit.provider === UNKNOWN_WINDOWS_SYNC)
+        return { ok: true, warning };
     // Default STOP, named rather than implied by `[y/N]`. EOF stops as well: it always did.
     const chosen = await askOption(io, `This folder is inside ${hit.provider} — the saved password `
         + 'file would sync with it.', CLOUD_SYNC_CHOICES, { defaultKey: 'stop',
@@ -715,12 +720,21 @@ export async function cloudSyncGate(storePath, options, io, env = process.env, i
  * The whole command. Seven steps, and every one of them can end it.
  */
 export async function runAdd(options, terminal, deps = {}) {
+    if (!options.json)
+        return addSteps(options, terminal, terminal, deps);
     // `--json` means the OBJECT is the output. The step lines, the probe summary and the warning all
     // still happen — they are just not printed, because a caller parsing stdout gets one object or
     // it gets a parse error, and `test --json` already made that promise for this CLI.
-    const io = options.json
-        ? { ...terminal, write: () => { } }
-        : terminal;
+    // ARC-09-C392 — a run that saved nothing has no object, and it ended with exit 1 and not one word: the last thing it said is its reason.
+    let last = '';
+    let said = false;
+    const result = await addSteps(options, { ...terminal, write: (text) => { last = text; } }, { ...terminal, write: (text) => { said = true; terminal.write(text); } }, deps);
+    if (!result.saved && !said)
+        terminal.write(last);
+    return result;
+}
+/** The steps. `io` is what a reader follows, silent under `--json`; `terminal` is what is written in either case. */
+async function addSteps(options, io, terminal, deps) {
     const env = deps.env ?? process.env;
     const platform = deps.platform ?? process.platform;
     // `resolveStorePath()` answers "which store would the SERVER read" and can legitimately say
@@ -1016,9 +1030,9 @@ export async function runAdd(options, terminal, deps = {}) {
     for (;;) {
         io.write(`${stepHeader('credentials')}\n`);
         const credentials = await readCredentials(method, options, io, attempt, prior);
-        if (!credentials) {
-            io.write(`${NOTHING_SAVED}\n${resumeLines({
-                label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment, auth: method,
+        if (credentials === null || credentials === 'nothing piped') {
+            io.write(`${credentials === null ? '' : `${PASSWORD_PIPED_EMPTY}\n`}${NOTHING_SAVED}\n${resumeLines({
+                ...chosen(options), url: instanceUrl, environment: environment.environment, auth: method, username: options.username,
             })}\n`);
             return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
         }
@@ -1155,7 +1169,9 @@ export async function runAdd(options, terminal, deps = {}) {
         const message = `${e.sentence(platform)} ${NOTHING_SAVED}`;
         io.write(`${message}\n${resumeLines({
             label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment, auth: method, username: auth.username,
-            makeDefault: isDefault && !firstEver, ...(entry.preset === 'custom' ? {} : { preset: entry.preset }),
+            makeDefault: isDefault && !firstEver,
+            // Permissions set one by one have no preset to name: all six, as `--flags` takes them.
+            ...(entry.preset === 'custom' ? { flags: FLAG_NAMES.map((f) => `${labelOf(f)}=${entry.flags[f] === 'true' ? 'on' : 'off'}`).join(',') } : { preset: entry.preset }),
         })}\n`);
         return { saved: false, exitCode: EXIT_FAILED, message };
     }
@@ -1355,7 +1371,7 @@ prior) {
         ? (fromStdin[0] ?? '')
         : await askRequiredSecret(io, PASSWORD_PROMPT, PASSWORD_REQUIRED);
     if (!password)
-        return null;
+        return fromStdin ? 'nothing piped' : null;
     if (method === 'basic')
         return { method, username, password };
     // The client id is an IDENTIFIER and is echoed; the secret is not.

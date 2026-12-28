@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir as osTmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { takeAway } from '../utils/take-away.js';
+import { envValue } from '../utils/env-name.js';
 export const SYSTEM_SID = 'S-1-5-18';
 export const ADMINISTRATORS_SID = 'S-1-5-32-544';
 export const CREATOR_OWNER_SID = 'S-1-3-0';
@@ -135,7 +136,7 @@ export function createAclTools(options = {}) {
     const platform = options.platform ?? process.platform;
     const run = options.run ?? defaultRun;
     const env = options.env ?? process.env;
-    const system32 = win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32');
+    const system32 = win32.join(envValue(env, 'SystemRoot') ?? 'C:\\Windows', 'System32');
     const exe = (name) => win32.join(system32, name);
     let sid;
     const userSid = () => {

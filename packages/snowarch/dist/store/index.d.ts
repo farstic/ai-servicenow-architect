@@ -164,13 +164,15 @@ export { takeAway };
 export declare const stillThere: (file: string) => string;
 /**
  * A save that the system refused (ARC-09-C392). The system's own error, with its absolute path, went through every command to the terminal as a stack trace.
- * `code` is that of what failed first, and `advice` is what is most likely the matter, for the commands: '' where nothing better is known.
+ * `code` is that of what failed first; `sentence` and `advice` are for the commands.
  */
 export declare class StoreNotWritten extends Error {
     readonly code: string;
     constructor(cause: unknown, more?: string);
     /** One sentence for the user. A rename that is refused on Windows for a second and more is another program that has the file open. */
     sentence(platform: NodeJS.Platform): string;
+    /** What to do, for the words "…, then run this again": "that program" only where the sentence above named one. */
+    advice(platform: NodeJS.Platform): string;
 }
 /** A save that failed and could not take its own new file away: `left` is the sentence that names it. */
 export declare class StoreFileLeft extends StoreNotWritten {

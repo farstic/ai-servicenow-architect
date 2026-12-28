@@ -33,7 +33,7 @@ import { COLUMNS, ENTRY_DEFAULTS, labelOf, resolveFlags, wrapText, } from './pre
 import { aclNote, cloudSyncGate, maskUsername, probeOptionsFor, storeRefusalLines, targetStore, EXIT_FAILED, EXIT_OK, EXIT_POLICY, EXIT_USAGE, LABEL_RULE, } from './instance.js';
 import { probeAll, toLastProbe } from '../servicenow/probes.js';
 import { ServiceNowClient } from '../servicenow/client.js';
-import { openStoreForWrite, saveStore } from '../store/index.js';
+import { openStoreForWrite, saveStore, StoreNotWritten } from '../store/index.js';
 import { completeFlags } from '../store/schema.js';
 import { errnoName, maskPath, projectStorePath } from '../store/paths.js';
 import { applyDependencyRule, matchPreset, FLAG_NAMES } from '../utils/permissions.js';
@@ -455,7 +455,20 @@ export async function runImport(options, io, deps = {}) {
             next = { ...next, defaultInstance: entry.label };
         }
         // ARC-09-C272 — credentials are being stored: the file, and the product's own folder, are made private whatever they were, and said so if that changed them.
-        const written = saveStore(target.path, next, { lock: 'always' });
+        let written;
+        try {
+            written = saveStore(target.path, next, { lock: 'always' });
+        }
+        catch (e) {
+            // ARC-09-C392 — each instance is saved by itself, so those before this one are in the store with their passwords. The command's general
+            // answer, "Nothing saved.", was not true of them. The rest would meet the same store: it ends here, without the advice to delete the old file.
+            if (!(e instanceof StoreNotWritten))
+                throw e;
+            const platform = deps.platform ?? process.platform;
+            io.write(`${e.sentence(platform)} ${imported} of ${importable.length} instances imported. ${e.advice(platform)}, then run this again`
+                + `${imported > 0 ? ': it skips what is in the store' : ''}.\n`);
+            return { exitCode: EXIT_FAILED, imported, total: entries.length, plan };
+        }
         imported += 1;
         io.write(`  ${entry.label}: imported (preset ${decision.preset}, user ${maskUsername(credentials.username)})\n`);
         const note = aclNote(written.acl, deps.platform ?? process.platform, process.env, target.path === projectStorePath());

@@ -285,7 +285,7 @@ export async function runInstance(argv, io = terminalIo()) {
         // ARC-09-C392 — another program held the store: the command says so, where Node printed a stack trace with the way to the folder in it.
         if (!(e instanceof StoreNotWritten))
             throw e;
-        io.write(`${e.sentence(process.platform)} Nothing saved. Close that program or wait a moment, then run this again.\n`);
+        io.write(`${e.sentence(process.platform)} Nothing saved. ${e.advice(process.platform)}, then run this again.\n`);
         return EXIT_FAILED;
     }
 }

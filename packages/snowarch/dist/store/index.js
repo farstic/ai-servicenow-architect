@@ -210,7 +210,7 @@ export { takeAway };
 export const stillThere = (file) => `A file that may hold the saved passwords could not be removed: delete ${pathToGiveBack(file)}`;
 /**
  * A save that the system refused (ARC-09-C392). The system's own error, with its absolute path, went through every command to the terminal as a stack trace.
- * `code` is that of what failed first, and `advice` is what is most likely the matter, for the commands: '' where nothing better is known.
+ * `code` is that of what failed first; `sentence` and `advice` are for the commands.
  */
 export class StoreNotWritten extends Error {
     code;
@@ -223,6 +223,10 @@ export class StoreNotWritten extends Error {
     sentence(platform) {
         return platform === 'win32' && IN_USE.has(this.code)
             ? `${this.message}. Most likely another program has it open: a virus scanner, a backup, a program that syncs the folder, or an editor.` : `${this.message}.`;
+    }
+    /** What to do, for the words "…, then run this again": "that program" only where the sentence above named one. */
+    advice(platform) {
+        return platform === 'win32' && IN_USE.has(this.code) ? 'Close that program or wait a moment' : 'Free some space, or see that you may write in this folder';
     }
 }
 /** A save that failed and could not take its own new file away: `left` is the sentence that names it. */

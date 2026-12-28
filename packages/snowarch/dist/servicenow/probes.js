@@ -23,6 +23,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { remedyFor } from '../errors/codes.js';
 import { FLAG_NAMES } from '../utils/permissions.js';
 import { npmSpelling } from '../utils/shell.js';
+import { envValue } from '../utils/env-name.js';
 import { classifyNetworkError } from './net-errors.js';
 import { readRelease } from './release.js';
 /**
@@ -297,9 +298,9 @@ export function npmRoot(timeout = 5_000, { env = process.env, platform = process
 }
 /** The absolute path of an executable on PATH, or null. Windows decides by PATHEXT. */
 function locate(name, env, platform) {
-    const path = env.PATH ?? env.Path ?? '';
+    const path = envValue(env, 'PATH') ?? '';
     const exts = platform === 'win32'
-        ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+        ? (envValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
         : [''];
     for (const dir of path.split(delimiter).filter(Boolean)) {
         for (const ext of exts) {

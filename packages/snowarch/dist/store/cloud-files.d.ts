@@ -13,7 +13,11 @@
  * as `MountPoint` under `HKCU\Software\SyncEngines\Providers\OneDrive\<id>`, which a normal account may read. `reg.exe` writes in the
  * console's code page, so a folder name outside ASCII may not match there; the listing does not have that limit.
  *
- * NOT measured on a machine with OneDrive: both rules are from what Node and the OneDrive client are known to do.
+ * A disk or a server's folder that is mounted into a folder gives the same two answers, and nothing in it is synchronised. It lies on another
+ * volume than the folder it is in, and a placeholder does not, so `detectWindowsSync` compares the two.
+ *
+ * NOT measured on a machine with OneDrive: the rules are from what Node and the OneDrive client are known to do. So the wizard warns of a
+ * placeholder, and does not stop (`UNKNOWN_WINDOWS_SYNC`).
  */
 import { execFileSync } from 'node:child_process';
 import type { CloudSyncHit } from './paths.js';
@@ -25,8 +29,15 @@ export interface EntryKind {
 export interface ListedEntry extends EntryKind {
     name: string;
 }
-export type Lstat = (path: string) => EntryKind;
-/** Is this entry a folder: a plain one, or a cloud placeholder of one? A real link (a junction too) is a link for `lstat` as well: no. */
+export type Lstat = (path: string) => EntryKind & {
+    dev?: number;
+};
+/** The provider of a hit that rests on the placeholder alone. */
+export declare const UNKNOWN_WINDOWS_SYNC: "a synced folder of Windows (unknown provider)";
+/**
+ * Is this entry a folder: a plain one, a cloud placeholder of one, or a disk that is mounted there? A real link, and a junction to a folder on a
+ * lettered drive, is a link for `lstat` as well: no.
+ */
 export declare function isFolder(entry: EntryKind, path: string, lstat?: Lstat): boolean;
 /** Everything the rule asks the machine, as functions, so that a case answers without being Windows. Each defaults to the real one. */
 export interface WindowsSyncSeams {

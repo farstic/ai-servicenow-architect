@@ -27,6 +27,7 @@ import { storeEntry } from './store-entry.js';
 import { bootstrapSpelling, cliSpelling, npmSpelling, setVarSpelling, startedByClaude } from '../cli/tty.js';
 import { remedyFor } from '../errors/codes.js';
 import { parseJson } from '../utils/files.js';
+import { envValue } from '../utils/env-name.js';
 /**
  * The flag names this check reasons ABOUT, taken from the contract's own list rather than typed.
  *
@@ -219,7 +220,7 @@ function windowsStoreVerdict(path, source, ctx) {
     // By hand: the folder when it is the product's own, the file otherwise. The home directory is written as `$env:USERPROFILE` so the line pastes
     // and carries no account name; the account is worked out by the line itself, from whoami's SID.
     const target = ours ? dir : path;
-    const home = ctx.env.USERPROFILE ?? '';
+    const home = envValue(ctx.env, 'USERPROFILE') ?? '';
     const rest = home ? underPrefix(target, home, '\\') : null;
     const shown = rest === null ? target : `$env:USERPROFILE${rest.replace(/\//g, '\\')}`;
     const flags = ours ? '(OI)(CI)F' : 'F';

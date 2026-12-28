@@ -120,8 +120,8 @@ export declare function maskPath(p: string, { sepChar }?: {
 }): string;
 /**
  * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
- * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
- * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ * either separator and any case, because the program spells the path its own way, and the drive also as Git Bash writes it, `/c`; and in an
+ * address (`file://`), where Node percent-encodes a space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
  */
 export declare function maskHome(text: string, { sepChar, homes }?: Partial<{
     sepChar: string;

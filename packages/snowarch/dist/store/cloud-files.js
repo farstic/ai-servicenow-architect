@@ -15,12 +15,22 @@
  * as `MountPoint` under `HKCU\Software\SyncEngines\Providers\OneDrive\<id>`, which a normal account may read. `reg.exe` writes in the
  * console's code page, so a folder name outside ASCII may not match there; the listing does not have that limit.
  *
- * NOT measured on a machine with OneDrive: both rules are from what Node and the OneDrive client are known to do.
+ * A disk or a server's folder that is mounted into a folder gives the same two answers, and nothing in it is synchronised. It lies on another
+ * volume than the folder it is in, and a placeholder does not, so `detectWindowsSync` compares the two.
+ *
+ * NOT measured on a machine with OneDrive: the rules are from what Node and the OneDrive client are known to do. So the wizard warns of a
+ * placeholder, and does not stop (`UNKNOWN_WINDOWS_SYNC`).
  */
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { win32 } from 'node:path';
-/** Is this entry a folder: a plain one, or a cloud placeholder of one? A real link (a junction too) is a link for `lstat` as well: no. */
+import { envValue } from '../utils/env-name.js';
+/** The provider of a hit that rests on the placeholder alone. */
+export const UNKNOWN_WINDOWS_SYNC = 'a synced folder of Windows (unknown provider)';
+/**
+ * Is this entry a folder: a plain one, a cloud placeholder of one, or a disk that is mounted there? A real link, and a junction to a folder on a
+ * lettered drive, is a link for `lstat` as well: no.
+ */
 export function isFolder(entry, path, lstat = lstatSync) {
     return entry.isDirectory() || isCloudPlaceholder(entry, path, lstat);
 }
@@ -45,7 +55,7 @@ export const mountPointsIn = (text) => text.split(/\r?\n/)
 export function mountPointReader(run = execFileSync, env = process.env) {
     return () => {
         try {
-            const reg = win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');
+            const reg = win32.join(envValue(env, 'SystemRoot') ?? 'C:\\Windows', 'System32', 'reg.exe');
             const out = run(reg, ['query', ENGINES, '/s', '/v', 'MountPoint'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: REG_TIMEOUT_MS, windowsHide: true });
             return typeof out === 'string' ? mountPointsIn(out) : [];
         }
@@ -65,6 +75,16 @@ const within = (inner, outer) => {
     const [a, b] = [segmentsOf(inner), segmentsOf(outer)];
     return b.length > 0 && b.every((s, i) => a[i] === s);
 };
+/** Is `path` on another volume than `parent`? What cannot be asked, or gives no volume, is not known to be. */
+function mountedHere(path, parent, lstat) {
+    try {
+        const [own, around] = [lstat(path).dev, lstat(parent).dev];
+        return own !== undefined && around !== undefined && own !== around;
+    }
+    catch {
+        return false;
+    }
+}
 /**
  * The synchronised folder of Windows this path is in, or `null`. OneDrive's own list first, because it names the provider and the folder;
  * then the topmost folder on the way down to `absPath` that is a cloud placeholder. A folder that is not there yet, or may not be listed,
@@ -93,8 +113,8 @@ export function detectWindowsSync(absPath, seams = {}) {
         catch {
             continue;
         }
-        if (entry && isCloudPlaceholder(entry, at, lstat))
+        if (entry && isCloudPlaceholder(entry, at, lstat) && !mountedHere(at, parent, lstat))
             top = at;
     }
-    return top === null ? null : { provider: 'a synced folder of Windows (unknown provider)', root: top };
+    return top === null ? null : { provider: UNKNOWN_WINDOWS_SYNC, root: top };
 }

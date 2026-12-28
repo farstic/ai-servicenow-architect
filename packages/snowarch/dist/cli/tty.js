@@ -94,7 +94,10 @@ export function noTtyMessage(platform = process.platform, env = process.env) {
         // THE WORDING IS UNCHANGED. The row also reported this sentence as "naming the wrong shell";
         // measured, it names PowerShell and cmd, which is right. The defect here was only ever the two
         // spellings, so that is all this changes — the prose rows own prose.
-        ? `${base}\nOn PowerShell/cmd use: ${cliSpelling('win32', {})} instance add … --password-stdin${gitBash(platform, env) ? `\n${gitBashWindow()}` : ''}`
+        ? `${base}\nOn PowerShell/cmd use: ${cliSpelling('win32', {})} instance add … --password-stdin`
+            // ARC-09-C395 — and not the bare pipe: Windows PowerShell 5.1 writes to a program in ASCII, and each refused password is one more on the way to a lock.
+            + '\nIn PowerShell use the whole line of docs/MODES-AND-PRESETS.md, section 7: without its first part a letter such as é or ü is lost.'
+            + `${gitBash(platform, env) ? `\n${gitBashWindow()}` : ''}`
         : base;
 }
 /** Git Bash on Windows. Its own window gives Node.js a pipe and not a console, so the visible questions work there and a hidden one cannot (ARC-09-C394). */
