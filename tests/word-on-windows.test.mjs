@@ -142,3 +142,7 @@ test('ARC-09-C399 — on a real Windows: the pages asked for are written, and a 
   assert.match(word.text, /is not a PDF\. Open the document in Word, save it as PDF/);
   assert.notEqual(run('-Pdf', file, '-OutDir', dir, '-Pages', '0', '2').status, 0, 'a free argument was taken for the width');
 });
+
+test('ARC-09-C399 — the User Guide says of the PDF check what E-04 does: it looks for Word', () => {
+  assert.match(readFileSync(join(ROOT, 'docs', 'AI-Architect-User-Guide.html'), 'utf8'), /<td>pdf \(the PDF check\)<\/td><td>LibreOffice<\/td><td>Word<\/td>/);
+});

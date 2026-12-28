@@ -375,6 +375,20 @@ test('ARC-09-C271 — the Word converter is run under the PowerShell every Windo
   assert.match(read('scripts/render-pdf-pages.ps1'), /^\s*powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\render-pdf-pages\.ps1 /m);
 });
 
+test('ARC-09-C396 — Every day: the proxy comes before the commands, so that claude is not started without it', () => {
+  const day = page.slice(page.indexOf('\n## Every day\n'), page.indexOf('\n## Change settings later\n'));
+  const proxy = day.indexOf('Behind a company proxy');
+  assert.ok(proxy > 0 && proxy < day.indexOf('```'), 'the sentence about the proxy stands after a command');
+});
+
+test('ARC-09-C386 — an older release that takes the product\'s folders for extra files has its row: they are not moved', () => {
+  const row = page.split('\n').find((l) => l.startsWith('| ') && l.includes('not in its signed file list'));
+  assert.ok(row, 'no row');
+  assert.match(row, /Do not move them/);
+  assert.match(row, /outside OneDrive/);
+  assert.match(row, /`?\.local`?/);
+});
+
 // ── ARC-09-C310: Windows PowerShell takes npm.ps1 for the bare name npm, and the default policy blocks every script ───────────────────────────────
 // A reader followed this page in Windows PowerShell 5.1 and `npm --version` of step 2e answered `npm.ps1 cannot be loaded because running scripts is disabled
 // on this system`. The Node.js zip puts `npm.ps1` beside `npm.cmd`, and so does `npm install -g` for a tool it installs. The page types the `.cmd` names; the
