@@ -23,8 +23,15 @@ export const TOOL = Object.freeze({ git: 'git', node: 'node' });
  */
 export function maskProxy(url) {
   if (!url) return null;
-  // Everything up to the last `@`: a password may hold a `/`, and the address may come without a scheme (ARC-09-C365).
-  return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, (whole, scheme) => `${scheme ?? ''}***@`);
+  const text = String(url);
+  const mask = (pattern) => text.replace(pattern, (whole, scheme) => `${scheme ?? ''}***@`);
+  try {
+    const { username, password } = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    return username || password ? mask(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/i) : text;   // an `@` further on is part of the path
+  } catch {
+    // It does not parse, as with a `/` or a `#` in the password: everything up to the last `@` goes (ARC-09-C365).
+    return mask(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is);
+  }
 }
 
 /** `host:port` from a proxy URL, for the message. Falls back to the masked URL if it will not parse. */

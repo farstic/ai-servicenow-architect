@@ -559,7 +559,7 @@ test('the regression this guards: an invented baseline notification in the ITSM 
 });
 
 test('the real roster: the three arms hold, and what they rest on is pinned', (t) => {
-  if (!WHOLE_CORPUS) { t.skip(NOT_WHOLE); return; }   // it passed without a word, and the pins of 2.2.8 were red only on GitHub
+  if (!WHOLE_CORPUS) { t.skip(NOT_WHOLE); return; }   // it passed without a word, and two pins were red only on GitHub
   const r = verifyIdentifiers({ root: ROOT, index: realIndexOnce() });
   assert.deepEqual(r.dotted.unexcused, []);
   assert.deepEqual(r.camel.unexcused, []);

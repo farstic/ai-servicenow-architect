@@ -240,7 +240,7 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '~ Licence: missing Engine: snowarch ~ · contract ~ Docs:', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/panel.mjs)' },
   ]],
   ['tests/doctor/server-run.test.mjs', [
-    { at: 'SV-05 the server did not finish starting within 165 s on', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/doctor/checks/host.mjs)' },
+    { at: 'SV-05 the server did not finish starting within 165 s on', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (packages/snowarch/src/doctor/checks.ts)' },
   ]],
   ['tests/doctor/status-command.test.mjs', [
     { at: 'E-00 FAIL a check: it did not — ~ fix-it', kind: 'DERIVED', n: 1, why: 'no product line carries this sentence' },
@@ -340,6 +340,9 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: 'snowarch: unknown command "nope" — run ~ help', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/cli.mjs)' },
     { at: '~', kind: 'EXPECTED_RENDERING', n: 2, why: 'the assertion claims this sentence is absent' },
     { at: '~', kind: 'PINNED', n: 1, why: 'the assertion claims this sentence is absent' },
+  ]],
+  ['tools/snowarch/tests/instance-file.test.mjs', [
+    { at: 'wait until the instance is up, then run ~ again', kind: 'DERIVED', n: 1, why: 'the product assembles this sentence (tools/snowarch/lib/steps/B06.mjs)' },
   ]],
   ['tools/snowarch/tests/instance-root-entry.test.mjs', [
     { at: 'usage: ~ instance <command>', kind: 'PINNED', n: 1, why: 'the assertion claims this sentence is absent' },
