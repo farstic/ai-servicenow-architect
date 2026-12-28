@@ -50,7 +50,7 @@ export async function linkedTo(client: ServiceNowClient, table: string, [from, t
 }
 
 /** One of the tables that a kind of record can stand in: what it is, and how it is asked. */
-export interface Source { table: string; is: string; query: (client: ServiceNowClient) => Promise<{ query?: string; asked?: string; fields: string; orderBy?: string }> }
+export interface Source { table: string; is: string; query: (client: ServiceNowClient) => Promise<{ query?: string; asked?: string; unasked?: string[]; fields: string; orderBy?: string }> }
 
 /**
  * The records of an older and of a newer table under one key, each with the table that it stands in. A table that the instance does not have, or that this account may
@@ -74,8 +74,10 @@ export async function fromEach(client: ServiceNowClient, key: string, sources: S
   }
   if (first && Object.keys(pages).length === 0) throw first;
   const totals = Object.entries(pages).map(([table, page]) => `${page.count} of ${page.total ?? 'an unknown number'} in "${table}"`);
+  // `summary` of a page has the sentence as well, and it stands below, where nobody looks for it.
+  const own = Object.entries(pages).flatMap(([table, page]) => (page.condition_left_out ? [` ${page.condition_left_out.join(', ')} was left out for "${table}": the instance does not filter it by that column, so inactive records may be among these.`] : []));
   return {
-    summary: `${totals.join(', ')}.${Object.keys(not_read).length > 0 ? ` Not read: ${Object.keys(not_read).join(', ')}.` : ''}`,
+    summary: `${totals.join(', ')}.${own.join('')}${Object.keys(not_read).length > 0 ? ` Not read: ${Object.keys(not_read).join(', ')}.` : ''}`,
     count: rows.length, pages_read: pages, ...(Object.keys(not_read).length > 0 ? { not_read } : {}), [key]: rows,
   };
 }

@@ -5,6 +5,7 @@
  * Read tools: Tier 0. Write tools: Tier 1 (WRITE_ENABLED=true).
  */
 import { inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { SYS_ID, oneByName, oneByNumber, onlySysId, idByName, idByNumber } from './one-record.js';
 import { requireWrite } from '../utils/permissions.js';
@@ -395,9 +396,9 @@ export async function dispatchSecurityAction(
       if (ci) parts.push(`cmdb_ci=${ci}`, 'active=true');
       const query = inEveryPart(args.query, parts);
       for (const field of args.ci_sysid ? ['cmdb_ci', ...fields] : fields) await client.checkField(table, field, OWN_FILTER);
-      const resp = await client.queryRecords({ table, query, asked: args.query, limit: args.limit ?? 25 });
+      const resp = await client.queryRecords({ table, query, asked: args.query, unasked: activeUnasked(), limit: args.limit ?? 25 });
       if (resp.count === 0) for (const field of fields) await client.confirmNothing(table, field, OWN_FILTER);
-      return { what: args.ci_sysid ? `active vulnerable items of the CI ${args.ci_sysid}` : 'the library of known vulnerabilities, not findings on CIs', ...resp };
+      return { what: args.ci_sysid ? `${resp.condition_left_out ? '' : 'active '}vulnerable items of the CI ${args.ci_sysid}` : 'the library of known vulnerabilities, not findings on CIs', ...resp };
     }
     case 'snow_sec_vulnerability_read': {
       if (!args.number_or_sysid) throw new ServiceNowError('number_or_sysid is required', 'INVALID_REQUEST');
@@ -456,7 +457,7 @@ export async function dispatchSecurityAction(
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
       if (args.category) parts.push(`category=${inQuery(args.category)}`);
-      return await client.queryRecords({ table: 'sn_si_playbook', query: parts.join('^') || '', limit: args.limit ?? 25 });
+      return await client.queryRecords({ table: 'sn_si_playbook', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 25 });
     }
     case 'snow_sec_security_playbook_exec': {
       requireWrite();

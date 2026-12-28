@@ -124,3 +124,6 @@ export function ownColumnsIn(table: string, query: string | null | undefined): s
 }
 
 export const notPrinted = NOT_PRINTED;
+
+/** `active=true` where it is the tool's own word, and not the caller's: he passed no `active` (ARC-09-C349, `unasked` of a query). */
+export const activeUnasked = (args: Record<string, unknown> = {}): string[] => (args.active === undefined ? ['active=true'] : []);

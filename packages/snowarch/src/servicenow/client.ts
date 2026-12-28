@@ -15,7 +15,7 @@ import { ServiceNowError, markMayBeDone } from '../utils/errors.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 import { logger } from '../utils/logging.js';
 import { columnName, inQuery } from '../utils/query-value.js';
-import { describePage, listAnswer } from '../utils/list-page.js';
+import { describePage, listAnswer, withoutOwn } from '../utils/list-page.js';
 import { snFetch } from './http.js';
 import { CLASSIFIED, classifyNetworkError, fillRemedy, isAbort, neverLeft } from './net-errors.js';
 import { namesIn, nearest, refusal, type WrongName } from './filter-names.js';
@@ -219,6 +219,18 @@ export function inEveryPart(query: string | undefined, own: string | string[]): 
       + 'itself holds for every part of a query. For a filter without it use snow_core_records_query.', 'INVALID_REQUEST');
   }
   return parts.map((part) => (part ? `${conditions}^${part}` : conditions)).join('^NQ');
+}
+
+/** The query without these conditions, in each of its parts (ARC-09-C349); nothing when none is left. `^^` is a caret in a value and separates nothing. */
+export function withoutConditions(query: string | undefined, conditions: readonly string[]): string | undefined {
+  const parts: string[][] = [[]];
+  for (const term of query?.match(/(?:\^\^|[^^])+/g) ?? []) {
+    const next = term.startsWith('NQ');
+    if (next) parts.push([]);
+    const condition = next ? term.slice(2) : term;
+    if (!conditions.includes(condition)) parts.at(-1)!.push(condition);
+  }
+  return parts.map((part) => part.join('^')).join('^NQ') || undefined;
 }
 
 /** Validate and sanitize ServiceNow encoded query strings */
@@ -755,8 +767,10 @@ export class ServiceNowClient {
       const total = totalHeader !== null && /^\d+$/.test(String(totalHeader).trim()) ? Number(totalHeader) : null;
       const query = queryParams.get('sysparm_query');
       const count = response.result.length;
-      const checked = await this.checkFilter(params.table, params.asked === true ? query : params.asked,
-        { nothing: count === 0 && !total, rows: response.result, more: ownColumnsIn(params.table, params.query) });
+      const { unasked, ...checked } = await this.checkFilter(params.table, params.asked === true ? query : params.asked,
+        { nothing: count === 0 && !total, rows: response.result, more: ownColumnsIn(params.table, params.query), unasked: params.unasked });
+      // Asked again without them: `read_from` holds what was sent, and an instance that answers an unknown column with nothing has shown no record.
+      if (unasked) return withoutOwn(await this.queryRecords({ ...params, query: withoutConditions(params.query, unasked), unasked: undefined }), unasked);
 
       // ARC-09-C329: how many there are and where to read on, beside every list. The query is the one that was sent, the sort included.
       return {
@@ -1266,10 +1280,14 @@ export class ServiceNowClient {
    * `rows`: what the answer shows. A name with a value in one of them needs no count; one that is empty in all of them may be a column that is
    * shown and not filtered by. `more`: lists of names beside the filter.
    *
-   * A name that is proven absent is refused. Whatever else happens to a count, the call goes on, and the part is named as not checked.
+   * `unasked`: conditions that the tool added by itself.
+   *
+   * A name that is proven absent is refused, but for one that stands only in `unasked`: then those conditions are given back, to be left out.
+   * Whatever else happens to a count, the call goes on, and the part is named as not checked.
    */
-  async checkFilter(table: string, asked: string | null | undefined, { nothing = false, rows = [], more = [] }:
-  { nothing?: boolean; rows?: ReadonlyArray<Record<string, unknown>>; more?: Array<string | undefined> } = {}): Promise<{ filter_not_checked?: string[] }> {
+  async checkFilter(table: string, asked: string | null | undefined, { nothing = false, rows = [], more = [], unasked = [] }:
+  { nothing?: boolean; rows?: ReadonlyArray<Record<string, unknown>>; more?: Array<string | undefined>; unasked?: readonly string[] } = {}):
+  Promise<{ filter_not_checked?: string[]; unasked?: string[] }> {
     const { names, unread } = namesIn(asked ?? '', more);
     const key = (name: string): string => `${table} ${name}`;
     const unseen = names.filter((name) => this.filterNames.get(key(name)) !== 'there' && !rows.some((row) => textOf(row[name]) !== ''));
@@ -1316,8 +1334,12 @@ export class ServiceNowClient {
     }
     for (const name of there) if (!nothing || noRows || !zero.includes(name)) this.filterNames.set(key(name), 'there');
     if (wrong.length > 0) {
+      const theirs = namesIn(asked ?? '').names;
+      const own = unasked.filter((condition) => namesIn(condition).names.every((name) => wrong.includes(name) && !theirs.includes(name)));
+      const refused = wrong.filter((name) => !own.some((condition) => namesIn(condition).names.includes(name)));
+      if (refused.length === 0) return { unasked: own };
       const named: WrongName[] = [];
-      for (const name of wrong) named.push({ name, ...await this.nearName(table, name, limit) });
+      for (const name of refused) named.push({ name, ...await this.nearName(table, name, limit) });
       throw new ServiceNowError(refusal(table, named, noRows), 'INVALID_REQUEST');
     }
     const left = [...unread, ...journals, ...barred, ...open, ...asking.slice(NAMES_A_CALL)];

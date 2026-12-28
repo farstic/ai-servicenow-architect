@@ -14,6 +14,7 @@
  */
 import { onlySysId, SYS_ID } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite, requireScripting } from '../utils/permissions.js';
 import { listAnswer, pageOf } from '../utils/list-page.js';
@@ -223,7 +224,7 @@ export async function dispatchWorkspaceAction(
       return { action: 'created', ...result };
     }
     case 'snow_ws_workspaces_index': {
-      const resp = await client.queryRecords({ table: 'sys_aw_workspace', query: args.active !== false ? 'active=true' : undefined, limit: args.limit || 25, fields: 'sys_id,name,description,table,active,icon,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'sys_aw_workspace', query: args.active !== false ? 'active=true' : undefined, unasked: activeUnasked(args), limit: args.limit || 25, fields: 'sys_id,name,description,table,active,icon,sys_updated_on' });
       return listAnswer(resp, 'workspaces');
     }
     case 'snow_ws_workspace_read': {

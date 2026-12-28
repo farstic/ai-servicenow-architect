@@ -5,6 +5,7 @@
  * Read tools: Tier 0. Create tools: Tier 1 (WRITE_ENABLED=true).
  */
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 
 import { requireWrite, requireScripting } from '../utils/permissions.js';
@@ -277,7 +278,7 @@ export async function dispatchFlowAction(
       if (args.active !== false) parts.push('active=true');
       if (args.category) parts.push(`category=${inQuery(args.category)}`);
       if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
-      return await client.queryRecords({ table: 'sys_hub_flow', query: parts.join('^') || '', limit: args.limit ?? 50 });
+      return await client.queryRecords({ table: 'sys_hub_flow', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 50 });
     }
     case 'snow_flow_flow_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
@@ -304,7 +305,7 @@ export async function dispatchFlowAction(
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
       if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}`);
-      return await client.queryRecords({ table: 'sys_hub_subflow', query: parts.join('^') || '', limit: args.limit ?? 50 });
+      return await client.queryRecords({ table: 'sys_hub_subflow', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 50 });
     }
     case 'snow_flow_subflow_read': {
       if (!args.name_or_sysid) throw new ServiceNowError('name_or_sysid is required', 'INVALID_REQUEST');
@@ -324,7 +325,7 @@ export async function dispatchFlowAction(
       const parts: string[] = [];
       if (args.active !== false) parts.push('active=true');
       if (args.query) parts.push(`nameCONTAINS${inQuery(args.query)}^ORdescriptionCONTAINS${inQuery(args.query)}`);
-      return await client.queryRecords({ table: 'pa_process', query: parts.join('^') || '', limit: args.limit ?? 50 });
+      return await client.queryRecords({ table: 'pa_process', query: parts.join('^') || '', unasked: activeUnasked(args), limit: args.limit ?? 50 });
     }
     case 'snow_flow_flow_add': {
       requireWrite();

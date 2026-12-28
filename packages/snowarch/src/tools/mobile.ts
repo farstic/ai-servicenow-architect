@@ -9,6 +9,7 @@
  */
 import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -102,7 +103,7 @@ export async function dispatchMobileAction(
 ): Promise<any> {
   switch (name) {
     case 'snow_mob_mobile_app_configs_index': {
-      const resp = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: args.active !== false ? 'active=true' : undefined, limit: args.limit || 25, fields: 'sys_id,name,description,active,sys_updated_on' });
+      const resp = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: args.active !== false ? 'active=true' : undefined, unasked: activeUnasked(args), limit: args.limit || 25, fields: 'sys_id,name,description,active,sys_updated_on' });
       return listAnswer(resp, 'configs');
     }
     case 'snow_mob_mobile_app_config_read': {
@@ -150,8 +151,8 @@ export async function dispatchMobileAction(
       const days = args.days || 30;
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
       const sessions = await client.countRecords('sys_sg_mobile_session', `sys_created_on>=${since}`);
-      const configs = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: 'active=true', limit: 100, fields: 'sys_id,name' });
-      return listAnswer(configs, 'apps', { period_days: days, total_sessions: sessions, active_apps: configs.count });
+      const configs = await client.queryRecords({ table: 'sys_sg_mobile_app_config', query: 'active=true', unasked: activeUnasked(), limit: 100, fields: 'sys_id,name' });
+      return listAnswer(configs, 'apps', { period_days: days, total_sessions: sessions, active_apps: configs.condition_left_out ? null : configs.count });
     }
     default:
       return null;

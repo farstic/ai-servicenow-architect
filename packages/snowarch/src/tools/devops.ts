@@ -12,6 +12,7 @@
  */
 import { onlySysId } from './one-record.js';
 import type { ServiceNowClient } from '../servicenow/client.js';
+import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { requireWrite } from '../utils/permissions.js';
 import { listAnswer } from '../utils/list-page.js';
@@ -147,6 +148,7 @@ export async function dispatchDevopsAction(
       const resp = await client.queryRecords({
         table: 'sn_devops_pipeline',
         query: query || undefined,
+        unasked: activeUnasked(args),
         limit: args.limit || 25,
         fields: 'sys_id,name,active,type,description,sys_updated_on',
       });
