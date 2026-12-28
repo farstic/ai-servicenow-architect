@@ -56,7 +56,7 @@ When you submit this Feature, also propose these supporting stories if applicabl
 
 - [ ] Roles use ServiceNow role names or engagement aliases (no generic "user")
 - [ ] Tables and fields use real ServiceNow names
-- [ ] State values include label + value where ambiguity exists (`Awaiting Info (state=3)`)
+- [ ] State values include label + value where ambiguity exists (Case `Awaiting Info (state=18)`)
 - [ ] Workspaces/portals named explicitly (`Service Operations Workspace`, etc.)
 - [ ] Each `When` is a single action
 - [ ] Each `Then` describes an observable outcome

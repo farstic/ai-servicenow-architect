@@ -103,7 +103,7 @@ Node/instance scaling, semaphore groups, and clustering are platform-level — f
 | No archival on a high-growth table | Archive rule (rotation only for insert-only, non-Task tables) | `markdown/platform-administration/c_ArchiveData.md` |
 
 ## §1.1 hot spots
-1. **"We need a summary table so reports are fast."** → PA indicator (or index), not a table. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes the PA indicator or index.
+1. **"We need a summary table so reports are fast."** → PA indicator (or index), not a table. **Verdict C** — the request names a custom table — and the halt's OPEN QUESTION proposes the PA indicator or index. A custom indicator needs a Performance Analytics subscription: ask first; without one, an index or a scheduled report *(citation: `markdown/now-intelligence/performance-analytics/c_PremiumPerformanceAnalytics.md`)*.
 2. **"Precompute into our own rollup table."** → A PA indicator, whose data collection job is the scheduled precompute — not a system property, which by default flushes all server-side caches each time it changes, and not a new table *(citations: `markdown/now-intelligence/performance-analytics/c_ClctData.md`, `markdown/platform-administration/t_AddAPropertyUsingSysPropsList.md`)*. **Verdict C**, as in 1.
 3. **"Denormalise for read speed."** → Index + query rewrite first; denormalised shadow table is §1.1. **Halt if proposed.**
 
@@ -125,6 +125,7 @@ Node/instance scaling, semaphore groups, and clustering are platform-level — f
 | Rewrite a specific query/script | **Developer** → **Code Reviewer** |
 | Archival / data-model change | **Technical Designer** (+ CMDB & CSDM for CMDB tables) |
 | Reporting at scale | **Reporting & Analytics** (PA) |
+| A custom PA indicator, and no word on the subscription | **Licensing & Entitlement** consult |
 | Custom table/scope for performance | Chief Architect (§1.1) |
 | Bulk migration throughput | **Migration Specialist** |
 
