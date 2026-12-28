@@ -435,6 +435,9 @@ test('a launcher that names a sentence the generator does not have is an error, 
     for (const f of ['net-sentences.mjs', 'size.mjs', 'remedies.json', 'text.json', 'claude-install.mjs']) {
       copyFileSync(join(root, 'tools/snowarch/lib', f), join(dir, 'tools/snowarch/lib', f));
     }
+    // The engine takes the masking of a proxy address from the server's build (ARC-09-C371); package.json says that it is a module.
+    mkdirSync(join(dir, 'packages/snowarch/dist/servicenow'), { recursive: true });
+    for (const f of ['packages/snowarch/package.json', 'packages/snowarch/dist/servicenow/proxy-values.js']) copyFileSync(join(root, f), join(dir, f));
     copyFileSync(join(root, 'engine.config.json'), join(dir, 'engine.config.json'));
     writeFileSync(join(dir, 'bootstrap.sh'),
       `#!/usr/bin/env bash\n${BEGIN}\n${END}\necho "$MSG_NET_WORK"\n`);
