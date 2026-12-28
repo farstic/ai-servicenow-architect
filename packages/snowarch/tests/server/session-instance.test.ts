@@ -226,3 +226,48 @@ describe('ARC-09-C375 — a change does not go to another instance than the appr
     }
   });
 });
+
+describe('ARC-09-C374 — a change is judged by the store as it is now', () => {
+  const connected = async (...labels: string[]): Promise<Client> => {
+    writeStore(reachable(...labels));
+    const client = await connect();
+    await call(client, 'snow_core_capabilities_read');
+    return client;
+  };
+
+  it('a permission that was taken back in the terminal holds for the next change, without a read in between', async () => {
+    const client = await connected('pdi');
+    try {
+      expect((await client.callTool(ADD)).isError).toBeFalsy();
+      const store = reachable('pdi');
+      store.instances.pdi!.preset = 'read-only';
+      writeStore(store);
+      const refusal = await client.callTool(ADD);
+      expect(refusal.isError).toBe(true);
+      expect(texts(refusal)[0]).toContain('(Code: WRITE_NOT_ENABLED)');
+      expect(wrote()).toEqual(['POST pdi']);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it.each([[ADD], [{ name: 'snow_core_instance_switch', arguments: { name: 'pdi' } }]])(
+    'its instance is gone from the store: nothing is sent, and the change does not go to the one that is left', async (request) => {
+      const client = await connected('pdi', 'x');
+      try {
+        await call(client, 'snow_core_instance_switch', { name: 'x' });
+        writeStore(reachable('pdi'));
+        const refusal = await client.callTool(request);
+        expect(refusal.isError).toBe(true);
+        expect(texts(refusal)[0]).toMatch(/"x".*no longer in the store.*Nothing was sent.*"pdi".*\(Code: INSTANCE_NOT_LOADED\)/s);
+        // The same call again, as a client that only tries once more would send it.
+        expect(texts(await client.callTool(ADD))[0]).toContain('(Code: INSTANCE_NOT_CONFIRMED)');
+        expect(wrote()).toEqual([]);
+        expect((await call(client, 'snow_core_capabilities_read')).instance).toBe('pdi');
+        expect((await client.callTool(ADD)).isError).toBeFalsy();
+        expect(wrote()).toEqual(['POST pdi']);
+      } finally {
+        await client.close();
+      }
+    });
+});

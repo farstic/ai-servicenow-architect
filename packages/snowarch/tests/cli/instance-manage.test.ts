@@ -538,6 +538,38 @@ describe('AC 7 — set-flags', () => {
     } finally { ws.cleanup(); }
   });
 
+  it('ARC-09-C374 — switching one off acknowledges nothing for a production instance that never was', async () => {
+    // No command saves this entry; a store changed by hand or handed over can hold it, and the server refuses to load it.
+    const raised = { environment: 'prod', url: URL_PROD, preset: 'full', flags: undefined };
+    for (const [acknowledged, more] of [[false, []], [true, []], [false, ['SCRIPTING=off', 'CMDB_WRITE=off', 'WRITE=off']]] as const) {
+      const ws = workspace({ 'prod-acme': entry({ ...raised, prodWriteAck: acknowledged }) }, 'prod-acme');
+      try {
+        const terminal = io([]);
+        expect(await runSetFlags({ label: 'prod-acme', pairs: ['SCRIPTING=off', ...more], yes: true }, terminal, deps(ws))).toBe(EXIT_OK);
+        const after = read(ws).instances['prod-acme'];
+        expect(after?.prodWriteAck).toBe(acknowledged);
+        expect(after?.flags?.SCRIPTING_ENABLED).toBe('false');
+        expect(terminal.written().includes('prodWriteAck true')).toBe(acknowledged);
+      } finally { ws.cleanup(); }
+    }
+  });
+
+  it('ARC-09-C374 — the others keep the state that is in force, not the one that is stored beside a preset', async () => {
+    const off = entry().flags;
+    // Without `flags`, and with old ones beside the preset: the server goes by the preset in both.
+    for (const [preset, flags, stays] of [['full', undefined, 'true'], ['full', off, 'true'],
+      ['read-only', { ...(off as object), WRITE_ENABLED: 'true', SCRIPTING_ENABLED: 'true' }, 'false']] as const) {
+      const ws = workspace({ pdi: entry({ preset, flags }) });
+      try {
+        expect(await runSetFlags({ label: 'pdi', pairs: ['ATF=off'], yes: true }, io([]), deps(ws))).toBe(EXIT_OK);
+        const after = read(ws).instances.pdi?.flags;
+        expect(after?.ATF_ENABLED).toBe('false');
+        expect(after?.WRITE_ENABLED).toBe(stays);
+        expect(after?.SCRIPTING_ENABLED).toBe(stays);
+      } finally { ws.cleanup(); }
+    }
+  });
+
   it('production is capped here exactly as in set-preset', async () => {
     const ws = workspace({ 'prod-acme': entry({ environment: 'prod', url: URL_PROD }) }, 'prod-acme');
     try {

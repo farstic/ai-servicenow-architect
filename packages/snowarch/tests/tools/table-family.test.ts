@@ -130,7 +130,7 @@ describe('a tool that takes the table from its caller asks for the switch of tha
     const { message } = await call('snow_core_record_add', { table: 'sys_script', fields: { name: 'x' } }, without('scripting'));
     expect(message).toMatch(/^Table "sys_script" needs SCRIPTING_ENABLED, so nothing was sent\. /);
     expect(message).toContain('for instance "pdi" (preset custom)');
-    expect(message).toContain('instance set-preset pdi pdi-developer');
+    expect(message).toContain('instance set-flags pdi SCRIPTING=on');
   });
 });
 
