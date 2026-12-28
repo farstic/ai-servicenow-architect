@@ -53,7 +53,7 @@ Return to the orchestrator a structured response containing:
    - OPEN QUESTIONS block (never empty unless explicitly "OPEN QUESTIONS: None.").
    - Proposed supporting stories list.
    - Conventions checklist confirming ServiceNow rules applied.
-   - **Word / PDF export** — you have no shell: write the markdown Word-ready, figures linked as `diagrams/fig-NN-<slug>.png`, never a Mermaid block, and name the commands the main thread runs — `scripts/render-drawio.sh <diagrams-dir> png`, then `python3 scripts/md-to-docx.py --src <md> --out <docx> --footer-text "<text>"` (`scripts/md-to-docx.ps1` on Windows), then `scripts/render-pdf.sh` (`scripts/render-pdf-pages.ps1` on Windows) for QA.
+   - **Word / PDF export** — you have no shell: write the markdown Word-ready, figures linked as `diagrams/fig-NN-<slug>.png`, never a Mermaid block, and name the commands the main thread runs — `scripts/render-drawio.sh <diagrams-dir> png`, then `python3 scripts/md-to-docx.py --src <md> --out <docx> --footer-text "<text>"` (`scripts/md-to-docx.ps1` on Windows), then `scripts/render-pdf.sh` (on Windows `scripts/render-pdf-pages.ps1 -Pdf <pdf> -OutDir <dir>`, once the user has saved the `.docx` as PDF in Word) for QA.
 2. **Coverage statement** — one sentence per Feature confirming requirement coverage; explicit gaps called out.
 3. **Decisions made** — any tradeoffs you resolved without escalating (e.g., chose `On Hold` (Awaiting Caller) over generic "pending" because the engagement uses ITSM baseline), each with rationale.
 4. **§6.2 post-build proposal manifest** — verbatim:

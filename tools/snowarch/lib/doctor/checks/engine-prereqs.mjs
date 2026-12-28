@@ -97,6 +97,15 @@ export function sofficeCandidates({ platform, env }) {
   return withHome(SOFFICE_CANDIDATES, SOFFICE_IN_HOME, { platform, env });
 }
 
+/**
+ * Word, in the folders where Office puts it: `render-pdf-pages.ps1` needs a PDF that was saved in it, and PowerShell alone, which every Windows has, was
+ * reported as `pdf yes` (ARC-09-C399). Click-to-Run (`root`) before the older installer, 64-bit before 32-bit.
+ */
+export function wordCandidates({ env }) {
+  return [env.PROGRAMFILES, env['PROGRAMFILES(X86)']].filter(Boolean)
+    .flatMap((dir) => [['root', 'Office16'], ['Office16'], ['Office15']].map((at) => winPath.join(dir, 'Microsoft Office', ...at, 'WINWORD.EXE')));
+}
+
 /** The first of `names` on PATH, then the first existing absolute candidate. `null` when neither. */
 function locate(names, candidates, { env, platform, exists = existsSync }) {
   for (const name of names) {
@@ -123,13 +132,13 @@ export function capabilityPacks({ env = process.env, platform = process.platform
     ? locate(['powershell', 'pwsh'], [], { env, platform, exists })
     : locate(['python3'], [], { env, platform, exists });
   const pdf = win
-    ? locate(['powershell', 'pwsh'], [], { env, platform, exists })
+    ? locate(['winword'], wordCandidates({ env }), { env, platform, exists })
     : locate(['soffice'], sofficeCandidates({ platform, env }), { env, platform, exists });
   const drawio = locate(['drawio', 'draw.io'], drawioCandidates({ platform, env }), { env, platform, exists });
   const mermaid = locate(['mmdc'], [], { env, platform, exists });
   return {
     docx: { how: docx, need: win ? 'PowerShell 5.1+' : 'python3' },
-    pdf: { how: pdf, need: win ? 'Word (render-pdf-pages.ps1)' : 'LibreOffice (soffice)' },
+    pdf: { how: pdf, need: win ? 'Microsoft Word, to save the PDF for render-pdf-pages.ps1' : 'LibreOffice (soffice)' },
     drawio: { how: drawio, need: 'draw.io Desktop' },
     mermaid: { how: mermaid, need: '@mermaid-js/mermaid-cli (mmdc)' },
   };

@@ -16,19 +16,25 @@
   Directory to write pageN.png files into.
 
 .PARAMETER Pages
-  Zero-based page indices to render (default: 0). Example: -Pages 0,2,3
+  Zero-based page indices to render, as one text in quotes (default: '0'). Example: -Pages '0,2,3'
+  In quotes, because -File hands every argument on as plain text: 0,2 without them is two arguments, or the number 2.
 
 .PARAMETER Width
   Output pixel width per page (default 1100; height keeps aspect).
 
 .EXAMPLE
-  pwsh scripts/render-pdf-pages.ps1 -Pdf preview.pdf -OutDir . -Pages 0,2 -Width 1100
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-pdf-pages.ps1 -Pdf preview.pdf -OutDir . -Pages '0,2' -Width 1100
 
 .NOTES
-  Windows / PowerShell. Author: ServiceNow Architecture Engine.
+  Windows PowerShell 5.1, which every Windows 10 and 11 has: PowerShell 7 (pwsh) cannot load the Windows classes used here. Author: ServiceNow Architecture Engine.
 #>
-param([Parameter(Mandatory=$true)][string]$Pdf, [Parameter(Mandatory=$true)][string]$OutDir, [int[]]$Pages = @(0), [uint32]$Width = 1100)
+[CmdletBinding(PositionalBinding=$false)]
+param([Parameter(Mandatory=$true)][string]$Pdf, [Parameter(Mandatory=$true)][string]$OutDir, [string]$Pages = '0', [uint32]$Width = 1100)
 $ErrorActionPreference = 'Stop'
+# ARC-09-C399: a text, split here. As numbers, '0,2' became 2 and '0,1,2' became 12, because PowerShell reads the comma as a sign of thousands.
+if ($Pages -notmatch '^\s*\d+\s*(,\s*\d+\s*)*$') { Write-Output ("ERROR: -Pages takes page numbers from 0 with commas between them, in quotes: -Pages '0,2'. It was: {0}" -f $Pages); exit 2 }
+$wanted = @($Pages -split ',' | ForEach-Object { [int]$_.Trim() })
+if ([System.IO.Path]::GetExtension($Pdf) -ne '.pdf') { Write-Output ("ERROR: {0} is not a PDF. Open the document in Word, save it as PDF, and give that file." -f $Pdf); exit 2 }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
 
 $ext = [System.WindowsRuntimeSystemExtensions]
@@ -46,8 +52,9 @@ $null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentTyp
 $sf = AwaitOp ([Windows.Storage.StorageFile]::GetFileFromPathAsync((Resolve-Path -LiteralPath $Pdf).Path)) ([Windows.Storage.StorageFile])
 $pd = AwaitOp ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($sf)) ([Windows.Data.Pdf.PdfDocument])
 Write-Output ("pages={0}" -f $pd.PageCount)
-foreach ($p in $Pages) {
-  if ($p -ge $pd.PageCount) { continue }
+$written = 0
+foreach ($p in $wanted) {
+  if ($p -ge $pd.PageCount) { Write-Output ("no page {0}: the last one is {1}" -f $p, ($pd.PageCount - 1)); continue }
   $page = $pd.GetPage([uint32]$p)
   $ras  = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
   $opts = New-Object Windows.Data.Pdf.PdfPageRenderOptions; $opts.DestinationWidth = $Width
@@ -60,4 +67,6 @@ foreach ($p in $Pages) {
   [System.IO.File]::WriteAllBytes($outPng, $bytes)
   $reader.Dispose(); $ras.Dispose(); $page.Dispose()
   Write-Output ("wrote {0} ({1} bytes)" -f $outPng, $bytes.Length)
+  $written++
 }
+if ($written -eq 0) { exit 1 }

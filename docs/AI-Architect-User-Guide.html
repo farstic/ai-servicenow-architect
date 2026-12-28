@@ -916,7 +916,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p class="os-win"><b>On Windows</b> it prints <code class="ic">OK: wrote clients\&lt;name&gt;\designs\&lt;Doc&gt;.docx (&lt;bytes&gt; bytes, &lt;n&gt; image(s))</code>, and the Word file appears beside the Markdown file.</p>
         <ul>
           <li>Pictures must be PNG files, beside the Markdown file or named by their full path. Anything else becomes <code class="ic">[image not found or not PNG: &lt;path&gt;]</code>. Very wide diagrams shrink to the page's text width.</li>
-          <li>Diagrams in a Word document are always rendered draw.io PNG files, never Mermaid text (see below). On a Mac the converter replaces a Mermaid block with a muted placeholder. On Windows the converter has no such guard and prints the block as code<span class="os-win">, so check that the document points at PNG files</span>.</li>
+          <li>Diagrams in a Word document are always rendered draw.io PNG files, never Mermaid text (see below). The converter replaces a Mermaid block with a muted placeholder.</li>
         </ul>
 
         <h3><b>■</b>Check a Word document as a PDF</h3>
@@ -926,7 +926,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="stack os-mac"><div data-cmd="x-pdf-mac"><noscript><div class="shell-lab">macOS · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>scripts/render-pdf.sh clients/&lt;name&gt;/designs/&lt;Doc&gt;.docx</code></div></noscript></div></div>
         <div class="stack os-win"><div data-cmd="x-pdf-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-pdf-pages.ps1 -Pdf clients\&lt;name&gt;\designs\&lt;Doc&gt;.pdf -OutDir clients\&lt;name&gt;\designs</code></div></noscript></div></div>
         <p class="os-mac">It prints <code class="ic">OK: wrote clients/&lt;name&gt;/designs/&lt;Doc&gt;.pdf (&lt;bytes&gt; bytes)</code>. Without LibreOffice it says <code class="ic">ERROR: LibreOffice (soffice) not found. …</code>. Given a Markdown file instead of a Word file, it makes the Word file first, without a footer text.</p>
-        <p class="os-win">It prints <code class="ic">pages=&lt;n&gt;</code>, then <code class="ic">wrote …\page1.png (&lt;bytes&gt; bytes)</code>. This page renderer has not yet been tested in Windows PowerShell 5.1. It does not convert a Word file itself; the PDF has to come from Word.</p>
+        <p class="os-win">It prints <code class="ic">pages=&lt;n&gt;</code>, then <code class="ic">wrote …\page1.png (&lt;bytes&gt; bytes)</code>. It does not convert a Word file itself; the PDF has to come from Word.</p>
 
         <h3 id="diagrams"><b>■</b>Diagrams</h3>
         <p>The Diagramming Specialist draws each figure as an editable draw.io file (<code class="ic">.drawio</code>) in the house style. The AI Architect then renders it with draw.io Desktop, on this computer, to SVG and to PNG, and the document points at the PNG, for example <code class="ic">![Figure 1 — …](diagrams/figure-1.png)</code>. The Word converter embeds that PNG. The figures sit beside the document, for example in <code class="ic">designs/diagrams/</code>.</p>
