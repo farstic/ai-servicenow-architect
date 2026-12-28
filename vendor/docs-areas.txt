@@ -13,7 +13,9 @@ markdown/employee-service-management
 markdown/financial-services-operations
 markdown/glossary
 markdown/governance-risk-compliance
+markdown/government-industry
 markdown/healthcare-life-sciences
+markdown/impact
 markdown/integrate-applications
 markdown/intelligent-experiences
 markdown/it-asset-management
@@ -27,3 +29,4 @@ markdown/platform-user-interface
 markdown/release-notes
 markdown/security-management
 markdown/servicenow-platform
+markdown/source-to-pay-operations
