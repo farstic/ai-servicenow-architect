@@ -29,6 +29,10 @@ export const CORE_TOOLS_UNCONFIGURED = [
 export { NO_INSTANCE_MESSAGE } from '../no-instance.js';
 import { NO_INSTANCE_MESSAGE } from '../no-instance.js';
 import { cliSpelling } from '../cli/tty.js';
+/** What to do where instances are configured and none loaded. */
+const refusedRemedy = (report) => (report.source === 'env-instances'
+    ? 'correct the variable where this server gets it, and start the server again'
+    : `read the reason in ${cliSpelling()} instance list`);
 /**
  * Why an instance tool is refusing, in the words of the ACTUAL reason.
  *
@@ -40,10 +44,17 @@ import { cliSpelling } from '../cli/tty.js';
  *
  * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
  * several, so it names the command that prints the one for the case.
+ *
+ * ARC-09-C376 — and so does an instance that is configured and was refused: a pipeline that worked must read why it stopped.
  */
 export const STORE_ERRORS_THAT_SPEAK = ['STORE_SCHEMA_OUTDATED', 'STORE_SCHEMA_NEWER', 'STORE_UNREADABLE'];
-export function unconfiguredRefusal(configErrors) {
-    const own = configErrors.find((e) => STORE_ERRORS_THAT_SPEAK.includes(e.code));
+export function unconfiguredRefusal(report) {
+    const own = report.configErrors.find((e) => STORE_ERRORS_THAT_SPEAK.includes(e.code));
+    if (!own && report.notLoaded.length > 0) {
+        const reasons = report.notLoaded.map((n) => `Instance "${n.label}" is not loaded — ${n.message}`).join('; ');
+        const remedy = refusedRemedy(report);
+        return { code: report.notLoaded[0].code, message: `${reasons}. ${remedy[0].toUpperCase()}${remedy.slice(1)}.` };
+    }
     if (!own)
         return { code: 'NO_INSTANCE_CONFIGURED', message: NO_INSTANCE_MESSAGE(cliSpelling()) };
     const more = own.code === 'STORE_UNREADABLE' ? ` — run ${cliSpelling()} instance list in a terminal: it says what to do` : '';
@@ -108,17 +119,24 @@ export function serverStatus() {
  * A switch lives in the memory of its process. After a restart or a /mcp reconnect the server stands on the store's default, and the
  * "write approved" to a question that was still open went there: to the other client, or to production. So with several instances a new
  * process sends no change until the capabilities have been read once in it. That read comes before every change anyway, and the write
- * question quotes it. With one instance there is nothing to mix up.
+ * question quotes it. With one instance there is nothing to mix up. One that did not load counts too: it can be the one that was meant,
+ * and the session then stands on the other.
  */
 let standing = 'new';
-/** `moved` (ARC-09-C374): the session's instance went out of the store, so also where one is left it is not the approved one. */
-const toBeSaid = () => standing === 'moved' || (standing === 'new' && instanceManager.loadedCount() > 1);
+/** `moved` (ARC-09-C374): the session's instance went out of the store or has another address, so also where one is left it is not the approved one. */
+const toBeSaid = () => standing === 'moved' || (standing === 'new'
+    && instanceManager.loadedCount() + instanceManager.getReport().notLoaded.length > 1);
+/** The instances that did not load, each with its code: the one that was meant can be among them. */
+function notLoadedSentence() {
+    const refused = instanceManager.getReport().notLoaded.map((n) => `"${n.label}" (${n.code})`);
+    return refused.length === 0 ? '' : ` Not loaded: ${refused.join(', ')}.`;
+}
 export function assertInstanceConfirmed() {
     if (!toBeSaid())
         return;
     throw new ServiceNowError(`This server process is new, or its instance is gone, and it stands on "${instanceManager.getCurrentName()}" now. `
         + 'Nothing was sent. An approval that was given before does not hold for it: call snow_core_capabilities_read, and ask the write '
-        + 'question again with the instance that it names.', 'INSTANCE_NOT_CONFIRMED');
+        + 'question again with the instance that it names.' + notLoadedSentence(), 'INSTANCE_NOT_CONFIRMED');
 }
 let noticeTaken = false;
 /** For the first answer that comes from an instance: which one it was, where nothing has said it yet. */
@@ -126,7 +144,8 @@ export function takeInstanceNotice(label) {
     if (noticeTaken)
         return null;
     noticeTaken = true;
-    return toBeSaid() ? `This server process is new, or its instance is gone: this answer comes from instance "${label}".` : null;
+    return toBeSaid()
+        ? `This server process is new, or its instance is gone: this answer comes from instance "${label}".${notLoadedSentence()}` : null;
 }
 /**
  * ARC-09-C374 — the store, read again before a change: a permission that was taken back in the terminal holds for the next change,
@@ -137,9 +156,18 @@ export function readStoreBeforeChange() {
     const { changed } = reloadKeepingSession();
     if (!changed)
         return;
-    throw new ServiceNowError(`Instance "${changed.from}", on which this session stood, is not loaded: ${changed.reason}. Nothing was sent. `
-        + (changed.to === null ? 'No instance is left.' : `The session is on "${changed.to}" now: read snow_core_capabilities_read before you ask for a change there.`), 'INSTANCE_NOT_LOADED');
+    const what = changed.from === changed.to
+        ? `is another one now: ${changed.reason}` : `is not loaded: ${changed.reason.replace(/\.$/, '')}`;
+    throw new ServiceNowError(`Instance "${changed.from}", on which this session stood, ${what}. Nothing was sent, and an approval that was `
+        + 'given before does not hold any more. '
+        + (changed.to === null ? 'No instance is loaded now. When that is repaired, read snow_core_capabilities_read and ask the write question again.'
+            : `The session is on "${changed.to}" now: read snow_core_capabilities_read before you ask for a change there.`), 'INSTANCE_NOT_LOADED');
 }
+/**
+ * The instance that the session stood on when nothing loaded any more. A store that cannot be read for a moment (a typo, a volume that is not
+ * mounted) clears all of them, and the next reload would start on the store's default as if the session had never been anywhere else.
+ */
+let lost = null;
 /**
  * ARC-09-C245 — a reload that keeps the session where it was.
  *
@@ -148,29 +176,30 @@ export function readStoreBeforeChange() {
  * before every write undid `snow_core_instance_switch` with nothing said, and the write went to the default. Both
  * reads that reload come through here. When the session's instance no longer loads, `changed` names where it was,
  * where it is now and why, instead of the session moving in silence; a label that was not loaded before (the
- * placeholder an unconfigured server holds) is no change.
+ * placeholder an unconfigured server holds) is no change. The same label with another address is one: the approved
+ * change was meant for the old address.
  */
 function reloadKeepingSession() {
-    const from = instanceManager.getCurrentName();
-    const wasLoaded = instanceManager.getEntry(from) !== undefined;
+    const stood = instanceManager.getEntry();
+    const from = stood ? { label: stood.label, url: stood.url } : lost;
     const report = instanceManager.reload();
-    if (report.loaded.includes(from)) {
-        instanceManager.switch(from);
+    if (!from)
         return { report, changed: null };
+    lost = instanceManager.loadedCount() === 0 ? from : null;
+    let reason;
+    if (report.loaded.includes(from.label)) {
+        instanceManager.switch(from.label);
+        if (instanceManager.getCurrentUrl() === from.url)
+            return { report, changed: null };
+        reason = 'its address in the store is another one now';
     }
-    if (!wasLoaded)
-        return { report, changed: null };
-    const refused = report.notLoaded.find((n) => n.label === from);
+    else {
+        const refused = report.notLoaded.find((n) => n.label === from.label) ?? report.configErrors[0];
+        reason = refused ? `${refused.code}: ${refused.message}` : 'no longer in the store';
+    }
     standing = 'moved';
     noticeTaken = false;
-    return {
-        report,
-        changed: {
-            from,
-            to: instanceManager.loadedCount() > 0 ? instanceManager.getCurrentName() : null,
-            reason: refused ? `${refused.code}: ${refused.message}` : 'no longer in the store',
-        },
-    };
+    return { report, changed: { from: from.label, to: lost ? null : instanceManager.getCurrentName(), reason } };
 }
 export function currentCapabilities() {
     // ARC-07-C3 — RE-READ THE STORE FIRST. This is the call a session makes to confirm its state
@@ -191,7 +220,10 @@ export function currentCapabilities() {
         return {
             instance: null,
             mode: 'unconfigured',
-            remedy: '/snowarch setup-instance',
+            ...(report.notLoaded.length === 0 ? { remedy: '/snowarch setup-instance' } : {
+                remedy: refusedRemedy(report),
+                notLoaded: report.notLoaded.map((n) => ({ label: n.label, code: n.code, message: n.message })),
+            }),
             storePath: report.path,
             configErrors: report.configErrors.map((e) => ({ code: e.code, message: e.message })),
             ...moved,

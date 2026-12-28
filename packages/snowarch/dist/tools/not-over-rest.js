@@ -40,7 +40,7 @@ const NOT_OVER_REST = {
         'Open the discovery schedule and select Discover now.'],
     snow_intg_transform_map_exec: [none('running a transform map on an import set'),
         'Use System Import Sets > Run Transform, or send the rows through the Import Set API, which transforms them as they come in; '
-            + 'snow_fluent_request_batch can call it when all four switches are on: SCRIPTING, CMDB_WRITE, ATF and NOW_ASSIST.'],
+            + 'snow_fluent_request_batch can call it when SCRIPTING and CMDB_WRITE are on.'],
     snow_va_va_topic_add: [none('a Virtual Agent topic'),
         'Build and publish it in Conversational Interfaces > Virtual Agent > Designer.'],
     snow_ntf_notification_schedule: [none('a send time for a notification'),

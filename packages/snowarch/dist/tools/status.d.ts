@@ -1,3 +1,16 @@
+/**
+ * The three tools that describe the SERVER rather than a ServiceNow instance.
+ *
+ * They exist because an unconfigured checkout used to show a crashed MCP server: the
+ * process called `process.exit(1)` when it found no instance, so the one moment a user most
+ * needs the server to explain itself was the moment it was not running (P-21). These need
+ * no instance, so they stay callable in that state.
+ *
+ * Nothing here returns a credential. `snow_core_capabilities_read` in particular is what the
+ * ARC-08 doctor diffs against the store, so it names each field explicitly rather than
+ * spreading an object that happens to carry an auth block.
+ */
+import { type LoadReport } from '../servicenow/instances.js';
 import type { ErrorCodeName } from '../errors/codes.js';
 /** The five tools a session has when nothing is configured. `instance_switch` is NOT among
  *  them: there is nothing to switch to, and offering it would invite an error instead of a
@@ -15,12 +28,11 @@ export { NO_INSTANCE_MESSAGE } from '../no-instance.js';
  *
  * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
  * several, so it names the command that prints the one for the case.
+ *
+ * ARC-09-C376 — and so does an instance that is configured and was refused: a pipeline that worked must read why it stopped.
  */
 export declare const STORE_ERRORS_THAT_SPEAK: readonly ["STORE_SCHEMA_OUTDATED", "STORE_SCHEMA_NEWER", "STORE_UNREADABLE"];
-export declare function unconfiguredRefusal(configErrors: readonly {
-    code: string;
-    message: string;
-}[]): {
+export declare function unconfiguredRefusal(report: Pick<LoadReport, 'source' | 'configErrors' | 'notLoaded'>): {
     code: ErrorCodeName;
     message: string;
 };

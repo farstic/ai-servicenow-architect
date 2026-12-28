@@ -10,12 +10,20 @@ export interface StartCandidate {
 export declare function startInstance(defaultInstance: string | null | undefined, entries: readonly StartCandidate[]): string | null;
 /** What the loader reads of a store entry to decide whether it loads. */
 export interface LoadableEntry {
+    url?: string;
     environment: string;
     preset: string;
     flags?: Partial<Record<string, string>>;
     prodWriteAck?: boolean;
 }
-/** The loader's refusal, asked without building a client: the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). */
+/**
+ * ARC-09-C371 — whether an address holds a user name or a password. No address of an instance has an `@`, and a password with a `/` in it does not parse,
+ * so the character decides and not the parser. Such an instance never worked: the fetch library refuses the address, with the address in its message.
+ */
+export declare const holdsSignIn: (url: string) => boolean;
+/** An address for a screen or an answer. */
+export declare const shownUrl: (url: string) => string;
+/** The loader's refusal, asked without building a client: an address that holds no sign-in, and the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). */
 export declare function entryLoads(label: string, entry: LoadableEntry): boolean;
 export interface StartsOn {
     label: string;

@@ -28,6 +28,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeInstanceUrl, proposeEnvironment } from './url.js';
+import { shownUrl } from '../store/start.js';
 import { COLUMNS, ENTRY_DEFAULTS, labelOf, resolveFlags, wrapText, } from './preset-ui.js';
 import { aclNote, cloudSyncGate, maskUsername, probeOptionsFor, storeRefusalLines, targetStore, EXIT_FAILED, EXIT_OK, EXIT_POLICY, EXIT_USAGE, LABEL_RULE, } from './instance.js';
 import { probeAll, toLastProbe } from '../servicenow/probes.js';
@@ -183,7 +184,7 @@ export function planEntry(entry, taken, cli = cliSpelling()) {
     const { label, note } = normaliseLabel(String(entry.name ?? ''));
     if (note)
         notes.push(note);
-    const blank = { label, url: String(entry.instanceUrl ?? ''), environment: null,
+    const blank = { label, url: shownUrl(String(entry.instanceUrl ?? '')), environment: null,
         auth: 'basic', preset: 'read-only', flags: completeFlags({}), notes };
     if (!LABEL_RULE.test(label))
         return { ...blank, skip: `skipped: "${entry.name}" is not a usable label` };

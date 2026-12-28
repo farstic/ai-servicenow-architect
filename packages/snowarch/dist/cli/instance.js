@@ -39,7 +39,7 @@ import { nameList } from '../store/acl.js';
 import { storeRefusalLine2 } from '../store/refusal.js';
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore } from '../store/index.js';
 import { STORE_VERSION, completeFlags } from '../store/schema.js';
-import { startOfStore } from '../store/start.js';
+import { holdsSignIn, shownUrl, startOfStore } from '../store/start.js';
 import { FLAG_NAMES, expandPreset, matchPreset } from '../utils/permissions.js';
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -155,6 +155,10 @@ export function resumeCommand(known, cli = cliSpelling()) {
         known.environment ? `--env ${known.environment}` : null,
         known.auth ? `--auth ${known.auth}` : null,
         known.username ? `--username ${known.username}` : null,
+        // ARC-09-C322 — what was chosen: without it the wizard proposes everything on, and Enter takes that.
+        known.preset ? `--preset ${known.preset}` : null,
+        known.flags ? `--flags ${/\s/.test(known.flags) ? `"${known.flags}"` : known.flags}` : null,
+        known.makeDefault ? '--default' : null,
         // ARC-09-C322 — without these two the command saves in another store, or ends at the label that is there already.
         known.global ? '--global' : null,
         known.replace ? '--replace' : null,
@@ -171,6 +175,8 @@ export function resumeCommand(known, cli = cliSpelling()) {
  */
 export const resumeLines = (known, cli = cliSpelling(), bootstrap = bootstrapSpelling()) => `When it works, run: ${resumeCommand(known, cli)}\n`
     + `(or ${bootstrap} again, which also runs the toggles and verify steps that this command skips)`;
+/** What the options say wherever the wizard ends; the address and the sign-in differ by place. */
+const chosen = (o) => ({ label: o.label, preset: o.preset, flags: o.flags, makeDefault: o.makeDefault, global: o.global, replace: o.replace });
 export const AUTH_RETRY_CHOICES = Object.freeze([
     { key: 'password', text: 're-enter the password (same account)' },
     { key: 'account', text: 'change the account' },
@@ -371,7 +377,7 @@ export const AUTH_CHOICES = Object.freeze([
 export { maskUsername };
 export function maskEntry(entry) {
     return {
-        url: entry.url,
+        url: shownUrl(entry.url),
         environment: entry.environment,
         preset: entry.preset,
         flags: completeFlags(entry.flags),
@@ -855,7 +861,7 @@ export async function runAdd(options, terminal, deps = {}) {
                 // may have come from argv, but the URL is the one thing this run failed to obtain, and a flag
                 // naming a URL nobody accepted would be worse than no flag at all.
                 io.write(`${resumeLines({
-                    label: options.label, global: options.global, replace: options.replace, environment: options.environment, auth: options.auth,
+                    ...chosen(options), environment: options.environment, auth: options.auth,
                     username: options.username,
                 })}\n`);
                 return { ok: false, exitCode: EXIT_FAILED, message: URL_EXHAUSTED };
@@ -962,7 +968,7 @@ export async function runAdd(options, terminal, deps = {}) {
             const ended = round >= MAX_REACH_ROUNDS ? REACH_EXHAUSTED : NOTHING_SAVED;
             // The command to resume with, here too (ARC-09-C322): B06 tells the reader of every exit 1 that it stands above.
             io.write(`${ended}\n${resumeLines({
-                label: options.label, global: options.global, replace: options.replace, url: instanceUrl,
+                ...chosen(options), url: instanceUrl,
                 environment: environment.environment, auth: options.auth, username: options.username,
             })}\n`);
             return { saved: false, exitCode: EXIT_FAILED, message: ended };
@@ -1023,7 +1029,7 @@ export async function runAdd(options, terminal, deps = {}) {
         if (silent !== undefined) {
             // The command to resume with, as after three refused passwords: B06 tells the reader that it stands here.
             io.write(`${silent}\n${NOTHING_SAVED}\n${resumeLines({
-                label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment,
+                ...chosen(options), url: instanceUrl, environment: environment.environment,
                 auth: method, username: auth.username,
             })}\n`);
             return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
@@ -1053,7 +1059,7 @@ export async function runAdd(options, terminal, deps = {}) {
         if (attempt >= MAX_ATTEMPTS) {
             // ARC-07-W11 — every non-secret answer this run collected, so nothing is retyped.
             io.write(`${lastAnswer(all.auth, method, noteOnce)}\n${resumeLines({
-                label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment,
+                ...chosen(options), url: instanceUrl, environment: environment.environment,
                 auth: method, username: auth.username,
             })}\n`);
             return { saved: false, exitCode: EXIT_FAILED, message: all.auth.status === 'role missing' ? NOTHING_SAVED : authExhausted(method) };
@@ -1536,6 +1542,8 @@ function bothStores(opened) {
     };
 }
 // ── test ──────────────────────────────────────────────────────────────────────────────────
+const addressHoldsSignIn = (label) => `URL_HAS_CREDENTIALS — the address of "${label}" holds a user name or a password, which does not belong there, so nothing was asked. `
+    + `Save it again: ${cliSpelling()} instance add ${label} --replace --url https://<host>`;
 /**
  * Re-probe one instance or all of them. `lastProbe` is the only field this writes, ever.
  *
@@ -1582,6 +1590,13 @@ export async function runTest(options, io, deps = {}) {
     let failed = false;
     for (const label of labels) {
         const entry = opened.opened.store.instances[label];
+        if (holdsSignIn(entry.url)) {
+            if (!quiet)
+                io.write(`${addressHoldsSignIn(label)}\n`);
+            probes[label] = toLastProbe({ auth: { status: 'error' }, capabilities: [], at: (deps.now ?? (() => new Date().toISOString()))() });
+            failed = true;
+            continue;
+        }
         if (!quiet)
             io.write(`${describeNetworkEnv(env)}\n`);
         const reach = await (deps.reachability ?? probeReachability)(entry.url, { env });
@@ -1642,6 +1657,10 @@ export async function runSetCredentials(options, io, deps = {}) {
     if (options.verbose)
         io.write(`${verboseStoreLine(opened.opened.path)}\n`);
     const entry = found.entry;
+    if (holdsSignIn(entry.url)) {
+        io.write(`${addressHoldsSignIn(label)}\n${NOTHING_SAVED}\n`);
+        return EXIT_FAILED;
+    }
     const method = options.auth ?? entry.auth.method;
     const noteOnce = noteOnceARun();
     // `--username` names the account until the reader answers that they want a different one.

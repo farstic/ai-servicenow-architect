@@ -97,7 +97,7 @@ export function readStoreSummaries(storePath) {
         // boolean the loader's own refusal rule derives from the non-secret fields (ARC-09-C309), or null when this build cannot tell.
         const loads = preset !== null && KNOWN_PRESETS.includes(preset) && environment !== null
             ? entryLoads(label, {
-                environment, preset,
+                environment, preset, url: str(entry?.url) ?? undefined,
                 flags: entry?.flags && typeof entry.flags === 'object' ? entry.flags : undefined,
                 prodWriteAck: entry?.prodWriteAck === true,
             })

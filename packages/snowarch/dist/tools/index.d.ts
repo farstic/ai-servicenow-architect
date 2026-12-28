@@ -28,6 +28,8 @@ export declare const ROLE_BUNDLE_MAP: Record<string, string[]>;
  * environment variable and calling `collectToolCatalog()` again — which is what the suite used
  * to do, and which now proves nothing, because re-reading the environment is exactly the
  * behaviour that was removed.
+ *
+ * Every package has the five core tools (ARC-09-C375): a change waits for the capabilities read, and without an instance the five are all there is.
  */
 export declare function selectPackage(all: ToolDefinition[], packageName: string): ToolDefinition[];
 /** One tool of the whole catalogue, with its schema closed; undefined for a name that no tool has. A playbook checks its steps with it. */

@@ -116,6 +116,9 @@ export declare function resumeCommand(known: {
     environment?: string;
     auth?: string;
     username?: string;
+    preset?: string;
+    flags?: string;
+    makeDefault?: boolean;
     global?: boolean;
     replace?: boolean;
 }, cli?: string): string;

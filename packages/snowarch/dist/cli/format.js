@@ -17,6 +17,7 @@ import { completeFlags } from '../store/schema.js';
 import { PROBE_FIELDS, probeFieldText } from '../servicenow/probes.js';
 import { NO_INSTANCE_MESSAGE } from '../no-instance.js';
 import { cliSpelling, needCli } from './tty.js';
+import { shownUrl } from '../store/start.js';
 /**
  * A secret, described rather than shown: `set (len 12)`.
  *
@@ -28,7 +29,7 @@ export const secretNote = (secret) => (secret === undefined || secret === '' ? '
 export function maskedInstance(label, entry) {
     return {
         label,
-        url: entry.url,
+        url: shownUrl(entry.url),
         environment: entry.environment,
         auth: {
             method: entry.auth.method,

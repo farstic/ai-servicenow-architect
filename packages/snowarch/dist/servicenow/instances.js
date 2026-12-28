@@ -16,7 +16,7 @@ import { ServiceNowClient } from './client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { envFileWarning, loadStore, maskPath, resolveStorePath, } from '../store/index.js';
 import { FLAG_NAMES } from './context.js';
-import { startInstance } from '../store/start.js';
+import { holdsSignIn, startInstance } from '../store/start.js';
 import { cliSpelling } from '../cli/tty.js';
 import { applyDependencyRule, checkPresetMismatch, checkProdPosture, expandPreset, } from '../utils/permissions.js';
 /** Byte-exact "true". Anything else — including "TRUE", "1", "yes" — is false, as it always was. */
@@ -140,11 +140,17 @@ class InstanceManager {
         const url = isLegacy ? process.env.SERVICENOW_INSTANCE_URL : process.env[`SN_INSTANCE_${upper}_URL`];
         if (!url)
             return;
+        const variable = isLegacy ? 'SERVICENOW_INSTANCE_URL' : `SN_INSTANCE_${upper}_URL`;
+        if (holdsSignIn(url)) {
+            this.report.notLoaded.push({ label, code: 'URL_HAS_CREDENTIALS',
+                message: `the address in ${variable} holds a user name or a password, which does not belong there; use https://<host>` });
+            return;
+        }
         // The scheme and nothing more (ARC-09-C376): the store's own rule also refuses a slash at the end, and an address that works today would stop loading.
         const parsed = parsedUrl(url);
         if (parsed?.protocol !== 'https:') {
             this.report.notLoaded.push({ label, code: 'URL_NOT_HTTPS',
-                message: `the address in ${isLegacy ? 'SERVICENOW_INSTANCE_URL' : `SN_INSTANCE_${upper}_URL`} is not https, and every call would send the password `
+                message: `the address in ${variable} is not https, and every call would send the password `
                     + 'over the network in clear; use https://<host>' });
             return;
         }
@@ -193,6 +199,12 @@ class InstanceManager {
         }
     }
     register(label, inst) {
+        if (holdsSignIn(inst.url)) {
+            this.report.notLoaded.push({ label, code: 'URL_HAS_CREDENTIALS',
+                message: 'its address holds a user name or a password, which does not belong there; save it again with '
+                    + `${cliSpelling()} instance add ${label} --replace --url https://<host>` });
+            return false;
+        }
         return this.registerClient(label, {
             instanceUrl: inst.url,
             authMethod: inst.auth.method === 'oauth_ropc' ? 'oauth' : 'basic',
@@ -237,6 +249,7 @@ class InstanceManager {
         const posture = checkProdPosture({
             label: name, environment: meta.environment, preset: meta.preset,
             effectiveFlags: effective, prodWriteAck: meta.prodWriteAck,
+            fromVariables: this.report.source === 'env-instances',
         }, cliSpelling());
         if (!posture.ok) {
             this.report.notLoaded.push({ label: name, code: posture.code, message: posture.message });
