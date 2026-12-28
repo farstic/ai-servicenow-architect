@@ -300,9 +300,9 @@ test('the cmd wrappers are exactly the story\'s, and they call powershell not pw
   const at = (start) => { const i = lines.findIndex((l) => l.startsWith(start)); assert.ok(i >= 0, `bootstrap.cmd has no line "${start}"`); return i; };
   assert.equal(lines[at('node.exe -e')], `node.exe -e "process.exit(+process.versions.node.split('.')[0]>=${floor}?0:1)" >nul 2>nul || goto :powershell`);
   assert.equal(lines[at('where node.exe')], 'where node.exe >nul 2>nul || goto :powershell');
-  assert.equal(lines[at('node.exe "')], 'node.exe "%~dp0tools\\snowarch\\bin\\snowarch.mjs" bootstrap %*');
-  assert.deepEqual(['where node.exe', 'node.exe -e', 'node.exe "', 'goto :done', ':powershell', 'powershell -NoProfile', ':done', 'set "RC='].map(at),
-    [...['where node.exe', 'node.exe -e', 'node.exe "', 'goto :done', ':powershell', 'powershell -NoProfile', ':done', 'set "RC='].map(at)].sort((a, b) => a - b));
+  assert.equal(lines[at('node.exe "')], 'node.exe "%~dp0tools\\snowarch\\bin\\snowarch.mjs" bootstrap %* & goto :done');
+  assert.deepEqual(['where node.exe', 'node.exe -e', 'node.exe "', ':powershell', 'powershell -NoProfile', ':done', 'set "RC='].map(at),
+    [...['where node.exe', 'node.exe -e', 'node.exe "', ':powershell', 'powershell -NoProfile', ':done', 'set "RC='].map(at)].sort((a, b) => a - b));
 
   assert.match(sn, /where node >nul 2>nul \|\|/);
   // ARC-09-C194 — node and the exit on ONE line: cmd has read the exit before node runs, so an upgrade that replaces
@@ -451,6 +451,32 @@ test('each launcher declares the sentences it uses, and only those', () => {
   }
 });
 
+/**
+ * The installer puts an edited product file back before it does anything else, bootstrap.cmd too, while cmd is in the middle of it. cmd goes on at the
+ * byte where it was: with `chcp 65001` on top (12 bytes with its line end) that was the `:powershell` line, and the installer ran a second time.
+ */
+test('ARC-09-C389 — bootstrap.cmd that is replaced while it runs ends once, with the exit code of Node',
+  { skip: process.platform === 'win32' ? false : 'needs cmd.exe' }, () => {
+    const dir = tempDir('bootstrap-replaced-');
+    try {
+      const shipped = readFileSync(join(root, 'bootstrap.cmd'), 'utf8').replace(/\r?\n/g, '\r\n');
+      mkdirSync(join(dir, 'tools/snowarch/bin'), { recursive: true });
+      writeFileSync(join(dir, 'shipped.cmd'), shipped);
+      writeFileSync(join(dir, 'tools/snowarch/bin/snowarch.mjs'),
+        `import { copyFileSync } from 'node:fs';\nconsole.log('NODE RAN');\ncopyFileSync('shipped.cmd', 'bootstrap.cmd');\nprocess.exitCode = 7;\n`);
+      writeFileSync(join(dir, 'bootstrap.ps1'), "Write-Output 'POWERSHELL RAN'\r\nexit 0\r\n");
+      for (const own of ['chcp 65001\r\n', 'set HTTPS_PROXY=http://proxy.corp.example:8080\r\n']) {
+        writeFileSync(join(dir, 'bootstrap.cmd'), own + shipped);
+        // unlicensed start: a stand-in for the installer in a folder of its own; only the batch file is the product's
+        const r = spawnSync('cmd.exe', ['/d', '/c', '.\\bootstrap.cmd', '--mode', 'design'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        assert.match(r.stdout, /NODE RAN/, own);
+        assert.doesNotMatch(r.stdout, /POWERSHELL RAN/, own);
+        assert.doesNotMatch(r.stderr, /not recognized/, own);
+        assert.equal(r.status, 7, own + r.stdout + r.stderr);
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
 test('a launcher that names a sentence the generator does not have is an error, not a silence', () => {
   // The failure this guards: a typo'd `$MSG_NET_WORK` would simply not be written, and the
   // launcher would print an empty remedy on the one machine that needed it.
@@ -458,7 +484,7 @@ test('a launcher that names a sentence the generator does not have is an error, 
   try {
     mkdirSync(join(dir, 'tools/snowarch/lib'), { recursive: true });
     // ARC-09-C270: claude-install.mjs is the generator's fifth input, the sentence for a Claude Code whose folder is not on PATH.
-    for (const f of ['net-sentences.mjs', 'size.mjs', 'remedies.json', 'text.json', 'claude-install.mjs']) {
+    for (const f of ['net-sentences.mjs', 'size.mjs', 'remedies.json', 'text.json', 'claude-install.mjs', 'env-name.mjs']) {
       copyFileSync(join(root, 'tools/snowarch/lib', f), join(dir, 'tools/snowarch/lib', f));
     }
     // The engine takes the masking of a proxy address from the server's build (ARC-09-C371); package.json says that it is a module.

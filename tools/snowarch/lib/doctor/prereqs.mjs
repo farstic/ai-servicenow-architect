@@ -18,6 +18,7 @@ import { storePath as storePathOf } from '../local-paths.mjs';
 import { serverDepsInstalled } from '../instance.mjs';
 import { meetsFloor } from '../versions.mjs';
 import { parseJson } from '../files.mjs';
+import { envValue } from '../env-name.mjs';
 
 export const SHELLS = Object.freeze(['bash', 'zsh', 'powershell', 'cmd', 'unknown']);
 
@@ -27,8 +28,8 @@ export function guessShell({ platform = process.platform, env = process.env, ppi
   // Windows first: `%COMSPEC%` and PowerShell's own variables are more reliable there than any
   // process walk, and `ps` does not exist to walk with.
   if (platform === 'win32') {
-    if (env.PSModulePath) return 'powershell';
-    if (/cmd\.exe$/i.test(env.ComSpec ?? '')) return 'cmd';
+    if (envValue(env, 'PSModulePath')) return 'powershell';
+    if (/cmd\.exe$/i.test(envValue(env, 'ComSpec') ?? '')) return 'cmd';
     return 'unknown';
   }
   try {

@@ -74,7 +74,7 @@ Task-oriented ("How do I…"), screenshots/placeholders, plain language, happy p
 ## Open questions   [anything about operation/use the build didn't make clear — ask, don't invent]
 ```
 
-**Word / PDF export** — the main thread runs the house scripts from the checkout root (a sub-agent has no shell): `python3 scripts/md-to-docx.py --src <md> --out <docx> --footer-text "<text>"` (`scripts/md-to-docx.ps1` with `-FooterText` on Windows) builds the `.docx`, its figures PNGs from `scripts/render-drawio.sh <diagrams-dir> png` — never Mermaid, no client name hard-coded — and `scripts/render-pdf.sh` (on Windows `scripts/render-pdf-pages.ps1 -Pdf <pdf> -OutDir <dir>`, once the user has saved the `.docx` as PDF in Word) checks the result. Doctor check E-04 says what this machine can produce.
+**Word / PDF export** — the main thread runs the house scripts from the checkout root (a sub-agent has no shell): `python3 scripts/md-to-docx.py --src <md> --out <docx> --footer-text "<text>"` (on Windows `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/md-to-docx.ps1 -Src <md> -Out <docx> -FooterText "<text>"`) builds the `.docx`, its figures PNGs from `scripts/render-drawio.sh <diagrams-dir> png` — never Mermaid, no client name hard-coded — and `scripts/render-pdf.sh` (on Windows `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/render-pdf-pages.ps1 -Pdf <pdf> -OutDir <dir>`, once the user has saved the `.docx` as PDF in Word) checks the result. Doctor check E-04 says what this machine can produce.
 
 ## Domain anti-patterns to block
 | Anti-pattern | Better | Citation |

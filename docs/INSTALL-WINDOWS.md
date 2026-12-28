@@ -710,6 +710,8 @@ Open a new PowerShell window after these, so it sees the new PATH.
 2. Go to your folder (see below).
 3. Start the AI Architect (see below).
 
+Behind a company proxy, set the proxy again first, in this window (see "If something goes wrong").
+
 Run:
 
 ```
@@ -722,7 +724,7 @@ Run:
 claude
 ```
 
-Behind a company proxy, set the proxy again first, in this window (see "If something goes wrong"). Start `claude` only from this folder. Started anywhere else, the AI Architect is not loaded and `/mcp` shows no servicenow line.
+Start `claude` only from this folder. Started anywhere else, the AI Architect is not loaded and `/mcp` shows no servicenow line.
 
 ## Change settings later
 
@@ -831,6 +833,7 @@ It shows a plan first and changes nothing until you accept it. Your instances an
 | Cannot load PSReadline module | Harmless. Continue. |
 | warning: refs/tags/... is not a commit! | Harmless. Continue. |
 | A line in the installer's check (Step 6a) is not ok | A FAIL line says what to do: do it, then run .\bootstrap.cmd again; it continues where it stopped. A WARN line does not stop the installer; see 6a. |
+| `upgrade: … files are in folders … manages but not in its signed file list`, and the names are folders of the AI Architect itself, such as .claude/skills | Your folder is inside OneDrive or another sync tool, and your older release takes its own folders for extra files. Do not move them: the AI Architect needs them. Install again in a folder outside OneDrive (Step 4). Before Step 6, move .local (your settings, your saved password and your licence) and clients (your work) from the old folder into the new one. |
 | github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window as shown below, then run the command that failed again. The setting lasts only for that PowerShell window: set it again in each new window, before git clone, .\bootstrap.cmd or claude. |
 | SSL certificate problem, unable to get local issuer certificate, TLS interception detected or TLS_CA_UNTRUSTED | Usually your company inspects internet traffic, and Git or Node.js does not trust the company's certificate yet, although Windows does. Let both trust what Windows trusts. For Git, run git config --global http.sslBackend schannel. For the AI Architect, run [Environment]::SetEnvironmentVariable("NODE_USE_SYSTEM_CA", "1", "User"), then close PowerShell and open a new window; Node.js 22.19, 24.6 and every later version know this setting. Then run the command that failed again. If Git now says that it could not check whether the certificate was revoked, ask your IT team whether you may run git config --global http.schannelCheckRevoke false. If nothing of this helps, ask your IT team for the company's root certificate as a PEM file, and show them the message; the file docs/TROUBLESHOOTING.md in the AI-Arch folder (TLS_CA_UNTRUSTED) shows where the certificate goes. Never switch certificate checks off. |
 | The login check (question 6) fails | Check the address, user name and password. Press Ctrl+C and run .\bootstrap.cmd again. |

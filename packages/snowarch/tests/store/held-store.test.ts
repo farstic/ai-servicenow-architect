@@ -14,9 +14,12 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 
 import { EXIT_FAILED, EXIT_OK, resumeLines, runAdd, runTest, type AddIo, type ManageDeps } from '../../src/cli/instance.js';
 import { runInstance } from '../../src/cli/instance-command.js';
+import { runImport } from '../../src/cli/import-legacy.js';
+import { parseFlagsArg } from '../../src/cli/preset-ui.js';
 import { cliSpelling } from '../../src/cli/tty.js';
 import type { AclTools } from '../../src/store/acl.js';
 import { loadStore, saveStore, StoreNotWritten } from '../../src/store/index.js';
@@ -115,6 +118,10 @@ describe('ARC-09-C392 — a save that is refused for a moment is tried again', (
     expect(e.sentence('win32')).toBe('the store could not be written (EPERM). Most likely another program has it open: a virus scanner, a backup, '
       + 'a program that syncs the folder, or an editor.');
     expect(e.sentence('linux')).toBe('the store could not be written (EPERM).');
+    // The advice goes with the cause: "that program" only where one was named.
+    expect(e.advice('win32')).toBe('Close that program or wait a moment');
+    expect(e.advice('linux')).toBe('Free some space, or see that you may write in this folder');
+    expect(new StoreNotWritten(Object.assign(new Error('x'), { code: 'ENOSPC' })).advice('win32')).toBe('Free some space, or see that you may write in this folder');
     expect(`${e.message}${JSON.stringify(e)}`).not.toContain(base);
     expect(readdirSync(dir)).toEqual(['instances.json']);
     expect(readFileSync(store, 'utf8')).toBe(textOf('first'));
@@ -180,10 +187,93 @@ describe('ARC-09-C392 — a save that fails for good: the command says it, and t
     expect(text).not.toContain(base);
   });
 
+  /** What the folder of the store holds after a failed save: the store alone, private, as `text`. */
+  const onlyTheStore = (text: string): void => {
+    expect(readdirSync(dir)).toEqual(['instances.json']);
+    expect(readFileSync(store, 'utf8')).toBe(text);
+    if (!IS_WINDOWS) expect(statSync(store).mode & 0o777).toBe(0o600);
+  };
+  const add = { label: 'pdi', url: URL_NEW, environment: 'pdi', auth: 'basic', username: 'svc.snowarch', yes: true } as const;
+
+  it('instance add --json: the reason is written there too, where it ended with exit 1 and not one word', async () => {
+    Object.assign(held, { code: 'EBUSY', times: 100 });
+    const r = await runAdd({ ...add, preset: 'full', json: true }, io(), deps());
+    expect([r.saved, r.exitCode]).toEqual([false, EXIT_FAILED]);
+    expect(said.join('')).toContain('the store could not be written (EBUSY). Most likely another program has it open');
+    expect(said.join('')).toContain('Nothing saved.');
+    expect(said.join('')).not.toContain(PASSWORD);
+    onlyTheStore(textOf('first'));
+  });
+
+  it('instance add --json: every other end without a save has its reason as well, once', async () => {
+    const taken = await runAdd({ ...add, label: 'first', preset: 'full', json: true }, io(), deps());
+    expect(taken.saved).toBe(false);
+    expect(said).toEqual([`${taken.message}\n`]);
+    said.length = 0;
+    const refused = await runAdd({ ...add, preset: 'full', json: true }, io(), { ...deps(),
+      makeClient: (() => fakeRest({ ...answers, sys_user: { status: 401 } })) as unknown as ManageDeps['makeClient'] });
+    expect(refused.saved).toBe(false);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/\nNothing saved\.\n$/);
+    expect(said[0]).not.toContain(PASSWORD);
+  });
+
+  it('instance add with permissions set one by one: the command that is given back has all six', async () => {
+    Object.assign(held, { code: 'EBUSY', times: 100 });
+    const flags = 'WRITE=on,CMDB_WRITE=off,SCRIPTING=on,ATF=off,NOW_ASSIST=off,FLUENT=off';
+    await runAdd({ ...add, flags }, io(), deps());
+    const back = /--flags (\S+)/.exec(said.join(''))?.[1] ?? '';
+    expect(parseFlagsArg(back)).toEqual(parseFlagsArg(flags));
+    expect(parseFlagsArg(back)).toMatchObject({ ok: true });
+    expect(said.join('')).not.toContain('--preset');
+    onlyTheStore(textOf('first'));
+  });
+
+  it('instance add whose pipe brought nothing: that is said, and the command keeps the user name and the preset', async () => {
+    const r = await runAdd({ ...add, preset: 'pdi-developer', passwordStdin: true }, { ...io(), io: { stdin: Readable.from([]) } as unknown as AddIo['io'] }, deps());
+    expect([r.saved, r.exitCode]).toEqual([false, EXIT_FAILED]);
+    expect(said.join('')).toContain('No password came through the pipe (--password-stdin).\nNothing saved.\n');
+    expect(said.join('')).toContain(' --username svc.snowarch --preset pdi-developer\n');
+  });
+
+  it('instance import: a save that fails after the first instance says how many are in the store, and a second run skips those', async () => {
+    const old = join(base, 'old.json');
+    const entry = (name: string) => ({ name, instanceUrl: `https://${name === 'one' ? 'dev12345' : 'dev12346'}.service-now.com`, environment: 'pdi', authMethod: 'basic', username: 'admin', password: PASSWORD });
+    writeFileSync(old, JSON.stringify({ instances: [entry('one'), entry('two')] }));
+    Object.assign(held, { code: 'EPERM', look: () => { held.times = held.tries === 1 ? 0 : 100; } });
+    const first = await runImport({ path: old, yes: true }, io(), deps());
+    expect([first.exitCode, first.imported]).toEqual([EXIT_FAILED, 1]);
+    const text = said.join('');
+    expect(text).toContain('  one: imported');
+    expect(text).toMatch(/the store could not be written \(EPERM\)\..* 1 of 2 instances imported\. .*, then run this again: it skips what is in the store\.\n$/);
+    expect(text).not.toContain('Nothing saved');
+    expect(text).not.toContain(PASSWORD);
+    // The store in between is whole, private and alone.
+    const between = loadStore(store);
+    expect('store' in between && Object.keys(between.store.instances)).toEqual(['first', 'one']);
+    onlyTheStore(readFileSync(store, 'utf8'));
+
+    Object.assign(held, { code: '', times: 0, tries: 0, look: () => {} });
+    said.length = 0;
+    const second = await runImport({ path: old, yes: true }, io(), deps());
+    expect([second.exitCode, second.imported]).toEqual([EXIT_OK, 1]);
+    expect(said.join('')).toContain('label exists');
+    const after = loadStore(store);
+    expect('store' in after && Object.keys(after.store.instances)).toEqual(['first', 'one', 'two']);
+    onlyTheStore(readFileSync(store, 'utf8'));
+  });
+
+  it('a full disk: no program is blamed, and the advice fits', async () => {
+    Object.assign(held, { code: 'ENOSPC', times: 100 });
+    expect(await runInstance(['remove', 'first', '--yes', '--confirm-label', 'first'], io())).toBe(EXIT_FAILED);
+    expect(said.join('')).toBe('the store could not be written (ENOSPC). Nothing saved. Free some space, or see that you may write in this folder, then run this again.\n');
+    onlyTheStore(textOf('first'));
+  });
+
   it('the other commands end with the sentence and exit 1, and not with a stack trace', async () => {
     Object.assign(held, { code: 'EPERM', times: 100 });
     expect(await runInstance(['remove', 'first', '--yes', '--confirm-label', 'first'], io())).toBe(EXIT_FAILED);
-    expect(said.join('')).toMatch(/the store could not be written \(EPERM\)\..* Nothing saved\. Close that program or wait a moment, then run this again\.\n$/);
+    expect(said.join('')).toMatch(/the store could not be written \(EPERM\)\..* Nothing saved\. (Close that program or wait a moment|Free some space, or see that you may write in this folder), then run this again\.\n$/);
     expect(said.join('')).not.toContain(base);
   });
 });

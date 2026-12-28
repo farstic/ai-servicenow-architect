@@ -21,6 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { remediesTable } from '../scripts/gen-readme.mjs';
+import { checkoutTrouble } from '../tools/snowarch/lib/git.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
@@ -55,9 +56,13 @@ function regionOf(rel) {
   return text.slice(from + begin.length, to);
 }
 
-/** The remedy rows of remedies.json in the generator's order: a check, then its second cause when it has one. */
+/** ARC-09-C393 — what the preflight says of a folder that git does not trust. It is git's own line, so it stands in the code and not in remedies.json. */
+const UNTRUSTED = checkoutTrouble('fatal: detected dubious ownership in repository', '<the folder of the AI Architect>').remedy;
+
+/** The remedy rows in the generator's order: a check, then its second cause when it has one. */
 function remedyRows() {
-  return Object.entries(remedies).filter(([id]) => !id.startsWith('$')).flatMap(([, r]) => [r, ...(r.offPath ? [r.offPath] : [])]);
+  return Object.entries(remedies).filter(([id]) => !id.startsWith('$')).flatMap(([id, r]) => [r, ...(id === 'root' ? [{ default: UNTRUSTED }] : []),
+    ...['offPath', 'certificate'].flatMap((second) => (r[second] ? [r[second]] : []))]);
 }
 
 /** What a column must not name: the tools of the other platforms. A macOS reader is not told apt, and a Linux reader is not told brew. */
@@ -155,4 +160,10 @@ test('ARC-09-C302 — a remedy of several lines is one cell: a code span for eac
   const table = remediesTable({ git: { darwin: 'one', win32: 'first\nsecond\n\nthird\n', default: 'x' } });
   assert.equal(table.split('\n').length, 3, 'a header, a separator and one row');
   assert.deepEqual(cellsOf(table)[2].slice(1), ['`one`', '`x`', '`first`<br>`second`<br>`third`']);
+});
+
+test('ARC-09-C387 — the page has the sentence of a company certificate and of a folder that git does not trust, beside the network and the folder', () => {
+  const heads = cellsOf(regionOf('docs/INSTALL.md')).slice(2).map(([head]) => head);
+  assert.equal(heads.indexOf('git does not trust the folder: it belongs to another account'), heads.indexOf('You are not at the checkout root') + 1);
+  assert.equal(heads.indexOf('A company certificate is not trusted (TLS interception)'), heads.indexOf('github.com is unreachable') + 1);
 });

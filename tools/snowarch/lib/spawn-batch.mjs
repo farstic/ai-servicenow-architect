@@ -41,8 +41,10 @@
  * limitation anyone will meet.
  */
 
+import { envValue } from './env-name.mjs';
+
 /** cmd.exe, from the environment the child will run in — `ComSpec` is what Windows itself reads. */
-export const comSpec = (env = process.env) => env.ComSpec || env.COMSPEC || 'cmd.exe';
+export const comSpec = (env = process.env) => envValue(env, 'ComSpec') || 'cmd.exe';
 
 /** A token cmd would mangle whatever we did with it. Named so the callers' sentences can say why. */
 export class BatchArgumentError extends Error {

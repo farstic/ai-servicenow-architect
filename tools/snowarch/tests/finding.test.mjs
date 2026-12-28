@@ -155,6 +155,11 @@ test('ARC-09-C397 — a user folder of Windows leaves no part of the account nam
     ['C:/Users/Ivan Petrov Georgiev/AI-Arch', '~/AI-Arch'],
     ['{"cwd":"C:\\\\Users\\\\Ivan Petrov\\\\AI-Arch"}', '{"cwd":"~\\\\AI-Arch"}'],
     ['C:\\Users\\Иван Петров\\AI-Arch', '~\\AI-Arch'],
+    // As Git Bash writes it, which is Claude's shell on Windows, and Cygwin and WSL.
+    ['/c/Users/Ivan Petrov/AI-Arch', '~/AI-Arch'],
+    ['bash: cd: /c/users/ivan.petrov/ai-arch: No such file', 'bash: cd: ~/ai-arch: No such file'],
+    ['/mnt/c/Users/Ivan Petrov/AI-Arch and /cygdrive/d/Users/ivan', '~/AI-Arch and ~'],
+    ['GET /api/c/users/list', 'GET /api/c/users/list'],
     // A sentence goes on after a path, and it is not taken with it.
     ['it is in C:\\Users\\ivan and the log says nothing', 'it is in ~ and the log says nothing'],
     ['/Users/ivan and /home/ana/app', '~ and ~/app'],
@@ -170,6 +175,8 @@ test('ARC-09-C397 — this computer\'s own home is masked by its value, where no
   const home = { homes: ['D:\\Profiles\\Ivan Petrov'], sepChar: '\\' };
   reset();
   assert.equal(maskFinding('d:\\profiles\\ivan petrov\\AI-Arch and D:/Profiles/Ivan Petrov', { home }), '~\\AI-Arch and ~');
+  reset();
+  assert.equal(maskFinding('/d/profiles/Ivan Petrov/AI-Arch and /d/Profiles/Ivan Petrovic', { home }), '~/AI-Arch and /d/Profiles/Ivan Petrovic');
   reset();
   assert.match(maskFinding('D:\\Profiles\\Ivan Petrov\\AI-Arch', { home: { homes: [], sepChar: '\\' } }), /Petrov/, 'the control: nothing else masks it');
 });

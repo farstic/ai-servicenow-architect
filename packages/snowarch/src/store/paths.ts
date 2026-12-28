@@ -9,6 +9,7 @@
 import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
+import { envValue } from '../utils/env-name.js';
 
 export type StoreSource = 'env' | 'project' | 'global' | 'none';
 
@@ -251,8 +252,8 @@ function homeFolders(): string[] {
 
 /**
  * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
- * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
- * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ * either separator and any case, because the program spells the path its own way, and the drive also as Git Bash writes it, `/c`; and in an
+ * address (`file://`), where Node percent-encodes a space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
  */
 export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }: Partial<{ sepChar: string; homes: string[] }> = {}): string {
   const windows = sepChar === '\\';
@@ -260,7 +261,9 @@ export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }:
   return homes.reduce((out, home) => {
     const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/');
     if (parts.join('') === '') return out;
-    const spelled = parts.map((part) => `(?:${literal(part)}|${literal(encodeURI(part))})`).join(windows ? '[\\\\/]' : '/');
+    const drive = windows ? /^([a-z]):$/i.exec(parts[0] ?? '')?.[1] : undefined;
+    const spelled = parts.map((part, i) => (i === 0 && drive !== undefined ? `(?:${drive}:|(?<![\\w.~-])/${drive})`
+      : `(?:${literal(part)}|${literal(encodeURI(part))})`)).join(windows ? '[\\\\/]' : '/');
     return out.replace(new RegExp(`${spelled}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
   }, text);
 }
@@ -437,7 +440,7 @@ export function detectCloudSync(absPath: string, { env = process.env, realpath =
   const segments = split(resolved);
 
   for (const name of ONEDRIVE_ENV_ROOTS) {
-    const root = env[name];
+    const root = envValue(env, name);
     if (!root) continue;
     const rootSegments = split(realpath(root));
     const under = rootSegments.length > 0

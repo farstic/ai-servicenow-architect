@@ -189,6 +189,9 @@ describe('promptSecret', () => {
     // ARC-07-C1, closed by W7: `.\\snowarch.cmd`. The wording is unchanged — the defect was the
     // spelling, and this line is still the one a PowerShell reader copies.
     expect(stdout.written).toContain('On PowerShell/cmd use: .\\snowarch.cmd instance add … --password-stdin');
+    // ARC-09-C395 — a password with é or ü does not come through a pipe of Windows PowerShell 5.1 as it is: the line that brings it whole is in the guide.
+    expect(stdout.written).toMatch(/\nIn PowerShell use the whole line of docs\/MODES-AND-PRESETS\.md, section 7: without its first part a letter such as é or ü is lost\.\n$/);
+    expect(noTtyMessage('linux', {})).not.toContain('section 7');
     // ...and the POSIX message carries the POSIX spelling, not a Windows one dressed as help.
     // ARC-07-C31 — DERIVED FROM THE PLATFORM THIS CASE DRIVES, not from a literal: the call pins
     // `'linux', {}`, so the expectation pins the same thing. A literal agreed today and would have

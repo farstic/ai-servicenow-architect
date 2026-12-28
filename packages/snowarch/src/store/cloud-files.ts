@@ -24,6 +24,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { win32 } from 'node:path';
+import { envValue } from '../utils/env-name.js';
 import type { CloudSyncHit } from './paths.js';
 
 /** What a folder listing and `lstat` both say of an entry. */
@@ -71,7 +72,7 @@ export const mountPointsIn = (text: string): string[] => text.split(/\r?\n/)
 export function mountPointReader(run: typeof execFileSync = execFileSync, env: NodeJS.ProcessEnv = process.env): () => string[] {
   return () => {
     try {
-      const reg = win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');
+      const reg = win32.join(envValue(env, 'SystemRoot') ?? 'C:\\Windows', 'System32', 'reg.exe');
       const out = run(reg, ['query', ENGINES, '/s', '/v', 'MountPoint'],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: REG_TIMEOUT_MS, windowsHide: true });
       return typeof out === 'string' ? mountPointsIn(out) : [];

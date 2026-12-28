@@ -17,7 +17,7 @@
 .PARAMETER Format  svg (default) | png | pdf
 
 .EXAMPLE
-  pwsh scripts/render-diagrams.ps1 -Path clients/acme/hld/diagrams
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-diagrams.ps1 -Path clients\acme\hld\diagrams
 #>
 param(
   [string]$Path = ".",

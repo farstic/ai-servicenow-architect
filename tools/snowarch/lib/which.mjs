@@ -12,9 +12,11 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
+import { envValue } from './env-name.mjs';
+
 /** Windows decides "executable" by extension; PATHEXT is the list, and it is user-configurable. */
 const extensions = (env, platform) => (platform === 'win32'
-  ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+  ? (envValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
   : ['']);
 
 const runnable = (p, platform) => {
@@ -33,7 +35,7 @@ const runnable = (p, platform) => {
  * directory on any machine — and so the Windows branch is provable from a POSIX one.
  */
 export function which(name, { env = process.env, platform = process.platform } = {}) {
-  const path = env.PATH ?? env.Path ?? '';
+  const path = envValue(env, 'PATH') ?? '';
   for (const dir of path.split(delimiter).filter(Boolean)) {
     for (const ext of extensions(env, platform)) {
       const candidate = join(dir, `${name}${ext}`);
