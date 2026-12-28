@@ -2,7 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { modeCommand, NOT_BOOTSTRAPPED, userScopeRefusal, USER_SCOPE_REFUSAL } from '../lib/mode.mjs';
@@ -102,6 +102,8 @@ test('ARC-09-C309 — with nothing to start on the line names no instance and sa
   saveInstances(root, 'live1', { live1: entryOf('prod', 'full', { prodWriteAck: false }) });
   assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.noSavedInstanceLoads(spellings({ env: {} })) }));
   saveInstances(root, 'alpha', {});
+  assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.noInstanceLoaded(spellings({ env: {} })) }));
+  rmSync(join(root, '.local', 'instances.json'));   // moved aside, as the doctor's remedy may have said
   assert.equal(await line(), modeLine({ mode: 'design-only', qualifier: MODE_VARIANTS.unconfigured(spellings({ env: {} })) }));
   writeFileSync(join(root, '.local', 'instances.json'), '{ "version": 1, ');
   assert.equal(await line(), 'Mode: live — instance=alpha (pdi) preset=full');

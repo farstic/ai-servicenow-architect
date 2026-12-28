@@ -341,3 +341,12 @@ test('a refused instance file costs nothing — it is caught at parse time, befo
     assert.ok(!log.lines.some((l) => l.startsWith('Plan —')), name);
   }
 });
+
+test('ARC-09-C322 — a 429 from the file waits, and a file with a mistake in it names the way on', async () => {
+  const from = (file, answer) => fromInstanceFile({ root: makeCheckout(), instanceFile: file, contract, line: () => {}, probeAuth: async () => ({ ok: false, ...answer }) });
+  const busy = await from(instanceFile(basic()), { status: 429, code: codeForStatus(429), detail: null });
+  assert.match(busy.remedy, /^wait a few minutes, then run /);
+  const wrong = await from(instanceFile(basic({ environment: 'nonsense' })), {});
+  assert.equal(wrong.status, 'fail');
+  assert.ok(wrong.remedy?.startsWith('correct the instance file as the line above says, then run '), String(wrong.remedy));
+});

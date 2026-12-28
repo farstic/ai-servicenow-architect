@@ -388,3 +388,18 @@ test('ARC-09-C235 — B09 reads the licence from the run, end to end', async () 
   assert.match(ok.next, new RegExp(`/mcp should show: ${key} ✔ connected`));
   assert.match(ok.next, /^Change later, /m);
 });
+
+test('ARC-09-C309 — a live run with no instance to start on: the last screen says design-only and why, and promises no connection', async () => {
+  const root = makeCheckout();
+  mkdirSync(join(root, '.local'), { recursive: true });
+  const state = stateWith({ B06: { status: 'ok', data: { instance: { label: 'alpha', environment: 'pdi', preset: 'full' } } } });
+  const store = (instances) => writeFileSync(join(root, '.local', 'instances.json'), JSON.stringify({ version: 1, instances }));
+  for (const [instances, why] of [[{}, /no instance is loaded/], [{ live1: { environment: 'prod', preset: 'full' } }, /no saved instance loads/]]) {
+    store(instances);
+    const { next } = await runB09(ctxFor(root, { mode: 'live', state, licence: { state: 'ok' } }));
+    assert.match(next.split('\n')[1], /^Mode: design-only — server enabled but /);
+    assert.match(next.split('\n')[1], why);
+    assert.doesNotMatch(next, /\/mcp should show|^Change later|alpha/m);
+    assert.match(next, /Add a live instance/);
+  }
+});
