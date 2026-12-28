@@ -69,8 +69,8 @@ Code switched on, a `./snowarch` command that Claude runs may not be able to ope
 
 A flag holds for the table, whichever tool writes it: the generic record tools, the imports, the note tools and a batch
 ask for the flag of the table as well. With SCRIPTING off none of them writes a business rule, and with NOW_ASSIST off,
-as in `pdi-developer`, none of them writes an AI agent. A batch address that can write any table (a batch inside a batch,
-GraphQL, the Import Set API) asks for all four: SCRIPTING, CMDB_WRITE, ATF and NOW_ASSIST.
+as in `pdi-developer`, none of them writes an AI agent. In a batch, an address that does not say which table it writes
+(GraphQL, the Import Set API) asks for SCRIPTING and CMDB_WRITE, and a batch inside a batch for all four.
 
 SCRIPTING covers the kinds of record that are known to hold a script or an access rule: business rules, Script Includes,
 client and UI scripts, UI pages and macros, scripted REST, scheduled jobs and scheduled imports, transform and mail scripts,

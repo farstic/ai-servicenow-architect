@@ -290,10 +290,20 @@ describe('snow_fluent_request_batch looks at every operation before the first is
     refused(await batch(url, without(family)), family);
   });
 
-  it.each(Object.keys(FLAG) as Family[])('a batch inside a batch, GraphQL and an import can hold any write, so they are refused without %s', async (family) => {
-    // ARC-09-C377: the body of a GraphQL call names its table, and the map of an import table decides which one a row ends in.
-    for (const url of ['/api/now/batch', '/api/now/v1/batch?x=1', '/api/now/graphql', '/api/now/v1/graphql', '/api/now/import/u_server_load',
-      '/api/now/v1/import/u_server_load/insertMultiple']) refused(await batch(url, without(family)), family);
+  it.each(Object.keys(FLAG) as Family[])('a batch inside a batch can hold any write, so it is refused without %s', async (family) => {
+    for (const url of ['/api/now/batch', '/api/now/v1/batch?x=1']) refused(await batch(url, without(family)), family);
+  });
+
+  // ARC-09-C377: the body of a GraphQL call names its table, and the map of an import table decides which one a row ends in.
+  const UNSEEN = ['/api/now/graphql', '/api/now/v1/graphql', '/api/now/import/u_server_load', '/api/now/v1/import/u_server_load/insertMultiple'];
+
+  it.each(['scripting', 'cmdb_write'] as const)('GraphQL and an import do not say which table they write, so they are refused without %s', async (family) => {
+    for (const url of UNSEEN) refused(await batch(url, without(family)), family);
+  });
+
+  it.each(['atf', 'now_assist'] as const)('...and they go out without %s, as an import under pdi-developer always did, unless the import table itself is one of its own', async (family) => {
+    for (const url of UNSEEN) expect((await batch(url, without(family))).code, url).toBe('RETURNED');
+    refused(await batch(`/api/now/import/${family === 'atf' ? 'sys_atf_test' : 'sn_aia_agent'}`, without(family)), family);
   });
 
   it('(control) what is left goes out as it was given, with WRITE alone', async () => {
