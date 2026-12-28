@@ -43,6 +43,7 @@ import { appendAudit, type CliAuditEntry } from '../audit/writer.js';
 import {
   accessClause, globalStorePath, maskPath, maskUsername, standsAt, type StoreSource,
 } from '../store/paths.js';
+import { UNKNOWN_WINDOWS_SYNC, type WindowsSyncSeams } from '../store/cloud-files.js';
 import { findCloudSync, type IcloudSeams } from '../store/icloud.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
@@ -816,16 +817,16 @@ export { probeOptionsFor } from '../servicenow/probe-client.js';
  * remedy's parenthetical would otherwise offer a place that has the same problem.
  */
 export async function cloudSyncGate(storePath: string, options: { yes?: boolean; global?: boolean },
-  io: AddIo, env: NodeJS.ProcessEnv = process.env, icloud?: IcloudSeams):
+  io: AddIo, env: NodeJS.ProcessEnv = process.env, icloud?: IcloudSeams, windows?: WindowsSyncSeams):
   Promise<{ ok: boolean; warning?: string }> {
   // ARC-09-C305: the named vendors first, then a checkout in `~/Documents` or `~/Desktop` with iCloud's
   // "Desktop & Documents Folders" on. The second reads the setting only for a store that is in one of
   // those two folders, so a store anywhere else costs nothing.
-  const hit = findCloudSync(dirname(storePath), { env, icloud });
+  const hit = findCloudSync(dirname(storePath), { env, icloud, windows });
   if (!hit) return { ok: true };
 
   const globalPath = globalStorePath();
-  const globalSynced = findCloudSync(dirname(globalPath), { env, icloud }) !== null;
+  const globalSynced = findCloudSync(dirname(globalPath), { env, icloud, windows }) !== null;
   const values = { provider: hit.provider, root: hit.root, global: maskPath(dirname(globalPath)) };
   const meaning = fillMeaning('STORE_IN_CLOUD_SYNC_FOLDER', values);
   const remedy = globalSynced || options.global
@@ -840,6 +841,9 @@ export async function cloudSyncGate(storePath: string, options: { yes?: boolean;
   // the warning — and `MODES-AND-PRESETS.md` says so too ("`--yes` also answers §6's cloud-sync
   // question yes"). Unchanged: there is nobody to ask, and the warning is the record.
   if (options.yes) return { ok: true, warning };
+  // ARC-09-C386 — a folder that only looks synchronised to Windows is warned of and no more: that rule was never tried beside a real OneDrive,
+  // and to stop there would end an installation for nothing.
+  if (hit.provider === UNKNOWN_WINDOWS_SYNC) return { ok: true, warning };
   // Default STOP, named rather than implied by `[y/N]`. EOF stops as well: it always did.
   const chosen = await askOption(io, `This folder is inside ${hit.provider} — the saved password `
     + 'file would sync with it.', CLOUD_SYNC_CHOICES,

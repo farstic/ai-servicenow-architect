@@ -170,7 +170,7 @@ export function hostChecks() {
     defineCheck({
       id: 'E-34',
       section: 'host',
-      title: 'iCloud Desktop & Documents',
+      title: 'cloud folder the path does not show',
       severity: 'warn',
       quick: false,
       network: false,
@@ -187,7 +187,7 @@ export function hostChecks() {
           if (synced) {
             return warn(`checkout is under a cloud-sync folder (${synced.provider}) — .local/instances.json (0600) will still be synced; `
               + 'move the checkout outside the synced tree or keep this instance read-only', {
-              remedy: 'move the checkout to a local path such as ~/work/ (D-04)',
+              remedy: `move the checkout to a local path such as ${localPlace(platform)}`,
               data: { provider: synced.provider },
             });
           }
@@ -195,7 +195,7 @@ export function hostChecks() {
         if (platform !== 'darwin') {
           // `ok`, not `skip`: the snapshots hold every platform to the same answer for the same install (tests/doctor/snapshot.test.mjs), and a system
           // that has no such setting has nothing to warn about, as E-25 has nothing to warn about outside a synced tree.
-          return ok('only a Mac has Desktop & Documents Folders', { provider: null });
+          return ok(platform === 'win32' ? 'OneDrive names no other folder' : 'only a Mac has Desktop & Documents Folders', { provider: null });
         }
         const hit = icloudFoldersHit(ctx.root, { home: ctx.home, platform: ctx.platform, icloud: ctx.icloud, exec: ctx.exec });
         if (!hit) return ok('not in a folder iCloud Drive copies', { provider: null });

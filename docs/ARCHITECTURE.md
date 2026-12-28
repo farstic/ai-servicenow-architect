@@ -1308,7 +1308,7 @@ about one registry rather than several:
 | `E-24` | legacy | legacy wizard store | yes | — |
 | `E-30` | legacy | MCP registrations under folders that no longer exist | — | — |
 | `E-25` | host | cloud-sync folder | yes | — |
-| `E-34` | host | iCloud Desktop & Documents | — | — |
+| `E-34` | host | cloud folder the path does not show | — | — |
 | `E-26` | host | proxy and CA environment | yes | — |
 | `E-27` | host | Claude Code registration status | — | — |
 | `E-28` | host | release currency | — | — |

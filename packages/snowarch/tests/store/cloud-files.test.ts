@@ -52,6 +52,16 @@ describe('ARC-09-C386 — a folder that a sync program of Windows manages', () =
     expect(detectWindowsSync('/Users/me/work/x', { ...teams('placeholder'), platform: 'darwin' })).toBeNull();
   });
 
+  it('a disk that is mounted into a folder is no cloud: it lies on another volume than the folder it is in', () => {
+    const DATA = 'C:\\Data';
+    const machine = (dev: number) => ({ ...disk({ [DATA]: 'placeholder', [`${DATA}\\AI-Arch`]: 'folder' }),
+      lstat: (p: string) => ({ ...entry(p, 'folder'), dev: p.startsWith(DATA) ? dev : 1 }) });
+    expect(detectWindowsSync(`${DATA}\\AI-Arch`, machine(2))).toBeNull();
+    expect(detectWindowsSync(`${DATA}\\AI-Arch`, machine(1))?.root).toBe(DATA);
+    // A walk still enters it: the product's files can be there.
+    expect(isFolder(entry('Data', 'placeholder'), DATA, machine(2).lstat)).toBe(true);
+  });
+
   it('findCloudSync asks it, after the providers a path names', () => {
     expect(findCloudSync(`${LIBRARY}\\AI-Arch`, { env: {}, windows: teams('placeholder') })?.root).toBe(LIBRARY);
     expect(findCloudSync('C:\\Users\\maria\\OneDrive\\AI-Arch', { env: {}, windows: teams('placeholder') })?.provider).toBe('OneDrive');
