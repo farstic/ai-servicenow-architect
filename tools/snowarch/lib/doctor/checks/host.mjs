@@ -19,7 +19,7 @@ import { maskProxy } from '../../net-sentences.mjs';
 import { get as claudeGet, resolveClaude } from '../../registration-claude.mjs';
 import { loadStateOrReason } from '../../state.mjs';
 import { remedyFor } from '../../../../../packages/contract/lib/contract.mjs';
-import { NO_PROMPT_ENV } from '../../spawn-env.mjs';
+import { NO_PROMPT_ENV, withProxyScheme } from '../../spawn-env.mjs';
 import { TIMED_OUT } from '../../probe-net.mjs';
 import { DNS_BUDGET, lookupHost } from '../../dns-probe.mjs';
 import { defineCheck } from '../registry.mjs';
@@ -237,7 +237,9 @@ export function hostChecks() {
             continue;
           }
           const shown = name === 'NODE_EXTRA_CA_CERTS' ? String(value) : maskProxy(String(value));
-          seen.push(`${key}=${shown}`);
+          // ARC-09-C396 — git, npm and the server are given it with `http://`; another program that reads the variable is not.
+          const short = /^HTTPS?_PROXY$/.test(name) && withProxyScheme(String(value)) !== String(value);
+          seen.push(`${key}=${shown}${short ? ' (read as http://…; write it with http:// in front for other programs)' : ''}`);
           data.vars[key] = shown;
           if (name === 'NODE_EXTRA_CA_CERTS') {
             const ca = inspectCa(String(value));

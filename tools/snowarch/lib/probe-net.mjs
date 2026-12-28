@@ -16,6 +16,7 @@ import { connect as tlsConnect } from 'node:tls';
 import { request as httpsRequest } from 'node:https';
 import * as SENTENCE from './net-sentences.mjs';
 import { setVariable } from './launcher-spelling.mjs';
+import { withProxyScheme } from './spawn-env.mjs';
 // ARC-09-C387 — the one list of certificate codes, from the committed server build (`node:` modules only, as `cloud-sync.mjs` imports `paths.js`).
 import { isTlsCode } from '../../../packages/snowarch/dist/servicenow/net-errors.js';
 
@@ -177,7 +178,7 @@ export function probeRetryReason({ code = null, status = null } = {}) {
 /** Open a CONNECT tunnel through the proxy, then hand back a socket TLS can run over. */
 function tunnel({ proxyUrl, host, port, timeoutMs }) {
   return new Promise((resolve, reject) => {
-    const u = new URL(/^[a-z]+:\/\//i.test(proxyUrl) ? proxyUrl : `http://${proxyUrl}`);
+    const u = new URL(withProxyScheme(proxyUrl));
     const socket = netConnect({
       host: u.hostname, port: Number(u.port || (u.protocol === 'https:' ? 443 : 80)),
     });
