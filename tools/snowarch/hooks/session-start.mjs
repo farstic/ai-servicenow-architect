@@ -318,6 +318,17 @@ const samePath = (a, b) => {
   const real = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
   return real(a) === real(b);
 };
+/**
+ * ARC-09-C413 — the lines, as one JSON object. Claude Code hands what a SessionStart hook prints plainly to Claude and shows it to nobody, so the user did
+ * not see on which instance the session stands: `systemMessage` is shown to the user, `additionalContext` is what Claude reads, word for word the same.
+ * Nothing else may stand on stdout. Every character above 127 is written as its escape, which no code page of Windows can spoil.
+ */
+export function hookOutput(lines) {
+  const text = lines.join('\n');
+  const said = { systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } };
+  return `${JSON.stringify(said).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`;
+}
+
 const isMain = process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url));
 if (isMain) {
   let lines;
@@ -332,7 +343,7 @@ if (isMain) {
     const { BANNER, spellings } = await import('../lib/text.mjs');
     lines = [BANNER.failed(e?.constructor?.name ?? 'Error', spellings())];
   }
-  process.stdout.write(`${lines.join('\n')}\n`);
+  process.stdout.write(hookOutput(lines));
   // Always. Whatever Claude Code does with a hook's exit code, it can never be provoked from here.
   process.exitCode = 0;
 }

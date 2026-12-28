@@ -382,7 +382,10 @@ jobs:
           # error about the tool meant to help.
           $out = & node tools/snowarch/hooks/session-start.mjs
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          if (-not ($out -match '^Mode: ')) { Write-Host $out; exit 1 }
+          # One JSON object (ARC-09-C413): the same text for the user and for Claude.
+          $said = $out | ConvertFrom-Json
+          if ($said.systemMessage -notmatch '^Mode: ') { Write-Host $out; exit 1 }
+          if ($said.hookSpecificOutput.additionalContext -cne $said.systemMessage) { Write-Host $out; exit 1 }
           exit 0
 
       # ── the assertions, one implementation for every cell ────────────────────────────────────

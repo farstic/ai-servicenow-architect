@@ -1354,7 +1354,8 @@ REFUSED with the check's own command, and a grep test proves the module cannot r
 <!-- /generated:doctor-fixes -->
 
 **The session banner** (ARC-08-S08). `tools/snowarch/hooks/session-start.mjs` runs at every
-SessionStart and prints ONE `Mode:` line plus at most four one-line nudges. Three promises shape
+SessionStart and says ONE `Mode:` line plus at most four one-line nudges, as one JSON object with the same text
+twice: `systemMessage` is what the user sees, `additionalContext` what Claude reads (ARC-09-C413). Three promises shape
 it: it never fails a session (every path exits 0, nothing reaches stderr, and any exception becomes
 one honest line naming the error CLASS — never its message, which could carry a path or a value);
 it is fast (the fast path reads `.local/doctor-last.json` and `.local/doctor-last.inputs.json` and

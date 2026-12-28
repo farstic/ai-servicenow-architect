@@ -92,7 +92,9 @@ for (let i = 0; i < RUNS; i += 1) {
     writeSync(2, `banner-timing: run ${i + 1} exited ${r.status}\n${r.stderr ?? ''}\n`);
     process.exit(1);
   }
-  const out = (r.stdout ?? '').trim();
+  // One JSON object since ARC-09-C413; its first field is what the user reads.
+  let out = r.stdout ?? '';
+  try { out = JSON.parse(out).systemMessage; } catch { /* said below, as it is */ }
   if (!/Mode: /.test(out)) {
     writeSync(2, `banner-timing: run ${i + 1} printed no Mode line:\n${out}\n`);
     process.exit(1);

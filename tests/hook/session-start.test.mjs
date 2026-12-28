@@ -18,11 +18,12 @@ import { POSIX } from '../../tools/snowarch/lib/launcher-spelling.mjs';
 /** ARC-07-C31 — BANNER's members take the spelling now; the hook renders for the process. */
 const SPELL = spellings();
 
-import { banner, MAX_AGE_MS, UPGRADE_MAX_AGE_MS, WATCHDOG_MS } from '../../tools/snowarch/hooks/session-start.mjs';
+import { banner, hookOutput, MAX_AGE_MS, UPGRADE_MAX_AGE_MS, WATCHDOG_MS } from '../../tools/snowarch/hooks/session-start.mjs';
 import { BANNER } from '../../tools/snowarch/lib/text.mjs';
 import { cachePath, inputsPath } from '../../tools/snowarch/lib/doctor-cache.mjs';
 import { doctorCommand } from '../../tools/snowarch/lib/doctor/index.mjs';
 import { greenTree, linkInstall, readJson, REAL_ROOT, writeJson } from '../doctor/helpers/tree.mjs';
+import { bannerLines, bannerText } from '../../tools/snowarch/tests/helpers/banner.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 
 /**
@@ -70,7 +71,7 @@ function runHook(root, { stdin = STDIN, env = {} } = {}) {
     cwd: root, input: stdin, encoding: 'utf8', env: { ...process.env, ...env },
   });
   seen.push(r.stdout ?? '');
-  return { ...r, lines: (r.stdout ?? '').trim().split('\n').filter(Boolean) };
+  return { ...r, lines: bannerLines(r.stdout ?? '') };
 }
 
 /** A checkout with a doctor cache, written by the doctor itself — never hand-rolled. */
@@ -352,12 +353,35 @@ test('the hook prints with no stdin at all', async (t) => {
   assert.match(r.lines[0], /^Mode: /);
 });
 
+test('ARC-09-C413 — the user and Claude get the same text, on each of the four ways out', async (t) => {
+  // Plain lines went to Claude alone, and the user did not see on which instance the session stands. `runHook` reads through `bannerText`, which holds
+  // the object: one, on one line, the same text in both fields, in ASCII, below the limit of Claude Code.
+  const root = await bootstrapped(t);
+  const cached = runHook(root);
+  assert.match(cached.lines[0], /^Mode: /);
+  rmSync(cachePath(root));
+  rmSync(inputsPath(root));
+  const fresh = runHook(root);
+  assert.equal(fresh.lines[0], cached.lines[0], 'a new run and the cache say two things');
+  const { lines, path } = await banner({ root: await (async () => { rmSync(cachePath(root)); rmSync(inputsPath(root)); return root; })(),
+    watchdogMs: 50, run: () => hangs(300) });
+  assert.equal(path, 'timeout');
+  assert.deepEqual(bannerLines(hookOutput(lines)), lines);
+  writeFileSync(join(root, 'engine.config.json'), '{ broken');
+  rmSync(cachePath(root), { force: true });
+  const failed = runHook(root);
+  assert.equal(failed.status, 0);
+  assert.equal(failed.stderr, '');
+  assert.equal(failed.lines.length, 1, failed.stdout);
+  assert.doesNotMatch(failed.lines[0], /broken|engine\.config/, 'the message of the error is in the banner');
+});
+
 // AC 8 — every invocation this file made, in one grep.
 test('nothing the hook printed carries the fixture credentials', async (t) => {
   const root = await bootstrapped(t, { store: true });
   runHook(root);
   assert.ok(seen.length > 6, `only ${seen.length} invocations were captured`);
-  const all = seen.join('\n');
+  const all = seen.map(bannerText).join('\n');
   assert.equal(all.includes(FIXTURE_PASS), false, 'a password reached the banner');
   assert.equal(all.includes(FIXTURE_USER), false, 'a username reached the banner');
   assert.equal(/https?:\/\/[a-z0-9-]+\.service-now\.com/i.test(all), false);

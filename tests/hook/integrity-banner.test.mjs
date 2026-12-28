@@ -20,6 +20,7 @@ import { verdictPath } from '../../packages/snowarch/dist/licence/integrity.js';
 import { COVERAGE, isCovered, manifestFromArchive, signManifest, writeManifestCache } from '../../tools/snowarch/lib/licence/manifest.mjs';
 import { licenceFixture, licensedEnv } from '../../tools/snowarch/tests/helpers/licence-hook/index.mjs';
 import { readTraceImport } from '../../tools/snowarch/tests/helpers/read-trace.mjs';
+import { bannerLines } from '../../tools/snowarch/tests/helpers/banner.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 import { LINKED, REAL_ROOT, VERSION_OF_RECORD, linkInstall, readJson, releaseTree } from '../doctor/helpers/tree.mjs';
 
@@ -50,7 +51,7 @@ const HOOK = (root) => join(root, 'tools/snowarch/hooks/session-start.mjs');
 const child = (root, args, extra = {}) => spawnSync(process.execPath, args, { cwd: root, input: STDIN, encoding: 'utf8',
   env: licensedEnv({ ...process.env, CLAUDE_PROJECT_DIR: root, SNOWARCH_BANNER_PHASES: '1',
     SNOW_AUDIT_FILE: join(root, '.local', 'audit-under-test.jsonl'), ...extra }, { root }) });
-const bannerOf = (r) => r.stdout.trim().split('\n');
+const bannerOf = (r) => bannerLines(r.stdout);
 
 /**
  * ARC-09-C250 — the two covered files the `Docs on disk:` line reads at every start, by name: the configured family and
