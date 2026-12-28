@@ -63,12 +63,14 @@ const DOTTED_REAL = { checked: 35, scriptCode: 12 };   // 12 variables in exampl
 // ARC-09-C250 (M2, F8d) names EmployeeWorks, a product the corpus prints on 120 pages: +1 camelcase name.
 // ARC-09-C324 (-2 = 13): SolarWinds and CloudWatch stood in one sentence of the ITOM skill on event connectors; it names SCOM and AWS now.
 // ARC-09-C324, the other skills (-1 = 12): "OpenAI Direct" was the example of a provider of one's own; it is "an LLM on the client's own keys" now.
-const CAMEL_REAL = { checked: 12, excused: 3 };         // SnSysId, AceGrid, GlobalCo: names an example invents
+// ARC-09-C359 (+2 = 14): GitHub and GitLab, two of the source control systems that the release manager's skill names now; the corpus prints both.
+const CAMEL_REAL = { checked: 14, excused: 3 };         // SnSysId, AceGrid, GlobalCo: names an example invents
 // What the C144 arm rests on: the names written as words, and the 14 an example invents (15 entries; SLA Risk Badge in two files).
 // ARC-09-C250 (M, R16) quotes three ITSM Mobile Agent major incident notifications: +3 spaced names, each in the corpus.
 // ARC-09-C324 (75 to 73): four names left a quoted place, in four sentences that were reworded, and two came.
 // ARC-09-C324, the other skills (73 to 85): 15 names came, each printed by the corpus, and three went with their sentences.
-const SPACED_REAL = { checked: 85, excused: 14 };
+// ARC-09-C358, C359 (85 to 87): Product Idea, Strategy Execution and ServiceNow Otto for FSO came, each printed by the corpus, and ServiceNow Otto alone went.
+const SPACED_REAL = { checked: 87, excused: 14 };
 const kinds = (r) => r.excused.reduce((a, e) => (e.by === 'allow-list' ? a : { ...a, [e.by]: (a[e.by] ?? 0) + 1 }), {});
 
 // A fixture corpus small enough to read: two `cmdb_ci_cloud_` names (a family), one `cmdb_ci_lone_`
