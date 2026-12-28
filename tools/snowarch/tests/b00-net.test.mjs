@@ -116,8 +116,15 @@ test('ARC-09-C387 — git\'s certificate errors in Windows\' own words are certi
   // Not about a certificate: a connection that was cut in the handshake.
   const cut = `${url}schannel: failed to receive handshake, SSL/TLS connection failed`;
   const docs = (text) => classifyGitFailure(text, { upstream: 'https://github.com/', spell: SPELL, env: {} });
-  assert.match(docs(untrusted), /^TLS interception detected/);
+  // With Windows' own check a .pem file and `http.sslBackend schannel` change nothing: the certificate has to be in Windows.
+  const byHost = `${url}schannel: SNI or certificate check failed: SEC_E_WRONG_PRINCIPAL (0x80090322)`;
+  for (const said of [docs(untrusted), gitFetchReason(untrusted, { env: {} }).reason, docs(byHost)]) {
+    assert.match(said, /^Windows itself does not trust the certificate that git was shown — ask your IT team to install .* in Windows/);
+    assert.doesNotMatch(said, /sslCAInfo|GIT_SSL_CAINFO|schannel/);
+  }
   assert.equal(gitFetchReason(untrusted, { env: {} }).kind, 'tls');
+  const openssl = `${url}SSL certificate problem: unable to get local issuer certificate`;
+  assert.match(docs(openssl), /^TLS interception detected.*http\.sslCAInfo/);
   for (const said of [docs(revoked), gitFetchReason(revoked, { env: {} }).reason]) assert.match(said, /http\.schannelCheckRevoke false$/);
   assert.match(docs(cut), /^git failed: /);
   assert.equal(gitFetchReason(cut, { env: {} }).kind, 'proxy');

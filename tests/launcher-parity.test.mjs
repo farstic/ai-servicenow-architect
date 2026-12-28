@@ -179,13 +179,14 @@ test('the launcher is short — it is a launcher, not a second implementation', 
   //
   // Raised 221 → 222 (total 251 → 252) by ARC-09-C393: git is asked whether it works in this folder before it is asked what differs.
   // Raised 222 → 225 by ARC-09-C389: a Node.js that is too old is said with its version and its place, not as one that is not there.
-  assert.ok(lines - generated <= 225,
+  // Raised 225 → 230 by ARC-09-C393: a certificate that Windows itself does not trust, and the exit code of `git diff`, of which only 1 is "it differs".
+  assert.ok(lines - generated <= 230,
     `${lines - generated} hand-written lines (${lines} total, ${generated} generated)`);
   // Raised 231 → 233 (total only; the hand-written count is unchanged) by ARC-09-C157: two GENERATED lines, the
   // folder slot MSG_ROOT_SLOT and the Next block's second line, because the line now names the folder `claude`
   // has to start in. The one hand-written line that prints it changed in place.
-  // Raised 233 → 238 by ARC-09-C259: the five hand-written lines above. Raised 238 → 248 by ARC-09-C270: its six and four. Raised 248 → 252 by ARC-09-C387 and C393, 252 → 255 by ARC-09-C389.
-  assert.ok(lines <= 255, `${lines} total lines`);
+  // Raised 233 → 238 by ARC-09-C259: the five hand-written lines above. Raised 238 → 248 by ARC-09-C270: its six and four. Raised 248 → 252 by ARC-09-C387 and C393, 252 → 255 by ARC-09-C389, 255 → 261 by ARC-09-C393.
+  assert.ok(lines <= 261, `${lines} total lines`);
 });
 
 test('the state and the cache bash writes are the ones Node reads', async () => {
@@ -230,6 +231,7 @@ test('the Windows launcher carries the same sentences, in PowerShell syntax', as
   assert.equal(psVar('MSG_UPSTREAM_SCHEME_FMT'), sentences.unprobeableUpstream('{0}'));
   assert.equal(psVar('MSG_TLS'), sentences.tlsIntercepted({ tool: sentences.TOOL.git }));
   assert.equal(psVar('MSG_REVOKED'), sentences.REVOCATION_UNCHECKED);
+  assert.equal(psVar('MSG_WINDOWS_CERT'), sentences.UNTRUSTED_BY_WINDOWS);
   assert.equal(psVar('MSG_CERT'), sentences.CERTIFICATE_FOR_GIT);
   assert.equal(psVar('MSG_DOCTOR'), text.doctorUnavailable);
   assert.equal(psVar('MSG_MODE'), text.modeDesign);
@@ -517,7 +519,8 @@ test('the network probe believes git\'s exit code, and says which failure it was
     assert.match(tls.stdout + tls.stderr, /TLS interception detected/);
     // ARC-09-C387 — in Windows' words (Git Bash runs this launcher too), and a Remedy line that speaks of the certificate.
     const windows = run(128, 'fatal: unable to access: schannel: failed: SEC_E_UNTRUSTED_ROOT (0x80090325)');
-    assert.match(windows.stdout + windows.stderr, /TLS interception detected[\s\S]*root certificate/);
+    assert.match(windows.stdout + windows.stderr, /Windows itself does not trust the certificate[\s\S]*root certificate/);
+    assert.doesNotMatch(windows.stdout + windows.stderr, /sslCAInfo|sslBackend/);
     const revoked = run(128, 'fatal: unable to access: schannel: failed: CRYPT_E_NO_REVOCATION_CHECK (0x80092012)');
     assert.match(revoked.stdout + revoked.stderr, /could not check whether the certificate was withdrawn/);
     // ...and a reachable network is not reported as a failure — the half that proves the rest.

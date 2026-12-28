@@ -1516,6 +1516,17 @@ jobs:
           findstr /c:"safe.directory" "%RUNNER_TEMP%\with-node.txt" || exit /b 1
           findstr /c:"safe.directory" "%RUNNER_TEMP%\no-node.txt" || exit /b 1
           findstr /c:"git cannot work in this folder" "%RUNNER_TEMP%\no-node.txt" || exit /b 1
+          rem A damaged repository, in a folder git trusts: git diff ends with 128, and nobody edited a file.
+          set "GIT_TEST_ASSUME_DIFFERENT_OWNER="
+          copy /y .git\index "%RUNNER_TEMP%\index.keep" || exit /b 1
+          echo damaged> "%RUNNER_TEMP%\damaged.index"
+          copy /y "%RUNNER_TEMP%\damaged.index" .git\index || exit /b 1
+          call .\bootstrap.cmd --mode design --yes --docs skip --skip-claude-check > "%RUNNER_TEMP%\damaged.txt" 2>&1
+          set "DAMAGED=%ERRORLEVEL%"
+          copy /y "%RUNNER_TEMP%\index.keep" .git\index || exit /b 1
+          type "%RUNNER_TEMP%\damaged.txt"
+          if not "%DAMAGED%"=="1" exit /b 1
+          findstr /c:"git cannot work in this folder" "%RUNNER_TEMP%\damaged.txt" || exit /b 1
       - name: The same from powershell.exe, and $LASTEXITCODE propagates
         shell: powershell
         run: |

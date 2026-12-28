@@ -162,6 +162,7 @@ export function gitFailure(stderr, { upstream, pin, env = process.env, spell } =
   if (/\b407\b|proxy authentication required/.test(low)) return said(SENTENCE.proxyAuthReason(proxy));
   const certificate = SENTENCE.gitCertificateTrouble(text);
   if (certificate === 'revocation') return said(SENTENCE.REVOCATION_UNCHECKED);
+  if (certificate === 'windows') return said(SENTENCE.UNTRUSTED_BY_WINDOWS);
   if (certificate) {
     return said(SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.git }));
   }

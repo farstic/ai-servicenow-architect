@@ -124,6 +124,13 @@ test('ARC-09-C393 — bootstrap.sh without Node says the same instead of "differ
   assert.match(said, /FAIL B01: git cannot work in this folder/);
   assert.doesNotMatch(said, /differs from the committed version/);
   assert.match(run({}).stdout, /B01.*workspace/, 'the control: a folder git trusts passes B01');
+  // Only exit code 1 of `git diff` is "it differs"; a damaged repository answers with 128, and in git's own words.
+  writeFileSync(join(root, '.mcp.json'), '{"edited":true}\n');
+  assert.match(run({}).stdout, /FAIL B01: \.mcp\.json or \.claude\/settings\.json differs from the committed version/);
+  writeFileSync(join(root, '.git', 'index'), 'not an index');
+  const damaged = run({});
+  assert.match(damaged.stdout, /FAIL B01: git cannot work in this folder/);
+  assert.match(damaged.stderr, /index/, 'git\'s own words are gone');
 });
 
 test('ARC-09-C393 — on Windows the path stands in double quotes: cmd.exe does not know git\'s single ones', () => {
