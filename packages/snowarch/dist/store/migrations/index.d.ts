@@ -58,7 +58,9 @@ export declare class StoreMigrationError extends Error {
  * command's to print as it is: it holds the system's code and no more of the system's sentence, which carries the path, unmasked.
  */
 export declare class StoreWriteError extends Error {
-    constructor(message: string);
+    /** What to do, in the words of the save that failed (`StoreNotWritten`); absent when what failed was not the save. */
+    readonly advice?: (platform: NodeJS.Platform) => string;
+    constructor(message: string, cause?: unknown);
 }
 /**
  * The registry's own rules, checked as a function so the test and any future loader ask the same
@@ -165,6 +167,8 @@ export interface SaveOverResult {
     acl: StoreAclOutcome;
     /** The labels that the new store does not have. */
     gone: string[];
+    /** What else of the store the file set back, in words: `the permissions of acme`, `the default instance (it was pdi)`. No copy is kept for it. */
+    setBack: string[];
     /** Where the store that stood there is kept; absent when nothing in it was lost. */
     kept?: string;
     keptOpen?: string;

@@ -32,9 +32,9 @@
 import { closeSync, fsyncSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { realAclTools } from '../acl.js';
-import { STORE_VERSION } from '../schema.js';
+import { FLAG_NAMES, STORE_VERSION } from '../schema.js';
 import { errnoName, maskPath, namedByLink, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
-import { saveStore, stillThere, StoreFileLeft, takeAway } from '../index.js';
+import { saveStore, stillThere, StoreFileLeft, StoreNotWritten, takeAway } from '../index.js';
 import { IN_USE, parseJson } from '../../utils/files.js';
 /**
  * The version this build reads and writes.
@@ -85,9 +85,13 @@ export class StoreMigrationError extends Error {
  * command's to print as it is: it holds the system's code and no more of the system's sentence, which carries the path, unmasked.
  */
 export class StoreWriteError extends Error {
-    constructor(message) {
+    /** What to do, in the words of the save that failed (`StoreNotWritten`); absent when what failed was not the save. */
+    advice;
+    constructor(message, cause) {
         super(message);
         this.name = 'StoreWriteError';
+        if (cause instanceof StoreNotWritten)
+            this.advice = (platform) => cause.advice(platform);
     }
 }
 /** The version a store says it has, or null when it says none that a store can have: a positive whole number. */
@@ -241,11 +245,11 @@ function replaceStore(path, store, acl, was, copy) {
         const code = errnoName(e);
         const failed = `the store could not be written (${code})`;
         const left = e instanceof StoreFileLeft ? `. ${e.left}` : '';
+        const held = acl.platform === 'win32' && IN_USE.has(code) ? ': most likely another program has it open. Close that program, then run this again' : '';
         if (was !== null && holds(path, was) && (copy === null || takeAway(copy.path))) {
-            throw new StoreWriteError(`${failed} and is as it was${acl.platform === 'win32' && IN_USE.has(code)
-                ? ': most likely another program has it open. Close that program, then run this again' : ''}${left}`);
+            throw new StoreWriteError(`${failed} and is as it was${held}${left}`, e);
         }
-        throw new StoreWriteError(`${failed}${copy ? `; the store that was there is kept as ${pathToGiveBack(copy.path)}` : ''}${left}`);
+        throw new StoreWriteError(`${failed}${was === null ? held : ''}${copy ? `; the store that was there is kept as ${pathToGiveBack(copy.path)}` : ''}${left}`, e);
     }
 }
 /** The bytes of the store that stands at this path, or the loader's error for one that cannot be read. */
@@ -411,11 +415,24 @@ export function restoreBackup(storePath, backupPath, { dryRun = false, now = () 
  */
 export function saveOver(storePath, store, { now = () => new Date(), acl = realAclTools() } = {}) {
     const current = nothingAt(storePath) ? null : readStore(storePath);
-    const before = current === null ? {} : parseJson(current.toString('utf8')).instances;
+    // The caller's loader has read this file a moment ago. A slip that came into it since is not said in the parser's words: they quote what stands round it.
+    let was = {};
+    try {
+        if (current !== null)
+            was = parseJson(current.toString('utf8'));
+    }
+    catch {
+        throw new StoreMigrationError('STORE_UNREADABLE', `${maskPath(storePath)} is not valid JSON, so nothing was saved over it`, { ofStore: true, reason: 'not-json' });
+    }
+    const before = was.instances ?? {};
     const signIn = (entry) => JSON.stringify([entry?.url, entry?.auth]);
     const gone = Object.keys(before).filter((label) => !Object.hasOwn(store.instances, label));
     const lost = gone.length > 0 || Object.keys(before).some((label) => signIn(before[label]) !== signIn(store.instances[label]));
+    const rights = (entry) => JSON.stringify([entry.preset, entry.prodWriteAck === true, ...FLAG_NAMES.map((f) => entry.flags?.[f] ?? null)]);
+    const other = Object.keys(before).filter((label) => store.instances[label] && rights(before[label]) !== rights(store.instances[label]));
+    const setBack = [...(other.length > 0 ? [`the permissions of ${other.join(', ')}`] : []),
+        ...(was.defaultInstance && was.defaultInstance !== store.defaultInstance ? [`the default instance (it was ${was.defaultInstance})`] : [])];
     const copy = current !== null && lost ? keepCopy(storePath, current, now, acl) : null;
     const written = replaceStore(storePath, store, acl, current, copy);
-    return { acl: written, gone, ...(copy ? { kept: copy.path, ...(copy.open === undefined ? {} : { keptOpen: copy.open }) } : {}) };
+    return { acl: written, gone, setBack, ...(copy ? { kept: copy.path, ...(copy.open === undefined ? {} : { keptOpen: copy.open }) } : {}) };
 }
