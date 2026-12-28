@@ -274,7 +274,7 @@ describe('ARC-09-C364 — a word that is not a yes changes nothing', () => {
       const [backup] = listBackups(store);
       write(storeAt(CURRENT_SCHEMA_VERSION));
       const before = readFileSync(store);
-      for (const run of [() => runStoreMigrate([], io(), CHAIN), () => runStoreRestore([backup.file], io())]) {
+      for (const run of [() => runStoreMigrate([], io(), CHAIN), () => runStoreRestore([backup.path], io())]) {
         answers = [word]; out.length = 0;
         expect(await run()).toBe(0);
         expect(said()).toContain(NOTHING_CHANGED);
