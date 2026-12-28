@@ -338,7 +338,7 @@ describe('probeCapability — criterion 4', () => {
     const detail = async (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) =>
       (await probeCapability(fakeRest({}), 'FLUENT_ENABLED', { fluent: () => ({ installed: false }), platform, env })).detail;
     expect(await detail('win32', {})).toBe('@servicenow/sdk not found — npm.cmd i -g @servicenow/sdk');
-    expect(await detail('win32', { MSYSTEM: 'MINGW64' })).toBe('@servicenow/sdk not found — npm i -g @servicenow/sdk');
+    expect(await detail('win32', { MSYSTEM: 'MINGW64' }), 'the shell of Claude Code, whose lines are typed into PowerShell (ARC-09-C398)').toBe('@servicenow/sdk not found — npm.cmd i -g @servicenow/sdk');
     expect(await detail('darwin', {})).toBe('@servicenow/sdk not found — npm i -g @servicenow/sdk');
   });
 });

@@ -18,6 +18,7 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { isFolder } from '../../lib/dir-entry.mjs';
 
 /**
  * Every path this module hands out is POSIX-style, on every platform.
@@ -146,7 +147,7 @@ function walk(root, dir, out) {
   for (const e of entries) {
     const full = join(dir, e.name);
       const rel = posix(relative(root, full));
-    if (e.isDirectory()) {
+    if (isFolder(e, full)) {
       if (NEVER_SCANNED.includes(e.name)) continue;
       // Any directory named `fixtures`, at any depth. S01's contract fixtures deliberately hold
       // renamed and re-gated tools, and this lint's own fixture trees deliberately hold every

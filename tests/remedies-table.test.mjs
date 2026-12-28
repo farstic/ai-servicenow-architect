@@ -21,6 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { remediesTable } from '../scripts/gen-readme.mjs';
+import { checkoutTrouble } from '../tools/snowarch/lib/git.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
@@ -40,7 +41,9 @@ function cellsOf(table) {
 }
 
 /** What a remedy sentence is in a cell: each of its lines a code span of its own, the spans joined with a break, so the cell is one line of the page. */
-const cellOf = (sentence) => String(sentence).split(/\r?\n/).map((line) => `\`${line}\``).join('<br>');
+/** ARC-09-C407 — and a slot of the sentence says on the page what the program puts there. */
+const ON_THE_PAGE = { '{root}': '<the folder of the AI Architect>', '{needed}': 'the space that the message names', '{mount}': 'the disk that it names' };
+const cellOf = (sentence) => String(sentence).replace(/\{\w+\}/g, (slot) => ON_THE_PAGE[slot]).split(/\r?\n/).map((line) => `\`${line}\``).join('<br>');
 
 /** The generated region of a page: what a reader sees under "What to do if". */
 function regionOf(rel) {
@@ -53,9 +56,13 @@ function regionOf(rel) {
   return text.slice(from + begin.length, to);
 }
 
-/** The remedy rows of remedies.json in the generator's order: a check, then its second cause when it has one. */
+/** ARC-09-C393 — what the preflight says of a folder that git does not trust. It is git's own line, so it stands in the code and not in remedies.json. */
+const UNTRUSTED = checkoutTrouble('fatal: detected dubious ownership in repository', '<the folder of the AI Architect>').remedy;
+
+/** The remedy rows in the generator's order: a check, then its second cause when it has one. */
 function remedyRows() {
-  return Object.entries(remedies).filter(([id]) => !id.startsWith('$')).flatMap(([, r]) => [r, ...(r.offPath ? [r.offPath] : [])]);
+  return Object.entries(remedies).filter(([id]) => !id.startsWith('$')).flatMap(([id, r]) => [r, ...(id === 'root' ? [{ default: UNTRUSTED }] : []),
+    ...['offPath', 'certificate'].flatMap((second) => (r[second] ? [r[second]] : []))]);
 }
 
 /** What a column must not name: the tools of the other platforms. A macOS reader is not told apt, and a Linux reader is not told brew. */
@@ -117,6 +124,10 @@ test('ARC-09-C302 — the Linux sentences are the ones bootstrap.sh prints on Li
   assert.ok(launcher.includes(`MSG_NODE_LINUX=${quoted(remedies.node.linux)}`), 'the launcher prints another Node.js sentence on Linux than the page');
 });
 
+test('ARC-09-C407 — no cell shows a slot that only the program can fill', () => {
+  for (const [head, ...cells] of cellsOf(remediesTable(remedies)).slice(2)) for (const cell of cells) assert.doesNotMatch(cell, /\{\w+\}/, `${head}: ${cell}`);
+});
+
 test('ARC-09-C302 — a platform with no sentence of its own in a row takes the row\'s default, as remedies.json says', () => {
   // Every row of the file has all three today, so only a made-up one can show it: a row with no linux sentence reads the default there.
   const [, , row] = cellsOf(remediesTable({ git: { darwin: 'for a Mac', win32: 'for Windows', default: 'for anything else' } }));
@@ -135,7 +146,7 @@ test('ARC-09-C302 — every row of the table is one line, in the generator and o
 
 test('ARC-09-C302 — the Windows remedy for "not at the checkout root" shows both of its lines, one under the other', () => {
   // `pushd "{root}"` and then `.\bootstrap.cmd` are typed one after the other, so the cell breaks the line between them.
-  const SHOWN = '`pushd "{root}"`<br>`.\\bootstrap.cmd`';
+  const SHOWN = '`pushd "<the folder of the AI Architect>"`<br>`.\\bootstrap.cmd`';
   assert.equal(cellOf(remedies.root.win32), SHOWN, 'the Windows remedy for the checkout root is not the two lines this case reads');
   for (const [where, get] of TABLES) {
     const [header, , ...body] = cellsOf(get());
@@ -149,4 +160,10 @@ test('ARC-09-C302 — a remedy of several lines is one cell: a code span for eac
   const table = remediesTable({ git: { darwin: 'one', win32: 'first\nsecond\n\nthird\n', default: 'x' } });
   assert.equal(table.split('\n').length, 3, 'a header, a separator and one row');
   assert.deepEqual(cellsOf(table)[2].slice(1), ['`one`', '`x`', '`first`<br>`second`<br>`third`']);
+});
+
+test('ARC-09-C387 — the page has the sentence of a company certificate and of a folder that git does not trust, beside the network and the folder', () => {
+  const heads = cellsOf(regionOf('docs/INSTALL.md')).slice(2).map(([head]) => head);
+  assert.equal(heads.indexOf('git does not trust the folder: it belongs to another account'), heads.indexOf('You are not at the checkout root') + 1);
+  assert.equal(heads.indexOf('A company certificate is not trusted (TLS interception)'), heads.indexOf('github.com is unreachable') + 1);
 });

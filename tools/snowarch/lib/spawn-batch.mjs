@@ -41,8 +41,10 @@
  * limitation anyone will meet.
  */
 
+import { envValue } from './env-name.mjs';
+
 /** cmd.exe, from the environment the child will run in — `ComSpec` is what Windows itself reads. */
-export const comSpec = (env = process.env) => env.ComSpec || env.COMSPEC || 'cmd.exe';
+export const comSpec = (env = process.env) => envValue(env, 'ComSpec') || 'cmd.exe';
 
 /** A token cmd would mangle whatever we did with it. Named so the callers' sentences can say why. */
 export class BatchArgumentError extends Error {
@@ -65,7 +67,8 @@ export function quoteForCmd(token) {
   const s = String(token);
   if (s.includes('%')) throw new BatchArgumentError(s);
   if (s === '') return '""';
-  if (!/[\s"]/.test(s)) return s;
+  // ARC-09-C398: cmd's own signs as well. With `/s` only the outer pair of quotes is taken off, so in `C:\Users\R&D\…\npm.cmd` the bare `&` ended the command.
+  if (!/[\s"&|<>^(),;=]/.test(s)) return s;
   // Trailing backslashes double so they do not escape the closing quote; an inner `"` becomes `\"`.
   const body = s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1');
   return `"${body}"`;

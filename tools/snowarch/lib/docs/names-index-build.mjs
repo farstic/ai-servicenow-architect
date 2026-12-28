@@ -12,7 +12,7 @@
 //
 // IT IS ATOMIC: written beside the directory and renamed over it, so a hook that loads while it runs sees the old index or
 // the new one, or none (and then runs without it), never half of one.
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { candidate, pageNames } from './name-rules.mjs';
@@ -20,6 +20,8 @@ import { MAX_IDS_PER_PAIR, labelPairsOf, titleOf } from './label-rules.mjs';
 import { diskPages, treePages } from './resolve.mjs';
 import { corpusNamesDir } from '../local-paths.mjs';
 import { COVERAGE, FILES, NAMES_INDEX_VERSION, loadNamesIndex } from './names-index.mjs';
+import { takeAway } from '../../../../packages/snowarch/dist/utils/take-away.js';
+import { renameOver } from '../files.mjs';
 
 const areaOf = (page) => page.split('/')[1];
 
@@ -74,7 +76,7 @@ export function buildNamesIndex({ corpus, pin, pages = null, tree, now = new Dat
 /** Writes `built` as the index in `dir`, atomically. Returns the number of bytes written. */
 export function writeNamesIndex(dir, built) {
   const tmp = `${dir}.tmp-${process.pid}`;
-  rmSync(tmp, { recursive: true, force: true });
+  takeAway(tmp, { folder: true });
   mkdirSync(tmp, { recursive: true });
   const rows = [...built.names.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([name, ids]) => `${name}\t${ids.length}\t${ids.join(',')}`);
@@ -95,8 +97,8 @@ export function writeNamesIndex(dir, built) {
   writeFileSync(join(tmp, FILES.labels), labelsText);
   writeFileSync(join(tmp, FILES.titles), titlesText);
   writeFileSync(join(tmp, FILES.meta), `${JSON.stringify(built.meta, null, 2)}\n`);
-  rmSync(dir, { recursive: true, force: true });
-  renameSync(tmp, dir);
+  takeAway(dir, { folder: true });
+  renameOver(tmp, dir);
   return Buffer.byteLength(pagesText) + Buffer.byteLength(namesText) + Buffer.byteLength(labelsText) + Buffer.byteLength(titlesText);
 }
 
@@ -106,7 +108,7 @@ function pruneOthers(dir) {
   if (!existsSync(parent)) return;
   const mine = dir.split(/[\\/]/).pop();
   for (const entry of readdirSync(parent)) {
-    if (entry !== mine && !entry.includes('.tmp-')) rmSync(join(parent, entry), { recursive: true, force: true });
+    if (entry !== mine && !entry.includes('.tmp-')) takeAway(join(parent, entry), { folder: true });
   }
 }
 

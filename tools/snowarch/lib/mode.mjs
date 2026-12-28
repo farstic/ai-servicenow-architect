@@ -273,7 +273,7 @@ export async function modeCommand({ flags = {}, positional = [], log, root = def
   let outcome;
   try {
     outcome = await runSteps({
-      root, ctx: { ...ctx, cwd, probe, exec }, state, live, last: LAST, onLine,
+      root, ctx: { ...ctx, cwd, probe, exec, must: (line) => { lines.push(line); log.must(line); } }, state, live, last: LAST, onLine,
       steps: stepsFor(target, registry), ...(hash ? { hash } : {}),
     });
   } finally {

@@ -16,6 +16,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { win32 } from 'node:path';
 
+import { envValue } from './env-name.mjs';
+
 export const SYSTEM_SID = 'S-1-5-18';
 
 /** The SID in `whoami /user /fo csv /nh`: `"HOST\name","S-1-5-21-…"`. The name is localised and may hold digits, so the SID is what ends the line. */
@@ -42,7 +44,7 @@ const firstLine = (text) => String(text ?? '').split(/\r?\n/).map((l) => l.trim(
  * system. The system's own `whoami.exe` and `icacls.exe` are named by full path, and the account is asked once.
  */
 export function createLocker({ platform = process.platform, run = defaultRun, env = process.env } = {}) {
-  const system32 = win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32');
+  const system32 = win32.join(envValue(env, 'SystemRoot') ?? 'C:\\Windows', 'System32');
   let sid;
   const userSid = () => {
     if (platform !== 'win32') return null;

@@ -17,6 +17,6 @@ const copy = (root, paths) => {
 };
 
 /** The whole library and the hooks. */
-export const copyEngine = (root) => copy(root, ['tools/snowarch/lib', 'tools/snowarch/hooks', ...BUILT]);
+export const copyEngine = (root) => copy(root, ['tools/snowarch/lib', 'tools/snowarch/hooks', 'packages/contract/lib', ...BUILT]);
 /** Single files of the library, by name. */
 export const copyLibrary = (root, files) => copy(root, [...files.map((f) => `tools/snowarch/lib/${f}`), ...BUILT]);

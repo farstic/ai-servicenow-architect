@@ -61,6 +61,9 @@ test('B06-02 — the budget is read from the committed settings, never from a li
   assert.equal(mcpTimeout('/any', { read: read('{"env":{"MCP_TIMEOUT":"soon"}}') }), null);
   assert.equal(mcpTimeout('/any', { read: read('not json') }), null, 'an unreadable file is not a budget');
   assert.equal(mcpTimeout('/nonexistent-root-for-this-test'), null, 'and neither is a missing one');
+  // The remedy sends the user to settings.local.json, because the integrity check puts the product's own file back.
+  const both = (path) => (/settings\.local\.json$/.test(path) ? '\uFEFF{"env":{"MCP_TIMEOUT":"180000"}}' : '{"env":{"MCP_TIMEOUT":"90000"}}');
+  assert.equal(mcpTimeout('/any', { read: both }), 180_000, 'the value of the user is not read');
 
   // Not vacuous: this repository's committed settings do carry one, so the reader has something
   // real to have parsed.

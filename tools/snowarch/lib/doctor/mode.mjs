@@ -18,9 +18,10 @@ import { modeLine as renderModeLine, MODE_VARIANTS } from '../text.mjs';
 import { projectEntryCarries } from '../settings-local.mjs';
 import { startInstance } from '../../../../packages/snowarch/dist/store/start.js';
 import { readDefaultLabel, readStoreSummaries } from '../../../../packages/snowarch/dist/store/label.js';
-import { globalStorePath, standsAt } from '../../../../packages/snowarch/dist/store/paths.js';
+import { standsAt } from '../../../../packages/snowarch/dist/store/paths.js';
 import { recordedInstance } from '../state.mjs';
-import { storePath } from '../local-paths.mjs';
+import { storeAsked } from '../store-asked.mjs';
+import { parseJson } from '../files.mjs';
 
 /** `2026-09-10 41 ok` / `2026-09-10 2 FAIL` — what the banner shows about the last run. */
 export function doctorStamp({ summary = {}, at = new Date() } = {}) {
@@ -50,7 +51,7 @@ function startedOn(entries, defaultInstance) {
 /** Whether a store can be asked at all: the two readers above answer "nothing" for a file they cannot read and for one that holds no instance. */
 function holdsInstances(path) {
   try {
-    const { instances } = JSON.parse(readFileSync(path, 'utf8')) ?? {};
+    const { instances } = parseJson(readFileSync(path, 'utf8')) ?? {};
     return Boolean(instances) && typeof instances === 'object';
   } catch {
     return false;
@@ -65,10 +66,7 @@ function holdsInstances(path) {
  * `variant` says why there is none, as a key of `MODE_VARIANTS`; it is `null` when there is one, and when nobody knows.
  */
 export function reportedInstance({ root, state, env = process.env }) {
-  let path = env.SNOW_STORE || storePath(root);
-  // Not there is an answer of its own: the server then reads the store in the user's own folder (`--global`), unless SNOW_STORE names one. A drive that is
-  // not connected is another thing, and nobody can say what the store on it holds.
-  if (standsAt(path).state === 'missing' && !env.SNOW_STORE) path = globalStorePath();
+  const path = storeAsked({ root, env });
   if (standsAt(path).state === 'missing') return { instance: null, variant: 'unconfigured' };
   if (!holdsInstances(path)) return { instance: recordedInstance(state), variant: null };
   const entries = readStoreSummaries(path);
@@ -96,6 +94,9 @@ export function deriveMode({ toggles = {}, instances = [], bootstrapped = true,
   // ARC-09-C309 — the store's default instance, so that the line can name the instance a new session starts on. Optional: a caller that does not say gets the
   // first instance it gave, as it always did.
   defaultInstance = null,
+  // ARC-09-C309 — whether the instances come from this folder's own store. The one in the user's own folder serves every folder, so a folder in design-only
+  // does not name its instances: they can be another client's.
+  ownStore = true,
   // ARC-07-W17 — THE SPELLING IS A PARAMETER, because this function has no ctx. I wrote
   // `spell` here first on the strength of every other file in this directory having one, which
   // is the third time in this row I have referenced a ctx that is not in scope — and it would have
@@ -158,7 +159,7 @@ export function deriveMode({ toggles = {}, instances = [], bootstrapped = true,
   }
   if (!serverEnabled && configured) {
     return { mode: 'design-only', variant: 'serverDisabled', loaded, serverEnabled,
-      qualifier: MODE_VARIANTS.serverDisabled(instances[0].label, spell), instance: null };
+      qualifier: MODE_VARIANTS.serverDisabled(ownStore ? instances[0].label : null, spell), instance: null };
   }
   if (serverEnabled && configured) {
     // Entries exist and none of them loaded — the store is there and something in it is wrong,

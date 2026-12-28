@@ -34,14 +34,15 @@ import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = 'scripts/gen-docs-areas.mjs';
 const CITATIONS = 'tools/snowarch/lib/docs/citations.mjs';
+const DIR_ENTRY = 'packages/contract/lib/dir-entry.mjs';
 const OUT = 'vendor/docs-areas.txt';
 /** Proof of WHERE the copied script resolved its root. Never present in the real checkout. */
 const MARKER = '.gen-docs-areas-fixture-root';
 
-/** A tree the real script can run in: itself, its one import, a scan root, and the output file. */
+/** A tree the real script can run in: itself, its import and what that imports, a scan root, and the output file. */
 function fixture(t, { skill, areasFile }) {
   const dir = tempDir('snowarch-areas-', t);
-  for (const rel of [SCRIPT, CITATIONS]) {
+  for (const rel of [SCRIPT, CITATIONS, DIR_ENTRY]) {
     mkdirSync(join(dir, dirname(rel)), { recursive: true });
     copyFileSync(join(root, rel), join(dir, rel));
   }

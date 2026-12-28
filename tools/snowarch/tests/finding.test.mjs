@@ -146,6 +146,41 @@ test('ARC-09-C221 — every leak case is masked, except the measured residuals',
   assert.deepEqual(leaked, [], 'a leak case let a client value through');
 });
 
+test('ARC-09-C397 — a user folder of Windows leaves no part of the account name: a space in it, small letters, doubled separators', async () => {
+  const { maskFinding } = await finding();
+  const nobody = { home: { homes: [], sepChar: '\\' } };   // other people's homes: this computer's own is not among them
+  for (const [text, masked] of [
+    ['C:\\Users\\Ivan Petrov\\AI-Arch\\.local', '~\\AI-Arch\\.local'],
+    ['c:\\users\\ivan.petrov\\ai-arch', '~\\ai-arch'],
+    ['C:/Users/Ivan Petrov Georgiev/AI-Arch', '~/AI-Arch'],
+    ['{"cwd":"C:\\\\Users\\\\Ivan Petrov\\\\AI-Arch"}', '{"cwd":"~\\\\AI-Arch"}'],
+    ['C:\\Users\\Иван Петров\\AI-Arch', '~\\AI-Arch'],
+    // As Git Bash writes it, which is Claude's shell on Windows, and Cygwin and WSL.
+    ['/c/Users/Ivan Petrov/AI-Arch', '~/AI-Arch'],
+    ['bash: cd: /c/users/ivan.petrov/ai-arch: No such file', 'bash: cd: ~/ai-arch: No such file'],
+    ['/mnt/c/Users/Ivan Petrov/AI-Arch and /cygdrive/d/Users/ivan', '~/AI-Arch and ~'],
+    ['GET /api/c/users/list', 'GET /api/c/users/list'],
+    // A sentence goes on after a path, and it is not taken with it.
+    ['it is in C:\\Users\\ivan and the log says nothing', 'it is in ~ and the log says nothing'],
+    ['/Users/ivan and /home/ana/app', '~ and ~/app'],
+    ['GET /api/now/users/list', 'GET /api/now/users/list'],
+  ]) {
+    reset();
+    assert.equal(maskFinding(text, nobody), masked, text);
+  }
+});
+
+test('ARC-09-C397 — this computer\'s own home is masked by its value, where no shape could tell it', async () => {
+  const { maskFinding } = await finding();
+  const home = { homes: ['D:\\Profiles\\Ivan Petrov'], sepChar: '\\' };
+  reset();
+  assert.equal(maskFinding('d:\\profiles\\ivan petrov\\AI-Arch and D:/Profiles/Ivan Petrov', { home }), '~\\AI-Arch and ~');
+  reset();
+  assert.equal(maskFinding('/d/profiles/Ivan Petrov/AI-Arch and /d/Profiles/Ivan Petrovic', { home }), '~/AI-Arch and /d/Profiles/Ivan Petrovic');
+  reset();
+  assert.match(maskFinding('D:\\Profiles\\Ivan Petrov\\AI-Arch', { home: { homes: [], sepChar: '\\' } }), /Petrov/, 'the control: nothing else masks it');
+});
+
 test('ARC-09-C221 — each residual is named to the reader: in the review list, or as a class the output names', async () => {
   const { maskFinding, reviewList, FIXED_REVIEW } = await finding();
   for (const [id, text, values, tokens] of LEAKS.filter(([i]) => i in RESIDUALS)) {
@@ -888,7 +923,7 @@ test('ARC-09-C258 — a symlink on the way to the note, its folder or the note i
  */
 async function loadMutant(t, mutate, marker) {
   const mutated = mutate(readFileSync(join(LIB, 'finding.mjs'), 'utf8'))
-    .replace(/from '\.\/([a-z-]+\.mjs)'/g, (_, file) => `from '${pathToFileURL(join(LIB, file)).href}'`);
+    .replace(/from '(\.{1,2}\/[a-z./-]+\.m?js)'/g, (_, file) => `from '${pathToFileURL(join(LIB, file)).href}'`);
   assert.ok(mutated.includes(marker), `the mutation did not apply: the code this control turns off is not where it looks (${marker})`);
   const file = join(tempDir('c258-mutant-', t), 'finding-mutant.mjs');
   writeFileSync(file, mutated);

@@ -78,7 +78,7 @@ test('(c) ARC-09-C207 — git\'s `http.proxy` is a setting, not a username, and 
 test('(c) ARC-09-C208 — the package id an install command names is not a username', () => {
   // Measured on the Windows cells of run 39418593899: B00's git remedy printed "winget install G***.G***". The four
   // commands are the ones the engine's remedies print; flags may sit between the command and the id.
-  for (const s of ['winget install Git.Git', 'winget install drawio.drawio · winget install TheDocumentFoundation.LibreOffice',
+  for (const s of ['winget install Git.Git', 'winget install drawio.drawio · for pdf: Microsoft Word', 'winget install TheDocumentFoundation.LibreOffice',
     'brew install --cask Draw.Io', 'apt install Some.Pkg', 'dnf install Some.Pkg', 'through cmd.exe: a %']) {
     assert.equal(redact(s), s, s);
   }

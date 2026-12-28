@@ -119,8 +119,8 @@ export const ADD_ANOTHER = (cli) => `${cli} instance add <label>, or /snowarch s
 export const MODE_VARIANTS = Object.freeze({
   unconfigured: (spell) =>
     `no ServiceNow instance configured; run ${ADD_INSTANCE(needSpell(spell, 'MODE_VARIANTS.unconfigured').cli)}`,
-  serverDisabled: (label, spell) => `server disabled in .claude/settings.local.json although instance `
-    + `"${label}" is configured; run ${needSpell(spell, 'MODE_VARIANTS.serverDisabled').cli} mode live`,
+  serverDisabled: (label, spell) => `server disabled in .claude/settings.local.json although `
+    + `${label ? `instance "${label}"` : 'an instance'} is configured; run ${needSpell(spell, 'MODE_VARIANTS.serverDisabled').cli} mode live`,
   noInstanceLoaded: (spell) => {
     needSpell(spell, 'MODE_VARIANTS.noInstanceLoaded');
     return 'server enabled but no instance is loaded (see SV-02/SV-03); run /snowarch setup-instance';

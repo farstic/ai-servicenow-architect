@@ -11,7 +11,8 @@
 // E-12 and E-16 are FAIL and never WARN or SKIP when the corpus is absent. The engine's whole
 // claim is that its ServiceNow facts are grounded; reporting the failure of the thing the product
 // is FOR as a note in the margin is the one report that would mislead an operator into shipping.
-import { ALWAYS_DIRS, MODE, ROOT_FILES } from '../../docs/sync.mjs';
+import { ALWAYS_DIRS, CORPUS_DIR, MODE, ROOT_FILES } from '../../docs/sync.mjs';
+import { checkoutRefusal } from '../../git.mjs';
 import { bootstrapOf, cliOf, spellFor } from '../spell.mjs';
 import { docsStatus, E12_ABSENT, SPARSE } from '../../docs/status.mjs';
 import { defineCheck } from '../registry.mjs';
@@ -143,6 +144,9 @@ export function engineDocsChecks() {
             data: { ...data, fix: null },
           });
         }
+        // ARC-09-C393 — no commit at all can be git's refusal of this folder, a repository of its own; a sync would fail the same way.
+        const refusal = s.head ? null : checkoutRefusal(join(ctx.root, CORPUS_DIR), { env: ctx.env, platform: ctx.platform });
+        if (refusal?.kind === 'owner') return fail(refusal.detail, { remedy: refusal.remedy, data: { ...data, fix: null } });
         if (s.headMatchesPin === false) {
           return fail(`corpus HEAD ${short(s.head)} ≠ pin ${short(s.pin)}`, {
             remedy: `run ${cliOf(ctx)} docs sync`,

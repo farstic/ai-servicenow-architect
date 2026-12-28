@@ -260,6 +260,23 @@ test('E-04 looks for the Windows tooling when the platform is Windows', () => {
   const packs = capabilityPacks({ env: { PATH: '' }, platform: 'win32', exists: () => false });
   assert.match(packs.docx.need, /PowerShell/);
   assert.match(packs.pdf.need, /Word/);
+  // ARC-09-C399 — PowerShell is on every Windows, and `pdf yes` was said of a computer without Word.
+  const env = { PATH: '', PROGRAMFILES: 'C:\\Program Files', 'PROGRAMFILES(X86)': 'C:\\Program Files (x86)' };
+  assert.equal(capabilityPacks({ env, platform: 'win32', exists: (p) => !/WINWORD/i.test(p) }).pdf.how, null);
+  for (const place of ['C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE', 'C:\\Program Files (x86)\\Microsoft Office\\Office15\\WINWORD.EXE']) {
+    assert.equal(capabilityPacks({ env, platform: 'win32', exists: (p) => p === place }).pdf.how, place);
+  }
+  // The names as Windows itself writes them: the check gets a copy of the environment, and a copy is not blind to case.
+  const own = { Path: '', LocalAppData: 'D:\\Local', ProgramFiles: 'D:\\Programs', 'ProgramFiles(x86)': 'D:\\Programs (x86)' };
+  for (const place of ['D:\\Programs\\Microsoft Office\\root\\Office16\\WINWORD.EXE', 'D:\\Programs (x86)\\Microsoft Office\\Office16\\WINWORD.EXE']) {
+    assert.equal(capabilityPacks({ env: own, platform: 'win32', exists: (p) => p === place }).pdf.how, place);
+  }
+  for (const place of ['D:\\Local\\Programs\\drawio\\draw.io.exe', 'D:\\Programs\\draw.io\\draw.io.exe']) {
+    assert.ok(drawioCandidates({ platform: 'win32', env: own }).includes(place), place);
+  }
+  // With no variable at all the two usual folders are still asked.
+  const usual = 'C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\WINWORD.EXE';
+  assert.equal(capabilityPacks({ env: { PATH: '' }, platform: 'win32', exists: (p) => p === usual }).pdf.how, usual);
 });
 
 test('E-00, E-03 and E-04 declare that they spawn, so --quick never runs them', () => {

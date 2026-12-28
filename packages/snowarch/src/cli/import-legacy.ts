@@ -39,12 +39,13 @@ import {
 } from './instance.js';
 import { probeAll, toLastProbe, type LastProbe } from '../servicenow/probes.js';
 import { ServiceNowClient } from '../servicenow/client.js';
-import { openStoreForWrite, saveStore } from '../store/index.js';
+import { openStoreForWrite, saveStore, StoreNotWritten, type SaveStoreResult } from '../store/index.js';
 import { completeFlags, type Store, type StoreInstance } from '../store/schema.js';
 import { errnoName, maskPath, projectStorePath } from '../store/paths.js';
 import { applyDependencyRule, matchPreset, FLAG_NAMES, type Flags } from '../utils/permissions.js';
 import { remedyFor } from '../errors/codes.js';
 import { cliSpelling, isYesOrEnter } from './tty.js';
+import { parseJson } from '../utils/files.js';
 
 /**
  * Where snow-mcp 1.x kept its store, ON EVERY OPERATING SYSTEM.
@@ -157,7 +158,7 @@ export function readLegacyStore(path: string): { ok: true; store: LegacyStore } 
   }
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8'));
+    raw = parseJson(readFileSync(path, 'utf8'));
   } catch (e) {
     // The parser's message quotes the file, and the file holds passwords (ARC-09-C371, as loadStore since ARC-09-C307).
     return { ok: false, message: `LEGACY_STORE_UNREADABLE — ${maskPath(path)} ${e instanceof SyntaxError ? 'is not JSON' : `cannot be read (${errnoName(e)})`}.` };
@@ -544,7 +545,18 @@ Promise<ImportResult> {
       next = { ...next, defaultInstance: entry.label } as Store;
     }
     // ARC-09-C272 — credentials are being stored: the file, and the product's own folder, are made private whatever they were, and said so if that changed them.
-    const written = saveStore(target.path, next, { lock: 'always' });
+    let written: SaveStoreResult;
+    try {
+      written = saveStore(target.path, next, { lock: 'always' });
+    } catch (e) {
+      // ARC-09-C392 — each instance is saved by itself, so those before this one are in the store with their passwords. The command's general
+      // answer, "Nothing saved.", was not true of them. The rest would meet the same store: it ends here, without the advice to delete the old file.
+      if (!(e instanceof StoreNotWritten)) throw e;
+      const platform = deps.platform ?? process.platform;
+      io.write(`${e.sentence(platform)} ${imported} of ${importable.length} instances imported. ${e.advice(platform)}, then run this again`
+        + `${imported > 0 ? ': it skips what is in the store' : ''}.\n`);
+      return { exitCode: EXIT_FAILED, imported, total: entries.length, plan };
+    }
     imported += 1;
     io.write(`  ${entry.label}: imported (preset ${decision.preset}, user ${maskUsername(credentials.username)})\n`);
     const note = aclNote(written.acl, deps.platform ?? process.platform, process.env, target.path === projectStorePath());

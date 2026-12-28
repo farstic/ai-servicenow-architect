@@ -247,7 +247,7 @@ describe('ARC-09-C375 — a change does not go to another instance than the appr
         const notice = texts(await client.callTool(READ)).slice(1).join(' ');
         expect(notice).toContain('"lab"');
         expect(notice).toContain(`"acme" (${code})`);
-        expect((await call(client, 'snow_core_capabilities_read')).instance).toBe('lab');
+        expect(await call(client, 'snow_core_capabilities_read')).toMatchObject({ instance: 'lab', notLoaded: [{ label: 'acme', code }] });
         expect((await client.callTool(ADD)).isError).toBeFalsy();
         expect(wrote()).toEqual(['POST pdi']);
       } finally {
@@ -292,6 +292,48 @@ describe('ARC-09-C375 — a change does not go to another instance than the appr
       expect(answer.isError).toBe(true);
       expect(texts(answer)[0]).toContain('INC0012345');
       expect(texts(answer).slice(1).join(' ')).toContain('"pdi"');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('a call that this server refuses itself names no instance, and the first answer with data does', async () => {
+    writeStore(reachable('pdi', 'x'));
+    const client = await connect();
+    try {
+      const refused = await client.callTool({ ...READ, arguments: { nobody_declared_this: 1 } });
+      expect(texts(refused)).toHaveLength(1);
+      expect(texts(refused)[0]).toContain('(Code: INVALID_REQUEST)');
+      expect(texts(await client.callTool(READ)).slice(1).join(' ')).toContain('"pdi"');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('a store that did not load and is right again: the refusal says which read goes on', async () => {
+    writeStore('{ "version": 1, ');
+    const client = await connect();
+    try {
+      const refusal = texts(await client.callTool(READ))[0]!;
+      expect(refusal).toContain('(Code: STORE_UNREADABLE)');
+      expect(refusal).toContain('When that is repaired, call snow_core_capabilities_read');
+      writeStore(reachable('pdi'));
+      expect((await call(client, 'snow_core_capabilities_read')).instance).toBe('pdi');
+      expect((await client.callTool(READ)).isError).toBeFalsy();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('a store that others can read is said to be that, and not that none is configured', async () => {
+    writeStore(reachable('pdi'));
+    chmodSync(join(checkout, '.local', 'instances.json'), 0o644);
+    const client = await connect();
+    try {
+      const refusal = texts(await client.callTool(READ))[0]!;
+      expect(refusal).not.toContain('No ServiceNow instance is configured');
+      expect(refusal).toContain('chmod 600');
+      expect(refusal).toContain('snow_core_capabilities_read');
     } finally {
       await client.close();
     }

@@ -52,6 +52,11 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 const BARE_INVOCATION =
   /(?<!\.\\)snowarch\.cmd\s+(?:…|--|status|doctor|mode|instance|upgrade|store|version|docs|help)/;
 
+/**
+ * ARC-09-C389 — the same for the installer: `bootstrap.cmd` as something to type. "double-click `bootstrap.cmd`" and a list of files name the file.
+ */
+const BARE_BOOTSTRAP = /(?<!\.\\)\bbootstrap\.cmd\s+--|\b(?:Windows: |run `?)bootstrap\.cmd\b/;
+
 /** The Windows shell, stated rather than inherited. */
 const WIN = { platform: 'win32', env: {} };
 
@@ -64,19 +69,23 @@ test('the launcher is spelled the way Windows can run it, in both packages', asy
   // the server's `dist/` (`cloud-sync.mjs` does) and the server must never import the engine, so the
   // rule is re-stated — and a re-statement with nothing holding it to the original is how two
   // surfaces come to spell one command differently. Four shells, both copies, same answers.
-  const { cliSpelling, npmSpelling } = await import('../packages/snowarch/dist/cli/tty.js');
+  const { cliSpelling, npmSpelling, setVarSpelling } = await import('../packages/snowarch/dist/cli/tty.js');
   for (const [where, expected, npm] of [
     [WIN, '.\\snowarch.cmd', 'npm.cmd'],
-    [{ platform: 'win32', env: { SHELL: '/bin/bash' } }, './snowarch', 'npm'],   // Git Bash on Windows
-    [{ platform: 'win32', env: { MSYSTEM: 'MINGW64' } }, './snowarch', 'npm'],   // …and MSYS
+    [{ platform: 'win32', env: { SHELL: '/bin/bash' } }, './snowarch', 'npm.cmd'],   // Git Bash on Windows
+    [{ platform: 'win32', env: { MSYSTEM: 'MINGW64' } }, './snowarch', 'npm.cmd'],   // …and MSYS
     [{ platform: 'darwin', env: {} }, './snowarch', 'npm'],
   ]) {
     assert.equal(spellings(where).cli, expected, `engine: ${JSON.stringify(where.env)}`);
     assert.equal(cliSpelling(where.platform, where.env), expected,
       `server: ${JSON.stringify(where.env)}`);
-    // ARC-09-C311 — the one other command that a Windows shell wants spelled its own way.
+    // ARC-09-C311 — the one other command that a Windows shell wants spelled its own way; by the system alone since ARC-09-C398, because `npm.cmd` runs in
+    // Git Bash too, and a line that Claude shows from there is typed into PowerShell.
     assert.equal(spellings(where).npm, npm, `engine, npm: ${JSON.stringify(where.env)}`);
-    assert.equal(npmSpelling(where.platform, where.env), npm, `server, npm: ${JSON.stringify(where.env)}`);
+    assert.equal(npmSpelling(where.platform), npm, `server, npm: ${JSON.stringify(where.env)}`);
+    // ARC-09-C387 — and how a variable is set.
+    assert.equal(spellings(where).setVar, expected.startsWith('.\\') ? '$env:NAME = "VALUE"' : 'export NAME=VALUE');
+    assert.equal(setVarSpelling(where.platform, where.env), spellings(where).setVar);
   }
 });
 
@@ -334,6 +343,7 @@ test('no user-facing page tells a Windows reader to type a command their shell r
       if (BARE_INVOCATION.test(line)) {
         offences.push(`${rel}:${i + 1}: bare snowarch.cmd — PowerShell refuses it`);
       }
+      if (BARE_BOOTSTRAP.test(line)) offences.push(`${rel}:${i + 1}: bare bootstrap.cmd — PowerShell refuses it`);
       if (line.includes('cd /d ')) {
         offences.push(`${rel}:${i + 1}: cd /d is cmd.exe syntax; PowerShell 5.1 cannot parse it`);
       }
@@ -359,6 +369,42 @@ test('...and the negative: the check sees a planted bare spelling', () => {
     'a sentence about the file');
   assert.equal(bare('`bootstrap.cmd` · `snowarch` · `snowarch.cmd` · `.mcp.json`'), false, 'a list');
   assert.equal('cd /d "{root}" && .\\bootstrap.cmd'.includes('cd /d '), true);
+  // ARC-09-C389 — the installer's name, in both directions.
+  const installer = (line) => BARE_BOOTSTRAP.test(line);
+  assert.equal(installer('run ./bootstrap.sh (Windows: bootstrap.cmd)'), true);
+  assert.equal(installer('`bootstrap.cmd --docs full` stopped'), true);
+  assert.equal(installer('run ./bootstrap.sh (Windows: .\\bootstrap.cmd)'), false);
+  assert.equal(installer('`.\\bootstrap.cmd --docs full` stopped'), false);
+  assert.equal(installer('or double-click `bootstrap.cmd` in the folder'), false, 'a file in a window of the Explorer');
+});
+
+/**
+ * ARC-09-C389 — the .ps1 and .cmd files print commands too, and the sweep above reads pages only: bootstrap.ps1 told every Windows user who
+ * started it from another folder to type `cd /d "…" && .\bootstrap.cmd`, two versions after the table of remedies had been repaired.
+ * `&&` is cmd.exe's own word, so it is an offence in a .ps1 only; a comment about the defect is not the defect.
+ */
+function launcherOffences(rel, text) {
+  const comment = rel.endsWith('.ps1') ? /^\s*#/ : /^\s*rem\b/i;
+  return text.split(/\r?\n/).flatMap((line, i) => {
+    if (comment.test(line)) return [];
+    const why = [];
+    if (/\bcd \/d /.test(line)) why.push('cd /d is cmd.exe syntax');
+    if (rel.endsWith('.ps1') && line.includes('&&')) why.push('PowerShell 5.1 has no &&');
+    if (/\.\/(?:snowarch|bootstrap\.sh)\b/.test(line)) why.push('the POSIX spelling of a launcher');
+    if (BARE_INVOCATION.test(line) || BARE_BOOTSTRAP.test(line)) why.push('a bare launcher name');
+    return why.map((w) => `${rel}:${i + 1}: ${w}`);
+  });
+}
+
+test('ARC-09-C389 — no .ps1 or .cmd file prints a command that Windows PowerShell 5.1 refuses', () => {
+  const files = execFileSync('git', ['ls-files', '*.ps1', '*.cmd'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+  for (const must of ['bootstrap.ps1', 'bootstrap.cmd', 'snowarch.cmd']) assert.ok(files.includes(must), `${must} is not swept`);
+  const offences = files.flatMap((rel) => launcherOffences(rel, read(rel)));
+  assert.deepEqual(offences, [], `\n  ${offences.join('\n  ')}`);
+  // The instrument: the line that was there, and the POSIX name of the CLI.
+  assert.equal(launcherOffences('x.ps1', `Die 'B00' 'x' ('cd /d "' + $Root + '" && .\\bootstrap.cmd') 3`).length, 2);
+  assert.equal(launcherOffences('x.ps1', `Say 'run ./snowarch docs sync'`).length, 1);
+  assert.equal(launcherOffences('x.cmd', 'echo x | find "y" >nul && pause').length, 0, 'cmd.exe has &&');
 });
 
 /**

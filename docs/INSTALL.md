@@ -127,7 +127,7 @@ Measured on Claude Code 2.1.258. The engine's floor is 2.1.214, where a second a
 ### Path B — Claude first
 
 ```sh
-mkdir my-engagement && cd my-engagement && claude
+mkdir my-engagement; cd my-engagement; claude
 ```
 
 Accept the workspace-trust dialog, then paste exactly this:
@@ -136,7 +136,7 @@ Accept the workspace-trust dialog, then paste exactly this:
 > this folder, from release tag v2.2.6.
 
 Claude runs two commands — `git -c advice.detachedHead=false clone --branch v2.2.6 https://github.com/farstic/snowarch.git .` and
-`./bootstrap.sh --mode design --yes --skip-claude-check` — asking your permission for each unless the
+`./bootstrap.sh --mode design --yes --skip-claude-check` (`.\bootstrap.cmd` with the same options in PowerShell) — asking your permission for each unless the
 session already allows them. They are written out here for a reason: if Claude proposes anything else
 — cloning into a *subfolder* is the common variation — paste them yourself and you are back on the
 path.
@@ -247,12 +247,14 @@ Every preflight failure prints its own remedy. These are those sentences:
 <!-- generated:remedies -->
 | If | macOS | Linux | Windows |
 |---|---|---|---|
-| You are not at the checkout root | `cd "{root}" && ./bootstrap.sh` | `cd "{root}" && ./bootstrap.sh` | `pushd "{root}"`<br>`.\bootstrap.cmd` |
+| You are not at the checkout root | `cd "<the folder of the AI Architect>" && ./bootstrap.sh` | `cd "<the folder of the AI Architect>" && ./bootstrap.sh` | `pushd "<the folder of the AI Architect>"`<br>`.\bootstrap.cmd` |
+| git does not trust the folder: it belongs to another account | `run: git config --global --add safe.directory "<the folder of the AI Architect>"   (or clone the repository again from this account)` | `run: git config --global --add safe.directory "<the folder of the AI Architect>"   (or clone the repository again from this account)` | `run: git config --global --add safe.directory "<the folder of the AI Architect>"   (or clone the repository again from this account)` |
 | git is missing or too old | `xcode-select --install (docs/INSTALL-MACOS.md, step 2a; or: brew install git)` | `install git with your distribution's package manager (apt install git · dnf install git)` | `winget install Git.Git, or without administrator rights: Git for Windows from git-scm.com, installed for your user only (docs/INSTALL-WINDOWS.md, step 2a)` |
 | Claude Code is missing or too old | `install Claude Code from https://code.claude.com/docs/en/setup, then re-run` | `install Claude Code from https://code.claude.com/docs/en/setup, then re-run` | `install Claude Code from https://code.claude.com/docs/en/setup, then re-run` |
 | Claude Code is installed, but its folder is not on PATH | `add ~/.local/bin to your PATH with this line, then re-run (bash on macOS: ~/.bash_profile instead; https://code.claude.com/docs/en/troubleshoot-install): echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc` | `add ~/.local/bin to your PATH with this line, then re-run (zsh: ~/.zshrc instead; https://code.claude.com/docs/en/troubleshoot-install): echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc` | `add that folder to your PATH with this PowerShell line, then open a new PowerShell window and re-run (https://code.claude.com/docs/en/troubleshoot-install): [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$env:USERPROFILE\.local\bin", "User")` |
-| Not enough disk space | `free up {needed} on {mount}` | `free up {needed} on {mount}` | `free up {needed} on {mount}` |
+| Not enough disk space | `free up the space that the message names on the disk that it names` | `free up the space that the message names on the disk that it names` | `free up the space that the message names on the disk that it names` |
 | github.com is unreachable | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` | `check your network, or set HTTPS_PROXY / NO_PROXY for your environment, and re-run` |
+| A company certificate is not trusted (TLS interception) | `ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts` | `ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts` | `ask your IT team for the company's root certificate as a .pem file and set NODE_EXTRA_CA_CERTS to its path, as the FAIL line of the network check shows; a variable set in a window is gone with that window. Node.js 22.19, 24.6 and later can do without the file: with NODE_USE_SYSTEM_CA set to 1 they trust what the system trusts` |
 | Node.js is missing or too old (live mode only) | `brew install node@22, or without administrator rights the Node.js archive from nodejs.org, in your home folder (docs/INSTALL-MACOS.md, step 2b)` | `install Node.js from your distribution's package manager, or use nvm` | `winget install OpenJS.NodeJS.LTS, or without administrator rights: the Node.js zip from nodejs.org, in your user folder (docs/INSTALL-WINDOWS.md, step 2b)` |
 | A 32-bit Node.js build | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` | `a 64-bit build of Node.js is recommended` |
 <!-- /generated:remedies -->

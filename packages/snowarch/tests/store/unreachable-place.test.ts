@@ -242,7 +242,7 @@ for (const s of STOPS) {
 
     it('a session: every other tool refuses with this error, never with "no instance is configured", and says where the way out is told', () => {
       expect(unconfiguredRefusal(instanceManager.reload())).toEqual({ code: 'STORE_UNREADABLE',
-        message: `${maskPath(projectStorePath())} cannot be read (${s.errno}) — run ${CLI} instance list in a terminal: it says what to do` });
+        message: `${maskPath(projectStorePath())} cannot be read (${s.errno}) — run ${CLI} instance list in a terminal: it says what to do. When that is repaired, call snow_core_capabilities_read.` });
     });
 
     it('instance list', () => {

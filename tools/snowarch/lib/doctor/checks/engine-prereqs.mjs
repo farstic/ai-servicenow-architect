@@ -16,9 +16,11 @@ import { existsSync } from 'node:fs';
 import { posix as posixPath, win32 as winPath } from 'node:path';
 
 import { checkClaudeCode, checkGit, makeExec } from '../../steps/B00.mjs';
+import { npmCommand } from '../../steps/B04.mjs';
 import { loadState, loadStateOrReason } from '../../state.mjs';
 import { meetsFloor, formatVersion } from '../../versions.mjs';
 import { which } from '../../which.mjs';
+import { envValue } from '../../env-name.mjs';
 import { remedyFor } from '../../remedies.mjs';
 import { defineCheck } from '../registry.mjs';
 
@@ -76,8 +78,8 @@ const withHome = (fixed, inHome, { platform, env }) =>
  */
 export function drawioCandidates({ platform, env }) {
   if (platform !== 'win32') return withHome(DRAWIO_CANDIDATES.posix, DRAWIO_IN_HOME, { platform, env });
-  const local = env.LOCALAPPDATA;
-  const files = env.PROGRAMFILES;
+  const local = envValue(env, 'LOCALAPPDATA');
+  const files = envValue(env, 'PROGRAMFILES');
   return [
     ...(local ? [winPath.join(local, 'Programs', 'drawio', 'draw.io.exe'), winPath.join(local, 'Programs', 'draw.io', 'draw.io.exe')] : []),
     ...(files ? [winPath.join(files, 'draw.io', 'draw.io.exe')] : []),
@@ -94,6 +96,17 @@ export const SOFFICE_CANDIDATES = Object.freeze([
 /** Where LibreOffice is looked for on this machine: the fixed places and, on a Mac, after them the user's own Applications folder (ARC-09-C301). */
 export function sofficeCandidates({ platform, env }) {
   return withHome(SOFFICE_CANDIDATES, SOFFICE_IN_HOME, { platform, env });
+}
+
+/**
+ * Word, in the folders where Office puts it: `render-pdf-pages.ps1` needs a PDF that was saved in it, and PowerShell alone, which every Windows has, was
+ * reported as `pdf yes` (ARC-09-C399). Click-to-Run (`root`) before the older installer, 64-bit before 32-bit. The folders of the variables, then
+ * the two usual ones, as for draw.io.
+ */
+export function wordCandidates({ env }) {
+  const named = [envValue(env, 'PROGRAMFILES'), envValue(env, 'PROGRAMFILES(X86)')].filter(Boolean);
+  return [...new Set([...named, 'C:\\Program Files', 'C:\\Program Files (x86)'])]
+    .flatMap((dir) => [['root', 'Office16'], ['Office16'], ['Office15']].map((at) => winPath.join(dir, 'Microsoft Office', ...at, 'WINWORD.EXE')));
 }
 
 /** The first of `names` on PATH, then the first existing absolute candidate. `null` when neither. */
@@ -122,13 +135,13 @@ export function capabilityPacks({ env = process.env, platform = process.platform
     ? locate(['powershell', 'pwsh'], [], { env, platform, exists })
     : locate(['python3'], [], { env, platform, exists });
   const pdf = win
-    ? locate(['powershell', 'pwsh'], [], { env, platform, exists })
+    ? locate(['winword'], wordCandidates({ env }), { env, platform, exists })
     : locate(['soffice'], sofficeCandidates({ platform, env }), { env, platform, exists });
   const drawio = locate(['drawio', 'draw.io'], drawioCandidates({ platform, env }), { env, platform, exists });
   const mermaid = locate(['mmdc'], [], { env, platform, exists });
   return {
     docx: { how: docx, need: win ? 'PowerShell 5.1+' : 'python3' },
-    pdf: { how: pdf, need: win ? 'Word (render-pdf-pages.ps1)' : 'LibreOffice (soffice)' },
+    pdf: { how: pdf, need: win ? 'Microsoft Word, to save the PDF for render-pdf-pages.ps1' : 'LibreOffice (soffice)' },
     drawio: { how: drawio, need: 'draw.io Desktop' },
     mermaid: { how: mermaid, need: '@mermaid-js/mermaid-cli (mmdc)' },
   };
@@ -245,7 +258,11 @@ export function enginePrereqChecks() {
           ? recordedMode(ctx.root, spellFor(ctx))
           : { mode: ctx.mode, reason: null };
         const { mode, reason } = recorded;
-        const r = exec('npm', ['--version']);
+        // ARC-09-C398 — asked as B04 asks it: npm's own script under this Node, with no cmd.exe between, which a `%` or an `&` in the folder's name stops.
+        const npm = ctx.exec ? null : npmCommand({ env: ctx.env, plat: ctx.platform });
+        const r = npm
+          ? { ...makeExec({ env: ctx.env, plat: ctx.platform, resolve: () => npm.exec })('npm', [...npm.prefix, '--version']), bin: npm.shim }
+          : exec('npm', ['--version']);
         if (r.found && r.ok) return ok(r.stdout.trim(), { version: r.stdout.trim(), mode });
         const detail = r.found
           ? `npm found but did not answer --version: ${(r.stderr || '').trim().split('\n')[0]}`
@@ -261,7 +278,8 @@ export function enginePrereqChecks() {
          * can tell in one step which of the two it is rather than reinstalling a working toolchain.
          */
         const remedy = r.found
-          ? `run ${r.bin ? `"${r.bin}"` : 'npm'} --version in a terminal — if that answers, this `
+          // By its name: PowerShell takes a line that begins with a path in quotes for a text (ARC-09-C398).
+          ? `run ${spellFor(ctx).npm} --version in a terminal${r.bin ? ` (it is ${r.bin})` : ''} — if that answers, this `
             + 'check is at fault rather than your installation, and the doctor wants the output'
           : 'install Node.js from nodejs.org (bundles npm)';
         if (mode === 'live') return fail(detail, { remedy, data: { mode } });
@@ -307,7 +325,7 @@ export function enginePrereqChecks() {
           missing,
           hint: missing.length === 0 ? null
             : (ctx.platform === 'win32'
-              ? 'winget install drawio.drawio · winget install TheDocumentFoundation.LibreOffice'
+              ? 'winget install drawio.drawio · for pdf: Microsoft Word'
               : `brew install --cask drawio libreoffice${ctx.platform === 'darwin' ? ', or without Homebrew: docs/INSTALL-MACOS.md, steps 2f and 2g' : ''}`),
         });
       },

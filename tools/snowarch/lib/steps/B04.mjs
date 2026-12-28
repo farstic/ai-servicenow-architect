@@ -23,6 +23,7 @@ import { FILE, TEXT } from './inputs.mjs';
 import { INPUTS } from '../inputs.mjs';
 import { spellings } from '../launcher-spelling.mjs';
 import { MB, megabytes } from '../size.mjs';
+import { isFolder, isPlainFile, isRealLink } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 export const id = 'B04';
 export const title = 'deps';
@@ -67,9 +68,9 @@ export function directorySize(dir) {
   const walk = (d) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
-      if (e.isSymbolicLink()) continue;
-      if (e.isDirectory()) walk(p);
-      else if (e.isFile()) bytes += statSync(p).size;
+      if (isRealLink(e, p)) continue;
+      if (isFolder(e, p)) walk(p);
+      else if (isPlainFile(e, p)) bytes += statSync(p).size;
     }
   };
   try { walk(dir); } catch { return null; }
@@ -96,7 +97,7 @@ export function resolutionCheck(root, { requireFrom = createRequire } = {}) {
    * The obvious probe — `resolve(name + '/package.json')` — reports `commander` as MISSING in this
    * very repository: it is installed, and its `exports` map simply does not publish that path, so
    * Node answers ERR_PACKAGE_PATH_NOT_EXPORTED. A check that fails on a correctly installed tree is
-   * worse than no check, because the remedy it prints ("rm -rf node_modules") does not help.
+   * worse than no check, because no remedy it could print helps.
    *
    * So the main entry is tried first — that is what the server actually imports — and a
    * NOT_EXPORTED answer counts as present, because only an installed package can refuse a subpath.
@@ -158,8 +159,7 @@ export const run = async (ctx) => {
     // The whole log goes to the file logger; only the classified sentence goes to the console.
     const output = `${e.stdout ?? ''}\n${e.stderr ?? ''}`;
     ctx.log?.debug?.(output);
-    return { status: 'fail', remedy: null,
-      detail: classifyNpmFailure(output, { logPath: ctx.log?.logFile ?? null }) };
+    return { status: 'fail', ...classifyNpmFailure(output, { logPath: ctx.log?.logFile ?? null, platform: ctx.plat ?? ctx.platform, env: ctx.env }) };
   }
   ctx.log?.debug?.(log);
 
@@ -167,7 +167,8 @@ export const run = async (ctx) => {
     ctx.requireFrom ? { requireFrom: ctx.requireFrom } : {});
   if (missing.length > 0) {
     return { status: 'fail',
-      remedy: `run: rm -rf node_modules && ${spellings({ platform: ctx.platform, env: ctx.env }).bootstrap}`,
+      // `npm ci` removes node_modules itself before it installs, so running the step again is the whole remedy (ARC-09-C388).
+      remedy: `run ${spellings({ platform: ctx.plat ?? ctx.platform, env: ctx.env }).bootstrap} again: it installs them anew`,
       detail: `npm ci finished but ${missing.length} of ${deps.length} server dependencies do not `
         + `resolve from dist/server.js (${missing.slice(0, 3).join(', ')})` };
   }

@@ -10,7 +10,7 @@ import { sayWhyStopped } from './log.mjs';
 import { lineReader } from './ask.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { storePath } from './local-paths.mjs';
+import { localDir, storePath } from './local-paths.mjs';
 import { EXIT_FAIL, EXIT_OK, EXIT_USAGE } from './exit.mjs';
 import { loadConfig, root as defaultRoot, version } from './config.mjs';
 import { checkLocation, checkMode } from './instance-file.mjs';
@@ -101,9 +101,11 @@ const stdinAsker = (input, output) => lineReader(input, output);
  * server's ten, where there was no context to add one to.
  */
 export function stepContext({ root, config, env = process.env, platform = process.platform,
-  node, flags = {}, state = null, licence = licenceStatus(root), home = '' }) {
+  node, flags = {}, state = null, licence = licenceStatus(root), home = '', local = localDir(root) }) {
   return {
     root,
+    // ARC-09-C390 — the folder that holds the state, beside the root that holds the files: the upgrade's plan has two.
+    local,
     config,
     env,
     platform,
@@ -268,6 +270,7 @@ export async function bootstrapCommand({ flags, log, root = defaultRoot, argv = 
 
   const lines = [];
   const onLine = (line) => { lines.push(line); log.step(line); };
+  ctx.must = (line) => { lines.push(line); log.must(line); };
 
   // ARC-09-C265 — the folder a first `Status` looks for. Made here, once the plan is accepted and every time after, because a step
   // would have to be stale to reach an install made before this release (clients-dir.mjs says why it is not B01).

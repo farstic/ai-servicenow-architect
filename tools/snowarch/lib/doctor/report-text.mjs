@@ -265,7 +265,8 @@ export function renderText({ report, checks = [], results = [], colour = false, 
       // again here it landed BELOW the remedy, so "then review and delete …" appeared above the step
       // it refers to whenever the only removal was on that line.
       if (result.command && !String(result.remedy ?? '').includes(result.command)) {
-        lines.push(`               ${result.command}`);
+        // cmd.exe answers `$env:NAME = …` with a syntax error, so the line says whose it is, as `setVariable` does. `--json` keeps the bare command.
+        lines.push(`               ${/^\$env:/.test(result.command) ? 'in PowerShell: ' : ''}${result.command}`);
       }
     }
   }

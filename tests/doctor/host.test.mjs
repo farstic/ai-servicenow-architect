@@ -254,7 +254,7 @@ test('ARC-09-C305 — E-34 is a check of the full doctor: it starts a process, s
   const e25 = checks.find((c) => c.id === 'E-25');
   assert.ok(e34, 'the host section has no E-34');
   assert.deepEqual([e34.section, e34.severity, e34.quick, e34.network, e34.spawns, e34.fixable], ['host', 'warn', false, false, true, false]);
-  assert.equal(e34.title, 'iCloud Desktop & Documents');
+  assert.equal(e34.title, 'cloud folder the path does not show');
   // E-25 is unchanged: quick, and it starts nothing (a quick check may not: runner.mjs).
   assert.deepEqual([e25.quick, e25.spawns], [true, false]);
   // It comes right after E-25, because the registry's order is the report's.
@@ -273,7 +273,7 @@ test('ARC-09-C305 — E-34 answers every row of the shared fixture, and asks the
     if (row.platform !== 'darwin') {
       // `ok` and not `skip`: the snapshots hold every platform to one answer for the same install, and a system without the setting has nothing to warn about.
       assert.equal(r.status, 'ok', say);
-      assert.equal(r.detail, 'only a Mac has Desktop & Documents Folders', say);
+      assert.equal(r.detail, row.platform === 'win32' ? 'OneDrive names no other folder' : 'only a Mac has Desktop & Documents Folders', say);
       assert.equal(r.data.provider, null, say);
     } else if (row.folder === null) {
       assert.equal(r.status, 'ok', say);
@@ -282,7 +282,7 @@ test('ARC-09-C305 — E-34 answers every row of the shared fixture, and asks the
     } else {
       assert.equal(r.status, 'warn', say);
       assert.equal(r.detail, E34_DETAIL(row.folder), say);
-      assert.equal(r.remedy, 'move the checkout to a local path such as ~/work/ (D-04)', say);
+      assert.equal(r.remedy, 'move the checkout to a local path such as ~/work/', say);
       assert.deepEqual(r.data, { provider: 'iCloud Drive', folder: row.folder }, say);
     }
     assert.deepEqual(asked, row.asked, `the reader was asked for the wrong keys — ${say}`);
@@ -576,4 +576,34 @@ test('ARC-08 — E-27\'s ok line describes the state in OUR words, not Claude\'s
 
   // Claude's raw answer is kept where a machine reads it and a person does not.
   assert.match(String(r.data.statusLine), /Rejected/, 'the raw status must survive in --json');
+});
+
+test('ARC-09-C386 — a library synced from Teams or SharePoint: E-25 sees its folders and starts nothing, E-34 asks OneDrive\'s own list', async () => {
+  const root = 'C:\\Users\\maria\\Contoso\\Project X - Documents\\AI-Arch';
+  const library = root.slice(0, root.lastIndexOf('\\'));
+  const machine = (listed) => ({
+    platform: 'win32', realpath: (p) => p,
+    readdir: () => ['Project X - Documents', 'AI-Arch'].map((name) => ({ name, isDirectory: () => !listed, isSymbolicLink: () => listed })),
+    lstat: () => ({ isDirectory: () => true, isSymbolicLink: () => false }),
+  });
+  let started = 0;
+  const exec = () => { started += 1; return `\r\n    MountPoint    REG_SZ    ${library}\r\n`; };
+  const ask = (id, listed) => runById(checks, id, { root, platform: 'win32', env: {}, config: {}, home: '', windowsSync: machine(listed), exec });
+
+  const seen = await ask('E-25', true);
+  assert.deepEqual([seen.status, seen.data.provider], ['warn', 'a synced folder of Windows (unknown provider)']);
+  assert.equal((await ask('E-34', true)).status, 'ok', 'one folder, one warning');
+  assert.equal((await ask('E-25', false)).status, 'ok');
+  assert.equal(started, 0, 'a process was started for what a listing answers');
+  const told = await ask('E-34', false);
+  assert.deepEqual([told.status, told.data.provider, started], ['warn', 'OneDrive', 1]);
+  assert.equal(told.remedy, 'move the checkout to a local path such as %USERPROFILE%\\AI-Arch');
+});
+
+test('ARC-09-C396 — E-26 says that a proxy address without http:// is read with it', async () => {
+  const ask = (address) => runById(checks, 'E-26', { root: '/r', platform: 'win32', env: { HTTPS_PROXY: address }, config: {}, home: '' });
+  const short = await ask('proxy.corp.example:8080');
+  assert.equal(short.status, 'ok');
+  assert.match(short.detail, /HTTPS_PROXY=proxy\.corp\.example:8080 \(read as http:\/\/…;/);
+  assert.doesNotMatch((await ask('http://proxy.corp.example:8080')).detail, /read as/);
 });

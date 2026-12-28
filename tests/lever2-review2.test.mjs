@@ -45,6 +45,15 @@ test('ARC-09-C267 review 2, items 1 and 2 — a name filter is taken as written,
   assert.deepEqual(pats(`grep -rl --include='c_Esc*.md' escal ${ROOT} | xargs cat`), ['s:c_Esc*.md']);
   assert.deepEqual(pats(`grep -rl --include 'c_Esc*.md' escal ${ROOT} | head -5 | xargs cat`), ['s:c_Esc*.md']);
   assert.deepEqual(pats(`grep -rl --exclude='*.txt' escal ${ROOT} | xargs cat`), ['dir:markdown']);
+  // ARC-09-C401 — the way to the corpus goes through the user's folder, and an account name has letters of any alphabet (and spaces, which xargs -d takes).
+  for (const home of ['C:/Users/Иван/AI-Arch', '/home/zoë/ai-arch', 'C:/Users/Ivan Petrov/AI-Arch', '/c/Users/Иван/AI-Arch']) {
+    const folder = `${home}/vendor/ServiceNowDocs/markdown/customer-service-management`;
+    assert.deepEqual(pats(`grep -rl escalat "${folder}" | xargs -d '\\n' head -60`), ['dir:markdown/customer-service-management'], home);
+  }
+  // Text that names the corpus is still text: a script, a message, a folder that is not the corpus'.
+  for (const text of ['"see vendor/ServiceNowDocs/markdown/csm Иван"', '"/a; cat /b/vendor/ServiceNowDocs/markdown/csm"', '"C:/Users/Иван/notes"']) {
+    assert.deepEqual(pats(`grep -rl escalat ${text} | xargs head -60`), [], text);
+  }
   // PowerShell: -Filter and -Include, case-blind, a list of patterns, with the project's folder known
   const ps = { powershell: true, cwd: 'C:/home/dev/install', rowCwd: 'C:/home/dev/install' };
   assert.deepEqual(pats('Get-ChildItem -Path C:\\home\\dev\\install\\vendor\\ServiceNowDocs\\markdown -Recurse -Filter c_Esc*.md | Get-Content', ps), ['i:c_Esc*.md']);

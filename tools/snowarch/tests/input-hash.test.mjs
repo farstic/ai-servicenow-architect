@@ -199,6 +199,15 @@ test('AC 1 — --instance-file: only B06', (t) => {
   const ctx = ctxFor(root);
   const state = fresh(root, ctx);
   assert.deepEqual(staleIds(state, ctxFor(root, { instanceFile: '/somewhere/in.json' })), ['B06']);
+  // ARC-09-C406 — a corrected file is another file: "ok (cached)" left the wrong password in the store.
+  const file = join(root, 'in.json');
+  const inputOf = () => INPUTS.B06.resolve(ctxFor(root, { instanceFile: file })).map((i) => JSON.stringify(i)).join('\n');
+  writeFileSync(file, '{ "password": "first-one" }');
+  const first = inputOf();
+  assert.equal(inputOf(), first, 'the same file is the same input');
+  writeFileSync(file, '{ "password": "second-one" }');
+  assert.notEqual(inputOf(), first);
+  assert.ok(!/first-one|second-one/.test(first + inputOf()), 'the content of the file is in the input');
 });
 
 test('AC 1 — the docs choice: only B02', (t) => {

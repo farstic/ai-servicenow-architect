@@ -444,7 +444,8 @@ test('nothing under lib/ opens ~/.claude.json, or anything else in the home dire
   assert.deepEqual(fsImportsOf("import * as fs from 'node:fs';"), ['* as fs'], 'and a namespace import');
 
   for (const file of files) {
-    const text = stripComments(readFileSync(file, 'utf8'));
+    const text = stripComments(readFileSync(file, 'utf8'))
+      .replaceAll('%USERPROFILE%', '');   // ARC-09-C398 — a folder written for the reader of a message, for cmd and Explorer to fill in: no look at the variable
     if (file.split('\\').join('/').endsWith(NATIVE_INSTALL_FINDER)) {
       assert.equal(WRITE_VERB.test(text), false, `${file} is the native-install finder and it writes something`);
       assert.equal(/\bhomedir\b|\.claude\.json|readFileSync|readdirSync|opendirSync|createReadStream/.test(text), false,

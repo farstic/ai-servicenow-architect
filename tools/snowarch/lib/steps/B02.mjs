@@ -16,7 +16,7 @@ import { CORPUS_DIR, EXIT as DOCS_EXIT, MODE, SyncError, syncCorpus } from '../d
 import { docsStatus } from '../docs/status.mjs';
 import { loadNamesIndex } from '../docs/names-index.mjs';
 import { indexAfterSync } from '../docs/sync-index.mjs';
-import { corpusNamesDir } from '../local-paths.mjs';
+import { corpusNamesDir, localOf } from '../local-paths.mjs';
 import { verifyCitations } from '../docs/verify.mjs';
 import { CORPUS_TEXT } from './format.mjs';
 import { FILE, TEXT, ABSENT } from './inputs.mjs';
@@ -64,7 +64,7 @@ export const inputs = INPUTS.B02.resolve;
 export function outputMissing(ctx) {
   const pin = ctx.config?.docs?.pin;
   if (!pin || ctx.docs === 'skip') return false;
-  return loadNamesIndex(corpusNamesDir(ctx.root, pin), { pin }) === null;
+  return loadNamesIndex(corpusNamesDir(ctx.root, pin, localOf(ctx)), { pin }) === null;
 }
 
 /** The docs family's exit codes → a StepResult, with the remedy each one actually needs. */
@@ -85,7 +85,11 @@ export function mapSyncFailure(error, spell) {
       return { status: 'fail', detail: message, remedy: null };
     case DOCS_EXIT.git:
     case DOCS_EXIT.upstream:
-      return { status: 'fail', detail: message, remedy: null };
+      // ARC-09-C393 — git refused the corpus's folder: its own command. ARC-09-C388 — a failure that was recognised has its way on in the sentence,
+      // and "please report this" under it sends the reader away from it. Null is for a line of git's that nobody recognised.
+      if (error.trouble) return { status: 'fail', detail: error.trouble.detail, remedy: error.trouble.remedy };
+      return { status: 'fail', detail: message,
+        remedy: error.way ? `${error.way === 'space' ? 'free some space' : 'do what the line above says'}, then run ${spell.bootstrap} again` : null };
     default:
       return { status: 'fail', detail: message, remedy: `run ${spell.cli} docs sync` };
   }

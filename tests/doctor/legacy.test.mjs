@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spellings } from '../../tools/snowarch/lib/text.mjs';
 
@@ -102,7 +102,7 @@ test('E-23 leaves ~/.claude.json byte-identical under --fix as well', async (t) 
 test('E-23 warns — never fails — when ~/.claude.json is not valid JSON, and prints no command that would show the file', async (t) => {
   const root = greenTree(t);
   const home = tempDir('snowarch-home-', t);
-  writeFileSync(join(home, '.claude.json'), '{ "projects": ');
+  writeFileSync(join(home, '.claude.json'), '{ "projects": x }');
   const r = await run('E-23', root, home);
   assert.equal(r.status, 'warn');
   assert.match(r.detail, /not valid JSON — Claude Code cannot read its own configuration/);
@@ -239,6 +239,12 @@ test('tildify shortens a home path and leaves everything else alone', () => {
   assert.equal(tildify('/home/x/.claude.json', '/home/x'), '~/.claude.json');
   assert.equal(tildify('/opt/elsewhere', '/home/x'), '/opt/elsewhere');
   assert.equal(tildify('/opt/elsewhere', ''), '/opt/elsewhere');
+  assert.equal(tildify('/home/xavier/a', '/home/x'), '/home/xavier/a', 'another account whose name begins the same');
+  // Claude Code writes the folders of a Windows computer with forward slashes, and a reader types them in any case (ARC-09-C397).
+  const home = 'C:\\Users\\Ivan Petrov';
+  for (const p of ['C:\\Users\\Ivan Petrov\\work\\acme', 'C:/Users/Ivan Petrov/work/acme', 'c:\\users\\ivan petrov\\work\\acme']) {
+    assert.equal(tildify(p, home).replaceAll('\\', '/'), '~/work/acme', p);
+  }
 });
 
 // AC 7 — the property, as a test rather than as a promise.
@@ -539,4 +545,31 @@ test('ARC-08-C34 — the same run\'s --json and cache still carry no folder', as
   assert.doesNotMatch(travelling, /"textDetail"/,
     'textDetail is now in the report a stranger pastes — it exists to stay out of it');
   assert.ok(root);
+});
+
+test('E-23 — a ~/.claude.json that this account may not read: access, and no advice about quotes', async (t) => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) return;
+  const home = tempDir('snowarch-e23-', t);
+  const path = join(home, '.claude.json');
+  writeFileSync(path, '{}');
+  chmodSync(path, 0o000);
+  const r = await run('E-23', greenTree(t), home);
+  assert.equal(r.status, 'warn', r.detail);
+  assert.match(r.detail, /cannot be read \(EACCES\)/);
+  assert.match(r.remedy, /^give this account read access to ~\/\.claude\.json/);
+  assert.doesNotMatch(r.remedy, /quotes/);
+});
+
+test('ARC-09-C398 — E-23: an empty or a cut-off ~/.claude.json is incomplete, and only a backup of Claude Code itself is named', async (t) => {
+  for (const text of ['', '{ "projects": { "/a": { "mcpSer']) {
+    const home = tempDir('snowarch-e23-cut-', t);
+    writeFileSync(join(home, '.claude.json'), text);
+    writeFileSync(join(home, '.claude.json.bak-20260101'), '{}');
+    const root = greenTree(t);
+    const without = await run('E-23', root, home);
+    assert.match(without.detail, /is incomplete/);
+    assert.doesNotMatch(without.remedy, /quotes|\.bak-/, 'the copy of the old setup holds its passwords');
+    writeFileSync(join(home, '.claude.json.backup.1700000000000'), '{}');
+    assert.match((await run('E-23', root, home)).remedy, /copy ~\/\.claude\.json\.backup\.1700000000000, its own backup, over ~\/\.claude\.json$/);
+  }
 });

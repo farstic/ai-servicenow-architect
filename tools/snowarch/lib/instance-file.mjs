@@ -15,6 +15,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { register, whyNotJson } from './redact.mjs';
+import { checkoutRefusal, refusalReason } from './git.mjs';
+import { parseJson } from './files.mjs';
 
 /** The environments the file may name, and the two D-05 proposals. */
 export const ENVIRONMENTS = Object.freeze(['pdi', 'dev', 'test', 'prod']);
@@ -67,7 +69,8 @@ export function checkLocation(path, root, { run = defaultGit } = {}) {
     run(['check-ignore', '-q', '--', rel], root);
     return { ok: true };
   } catch {
-    return { ok: false, reason: SENTENCE.tracked };
+    const refusal = checkoutRefusal(root);                      // ARC-09-C393 — a folder git does not trust is not one it could commit
+    return { ok: false, reason: refusal ? refusalReason(refusal) : SENTENCE.tracked };
   }
 }
 
@@ -125,8 +128,7 @@ export async function readInstanceFile(path, { root, plat = process.platform, co
   if (!location.ok) return location;
 
   let raw; let text = '';
-  // A leading byte order mark goes: Notepad and Windows PowerShell put one before UTF-8, and the parser refuses it without a word that helps.
-  try { text = readFileSync(path, 'utf8').replace(/^\uFEFF/, ''); raw = JSON.parse(text); } catch (e) {
+  try { text = readFileSync(path, 'utf8').replace(/^\uFEFF/, ''); raw = parseJson(text); } catch (e) {
     // Before the password is registered below, so nothing of the parser's message is said (ARC-09-C371).
     const why = whyNotJson(e);
     const hint = !(e instanceof SyntaxError) || /\((?:line|position)/.test(why) && text.trimStart().startsWith('{') ? '' : text.trimStart().startsWith('{') && !text.includes('\0') ? SENTENCE.quotes : SENTENCE.utf8;

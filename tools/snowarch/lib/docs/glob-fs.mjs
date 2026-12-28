@@ -19,6 +19,7 @@
 // answered, and the caller falls back to matching the pattern's own words against a page's path and file name (read-routes.mjs, `wordNamesPage`), which
 // is the safe side: a page counted as shown that was not costs a missed ask; the other way costs a false claim to the model.
 import { existsSync, readdirSync } from 'node:fs';
+import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 const META = /[*?[]/;
 
@@ -84,7 +85,7 @@ export function makeGlob({ readdir = (dir) => readdirSync(dir, { withFileTypes: 
       if (part === '**') {
         walk(dir, idx + 1);                                          // zero folders
         if (last) return;
-        for (const e of list(dir)) if (e.isDirectory() && !e.name.startsWith('.')) walk(joinp(dir, e.name), idx);
+        for (const e of list(dir)) if (!e.name.startsWith('.') && isFolder(e, joinp(dir, e.name))) walk(joinp(dir, e.name), idx);
         return;
       }
       if (!META.test(part)) {
@@ -101,7 +102,7 @@ export function makeGlob({ readdir = (dir) => readdirSync(dir, { withFileTypes: 
         if (e.name.startsWith('.') && !part.startsWith('.')) continue;
         if (!re.test(e.name)) continue;
         if (last) results.push(joinp(dir, e.name));
-        else if (e.isDirectory()) walk(joinp(dir, e.name), idx + 1);
+        else if (isFolder(e, joinp(dir, e.name))) walk(joinp(dir, e.name), idx + 1);
       }
     };
     walk(root, 0);

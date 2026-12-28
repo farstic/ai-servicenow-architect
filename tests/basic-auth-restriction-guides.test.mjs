@@ -48,8 +48,8 @@ const TEST = probeFieldText('auth', 'auth failed');
 const ROLE = 'snc_basic_auth_api_access';
 
 const SYSTEMS = [
-  { name: 'Windows', md: 'docs/INSTALL-WINDOWS.md', page: 'docs/AI-Architect-Windows-Install-Guide.html', cli: cliSpelling('win32', {}), boot: bootstrapSpelling('win32', {}), ctrl: 'Ctrl+C' },
-  { name: 'macOS', md: 'docs/INSTALL-MACOS.md', page: 'docs/AI-Architect-macOS-Install-Guide.html', cli: cliSpelling('darwin', { SHELL: '/bin/zsh' }), boot: bootstrapSpelling('darwin', { SHELL: '/bin/zsh' }), ctrl: 'Control+C' },
+  { name: 'Windows', md: 'docs/INSTALL-WINDOWS.md', page: 'docs/AI-Architect-Windows-Install-Guide.html', cli: cliSpelling('win32', {}), boot: bootstrapSpelling('win32', {}), ctrl: 'Ctrl+C', asks: ' (if Windows asks about a batch job, answer yes)' },
+  { name: 'macOS', md: 'docs/INSTALL-MACOS.md', page: 'docs/AI-Architect-macOS-Install-Guide.html', cli: cliSpelling('darwin', { SHELL: '/bin/zsh' }), boot: bootstrapSpelling('darwin', { SHELL: '/bin/zsh' }), ctrl: 'Control+C', asks: '' },
 ];
 
 // ── the words ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -57,7 +57,7 @@ const c = (s) => `\`${s}\``;
 const b = (s) => `**${s}**`;
 const SENTENCE = 'If they are right (you can log in with them in the browser) and it still fails, see the Basic authentication row in "If something goes wrong".';
 const BULLET_START = 'the message says why. Most often the address, user name or password has a typo. Nothing has been saved: press';
-const bullet = (s) => `- ${b('If it fails:')} ${BULLET_START} ${b(s.ctrl)} and run ${c(s.boot)} again. ${SENTENCE}`;
+const bullet = (s) => `- ${b('If it fails:')} ${BULLET_START} ${b(s.ctrl)}${s.asks} and run ${c(s.boot)} again. ${SENTENCE}`;
 const first = (s) => `The login check (question 6) says ${c(WIZARD)}, or ${c(`${s.cli} instance test pdi`)} says ${c(TEST)}, although you can log in to the instance in the browser `
   + 'with the same user name and password (Basic authentication restriction)';
 const second = (s) => 'Do not retype the password; it is right. The instance blocks Basic authentication for API calls unless the account is allowed '
@@ -170,7 +170,7 @@ test('ARC-09-C313 — question 6 of each install guide, and of its page, sends a
     const from = markup.indexOf('<h3>Login check</h3>');
     assert.ok(from >= 0, `${s.name}: the page has no Login check question`);
     const q6page = textOf(markup.slice(from, markup.indexOf('<h3>', from + 5)));
-    assert.ok(q6page.includes(plain(`The ${BULLET_START.replace(/^the /, '')} ${s.ctrl} and run ${s.boot} again. ${SENTENCE}`)), `${s.name}: the page's "If it fails" of question 6`);
+    assert.ok(q6page.includes(plain(`The ${BULLET_START.replace(/^the /, '')} ${s.ctrl}${s.asks} and run ${s.boot} again. ${SENTENCE}`)), `${s.name}: the page's "If it fails" of question 6`);
   }
 });
 
@@ -204,7 +204,7 @@ test('ARC-09-C313 — each page has the row in its list of problems, in the guid
 
 test('ARC-09-C313 — the two guides\' rows and sentences are one text in two spellings', () => {
   const [win, mac] = SYSTEMS;
-  const toMac = (text) => text.replaceAll(win.cli, mac.cli).replaceAll(win.boot, mac.boot).replaceAll(win.ctrl, mac.ctrl);
+  const toMac = (text) => text.replaceAll(win.cli, mac.cli).replaceAll(win.boot, mac.boot).replaceAll(win.ctrl, mac.ctrl).replaceAll(win.asks, mac.asks);
   const w = tableAfterLogin(read(win.md));
   const m = tableAfterLogin(read(mac.md));
   assert.equal(toMac(w.rows[w.at + 1][0]), m.rows[m.at + 1][0]);

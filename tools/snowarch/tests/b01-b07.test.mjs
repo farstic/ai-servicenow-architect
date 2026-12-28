@@ -13,7 +13,7 @@ import { run as runB03 } from '../lib/steps/B03.mjs';
 import {
   INVALID_JSON, NOT_IGNORED, POST_WRITE_LOADER, SETTINGS_LOCAL, applyToggles, computeSettings, hookEntry, isIgnored,
 } from '../lib/settings-local.mjs';
-import { cloudSyncProvider, cloudSyncWarning, isUnderCloudSyncFolder } from '../lib/cloud-sync.mjs';
+import { cloudSyncProvider, cloudSyncWarning, localPlace, isUnderCloudSyncFolder } from '../lib/cloud-sync.mjs';
 import { checkMcpJson, checkSettingsJson } from '../lib/registration.mjs';
 import { tempDir } from './helpers/temp.mjs';
 import { icloudMachine, icloudRows } from './helpers/icloud-machine.mjs';
@@ -401,8 +401,8 @@ test('a cloud-synced checkout WARNs and carries on — it is the user\'s call, n
 
 // ARC-09-C305 — iCloud's "Desktop & Documents Folders". The cases are the rows of `icloudFolders[]` in the shared fixture, through each row's stand-in machine
 // (tools/snowarch/tests/helpers/icloud-machine.mjs); none of them reads this machine or starts `defaults`.
-const ICLOUD_WARNING = (folder) => `this checkout is inside a cloud-synced folder (iCloud Drive, which copies ${folder} while Desktop & Documents Folders is on) — `
-  + '.local/instances.json will be synced even at mode 0600; prefer a local path such as ~/work/ (D-04)';
+const ICLOUD_WARNING = (folder, place = '~/work/') => `this checkout is inside a cloud-synced folder (iCloud Drive, which copies ${folder} while Desktop & Documents Folders is on) — `
+  + '.local/instances.json will be synced even at mode 0600; prefer a local path such as ' + place;
 
 test('ARC-09-C305 — the warning names iCloud Drive and the folder for a checkout in Documents or Desktop with the setting on, and nothing else does', () => {
   const rows = icloudRows();
@@ -429,6 +429,8 @@ test('ARC-09-C305 — B01 records the iCloud warning for a checkout in Documents
   const root = makeCheckout();
   // The checkout is real and in a temp folder; the rule's inputs are what is pretended: its real path is under /Users/me/Documents, the home folder is
   // /Users/me, and the setting reads 1. The seams carry the platform, so a Windows runner runs the same case.
+  // The step runs for the process, so the place it names is the one of this system.
+  const warning = ICLOUD_WARNING('Documents', localPlace());
   const asked = [];
   const icloud = {
     platform: 'darwin', euid: 501, isDirectory: () => true,
@@ -438,11 +440,11 @@ test('ARC-09-C305 — B01 records the iCloud warning for a checkout in Documents
   const r = await runB01(ctxFor(root, { state: { steps: {}, registration: 'project' }, home: '/Users/me', icloud }));
   // A warning, never a failure: where the checkout is kept is the user's to decide, and the step carries on.
   assert.equal(r.status, 'warn');
-  assert.ok(r.detail.includes(ICLOUD_WARNING('Documents')), `the step's detail does not say it: ${r.detail}`);
-  assert.equal(r.data.cloudSync, ICLOUD_WARNING('Documents'));
+  assert.ok(r.detail.includes(warning), `the step's detail does not say it: ${r.detail}`);
+  assert.equal(r.data.cloudSync, warning);
   assert.deepEqual(asked, ['FXICloudDriveDocuments']);
   // B09's summary says it again at the end, in the same words.
-  assert.deepEqual(warningsFrom({ steps: { B01: { data: r.data } } }), [ICLOUD_WARNING('Documents')]);
+  assert.deepEqual(warningsFrom({ steps: { B01: { data: r.data } } }), [warning]);
 
   // Not told a home folder (a caller that is not the entry point): no answer, and the reader is not asked.
   asked.length = 0;

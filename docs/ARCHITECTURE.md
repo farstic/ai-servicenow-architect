@@ -14,7 +14,7 @@ snowarch/                                     farstic/snowarch · one git tag pe
 ├── LICENSE · NOTICE                          single licence (BUSL-1.1 from 2.1.0, ADR-0011; Apache-2.0 before, D-02); attribution for ServiceNow/ServiceNowDocs (its own LICENSE)
 ├── engine.config.json                        product name, server key, floors (claude/node/git), docs family+pin, roster expectations
 ├── package.json · package-lock.json          ROOT = version of record; workspaces ["packages/*", "tools/snowarch"]; scripts {bootstrap, doctor, test, lint, release}
-├── bootstrap.sh · bootstrap.ps1 · bootstrap.cmd   launchers (bash 3.2 / PowerShell 5.1 / cmd → PowerShell with -ExecutionPolicy Bypass)
+├── bootstrap.sh · bootstrap.ps1 · bootstrap.cmd   launchers (bash 3.2 / PowerShell 5.1 / cmd → Node 20+, else PowerShell with -ExecutionPolicy Bypass)
 ├── snowarch · snowarch.cmd                   post-install command launcher → node tools/snowarch/bin/snowarch.mjs "$@"
 ├── .mcp.json                                 COMMITTED, secret-free project-scope registration of server key "servicenow" (§5)
 ├── .gitmodules                               vendor/ServiceNowDocs · branch = australia · shallow = true
@@ -651,7 +651,9 @@ project entry is rejected and only the local or user one loads. Otherwise both c
 
 ### The Windows launchers
 
-`bootstrap.cmd` runs `powershell -NoProfile -ExecutionPolicy Bypass -File bootstrap.ps1` — the
+`bootstrap.cmd` starts Node itself when Node 20 or later is there: Group Policy wins over `-ExecutionPolicy
+Bypass`, and a company that allows signed scripts only would stop `bootstrap.ps1`. With an older Node, or none, it
+runs `powershell -NoProfile -ExecutionPolicy Bypass -File bootstrap.ps1` — the
 Bypass is what makes a double-click work under the default **Restricted** policy — and pauses only
 when double-clicked with no arguments, so the window does not close before the summary is read.
 `snowarch.cmd` is the CLI wrapper, and prints the Node sentence with exit 3 when Node is absent.
@@ -715,7 +717,7 @@ anything), and the table below, which is generated from it.
 |  | `packages/contract/required-tools.json` | file | the pin it is checked against |
 | `B06` the instance store | `.local/instances.json#version` | json-path | the schema, which decides whether a migration is due |
 |  | `store present` | literal | absent and empty are different states |
-|  | `instance file given` | literal | an `--instance-file` run writes an entry |
+|  | `instance file: path, size and time of change` | literal | an `--instance-file` run writes the entries, and a corrected file is another one; never its content, which holds a password |
 |  | `mode` | literal | design-only never touches the store |
 |  | `packages/snowarch/dist/contract.json#storeSchemaVersion` | json-path | the schema this build reads — a release that changes it makes exactly this step stale |
 | `B07` the local toggles | `mode` | literal | which server list the toggle goes in |
@@ -1306,7 +1308,7 @@ about one registry rather than several:
 | `E-24` | legacy | legacy wizard store | yes | — |
 | `E-30` | legacy | MCP registrations under folders that no longer exist | — | — |
 | `E-25` | host | cloud-sync folder | yes | — |
-| `E-34` | host | iCloud Desktop & Documents | — | — |
+| `E-34` | host | cloud folder the path does not show | — | — |
 | `E-26` | host | proxy and CA environment | yes | — |
 | `E-27` | host | Claude Code registration status | — | — |
 | `E-28` | host | release currency | — | — |

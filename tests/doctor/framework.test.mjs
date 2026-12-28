@@ -119,9 +119,9 @@ test('AC 2 — a run from a sub-directory is exit 3 and names the directory to c
   assert.equal(r.status, 3, r.stdout + r.stderr);
   // The exact sentence, with the root it found — a remedy naming the wrong directory sends the
   // reader somewhere they cannot fix it.
-  assert.ok(`${r.stdout}${r.stderr}`.includes('DOCTOR: not at the repository root — run: cd '),
+  assert.ok(`${r.stdout}${r.stderr}`.includes('DOCTOR: not at the repository root — run: cd "'),
     `${r.stdout}${r.stderr}`);
-  assert.equal(notAtRoot('/x/y'), 'DOCTOR: not at the repository root — run: cd /x/y');
+  assert.equal(notAtRoot('/x/y'), 'DOCTOR: not at the repository root — run: cd "/x/y"');
   assert.equal(findRoot(join(dir, 'clients', 'acme')), dir);
 });
 
@@ -238,6 +238,13 @@ test('the summary counts fixable FAILURES, not fixable checks', () => {
   const checks = [check({ id: 'E-00', fixable: true }), check({ id: 'E-01', section: 'repo', fixable: true })];
   const summary = summarise([{ id: 'E-00', status: 'fail' }, { id: 'E-01', status: 'ok' }], checks);
   assert.equal(summary.fixable, 1, 'a fixable check that PASSED is nothing to fix');
+});
+
+test('ARC-09-C387 — the renderer says whose command a PowerShell line is: cmd.exe answers it with a syntax error', () => {
+  const text = (command) => renderText({ cli: LAUNCHER, checks: [check({ id: 'E-00' })], report: buildReport({ checks: [check({ id: 'E-00' })], summary: { ok: 0, warn: 0, fail: 1, skip: 0, fixable: 0 },
+    results: [{ id: 'E-00', status: 'fail', detail: 'x', remedy: 'the certificate is not trusted', command, durationMs: 1 }] }) });
+  assert.match(text('$env:NODE_EXTRA_CA_CERTS = "<path>"'), /\n +in PowerShell: \$env:NODE_EXTRA_CA_CERTS = "<path>"\n/);
+  assert.match(text('export NODE_EXTRA_CA_CERTS=<path>'), /\n +export NODE_EXTRA_CA_CERTS=<path>\n/);
 });
 
 test('the renderer: FAIL shouts, the Mode line is last, colour only on a TTY', () => {

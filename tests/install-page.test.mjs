@@ -325,7 +325,8 @@ test('the page stays a page, and the tail stays a tail', () => {
   // 326 since ARC-09-C300: the macOS page (INSTALL-MACOS.md) is linked beside the Windows one, by one paragraph and the blank line before it.
   // A Mac reader needs the same sign that a page of its own explains every step, and the paragraph is the whole of what this page takes for it.
   // The Node.js sentence of the prerequisites table changed in place (26 is tested on macOS now), so it took no line. Nothing was deleted to pay for it.
-  assert.ok(install <= 326, `${install} lines of install page (criterion: 326)`);
+  // 327 since ARC-09-C387: the table of remedies has a row for a company certificate and one for a folder that git does not trust.
+  assert.ok(install <= 327, `${install} lines of install page (criterion: 327)`);
   assert.ok(tail <= 40, `${tail} lines of README tail (budget: 40)`);
   // The corpus cost stays on the install page: what the install takes off the disk is an install
   // fact, and every figure on it carries where it was measured.

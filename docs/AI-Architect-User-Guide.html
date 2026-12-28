@@ -492,7 +492,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <li>Where the guide says <i>the key alone</i> at a question, press <span class="os-mac"><span class="key">Return</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Enter</span></span> without typing anything first.</li>
           <li class="os-mac">The AI Architect's own screens say <i>Enter</i>. On a Mac that is the <span class="key">Return</span> key.</li>
           <li class="os-mac"><b>On a Mac:</b> the AI Architect's command is <code class="ic">./snowarch</code>. Wait until the line that ends in <code class="ic">%</code> comes back before you run the next command. (If your Terminal uses bash, the line ends in <code class="ic">$</code> instead.)</li>
-          <li class="os-win"><b>On Windows:</b> the AI Architect's command is <code class="ic">.\snowarch.cmd</code>. PowerShell refuses a bare <code class="ic">snowarch.cmd</code>, so keep the <code class="ic">.\</code> in front. Wait until the line that starts with <code class="ic">PS</code> comes back before you run the next command. In Git Bash the command is <code class="ic">./snowarch</code>, as on a Mac.</li>
+          <li class="os-win"><b>On Windows:</b> the AI Architect's command is <code class="ic">.\snowarch.cmd</code>. PowerShell refuses a bare <code class="ic">snowarch.cmd</code>, so keep the <code class="ic">.\</code> in front. Wait until the line that starts with <code class="ic">PS</code> comes back before you run the next command. In Git Bash the command is <code class="ic">./snowarch</code>, as on a Mac. Run a command that asks for a password in PowerShell: the Git Bash window cannot hide what you type.</li>
           <li>Commands that start with <code class="ic">/</code>, such as <code class="ic">/mcp</code>, are typed <i>inside Claude</i>, and so is the plain word <code class="ic">Status</code>.<span class="os-win"> Most messages quoted in this guide spell the command <code class="ic">./snowarch</code>, as the AI Architect prints it inside Claude and in Git Bash. In PowerShell, always type <code class="ic">.\snowarch.cmd</code>, whatever a message says.</span></li>
           <li>Words in angle brackets are placeholders. <code class="ic">&lt;label&gt;</code> is your instance label, <code class="ic">&lt;you&gt;</code> your user name on the computer, <code class="ic">https://&lt;name&gt;.service-now.com</code> your instance address, and <code class="ic">&lt;name&gt;</code> in <code class="ic">clients/&lt;name&gt;</code> a client's short name. Others are explained where they first appear. Replace the whole placeholder, brackets included, before you press <span class="os-mac">Return</span><span class="os-or"> or </span><span class="os-win">Enter</span>. Where a command uses your instance label, engagement name or licence file, it takes them from <a href="#details">Your details</a>: until you type yours there, the boxes show the samples <code class="ic">pdi</code>, <code class="ic">acme</code> and <code class="ic">LIC-2026-0000.json</code>.</li>
           <li>To change part of a command, paste it but do not press <span class="os-mac"><span class="key">Return</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Enter</span></span> yet. Press the <span class="key">left arrow</span> key until the cursor is just after the part to change, press <span class="os-mac"><span class="key">delete</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Backspace</span></span> until that part is gone, type yours, then press <span class="os-mac"><span class="key">Return</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Enter</span></span>.</li>
@@ -582,7 +582,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="stack os-mac"><div data-cmd="d-status-mac"><noscript><div class="shell-lab">macOS · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>./snowarch status</code></div></noscript></div></div>
         <div class="stack os-win"><div data-cmd="d-status-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>.\snowarch.cmd status</code></div></noscript></div></div>
         <div class="stack"><div data-term="status-term" data-label="On screen (example)"></div></div>
-        <p>It must be started in the <code class="ic">AI-Arch</code> folder itself; anywhere else it answers <code class="ic">STATUS: not at the repository root — run: cd &lt;folder&gt;</code>. When a check failed it still prints the whole panel, and the failure is named in it: that is the health check's verdict, not a broken command.</p>
+        <p>It must be started in the <code class="ic">AI-Arch</code> folder itself; anywhere else it answers <code class="ic">STATUS: not at the repository root — run: cd "&lt;folder&gt;"</code>. When a check failed it still prints the whole panel, and the failure is named in it: that is the health check's verdict, not a broken command.</p>
 
         <h3 id="slash"><b>■</b>/snowarch: the one command inside Claude</h3>
         <p>Everything else you ask in plain words (see <a href="#work">Working with the AI Architect</a>). <code class="ic">/snowarch</code> sets up and reports on the AI Architect itself; it never designs.</p>
@@ -916,7 +916,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p class="os-win"><b>On Windows</b> it prints <code class="ic">OK: wrote clients\&lt;name&gt;\designs\&lt;Doc&gt;.docx (&lt;bytes&gt; bytes, &lt;n&gt; image(s))</code>, and the Word file appears beside the Markdown file.</p>
         <ul>
           <li>Pictures must be PNG files, beside the Markdown file or named by their full path. Anything else becomes <code class="ic">[image not found or not PNG: &lt;path&gt;]</code>. Very wide diagrams shrink to the page's text width.</li>
-          <li>Diagrams in a Word document are always rendered draw.io PNG files, never Mermaid text (see below). On a Mac the converter replaces a Mermaid block with a muted placeholder. On Windows the converter has no such guard and prints the block as code<span class="os-win">, so check that the document points at PNG files</span>.</li>
+          <li>Diagrams in a Word document are always rendered draw.io PNG files, never Mermaid text (see below). The converter replaces a Mermaid block with a muted placeholder.</li>
         </ul>
 
         <h3><b>■</b>Check a Word document as a PDF</h3>
@@ -926,7 +926,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="stack os-mac"><div data-cmd="x-pdf-mac"><noscript><div class="shell-lab">macOS · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>scripts/render-pdf.sh clients/&lt;name&gt;/designs/&lt;Doc&gt;.docx</code></div></noscript></div></div>
         <div class="stack os-win"><div data-cmd="x-pdf-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-pdf-pages.ps1 -Pdf clients\&lt;name&gt;\designs\&lt;Doc&gt;.pdf -OutDir clients\&lt;name&gt;\designs</code></div></noscript></div></div>
         <p class="os-mac">It prints <code class="ic">OK: wrote clients/&lt;name&gt;/designs/&lt;Doc&gt;.pdf (&lt;bytes&gt; bytes)</code>. Without LibreOffice it says <code class="ic">ERROR: LibreOffice (soffice) not found. …</code>. Given a Markdown file instead of a Word file, it makes the Word file first, without a footer text.</p>
-        <p class="os-win">It prints <code class="ic">pages=&lt;n&gt;</code>, then <code class="ic">wrote …\page1.png (&lt;bytes&gt; bytes)</code>. This page renderer has not yet been tested in Windows PowerShell 5.1. It does not convert a Word file itself; the PDF has to come from Word.</p>
+        <p class="os-win">It prints <code class="ic">pages=&lt;n&gt;</code>, then <code class="ic">wrote …\page1.png (&lt;bytes&gt; bytes)</code>. It does not convert a Word file itself; the PDF has to come from Word.</p>
 
         <h3 id="diagrams"><b>■</b>Diagrams</h3>
         <p>The Diagramming Specialist draws each figure as an editable draw.io file (<code class="ic">.drawio</code>) in the house style. The AI Architect then renders it with draw.io Desktop, on this computer, to SVG and to PNG, and the document points at the PNG, for example <code class="ic">![Figure 1 — …](diagrams/figure-1.png)</code>. The Word converter embeds that PNG. The figures sit beside the document, for example in <code class="ic">designs/diagrams/</code>.</p>
@@ -956,7 +956,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <thead><tr><th>Tool</th><th>macOS</th><th>Windows</th></tr></thead>
           <tbody>
             <tr><td>docx (Word files)</td><td><code class="ic">python3</code></td><td>PowerShell</td></tr>
-            <tr><td>pdf (the PDF check)</td><td>LibreOffice</td><td>Word; the check reports only that PowerShell is there, not Word</td></tr>
+            <tr><td>pdf (the PDF check)</td><td>LibreOffice</td><td>Word</td></tr>
             <tr><td>drawio (figures)</td><td>draw.io Desktop</td><td>draw.io Desktop</td></tr>
             <tr><td>mermaid (previews)</td><td>the Mermaid command <code class="ic">mmdc</code> on PATH</td><td>the same</td></tr>
           </tbody>
@@ -1169,7 +1169,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <tr><td>[3/7] Environment</td><td>The number: 1 pdi, 2 dev, 3 test, 4 prod. Pressing the key alone works only for a <code class="ic">devNNNNNN.service-now.com</code> address. Choose 4 for production: production is declared, never detected.</td></tr>
             <tr><td>network: …</td><td>Nothing: it only reports your proxy settings; <code class="ic">unset</code> is normal. If the address cannot be reached it offers [1] re-enter the URL, [2] retry, [3] abort, at most three times.</td></tr>
             <tr><td>[4/7] Authentication</td><td>The key alone for basic. Choose 2 only with an OAuth client ID and secret from your ServiceNow administrator.</td></tr>
-            <tr><td>[5/7] Credentials</td><td>The user name, then the password; nothing appears while you type it.</td></tr>
+            <tr><td>[5/7] Credentials</td><td>The user name, then the password; nothing appears while you type it.<span class="os-win"> Paste it with a right-click, not with <span class="key">Ctrl</span>+<span class="key">V</span>.</span></td></tr>
             <tr><td>[6/7] Login check</td><td>Nothing: it signs in and reads, a few seconds. If the password is refused it offers [1] re-enter it, [2] change the account, [3] abort, three attempts in all.</td></tr>
             <tr><td>[7/7] Permissions</td><td>The review screen (see <a href="#permissions">Permissions</a>): the key alone applies. For pdi, dev and test it proposes full; for prod it shows read-only, locked. A <code class="ic">probe: ok</code> shows that the account can read, not that it may write.</td></tr>
             <tr><td>Make "&lt;label&gt;" the default …? [Y/n]</td><td>Only when other instances exist. The key alone means yes. Type <code class="ic">n</code> for a client or production instance that should not be where new sessions start.</td></tr>
@@ -1177,16 +1177,16 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         </table></div>
         <p>It ends with <code class="ic">Saved instance "&lt;label&gt;" (…)</code>, the probe results, the ServiceNow release of the instance, <span class="os-mac"><code class="ic">Saved to .local/instances.json in this folder — readable only by you (0600).</code></span><span class="os-or"> or </span><span class="os-win"><code class="ic">Saved to .local\instances.json in this folder — readable only by you.</code></span>, and <code class="ic">Next: in Claude Code run  /snowarch setup-instance --resume  (or restart claude).</code> Do that in Claude.</p>
         <p class="os-win"><b>On Windows</b>, if the lock fails, the store line says <code class="ic">Its permissions could not be restricted (&lt;reason&gt;) … The store is saved. .\snowarch.cmd doctor --fix tries again, and .\snowarch.cmd doctor says who can read it.</code> Run <code class="ic">.\snowarch.cmd doctor --fix</code> and press <span class="key">Enter</span> on its plan.</p>
-        <p>To give up: type <code class="ic">q</code> at the user name, choose <code class="ic">[3] abort</code> at a menu, type <code class="ic">q</code> on the permissions screen, or press <span class="os-mac"><span class="key">Control</span>+<span class="key">C</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Ctrl</span>+<span class="key">C</span></span>. Nothing is saved before the end. Do not press <span class="os-mac"><span class="key">Control</span>+<span class="key">D</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Ctrl</span>+<span class="key">D</span></span> at a question: it ends with an error message (nothing is saved either).</p>
+        <p>To give up: type <code class="ic">q</code> at the user name, choose <code class="ic">[3] abort</code> at a menu, type <code class="ic">q</code> on the permissions screen, or press <span class="os-mac"><span class="key">Control</span>+<span class="key">C</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Ctrl</span>+<span class="key">C</span> (if Windows then asks whether to terminate the batch job, in its own language, type the letter for yes and press <span class="key">Enter</span>)</span>. Nothing is saved before the end. Do not press <span class="os-mac"><span class="key">Control</span>+<span class="key">D</span></span><span class="os-or"> or </span><span class="os-win"><span class="key">Ctrl</span>+<span class="key">D</span></span> at a question: it ends with an error message (nothing is saved either).</p>
         <p><b>Optional.</b> If an invisible password prompt looks as if it hangs, this shows one <code class="ic">*</code> for each character you type instead. It changes only what you see.</p>
         <div class="stack os-mac"><div data-cmd="i-mask-mac"><noscript><div class="shell-lab">macOS · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>SNOWARCH_MASK=asterisk ./snowarch instance add</code></div></noscript></div></div>
         <div class="stack os-win"><div data-cmd="i-mask-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>$env:SNOWARCH_MASK = "asterisk"</code></div></noscript></div><div data-cmd="i-mask2-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>.\snowarch.cmd instance add</code></div></noscript></div></div>
         <p>The wizard then runs as above.</p>
 
         <h3><b>■</b>Add from a password manager</h3>
-        <p><b>Optional.</b> The wizard can read the password from another program instead of the keyboard, with every other answer on the command line. Replace each placeholder: <span class="os-mac"><code class="ic">&lt;password-manager command&gt;</code> is your password manager's command that prints the password</span><span class="os-or">; </span><span class="os-win"><code class="ic">&lt;secret-name&gt;</code> is the name of the password in your PowerShell secret store</span>; <code class="ic">&lt;label&gt;</code>, <code class="ic">&lt;url&gt;</code>, <code class="ic">&lt;env&gt;</code>, <code class="ic">&lt;user&gt;</code> and <code class="ic">&lt;preset&gt;</code> are the answers you would give the wizard. Basic sign-in only: an OAuth instance must be added with the wizard.</p>
+        <p><b>Optional.</b> The wizard can read the password from another program instead of the keyboard, with every other answer on the command line. Replace each placeholder: <span class="os-mac"><code class="ic">&lt;password-manager command&gt;</code> is your password manager's command that prints the password</span><span class="os-or">; </span><span class="os-win"><code class="ic">&lt;secret-name&gt;</code> is the name of the password in your PowerShell secret store (the first part of the line sends the password as it is: without it, Windows PowerShell turns a letter such as é or ü into a question mark, and the login is refused)</span>; <code class="ic">&lt;label&gt;</code>, <code class="ic">&lt;url&gt;</code>, <code class="ic">&lt;env&gt;</code>, <code class="ic">&lt;user&gt;</code> and <code class="ic">&lt;preset&gt;</code> are the answers you would give the wizard. Basic sign-in only: an OAuth instance must be added with the wizard.</p>
         <div class="stack os-mac"><div data-cmd="i-pipe-mac"><noscript><div class="shell-lab">macOS · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>&lt;password-manager command&gt; | ./snowarch instance add &lt;label&gt; --url &lt;url&gt; --env &lt;env&gt; --auth basic --username &lt;user&gt; --preset &lt;preset&gt; --password-stdin --yes</code></div></noscript></div></div>
-        <div class="stack os-win"><div data-cmd="i-pipe-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>Get-Secret -Name &lt;secret-name&gt; -AsPlainText | .\snowarch.cmd instance add &lt;label&gt; --url &lt;url&gt; --env &lt;env&gt; --auth basic --username &lt;user&gt; --preset &lt;preset&gt; --password-stdin --yes</code></div></noscript></div></div>
+        <div class="stack os-win"><div data-cmd="i-pipe-win"><noscript><div class="shell-lab">Windows · Optional</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>$OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-Secret -Name &lt;secret-name&gt; -AsPlainText | .\snowarch.cmd instance add &lt;label&gt; --url &lt;url&gt; --env &lt;env&gt; --auth basic --username &lt;user&gt; --preset &lt;preset&gt; --password-stdin --yes</code></div></noscript></div></div>
         <p>It asks nothing. Name the preset (or the six permissions with <code class="ic">--flags</code>): without it, pdi, dev and test get <i>full</i>. For an address that is not <code class="ic">devNNNNNN.service-now.com</code>, <code class="ic">--env</code> is required (<code class="ic">ENV_REQUIRED</code>). The instance becomes the default only with <code class="ic">--default</code>, or when it is the first. A refused login ends at once with <code class="ic">Nothing saved.</code>. A prod instance with a raised preset is refused before any password is read (<code class="ic">PROD_WRITE_NOT_ACKNOWLEDGED</code>). Passwords are never accepted as command-line options.</p>
 
         <h3 id="inst-test"><b>■</b>Test an instance</h3>
@@ -1231,7 +1231,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p>There is no command to rename an instance or to change its address or environment. Add it again under the same label with <code class="ic">--replace</code>: it runs the wizard for that label again and asks for the credentials again. The address comes from <a href="#add-instance">the check above</a>; replace <code class="ic">&lt;environment&gt;</code> with <code class="ic">pdi</code>, <code class="ic">dev</code>, <code class="ic">test</code> or <code class="ic">prod</code>. List your instances first and stop on any error, as under <a href="#add-instance">Add an instance</a>.</p>
         <div class="stack os-mac"><div data-cmd="i-replace-mac"><noscript><div class="shell-lab">macOS</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">% </span>./snowarch instance add &lt;label&gt; --url https://&lt;your-instance&gt;.service-now.com --env &lt;environment&gt; --replace</code></div></noscript></div></div>
         <div class="stack os-win"><div data-cmd="i-replace-win"><noscript><div class="shell-lab">Windows</div><div class="cbox"><code class="cbox-code"><span class="cbox-ps">PS&gt; </span>.\snowarch.cmd instance add &lt;label&gt; --url https://&lt;your-instance&gt;.service-now.com --env &lt;environment&gt; --replace</code></div></noscript></div></div>
-        <p>It shows the wizard's screens from question 2 on, and ends with <code class="ic">Saved instance …</code>. A production instance is saved as not acknowledged again. Removing it and adding it again also works; a different label always means remove and add. If the health check suggests a command <code class="ic">instance set-url</code>, use this one: that command does not exist.</p>
+        <p>It shows the wizard's screens from question 2 on, and ends with <code class="ic">Saved instance …</code>. A production instance is saved as not acknowledged again. Removing it and adding it again also works; a different label always means remove and add.</p>
         <p>If the login check failed while you were adding an instance, run the same add command again. The installer is not the way: it keeps a store that has a default instance and does not start the wizard.</p>
 
         <h3 id="remove"><b>■</b>Remove an instance</h3>
@@ -1442,7 +1442,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
       <!-- 12 HEALTH CHECKS -->
       <section class="sec" id="health">
         <div class="sec-head"><div class="num">12</div><div class="t"><small>Looking after it</small><h2>Health checks</h2></div></div>
-        <p>Two commands check the AI Architect: <code class="ic">status</code>, a quick panel (see <a href="#status">Status</a>), and <code class="ic">doctor</code>, the full health check. Both run even when your licence is not in force. Run them in the <code class="ic">AI-Arch</code> folder itself; from anywhere else they answer <code class="ic">not at the repository root — run: cd &lt;folder&gt;</code>.</p>
+        <p>Two commands check the AI Architect: <code class="ic">status</code>, a quick panel (see <a href="#status">Status</a>), and <code class="ic">doctor</code>, the full health check. Both run even when your licence is not in force. Run them in the <code class="ic">AI-Arch</code> folder itself; from anywhere else they answer <code class="ic">not at the repository root — run: cd "&lt;folder&gt;"</code>.</p>
 
         <h3><b>■</b>Run the full health check</h3>
         <p>After an install, an upgrade or a change of mode; whenever a command or a tool refuses; and before you ask for help. It changes nothing on any instance; it saves its result for the session banner.</p>
@@ -1533,7 +1533,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <tr><td><code class="ic">E-24</code></td><td>The old snow-mcp store still exists (never read by this product).</td><td>No: see <a href="#import">Bring instances from the old 1.x tool</a></td></tr>
             <tr><td><code class="ic">E-30</code></td><td>Connections registered for folders that no longer exist. Full run.</td><td>No: see <a href="#gone-folder">A registration whose folder is gone</a></td></tr>
             <tr><td><code class="ic">E-25</code></td><td>Your folder is not under iCloud Drive, OneDrive, Dropbox, Google Drive or another cloud folder.</td><td>No: move the folder</td></tr>
-            <tr class="os-mac"><td><code class="ic">E-34</code></td><td>Mac only: your folder is not in Desktop or Documents while iCloud Drive copies those two (the setting <span class="ui">Desktop &amp; Documents Folders</span>). Full run.</td><td>No: move the folder</td></tr>
+            <tr><td><code class="ic">E-34</code></td><td>Your folder is not in a cloud folder that its path does not show. On a Mac: Desktop or Documents while iCloud Drive copies those two (the setting <span class="ui">Desktop &amp; Documents Folders</span>). On Windows: a folder that OneDrive synchronises, such as a library from Teams or SharePoint. Full run.</td><td>No: move the folder</td></tr>
             <tr><td><code class="ic">E-26</code></td><td>The proxy and certificate settings as this window sees them, passwords masked.</td><td>No: see <a href="#network">Corporate networks</a></td></tr>
             <tr><td><code class="ic">E-27</code></td><td>Claude's own registration of the connection matches the folder's mode. Full run.</td><td>No: <code class="ic">mode live</code> or <code class="ic">mode design</code>, or answer Claude's question about the project's connection (Yes for live, No for design-only)</td></tr>
             <tr><td><code class="ic">E-28</code></td><td>Whether a newer release exists, checked at most once a day. Full run.</td><td>No: see <a href="#upgrading">Upgrading</a></td></tr>
@@ -1549,7 +1549,6 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <tr><td><code class="ic">SV-09</code></td><td>The store's format version (v1 in this release).</td><td>No: <a href="#upgrading">upgrade</a>, or <a href="#migrate">migrate the store</a></td></tr>
           </tbody>
         </table></div>
-        <p class="muted">Check SV-03's remedy for an address with a path names a command <code class="ic">instance set-url</code>, which does not exist: use <a href="#replace">Fix a wrong address</a> instead.</p>
         <div data-chk="health"></div>
       </section>
 
@@ -1744,6 +1743,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <li>Add the same setting to the <code class="ic">env</code> part of <code class="ic">.claude/settings.local.json</code> in your folder, so that the connection gets it too. If the file has no <code class="ic">env</code> part, add one; keep the file valid JSON<span class="os-win">, and write every backslash of a Windows path twice</span>:
             <div class="stack"><div data-term="ca-json" data-label="In the settings file"></div></div>
           </li>
+          <li>Git reads none of this: it has a setting of its own. When Git shows the message, run <code class="ic">git config --global http.sslCAInfo &lt;path to the PEM&gt;</code>; on Windows, <code class="ic">git config --global http.sslBackend schannel</code> makes Git trust what Windows trusts, without a file.</li>
           <li>Restart Claude: the certificate is read once, when a program starts.</li>
         </ol>
         <div class="call bad"><strong>Never switch certificate checks off</strong><p>Never set <code class="ic">NODE_TLS_REJECT_UNAUTHORIZED=0</code>. It turns verification off for the whole program: on an inspected network that means trusting the inspecting gateway and every other certificate with it.</p></div>
@@ -2432,7 +2432,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "id": "i-pipe-win",
    "os": "win",
    "optional": true,
-   "code": "Get-Secret -Name <secret-name> -AsPlainText | .\\snowarch.cmd instance add <label> --url <url> --env <env> --auth basic --username <user> --preset <preset> --password-stdin --yes"
+   "code": "$OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-Secret -Name <secret-name> -AsPlainText | .\\snowarch.cmd instance add <label> --url <url> --env <env> --auth basic --username <user> --preset <preset> --password-stdin --yes"
   },
   {
    "id": "i-test-mac",
@@ -3304,7 +3304,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "id": "not-root",
-   "see": "DOCTOR: not at the repository root — run: cd … (or STATUS: …)",
+   "see": "DOCTOR: not at the repository root — run: cd \"…\" (or STATUS: …)",
    "do": "doctor and status run only in the AI-Arch folder itself, not in a folder inside it. Go to the folder it names.",
    "href": "#health",
    "link": "Health checks",
@@ -3487,7 +3487,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "no-tty",
    "see": "NO_TTY: stdin is not a terminal, so the password cannot be typed with masking",
-   "do": "The password can be typed only in a real terminal window. Run the command in your own Terminal or PowerShell window, not through Claude.",
+   "do": "The password can be typed only in a real terminal window. Run the command in your own Terminal or PowerShell window, not through Claude and not in a Git Bash window.",
    "href": "#add-instance",
    "link": "Add an instance",
    "k": "no_tty stdin terminal masking password"
@@ -3575,7 +3575,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "tls",
    "see": "TLS_CA_UNTRUSTED, or SSL certificate problem: unable to get local issuer certificate",
-   "do": "Your company inspects encrypted traffic. Get its root certificate as a PEM file, set NODE_EXTRA_CA_CERTS in the window and in .claude/settings.local.json, then restart Claude. Never switch certificate checks off.",
+   "do": "Your company inspects encrypted traffic. Get its root certificate as a PEM file, set NODE_EXTRA_CA_CERTS in the window and in .claude/settings.local.json, then restart Claude. When Git shows the message, Git needs a setting of its own; see The company certificate. Never switch certificate checks off.",
    "href": "#certificate",
    "link": "The company certificate",
    "k": "ssl tls certificate issuer interception ca pem node_extra_ca_certs"
@@ -3772,7 +3772,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "k": "SCRIPTING",
-   "d": "Write scripts, ACLs and UI Actions, and change update sets. Needs WRITE.",
+   "d": "Write scripts, ACLs, UI Actions, widgets and scheduled imports, and change update sets. Needs WRITE.",
    "dep": "WRITE"
   },
   {

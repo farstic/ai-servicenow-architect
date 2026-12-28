@@ -9,6 +9,7 @@
 import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
+import { envValue } from '../utils/env-name.js';
 
 export type StoreSource = 'env' | 'project' | 'global' | 'none';
 
@@ -199,6 +200,9 @@ export function resolveStorePath({ global = false }: { global?: boolean } = {}):
  * remedy or a log line should read the way the caller wrote it. The replacement is 1:1 in length,
  * which is what makes slicing by the original prefix's length correct.
  *
+ * ANY CASE on Windows (ARC-09-C397): the folder is `c:\users\ivan` when it was typed so, PowerShell hands it on as it was typed, and the account name
+ * stood in the report that is made to be sent.
+ *
  * ONE DIRECTION, as in #229: `\` is a legal filename character on POSIX, so the two are treated as
  * interchangeable only where the platform says they are.
  */
@@ -206,7 +210,7 @@ export function underPrefix(path: string, prefix: string, sepChar: string = sep)
   if (!prefix) return null;
   const trimmed = prefix.endsWith('/') || prefix.endsWith('\\') ? prefix.slice(0, -1) : prefix;
   if (!trimmed) return null;
-  const norm = (v: string) => (sepChar === '\\' ? v.replace(/\\/g, '/') : v);
+  const norm = (v: string) => (sepChar === '\\' ? v.replace(/\\/g, '/').toLowerCase() : v);
   const a = norm(path);
   const b = norm(trimmed);
   if (a === b) return '';
@@ -248,8 +252,8 @@ function homeFolders(): string[] {
 
 /**
  * `maskPath` for a text of another program (ARC-09-C330): the home folder becomes `~` wherever it stands in it. Both homes, as there; on Windows
- * either separator and any case, because the program spells the path its own way; and in an address (`file://`), where Node percent-encodes a
- * space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
+ * either separator and any case, because the program spells the path its own way, and the drive also as Git Bash writes it, `/c`; and in an
+ * address (`file://`), where Node percent-encodes a space and a letter outside ASCII. A folder whose name only begins like the home is left alone.
  */
 export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }: Partial<{ sepChar: string; homes: string[] }> = {}): string {
   const windows = sepChar === '\\';
@@ -257,18 +261,22 @@ export function maskHome(text: string, { sepChar = sep, homes = homeFolders() }:
   return homes.reduce((out, home) => {
     const parts = home.replace(/[\\/]+$/, '').split(windows ? /[\\/]/ : '/');
     if (parts.join('') === '') return out;
-    const spelled = parts.map((part) => `(?:${literal(part)}|${literal(encodeURI(part))})`).join(windows ? '[\\\\/]' : '/');
-    return out.replace(new RegExp(`${spelled}(?![\\w-]|\\.\\w)`, windows ? 'gi' : 'g'), '~');
+    const drive = windows ? /^([a-z]):$/i.exec(parts[0] ?? '')?.[1] : undefined;
+    const spelled = parts.map((part, i) => (i === 0 && drive !== undefined ? `(?:${drive}:|(?<![\\p{L}\\p{N}_.~\\-])/${drive})`
+      : `(?:${literal(part)}|${literal(encodeURI(part))})`)).join(windows ? '[\\\\/]' : '/');
+    // Letters of every alphabet end no name: with the home of Иван, the folder of Иванов is somebody else's.
+    return out.replace(new RegExp(`${spelled}(?![\\p{L}\\p{N}_\\-]|\\.[\\p{L}\\p{N}_])`, windows ? 'giu' : 'gu'), '~');
   }, text);
 }
 
 /**
  * A file beside the store, as the reader can give it back to a command (ARC-09-C323): from the checkout, `.local/instances.json.bak-…`. The `<checkout>/…` of
- * `maskPath` is for prose: to a shell it is a redirection, and to a command no path.
+ * `maskPath` is for prose: to a shell it is a redirection, and to a command no path. With `/` on every system (ARC-09-C398): each shell of Windows takes it, and
+ * Git Bash takes an unquoted backslash away, so the name of a backup came back as `.localinstances.json.bak-…`.
  */
-export function pathToGiveBack(path: string): string {
-  const rest = underPrefix(path, envPath('CLAUDE_PROJECT_DIR') ?? process.cwd());
-  return rest ? rest.replace(/^[\\/]+/, '') : maskPath(path);
+export function pathToGiveBack(path: string, { sepChar = sep }: { sepChar?: string } = {}): string {
+  const rest = underPrefix(path, envPath('CLAUDE_PROJECT_DIR') ?? process.cwd(), sepChar);
+  return (rest ? rest.replace(/^[\\/]+/, '') : maskPath(path)).split(sepChar).join('/');
 }
 
 /**
@@ -365,7 +373,7 @@ export function maskUsername(u: string): string {
  * use than saying nothing. ARC-06-S05's engine module already worded it that way.
  */
 export type CloudProvider = 'OneDrive' | 'Dropbox' | 'iCloud Drive' | 'Google Drive'
-| 'CloudStorage (unknown provider)';
+| 'CloudStorage (unknown provider)' | 'a synced folder of Windows (unknown provider)';
 
 export interface CloudSyncHit {
   provider: CloudProvider;
@@ -418,7 +426,8 @@ function ancestor(original: string, segments: string[], upTo: number): string {
  * that is a documented limit rather than an oversight. iCloud Drive's own "Desktop & Documents
  * Folders" is the exception, and it is not in the path either: `store/icloud.ts` (ARC-09-C305) reads
  * that setting from Finder's preferences, and `findCloudSync` asks it after this function, which is
- * left as it is.
+ * left as it is. A library synced from Teams or SharePoint is outside `%OneDrive%` as well, and
+ * `store/cloud-files.ts` (ARC-09-C386) finds it, asked in the same place.
  *
  * Symlinks are resolved first, because a link into a synced folder is a path into a synced folder.
  * A path that does not exist — every path in the unit tests, and any path being planned rather than
@@ -432,7 +441,7 @@ export function detectCloudSync(absPath: string, { env = process.env, realpath =
   const segments = split(resolved);
 
   for (const name of ONEDRIVE_ENV_ROOTS) {
-    const root = env[name];
+    const root = envValue(env, name);
     if (!root) continue;
     const rootSegments = split(realpath(root));
     const under = rootSegments.length > 0

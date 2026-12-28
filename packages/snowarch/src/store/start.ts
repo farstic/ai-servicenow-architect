@@ -52,15 +52,22 @@ export const holdsSignIn = (url: string): boolean => url.includes('@');
 /** An address for a screen or an answer. */
 export const shownUrl = (url: string): string => (holdsSignIn(url) ? '(not shown: it holds a user name or a password)' : url);
 
-/** The loader's refusal, asked without building a client: an address that holds no sign-in, and the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). */
-export function entryLoads(label: string, entry: LoadableEntry): boolean {
-  if (entry.url !== undefined && holdsSignIn(entry.url)) return false;
+/** What the loader says of an address in the store that holds a sign-in. */
+export const signInRefusal = (label: string): string => 'its address holds a user name or a password, which does not belong there; save it again with '
+  + `${cliSpelling()} instance add ${label} --replace --url https://<host>`;
+
+/** The loader's refusal, asked without building a client: an address that holds no sign-in, and the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). `null` when it loads. */
+export function loadRefusal(label: string, entry: LoadableEntry): string | null {
+  if (entry.url !== undefined && holdsSignIn(entry.url)) return `${signInRefusal(label)} (code URL_HAS_CREDENTIALS)`;
   const declared = expandPreset(entry.preset as PresetName, entry.flags as Partial<Flags> | undefined);
   const { effective } = applyDependencyRule(declared, label);
-  return checkProdPosture({
+  const posture = checkProdPosture({
     label, environment: entry.environment, preset: entry.preset, effectiveFlags: effective, prodWriteAck: entry.prodWriteAck === true,
-  }, cliSpelling()).ok;
+  }, cliSpelling());
+  return posture.ok ? null : posture.message ?? 'it does not load';
 }
+
+export const entryLoads = (label: string, entry: LoadableEntry): boolean => loadRefusal(label, entry) === null;
 
 export interface StartsOn {
   label: string;

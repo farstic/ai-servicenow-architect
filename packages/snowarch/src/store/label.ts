@@ -23,6 +23,7 @@ import { readFileSync } from 'node:fs';
 import { applyDependencyRule, expandPreset, PRESETS, type Flags, type PresetName }
   from '../utils/permissions.js';
 import { entryLoads } from './start.js';
+import { parseJson } from '../utils/files.js';
 
 export interface DefaultLabel {
   label: string;
@@ -36,7 +37,7 @@ export interface DefaultLabel {
 export function readDefaultLabel(storePath: string): DefaultLabel | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(storePath, 'utf8'));
+    parsed = parseJson(readFileSync(storePath, 'utf8'));
   } catch {
     return null;
   }
@@ -67,7 +68,7 @@ export interface DefaultSummary {
 export function readDefaultSummary(storePath: string): DefaultSummary | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(storePath, 'utf8'));
+    parsed = parseJson(readFileSync(storePath, 'utf8'));
   } catch {
     return null;
   }
@@ -129,7 +130,7 @@ function effectiveFlagsOf(label: string, preset: string | null, raw: unknown): F
 export function readStoreSummaries(storePath: string): StoreSummary[] {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(storePath, 'utf8'));
+    parsed = parseJson(readFileSync(storePath, 'utf8'));
   } catch {
     return [];
   }

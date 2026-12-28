@@ -114,7 +114,7 @@ test('outside a checkout it exits 3 and says cd, with its own name on the line',
 
   assert.equal(code, 3);
   // ARC-09-C157 — the install this command was launched from, by path, not a placeholder.
-  assert.equal(out.text().trimEnd(), `STATUS: not at the repository root — run: cd ${installRoot}`);
+  assert.equal(out.text().trimEnd(), `STATUS: not at the repository root — run: cd "${installRoot}"`);
 });
 
 test('inside the checkout but not at it, the remedy names the root', async (t) => {
@@ -124,7 +124,7 @@ test('inside the checkout but not at it, the remedy names the root', async (t) =
   const out = sink();
 
   assert.equal(await statusCommand({ out, cwd: deep }), 3);
-  assert.equal(out.text().trimEnd(), `STATUS: not at the repository root — run: cd ${root}`);
+  assert.equal(out.text().trimEnd(), `STATUS: not at the repository root — run: cd "${root}"`);
 });
 
 test('when the doctor throws, the panel names the cause it observed and no other', async (t) => {

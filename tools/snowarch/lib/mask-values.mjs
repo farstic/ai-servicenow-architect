@@ -9,6 +9,24 @@
 // never the credential block. Usernames and secrets are finding.mjs's alone, read through the store loader that
 // registers the secrets as it parses (instance-file.mjs:135), so no second reader of credentials exists.
 import { readFileSync } from 'node:fs';
+import { parseJson } from './files.mjs';
+
+/**
+ * A home folder, in every shape the platforms write one: `/Users/<name>`, `/home/<name>`, `C:\Users\<name>`, the forward slashes that git and Node give
+ * back on Windows, the doubled backslashes of a path that was copied out of JSON, and `/c/Users/<name>`, as Git Bash writes it, which is Claude's shell
+ * there (`/mnt/c` and `/cygdrive/c` in WSL and Cygwin). One definition for a finding and for the doctor's JSON (ARC-09-C397).
+ *
+ * On Windows the folder is written in any case, and it is named after the account, which can hold a space: `C:\Users\Ivan Petrov\AI-Arch` left as
+ * `~ Petrov\AI-Arch`, with the family name in it. One to three further words are taken, and only when a separator follows them: a pattern that ran on
+ * to the next separator would take the rest of a sentence.
+ */
+const NAME = '[^\\\\/\\s"\'`,;:]';
+export const HOME_PATH = new RegExp('(?:[A-Za-z]:[\\\\/]{1,2}|(?<![\\w.~-])(?:/mnt|/cygdrive)?/[A-Za-z]/|\\\\{1,2})'
+  + '(?:[Uu][Ss][Ee][Rr][Ss]|[Hh][Oo][Mm][Ee])[\\\\/]{1,2}'
+  + `(?:${NAME}+(?: ${NAME}+){1,3}(?=[\\\\/])|${NAME}*)|/(?:Users|home)[\\\\/]${NAME}*`, 'g');
+
+/** Is this a path of Windows, whatever machine reads it? Names there are compared without regard to case. */
+export const windowsPath = (p) => /^[A-Za-z]:|\\/.test(p);
 
 /** The store schema's environment enum (instance-file.mjs ENVIRONMENTS): words too common to mask as names. */
 export const ENV_WORDS = new Set(['pdi', 'dev', 'test', 'prod']);
@@ -80,7 +98,7 @@ export const usableStems = (stems) => stems.filter((s) => s && !PRODUCT_STEMS.ha
 /** Labels, URL hosts and stems from the instance store at `storePath`; `read: false` when it cannot be read. */
 export function storeHostValues(storePath) {
   let raw;
-  try { raw = JSON.parse(readFileSync(storePath, 'utf8')); } catch { return { ...NONE }; }
+  try { raw = parseJson(readFileSync(storePath, 'utf8')); } catch { return { ...NONE }; }
   const instances = raw?.instances;
   if (!instances || typeof instances !== 'object') return { ...NONE };
   const labels = [];

@@ -31,21 +31,23 @@
  * be false in a way nobody would notice until a resume misbehaved on one platform.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { contractSha } from './config.mjs';
 import { gitlink as headGitlink } from './git.mjs';
 import { hookEntry } from './settings-local.mjs';
 import { ABSENT, FILE, TEXT, hashInputs } from './steps/inputs.mjs';
+import { localOf } from './local-paths.mjs';
+import { parseJson } from './files.mjs';
 
 export { ABSENT, FILE, TEXT, hashInputs };
 
 /** The four kinds a row may name. The kind is what the rendered table shows a reader. */
 export const KINDS = Object.freeze(['file', 'gitlink', 'json-path', 'literal']);
 
-/** Where the corpus lives, and where the store lives. Neither is spelled twice below. */
+/** Where the corpus lives, and the store's name in the `.local` folder. Neither is spelled twice below. */
 const CORPUS = 'vendor/ServiceNowDocs';
-const STORE = '.local/instances.json';
+const STORE = 'instances.json';
 
 /**
  * The corpus gitlink, from HEAD.
@@ -74,8 +76,8 @@ const gitlinkOf = (root) => headGitlink(root, CORPUS) ?? ABSENT;
  * behaviour this row exists to avoid. The cost is a doctor report one run stale; the cost the other
  * way is reading credentials to decide whether to read credentials.
  */
-export function storeStamp(root) {
-  const p = join(root, STORE);
+export function storeStamp(root, local = join(root, '.local')) {
+  const p = join(local, STORE);
   if (!existsSync(p)) return 'none';
   const s = statSync(p);
   return `${Math.floor(s.mtimeMs / 1000)}:${s.size}`;
@@ -92,12 +94,12 @@ export function storeSchemaVersion(root) {
 }
 
 /** The store's declared schema version, which is a shape question, not a credential one. */
-export function storeVersion(root) {
-  const p = join(root, STORE);
+export function storeVersion(root, local = join(root, '.local')) {
+  const p = join(local, STORE);
   if (!existsSync(p)) return 'none';
   // The VERSION field only. Parsing the file is not reading its credentials, and the parse is
   // wrapped because a store somebody hand-edited into invalid JSON is a state, not a crash.
-  try { return String(JSON.parse(readFileSync(p, 'utf8'))?.version ?? 'unknown'); }
+  try { return String(parseJson(readFileSync(p, 'utf8'))?.version ?? 'unknown'); }
   catch { return 'unreadable'; }
 }
 
@@ -108,6 +110,11 @@ export function storeVersion(root) {
  * table. `resolve(ctx)` turns it into the tagged strings `hashInputs` understands, which is the one
  * hashing implementation in the product.
  */
+/** An instance file as an input (ARC-09-C406): a corrected one is read again. Not its content: a fingerprint of a password has no place in the state. */
+function fileMark(path) {
+  try { const { size, mtimeMs } = statSync(path); return `${resolve(path)} ${size} ${mtimeMs}`; } catch { return `${resolve(path)} cannot be read`; }
+}
+
 export const INPUTS = Object.freeze({
   B00: {
     step: 'B00',
@@ -186,7 +193,7 @@ export const INPUTS = Object.freeze({
     inputs: [
       { kind: 'json-path', ref: '.local/instances.json#version', why: 'the schema, which decides whether a migration is due' },
       { kind: 'literal', ref: 'store present', why: 'absent and empty are different states' },
-      { kind: 'literal', ref: 'instance file given', why: 'an `--instance-file` run writes an entry' },
+      { kind: 'literal', ref: 'instance file: path, size and time of change', why: 'an `--instance-file` run writes the entries, and a corrected file is another one; never its content, which holds a password' },
       { kind: 'literal', ref: 'mode', why: 'design-only never touches the store' },
       { kind: 'json-path', ref: 'packages/snowarch/dist/contract.json#storeSchemaVersion', why: 'the schema this build reads — a release that changes it makes exactly this step stale' },
     ],
@@ -194,9 +201,9 @@ export const INPUTS = Object.freeze({
       + 'migration runs — and a store whose CONTENTS changed does not, because re-running the '
       + 'wizard over somebody\'s credentials is never the right answer to "something moved".',
     resolve: (ctx) => [
-      TEXT(`storeVersion=${storeVersion(ctx.root)}`),
-      TEXT(`storePresent=${existsSync(join(ctx.root, STORE)) ? 'yes' : 'no'}`),
-      TEXT(`instanceFile=${ctx.instanceFile ? 'yes' : 'no'}`),
+      TEXT(`storeVersion=${storeVersion(ctx.root, localOf(ctx))}`),
+      TEXT(`storePresent=${existsSync(join(localOf(ctx), STORE)) ? 'yes' : 'no'}`),
+      TEXT(`instanceFile=${ctx.instanceFile ? fileMark(ctx.instanceFile) : 'no'}`),
       TEXT(`mode=${ctx.mode}`),
       // ARC-09-S06: the real number, from the contract. A release that changes the store's shape
       // moves this one value, which makes exactly B06 stale — and B06's answer to being stale is
@@ -240,7 +247,7 @@ export const INPUTS = Object.freeze({
       + 'mtimes). Two mechanisms for two consumers — do not merge them.',
     resolve: (ctx) => [
       TEXT(`contract=${contractSha(ctx.root) ?? 'not-built'}`),
-      TEXT(`storeMtime=${storeStamp(ctx.root)}`),
+      TEXT(`storeMtime=${storeStamp(ctx.root, localOf(ctx))}`),
       TEXT(`mode=${ctx.mode}`),
     ],
   },

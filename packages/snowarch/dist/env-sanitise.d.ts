@@ -1,3 +1,5 @@
+/** `proxy.corp.example:8080` with `http://` in front. An address that has a scheme, and one with a space in it, stays as it is. */
+export declare const withProxyScheme: (value: string) => string;
 /**
  * Exported for the tests, and called once below.
  *

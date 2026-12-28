@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
@@ -95,6 +95,14 @@ test('C141 — a tree as signed is verified, and the next run says so from stat 
   assert.deepEqual([second.state, second.hashed], ['verified', 0]);
   // A full check (the server's start, doctor, status) hashes everything whatever the verdict says.
   assert.ok(ensure(root, { full: true }).hashed > 0);
+});
+
+test('ARC-09-C392 — a verdict that cannot be put in its place leaves no half-done file in .local', (t) => {
+  const root = release(t);
+  mkdirSync(verdictPath(root), { recursive: true });          // a folder there: no rename goes over it, on any system
+  writeFileSync(join(verdictPath(root), 'x'), '');
+  assert.equal(ensure(root).state, 'verified');
+  assert.deepEqual(readdirSync(join(root, '.local')).filter((f) => f.includes('.tmp-')), []);
 });
 
 test('C141 — a stamp that moved with the bytes unchanged re-hashes that one file, and stays verified', (t) => {
@@ -221,6 +229,116 @@ test('C141 — git cannot restore (its index is locked): refused with git\'s rea
   assert.equal(existsSync(join(root, '.local', 'integrity-removed', STAMP)), false);
 });
 
+/** Hold `file` so that git can read it and not replace it, until the returned function lets go. `null`: this system has no way to. */
+function hold(t, file) {
+  const undo = (fn) => { t.after(fn); return fn; };
+  if (isWindows) {
+    const ready = `${file}.held`;
+    // unlicensed start: PowerShell holds a file open, and no product starts
+    const child = spawn('powershell.exe', ['-NoProfile', '-Command',
+      `$f=[IO.File]::Open('${file}','Open','Read','Read'); Set-Content -LiteralPath '${ready}' -Value x; Start-Sleep -Seconds 120`],
+    { stdio: 'ignore', windowsHide: true });
+    const end = Date.now() + 60_000;
+    while (!existsSync(ready) && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.ok(existsSync(ready), 'the control: PowerShell never opened the file');
+    rmSync(ready);
+    return undo(() => { child.kill(); });
+  }
+  if (process.platform === 'darwin') {
+    execFileSync('chflags', ['uchg', file]);
+    return undo(() => execFileSync('chflags', ['nouchg', file]));
+  }
+  if (process.getuid() === 0) return null;                  // root writes through a mode
+  chmodSync(dirname(file), 0o555);
+  return undo(() => chmodSync(dirname(file), 0o755));
+}
+
+const KEPT = join('.local', 'integrity-removed', STAMP);
+
+test('ARC-09-C386 — one of two edited files is held: git puts the other back and fails, and both edits are still there', (t) => {
+  const root = release(t);
+  put(root, 'CLAUDE.md', 'my architect\n');
+  put(root, '.claude/skills/itsm-specialist/SKILL.md', 'my skill\n');
+  if (!hold(t, join(root, '.claude', 'skills', 'itsm-specialist', 'SKILL.md'))) { t.skip('root is not stopped by a mode'); return; }
+  const r = ensure(root);
+  assert.equal(r.state, 'refused', r.line);
+  assert.equal(read(root, 'CLAUDE.md'), '# The Architect\n', 'the control: git replaced the file that nobody held');
+  assert.equal(read(join(root, KEPT), 'CLAUDE.md'), 'my architect\n');
+  assert.equal(read(join(root, KEPT), '.claude/skills/itsm-specialist/SKILL.md'), 'my skill\n');
+  assert.match(r.line, /git could not restore 2 files: .+; the files as you had them are in \.local\/integrity-removed\/20261014T120501Z\/ — /);
+  // The next start, in the same second even, finds one file to put back and fails again: it may not take the first one's folder.
+  const second = ensure(root);
+  assert.equal(second.state, 'refused', second.line);
+  assert.equal(read(join(root, KEPT), 'CLAUDE.md'), 'my architect\n', 'the second run took the first one\'s copies');
+});
+
+/** The real git for everything but the checkout, which `how` plays. */
+// unlicensed start: the program it is handed is git, in a made-up repository; no product starts
+const failing = (how) => (cmd, args, opts) => (args.includes('checkout') ? how(opts) : spawnSync(cmd, args, opts));
+
+for (const [name, how, moved] of [
+  ['git is stopped at the time limit with one file replaced', (root) => {
+    put(root, 'CLAUDE.md', '# The Architect\n');
+    return { status: null, signal: 'SIGTERM', stdout: '', stderr: '', error: new Error('spawnSync git ETIMEDOUT') };
+  }, true],
+  ['git is stopped after it took a file away and before it wrote the new one', (root) => {
+    unlinkSync(join(root, 'CLAUDE.md'));
+    return { status: null, signal: 'SIGKILL', stdout: '', stderr: '' };
+  }, true],
+  ['git is stopped in the middle of a file (or the disk is full)', (root) => {
+    put(root, 'CLAUDE.md', '# The');
+    return { status: 128, stdout: '', stderr: 'fatal: unable to write file CLAUDE.md' };
+  }, true],
+  ['git says it is done, and a file is not as signed', (root) => {
+    put(root, 'CLAUDE.md', '# The Architect\r\n');
+    return { status: 0, stdout: '', stderr: '' };
+  }, true],
+  ['git does not start', () => ({ status: null, stdout: '', stderr: '', error: new Error('spawn git ENOENT') }), false],
+]) {
+  test(`ARC-09-C386 — ${name}: ${moved ? 'the edit is kept, and the line says where' : 'nothing was replaced, so no folder stays'}`, (t) => {
+    const root = release(t);
+    put(root, 'CLAUDE.md', 'my architect\n');
+    put(root, '.claude/agents/developer.md', 'my agent\n');
+    const r = ensure(root, { run: failing(() => how(root)) });
+    assert.equal(r.state, 'refused', r.line);
+    assert.equal(existsSync(join(root, KEPT)), moved);
+    if (!moved) { assert.equal(read(root, 'CLAUDE.md'), 'my architect\n'); return; }
+    assert.equal(read(join(root, KEPT), 'CLAUDE.md'), 'my architect\n');
+    assert.equal(read(join(root, KEPT), '.claude/agents/developer.md'), 'my agent\n');
+    assert.ok(r.line.includes(`.local/integrity-removed/${STAMP}/`), r.line);
+  });
+}
+
+test('ARC-09-C386 — a folder where the release has a file, or a file where it has a folder: git would remove it, so nothing is touched', (t) => {
+  const folder = release(t);
+  unlinkSync(join(folder, 'CLAUDE.md'));
+  put(folder, 'CLAUDE.md/notes.md', 'mine\n');
+  const a = ensure(folder);
+  assert.equal(a.state, 'refused', a.line);
+  assert.match(a.line, /CLAUDE\.md is a folder, or cannot be read, where the release has a file, so nothing was restored or moved — /);
+  assert.equal(read(folder, 'CLAUDE.md/notes.md'), 'mine\n');
+
+  const file = release(t);
+  rmSync(join(file, '.claude', 'skills', 'itsm-specialist'), { recursive: true });
+  put(file, '.claude/skills/itsm-specialist', 'mine\n');
+  const b = ensure(file);
+  assert.equal(b.state, 'refused', b.line);
+  assert.match(b.line, /\.claude\/skills\/itsm-specialist is a file where the release has a folder, so nothing was restored or moved — /);
+  assert.equal(read(file, '.claude/skills/itsm-specialist'), 'mine\n');
+});
+
+test('ARC-09-C386 — an edited file that cannot be read is not replaced: no copy of it could be kept', {
+  skip: isWindows ? 'POSIX modes make the unreadable file here' : process.getuid() === 0 ? 'root reads through a mode' : false,
+}, (t) => {
+  const root = release(t);
+  put(root, 'CLAUDE.md', 'my architect\n');
+  chmodSync(join(root, 'CLAUDE.md'), 0o000);
+  const r = ensure(root);
+  assert.equal(r.state, 'refused', r.line);
+  chmodSync(join(root, 'CLAUDE.md'), 0o644);
+  assert.equal(read(root, 'CLAUDE.md'), 'my architect\n');
+});
+
 test('C141 — an extra that cannot be moved refuses with the reason', { skip: isWindows ? 'POSIX modes make the unmovable file here' : false }, (t) => {
   const root = release(t);
   put(root, '.claude/skills/my-skill/SKILL.md', 'mine\n');
@@ -287,4 +405,19 @@ test('C141 — a development tree, one with no version of record, or a folder th
   assert.deepEqual([r.state, r.why, r.line], ['exempt', 'not-engine', 'Integrity: not checked — not an engine checkout']);
   assert.deepEqual(readdirSync(elsewhere), [], 'it wrote into a folder that is not a checkout');
   rmSync(elsewhere, { recursive: true, force: true });
+});
+
+test('ARC-09-C386 — a file that could not be read for a moment is read once more, copied aside and put back; one that stays closed is refused', (t) => {
+  if (isWindows || process.getuid() === 0) { t.skip('a mode closes no file there; the wait of Windows is the same loop'); return; }
+  const root = release(t);
+  put(root, 'CLAUDE.md', 'my architect\n');
+  const file = join(root, 'CLAUDE.md');
+  chmodSync(file, 0o000);
+  assert.match(ensure(root).line, /CLAUDE\.md is a folder, or cannot be read/);
+  // Open again after the tree was listed: git is asked about the tag before the files are looked at again.
+  // unlicensed start: the program it is handed is git, in a made-up repository; no product starts
+  const opens = (cmd, args, opts) => { if (existsSync(file)) chmodSync(file, 0o644); return spawnSync(cmd, args, opts); };
+  const r = ensure(root, { run: opens });
+  assert.equal(r.state, 'restored', r.line);
+  assert.equal(read(join(root, KEPT), 'CLAUDE.md'), 'my architect\n');
 });

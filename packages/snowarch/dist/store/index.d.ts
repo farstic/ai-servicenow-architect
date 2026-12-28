@@ -1,5 +1,6 @@
 import { type AclTools, type Exposure } from './acl.js';
 import { type Store, type StoreError } from './schema.js';
+import { takeAway } from '../utils/take-away.js';
 export * from './paths.js';
 export * from './icloud.js';
 export * from './schema.js';
@@ -157,17 +158,24 @@ export interface SaveStoreOptions {
 export interface SaveStoreResult {
     acl: StoreAclOutcome;
 }
-/**
- * Take away a file that may hold the saved passwords, and say whether it is gone (ARC-09-C323). A scanner that looks at a file which was just written
- * refuses it for a moment on Windows, so it is tried again, for a second in all. By hand: `rmSync` has a `retryDelay`, but Node 24 cuts it to whole
- * seconds, and 100 ms is no wait at all (measured).
- */
-export declare function takeAway(file: string): boolean;
+/** For a file that may hold the saved passwords; its caller says so when it is still there (ARC-09-C323). */
+export { takeAway };
 /** What is said of such a file that is still there. */
 export declare const stillThere: (file: string) => string;
-/** A save that failed and could not take its own new file away: `left` is the sentence that names it, and `code` is that of what failed first. */
-export declare class StoreFileLeft extends Error {
+/**
+ * A save that the system refused (ARC-09-C392). The system's own error, with its absolute path, went through every command to the terminal as a stack trace.
+ * `code` is that of what failed first; `sentence` and `advice` are for the commands.
+ */
+export declare class StoreNotWritten extends Error {
     readonly code: string;
+    constructor(cause: unknown, more?: string);
+    /** One sentence for the user. A rename that is refused on Windows for a second and more is another program that has the file open. */
+    sentence(platform: NodeJS.Platform): string;
+    /** What to do, for the words "…, then run this again": "that program" only where the sentence above named one. */
+    advice(platform: NodeJS.Platform): string;
+}
+/** A save that failed and could not take its own new file away: `left` is the sentence that names it. */
+export declare class StoreFileLeft extends StoreNotWritten {
     readonly left: string;
     constructor(cause: unknown, file: string);
 }

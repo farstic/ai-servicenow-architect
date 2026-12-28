@@ -13,7 +13,7 @@
 
 /** The six codes this classifier can produce, and the one that the client finds in an answer. Registered in `src/errors/codes.ts`. */
 import { ERROR_CODES, remedyFor } from '../errors/codes.js';
-import { bootstrapSpelling, cliSpelling, npmSpelling } from '../cli/tty.js';
+import { bootstrapSpelling, cliSpelling, npmSpelling, setVarSpelling } from '../cli/tty.js';
 import { maskProxyValue } from './proxy-values.js';
 
 export type NetworkErrorCode =
@@ -34,14 +34,23 @@ export interface NetworkDiagnosis {
 
 const DNS = new Set(['ENOTFOUND', 'EAI_AGAIN']);
 
-const TLS_UNTRUSTED = new Set([
+/**
+ * ARC-09-C387 — every name Node gives a certificate it does not trust. THE list: the installer's network check (probe-net.mjs) and its reading
+ * of npm's log (npm-failures.mjs) import it from the committed build. Three lists had drifted, and the one without
+ * `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`, which is what a gateway gives that sends its certificates without the root, said "are you offline".
+ */
+export const TLS_UNTRUSTED: ReadonlySet<string> = new Set([
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
   'SELF_SIGNED_CERT_IN_CHAIN',
   'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT',
   'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
   'CERT_HAS_EXPIRED',
   'ERR_TLS_CERT_ALTNAME_INVALID',
 ]);
+
+/** Is this code about a certificate? OpenSSL's other verdicts all begin with `CERT_`. */
+export const isTlsCode = (code: unknown): boolean => typeof code === 'string' && (code.startsWith('CERT_') || TLS_UNTRUSTED.has(code));
 
 const TIMEOUT = new Set([
   'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
@@ -101,7 +110,7 @@ export function isAbort(err: unknown): boolean {
 }
 
 /** No name, no connection, no trust. A certificate is refused before the first byte of a request. */
-const NEVER_LEFT = new Set([...DNS, ...TLS_UNTRUSTED, 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_PRX_TLS']);
+const NEVER_LEFT = new Set([...DNS, 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_PRX_TLS']);
 
 /**
  * ARC-09-C332 — whether a failed request surely never left for the instance, so that a change may be sent again. What can also happen on an open connection
@@ -112,7 +121,7 @@ export function neverLeft(err: unknown): boolean {
   for (let depth = 0; node && depth < 8; depth += 1) {
     if (Array.isArray(node.errors) && node.errors.length > 0) return node.errors.every(neverLeft); // one for each address of the host
     if (node.syscall === 'connect' || node.syscall === 'getaddrinfo') return true;
-    if (NEVER_LEFT.has(String(node.code))) return true;
+    if (NEVER_LEFT.has(String(node.code)) || isTlsCode(node.code)) return true;
     if (/ when HTTP Tunneling$/.test(String(node.message))) return true; // the proxy did not open the way
     node = node.cause as typeof node;
   }
@@ -188,7 +197,8 @@ export function fillRemedy(code: string, values: RemedyValues = {}): string {
   const entry = remedyFor(code, {
     cli: cliSpelling(values.platform, values.env),
     bootstrap: bootstrapSpelling(values.platform, values.env),
-    npm: npmSpelling(values.platform, values.env),
+    npm: npmSpelling(values.platform),
+    setVar: setVarSpelling(values.platform, values.env),
   });
   let text = substitute(entry?.remedy ?? '', values);
 
@@ -251,7 +261,7 @@ export function classifyNetworkError(
     return { code: 'DNS_FAILURE', cause, remedy: remedyFor('DNS_FAILURE') };
   }
 
-  if (cause && TLS_UNTRUSTED.has(cause)) {
+  if (cause && isTlsCode(cause)) {
     // The registry text is the one that says never `NODE_TLS_REJECT_UNAUTHORIZED=0` — the first
     // thing people reach for, and the one that means trusting the interceptor and everything else.
     return {

@@ -40,6 +40,8 @@ export interface InstanceRuntime {
   toolPackage: 'full';
   maxRecords: number;
   prodWriteAck: boolean;
+  /** It stands in SN_INSTANCE_ variables, which no command of the store changes (ARC-09-C376). */
+  fromVariables?: boolean;
   client: ServiceNowClient;
   warnings: string[];
 }

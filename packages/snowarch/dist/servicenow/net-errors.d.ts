@@ -15,6 +15,14 @@ export interface NetworkDiagnosis {
     cause: string | null;
     remedy: string;
 }
+/**
+ * ARC-09-C387 — every name Node gives a certificate it does not trust. THE list: the installer's network check (probe-net.mjs) and its reading
+ * of npm's log (npm-failures.mjs) import it from the committed build. Three lists had drifted, and the one without
+ * `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`, which is what a gateway gives that sends its certificates without the root, said "are you offline".
+ */
+export declare const TLS_UNTRUSTED: ReadonlySet<string>;
+/** Is this code about a certificate? OpenSSL's other verdicts all begin with `CERT_`. */
+export declare const isTlsCode: (code: unknown) => boolean;
 /** The codes above, for an error that has been classified already. */
 export declare const CLASSIFIED: readonly string[];
 /**

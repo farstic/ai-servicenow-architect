@@ -75,7 +75,7 @@ never from what the session infers. Four shapes:
 ```
 Mode: live — instance=pdi (pdi) preset=pdi-developer
 Mode: design-only
-Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: bootstrap.cmd)
+Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: .\bootstrap.cmd)
 Mode: <mode> — from bootstrap state; doctor unavailable until Node 20+ is installed
 ```
 

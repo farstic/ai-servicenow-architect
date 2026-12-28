@@ -21,7 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { bootstrapSpelling, CANCELLED, cliSpelling, EXIT_INTERRUPTED, EXIT_USAGE,
-  readSecretFromStdin, type Io, startedByClaude,
+  noTtyMessage, readSecretFromStdin, type Io, startedByClaude,
 } from './tty.js';
 
 // Re-exported so the exit-code table has ONE home: `instance-command.ts` and the tests read the
@@ -43,6 +43,7 @@ import { appendAudit, type CliAuditEntry } from '../audit/writer.js';
 import {
   accessClause, globalStorePath, maskPath, maskUsername, standsAt, type StoreSource,
 } from '../store/paths.js';
+import { UNKNOWN_WINDOWS_SYNC, type WindowsSyncSeams } from '../store/cloud-files.js';
 import { findCloudSync, type IcloudSeams } from '../store/icloud.js';
 import { describeNetworkEnv, formatFailure, probeReachability, reachabilityMenu } from '../servicenow/reachability.js';
 import { fillMeaning, fillRemedy } from '../servicenow/net-errors.js';
@@ -52,9 +53,10 @@ import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
 import { releaseWords } from '../servicenow/release.js';
 import { nameList, type AclTools } from '../store/acl.js';
 import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js';
-import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
+import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, StoreNotWritten, type SaveStoreOptions, type SaveStoreResult,
+  type StoreAclOutcome } from '../store/index.js';
 import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
-import { holdsSignIn, shownUrl, startOfStore, type StartsOn } from '../store/start.js';
+import { holdsSignIn, loadRefusal, shownUrl, startOfStore, type StartsOn } from '../store/start.js';
 import { FLAG_NAMES, expandPreset, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
 
 export const EXIT_OK = 0;
@@ -388,6 +390,8 @@ export const CLIENT_ID_REQUIRED =
 export const PASSWORD_PROMPT = 'Password (nothing is shown while you type):';
 export const PASSWORD_REQUIRED =
   'Password is required — type it, or press Ctrl-C to abandon the wizard (nothing is saved)';
+/** ARC-09-C394 — `set-credentials` and `add` ended with "Nothing saved." alone when the pipe brought no password. */
+export const PASSWORD_PIPED_EMPTY = 'No password came through the pipe (--password-stdin).';
 
 /**
  * ARC-07-W2 — the prompt SAYS THE SHAPE, so the first answer is likelier to be right.
@@ -813,16 +817,16 @@ export { probeOptionsFor } from '../servicenow/probe-client.js';
  * remedy's parenthetical would otherwise offer a place that has the same problem.
  */
 export async function cloudSyncGate(storePath: string, options: { yes?: boolean; global?: boolean },
-  io: AddIo, env: NodeJS.ProcessEnv = process.env, icloud?: IcloudSeams):
+  io: AddIo, env: NodeJS.ProcessEnv = process.env, icloud?: IcloudSeams, windows?: WindowsSyncSeams):
   Promise<{ ok: boolean; warning?: string }> {
   // ARC-09-C305: the named vendors first, then a checkout in `~/Documents` or `~/Desktop` with iCloud's
   // "Desktop & Documents Folders" on. The second reads the setting only for a store that is in one of
   // those two folders, so a store anywhere else costs nothing.
-  const hit = findCloudSync(dirname(storePath), { env, icloud });
+  const hit = findCloudSync(dirname(storePath), { env, icloud, windows });
   if (!hit) return { ok: true };
 
   const globalPath = globalStorePath();
-  const globalSynced = findCloudSync(dirname(globalPath), { env, icloud }) !== null;
+  const globalSynced = findCloudSync(dirname(globalPath), { env, icloud, windows }) !== null;
   const values = { provider: hit.provider, root: hit.root, global: maskPath(dirname(globalPath)) };
   const meaning = fillMeaning('STORE_IN_CLOUD_SYNC_FOLDER', values);
   const remedy = globalSynced || options.global
@@ -837,6 +841,9 @@ export async function cloudSyncGate(storePath: string, options: { yes?: boolean;
   // the warning — and `MODES-AND-PRESETS.md` says so too ("`--yes` also answers §6's cloud-sync
   // question yes"). Unchanged: there is nobody to ask, and the warning is the record.
   if (options.yes) return { ok: true, warning };
+  // ARC-09-C386 — a folder that only looks synchronised to Windows is warned of and no more: that rule was never tried beside a real OneDrive,
+  // and to stop there would end an installation for nothing.
+  if (hit.provider === UNKNOWN_WINDOWS_SYNC) return { ok: true, warning };
   // Default STOP, named rather than implied by `[y/N]`. EOF stops as well: it always did.
   const chosen = await askOption(io, `This folder is inside ${hit.provider} — the saved password `
     + 'file would sync with it.', CLOUD_SYNC_CHOICES,
@@ -849,12 +856,21 @@ export async function cloudSyncGate(storePath: string, options: { yes?: boolean;
  * The whole command. Seven steps, and every one of them can end it.
  */
 export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps = {}): Promise<AddResult> {
+  if (!options.json) return addSteps(options, terminal, terminal, deps);
   // `--json` means the OBJECT is the output. The step lines, the probe summary and the warning all
   // still happen — they are just not printed, because a caller parsing stdout gets one object or
   // it gets a parse error, and `test --json` already made that promise for this CLI.
-  const io: AddIo = options.json
-    ? { ...terminal, write: () => {} }
-    : terminal;
+  // ARC-09-C392 — a run that saved nothing has no object, and it ended with exit 1 and not one word: the last thing it said is its reason.
+  let last = '';
+  let said = false;
+  const result = await addSteps(options, { ...terminal, write: (text) => { last = text; } },
+    { ...terminal, write: (text) => { said = true; terminal.write(text); } }, deps);
+  if (!result.saved && !said) terminal.write(last);
+  return result;
+}
+
+/** The steps. `io` is what a reader follows, silent under `--json`; `terminal` is what is written in either case. */
+async function addSteps(options: AddOptions, io: AddIo, terminal: AddIo, deps: AddDeps): Promise<AddResult> {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
   // `resolveStorePath()` answers "which store would the SERVER read" and can legitimately say
@@ -904,6 +920,14 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
       io.write(`${message}\n`);
       return { saved: false, exitCode: EXIT_POLICY, message };
     }
+  }
+
+  // ARC-09-C394 — the password is the fifth question, and a window that cannot hide it refused there, with four answers lost. A run with `--yes` asks
+  // nothing before it, and keeps its own order of refusals.
+  if (terminal.isTty === false && !options.passwordStdin && !options.yes) {
+    const message = noTtyMessage(platform, env);
+    terminal.write(`${message}\n`);
+    return { saved: false, exitCode: EXIT_USAGE, message };
   }
 
   // ── the cloud-sync gate, BEFORE anything is typed ────────────────────────────────────────
@@ -1149,8 +1173,10 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
   for (;;) {
     io.write(`${stepHeader('credentials')}\n`);
     const credentials = await readCredentials(method, options, io, attempt, prior);
-    if (!credentials) {
-      io.write(`${NOTHING_SAVED}\n`);
+    if (credentials === null || credentials === 'nothing piped') {
+      io.write(`${credentials === null ? '' : `${PASSWORD_PIPED_EMPTY}\n`}${NOTHING_SAVED}\n${resumeLines({
+        ...chosen(options), url: instanceUrl, environment: environment.environment, auth: method, username: options.username,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
     }
     auth = credentials;
@@ -1279,7 +1305,21 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
   } as Store;
   // ARC-09-C272 — a credential is being stored: the file, and the product's own folder, are made private whatever they were, and what that
   // changed is said below.
-  const written = saveStore(storePath, next, { lock: 'always', ...(deps.acl ? { acl: deps.acl } : {}) });
+  let written: SaveStoreResult;
+  try {
+    written = saveStore(storePath, next, { lock: 'always', ...(deps.acl ? { acl: deps.acl } : {}) });
+  } catch (e) {
+    if (!(e instanceof StoreNotWritten)) throw e;
+    // ARC-09-C392 — every answer but the password is given back in the command, so that a file held for a moment does not cost the seven steps.
+    const message = `${e.sentence(platform)} ${NOTHING_SAVED}`;
+    io.write(`${message}\n${resumeLines({
+      label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment, auth: method, username: auth.username,
+      makeDefault: isDefault && !firstEver,
+      // Permissions set one by one have no preset to name: all six, as `--flags` takes them.
+      ...(entry.preset === 'custom' ? { flags: FLAG_NAMES.map((f) => `${labelOf(f)}=${entry.flags[f] === 'true' ? 'on' : 'off'}`).join(',') } : { preset: entry.preset }),
+    })}\n`);
+    return { saved: false, exitCode: EXIT_FAILED, message };
+  }
 
   const masked = maskEntry(entry);
   const warnings = gate.warning ? [gate.warning] : [];
@@ -1459,7 +1499,7 @@ async function readCredentials(
    * and `list` cannot disagree about which account is meant.
    */
   prior?: { username: string; reuse: boolean },
-): Promise<StoreInstance['auth'] | null> {
+): Promise<StoreInstance['auth'] | null | 'nothing piped'> {
   // The caller's streams, never `process.stdin` implicitly: a test that did not own the stream
   // would hang on a pipe nobody closes, which is exactly what happened the first time.
   const fromStdin = options.passwordStdin && attempt === 1
@@ -1485,7 +1525,7 @@ async function readCredentials(
   const password = fromStdin
     ? (fromStdin[0] ?? '')
     : await askRequiredSecret(io, PASSWORD_PROMPT, PASSWORD_REQUIRED);
-  if (!password) return null;
+  if (!password) return fromStdin ? 'nothing piped' : null;
 
   if (method === 'basic') return { method, username, password };
 
@@ -1721,6 +1761,14 @@ export function runList(options: ManageOptions, io: AddIo, deps: ManageDeps = {}
   const json = listJson(opened.opened.path, opened.opened.store);
   io.write(options.json ? `${JSON.stringify(json, null, 2)}\n` : `${listTable(json)}\n`);
 
+  // Several messages send a reader here for the reason why an instance does not load (ARC-09-C376).
+  if (!options.json) {
+    for (const [label, entry] of Object.entries(opened.opened.store.instances)) {
+      const refusal = loadRefusal(label, entry);
+      if (refusal) io.write(`"${label}" is not loaded: ${refusal}\n`);
+    }
+  }
+
   // The footer exists so nobody concludes an instance is gone when it is merely in the other
   // store. Not printed in `--json`: a footer is prose, and the object already carries the truth.
   if (!options.json) {
@@ -1824,7 +1872,14 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
     // doctor needs, and a store that only remembers good news would report an instance as
     // healthy for as long as it stays broken. Nothing else in the entry is touched: the
     // credentials are the user's, and this command has no business rewriting them.
-    writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
+    let unkept: string | undefined;
+    try {
+      writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
+    } catch (e) {
+      // ARC-09-C392 — the instance has answered, and that is what was asked: the answer is told, with the reason why it is not kept.
+      if (!(e instanceof StoreNotWritten)) throw e;
+      unkept = `The result is not kept: ${e.sentence(deps.platform ?? process.platform)}`;
+    }
     if (!quiet) {
       io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
       if (last.release !== undefined) io.write(`${releaseLine(last.release)}\n`);
@@ -1834,6 +1889,7 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
       // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep, or an answer that says nothing about it, as a 503: only the
       // probe knows which.
       if (reach.ok && notAnswered(all.auth) !== undefined && all.auth.detail) io.write(`${all.auth.detail}\n`);
+      if (unkept !== undefined) io.write(`${unkept}\n`);
     }
   }
 
@@ -1860,6 +1916,9 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
   if (!found.ok) { io.write(`${found.message}\n`); return EXIT_USAGE; }
   if (options.verbose) io.write(`${verboseStoreLine(opened.opened.path)}\n`);
 
+  // ARC-09-C394 — before the user name is asked, for the reason `add` has.
+  if (io.isTty === false && !options.passwordStdin) { io.write(`${noTtyMessage(deps.platform ?? process.platform, env)}\n`); return EXIT_USAGE; }
+
   const entry = found.entry;
   if (holdsSignIn(entry.url)) { io.write(`${addressHoldsSignIn(label)}\n${NOTHING_SAVED}\n`); return EXIT_FAILED; }
   const method = options.auth ?? entry.auth.method;
@@ -1878,8 +1937,8 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
     const fromStdin = options.passwordStdin && attempt === 1
       ? await readSecretFromStdin(io.io ? { io: io.io } : {})
       : null;
-    const password = fromStdin ? (fromStdin[0] ?? '') : await io.secret('Password:');
-    if (!password) { io.write(`${NOTHING_SAVED}\n`); return EXIT_FAILED; }
+    const password = fromStdin ? (fromStdin[0] ?? '') : await askRequiredSecret(io, 'Password:', PASSWORD_REQUIRED);
+    if (!password) { io.write(`${fromStdin ? `${PASSWORD_PIPED_EMPTY}\n` : ''}${NOTHING_SAVED}\n`); return EXIT_FAILED; }
 
     let auth: StoreInstance['auth'];
     if (method === 'basic') {

@@ -16,7 +16,7 @@ import { existsSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:
 import { chmodSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { localDir, localPathFrom, logsDir, storePath as storePathOf } from '../local-paths.mjs';
-import { globalStorePath } from '../../../../packages/snowarch/dist/store/paths.js';
+import { globalStorePath, maskHome } from '../../../../packages/snowarch/dist/store/paths.js';
 import { createLocker } from '../private-dir.mjs';
 import { pathToFileURL } from 'node:url';
 
@@ -409,8 +409,9 @@ export function logFix(root, entries, { now = new Date() } = {}) {
     makePrivateDir(dir);
     const stamp = now.toISOString().replace(/[:.]/g, '-');
     const file = join(dir, `doctor-fix-${stamp}.log`);
-    writeFileSync(file, `${entries.map((e) => `${e.id} ${e.check ?? '—'} ${e.kind} `
-      + `${e.target ?? ''} → ${e.result}${e.detail ? ` (${e.detail})` : ''}`).join('\n')}\n`,
+    // The words of a failed repair can hold a whole path, and the guide asks for this folder's newest file (ARC-09-C397).
+    writeFileSync(file, maskHome(`${entries.map((e) => `${e.id} ${e.check ?? '—'} ${e.kind} `
+      + `${e.target ?? ''} → ${e.result}${e.detail ? ` (${e.detail})` : ''}`).join('\n')}\n`),
     { mode: 0o600 });
     return file;
   } catch {

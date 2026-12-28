@@ -16,7 +16,7 @@ import { ServiceNowClient } from './client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { envFileWarning, loadStore, maskPath, resolveStorePath, } from '../store/index.js';
 import { FLAG_NAMES } from './context.js';
-import { holdsSignIn, startInstance } from '../store/start.js';
+import { holdsSignIn, startInstance, signInRefusal } from '../store/start.js';
 import { cliSpelling } from '../cli/tty.js';
 import { applyDependencyRule, checkPresetMismatch, checkProdPosture, expandPreset, } from '../utils/permissions.js';
 /** Byte-exact "true". Anything else — including "TRUE", "1", "yes" — is false, as it always was. */
@@ -201,8 +201,7 @@ class InstanceManager {
     register(label, inst) {
         if (holdsSignIn(inst.url)) {
             this.report.notLoaded.push({ label, code: 'URL_HAS_CREDENTIALS',
-                message: 'its address holds a user name or a password, which does not belong there; save it again with '
-                    + `${cliSpelling()} instance add ${label} --replace --url https://<host>` });
+                message: signInRefusal(label) });
             return false;
         }
         return this.registerClient(label, {
@@ -265,6 +264,7 @@ class InstanceManager {
             toolPackage: 'full',
             maxRecords: meta.maxRecords,
             prodWriteAck: meta.prodWriteAck,
+            fromVariables: this.report.source === 'env-instances',
             client: new ServiceNowClient(config),
             warnings: allWarnings,
         });

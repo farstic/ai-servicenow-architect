@@ -9,6 +9,7 @@ import { fillLauncher } from '../lib/contract.mjs';
  * carries the one-line Windows note that tells a PowerShell reader what to substitute.
  */
 const PAGE_SPELL = spellings({ platform: 'linux', env: {} });
+const WINDOWS_SPELL = spellings({ platform: 'win32', env: {} });
 const fill = (t) => fillLauncher(t, PAGE_SPELL);
 
 /**
@@ -74,6 +75,14 @@ the fourteen lines about "detached HEAD", which the clone
 command on the install page already quiets with \`-c advice.detachedHead=false\`. Neither needs anything
 done about it; \`./snowarch doctor\` is what tells you whether the install is actually wrong.
 
+**MCP_TIMEOUT.** Claude Code waits this many milliseconds for the connection to start; \`.claude/settings.json\` sets 120000. The first start after an
+install or an upgrade is the slow one, and a virus scanner makes it slower. When the doctor's SV-05 goes on saying that a start takes most of that
+time, set a larger number under \`env\` in \`.claude/settings.local.json\`, for example \`"MCP_TIMEOUT": "240000"\`, and restart Claude Code.
+
+**registration: local/user.** The connection is normally registered by \`.mcp.json\` in the folder (\`project\`), and nothing has to be done for it. The two
+other ways go through \`claude mcp add-json\`, and a release of Claude Code can change how that command is spelled. Then \`./snowarch mode live --register project\`
+goes back to the file; the design-only and the live mode both work that way.
+
 **Three messages from installing on Windows without administrator rights.** On a computer where you are a standard user,
 \`0x8a15000f : Data required by the source is missing\` from \`winget\` means its package list is broken, and only an
 administrator can repair it; \`The operation was canceled by the user\` from an installer means it asked for an administrator
@@ -87,8 +96,11 @@ None of the three is a fault in the product. [INSTALL-WINDOWS.md](INSTALL-WINDOW
 prints when \`npm\` is typed. Windows blocks PowerShell scripts by default, and PowerShell took the script \`npm.ps1\` for \`npm\`. Type \`npm.cmd\`
 in place of \`npm\` (for example \`npm.cmd --version\`), and \`now-sdk.cmd\` in place of \`now-sdk\`: no setting needs to change. If you want \`npm\`
 itself to run, type \`Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned\` and open a new window. If your company sets the policy
-with Group Policy, that command has no effect, and \`npm.cmd\` is the way. The product is not affected: the launchers start PowerShell with
-\`-ExecutionPolicy Bypass\`, and it runs npm as \`npm.cmd\`. [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md) types the \`.cmd\` names.`;
+with Group Policy, that command has no effect, and \`npm.cmd\` is the way. The product runs npm as \`npm.cmd\`, and with Node.js 20
+or later \`.\\bootstrap.cmd\` starts no PowerShell script. Without it the installer starts \`bootstrap.ps1\` with \`-ExecutionPolicy Bypass\`, and Group
+Policy wins over that: \`bootstrap.ps1 cannot be loaded because running scripts is disabled on this system\`, or \`is not digitally signed\`, means
+that Node.js 20 or later has to be there first (INSTALL-WINDOWS.md, step 2b, then a new window), or that a design-only install is started as
+\`./bootstrap.sh\` in Git Bash. [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md) types the \`.cmd\` names.`;
 
 /**
  * Which surface reports a code, by family rather than by a per-code list.
@@ -119,6 +131,8 @@ export function render(ctx) {
     out.push(`**Meaning.** ${e.meaning}${e.httpStatus ? ` The instance returned HTTP ${e.httpStatus}.` : ''}`, '');
     out.push(`**Remedy.** ${fill(e.remedy)}`);
     if (e.command) out.push('', '```', fill(e.command), '```');
+    // The page is one for every reader, and PowerShell sets a variable in its own way (ARC-09-C387).
+    if (e.command?.includes('<set> ')) out.push('', 'In Windows PowerShell:', '', '```', fillLauncher(e.command, WINDOWS_SPELL), '```');
     // ARC-09-C313 — a paragraph of its own: it holds for one way of signing in, and the remedy above holds for both.
     if (e.basicNote) out.push('', `**When a Basic sign-in is refused.** ${e.basicNote}`);
     out.push('', `**Also reported by:** ${reportedBy(e)}`);

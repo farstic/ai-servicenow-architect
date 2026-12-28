@@ -24,7 +24,7 @@ case "$MODE" in
     DETAILED='Mode: design-only — no ServiceNow instance configured; run ./snowarch instance add or /snowarch setup-instance'
     SUMMARY='DOCTOR: 38 ok, 1 warn, 0 fail' ;;
   unbootstrapped)
-    MODE_LINE='Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: bootstrap.cmd)'
+    MODE_LINE='Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: .\bootstrap.cmd)'
     DETAILED="$MODE_LINE"
     SUMMARY='DOCTOR: 0 ok, 0 warn, 2 fail'
     # A summary that counts failures the report never prints is a fixture that teaches the skill

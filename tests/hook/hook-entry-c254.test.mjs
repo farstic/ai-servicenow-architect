@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 
 import * as SL from '../../tools/snowarch/lib/settings-local.mjs';
 import { KINDS } from '../../tools/snowarch/lib/docs/grounding-check.mjs';
@@ -78,12 +78,44 @@ test('ARC-09-C254 — Stop is written for every turn, in exec form, with a loade
   assert.ok(SL.STOP_CITATIONS_LOADER.includes('process.env.CLAUDE_PROJECT_DIR'), 'the loader does not read the project path');
 });
 
-test('ARC-09-C254 — the loaders differ only in the script they name, and the citation hook\'s is the one C239 shipped', () => {
-  const C239 = "try{const f=require('path').join(process.env.CLAUDE_PROJECT_DIR||'','tools/snowarch/hooks/post-write.mjs');"
-    + "process.argv[1]=f;import(require('url').pathToFileURL(f).href).catch(()=>{process.exitCode=0})}catch{}";
+test('ARC-09-C254 — the loaders differ only in the script they name, and the citation hook\'s is the one C239 shipped, with the drive of C401', () => {
+  const C239 = "try{let d=process.env.CLAUDE_PROJECT_DIR||'';if(process.platform==='win32')d=d.replace(/^\\/([a-z])(?=\\/)/i,'$1:');"
+    + "const f=require('path').join(d,'tools/snowarch/hooks/post-write.mjs');process.argv[1]=f;import(require('url').pathToFileURL(f).href).catch(()=>{process.exitCode=0})}catch{}";
   assert.equal(SL.POST_WRITE_LOADER, C239);
   assert.equal(SL.READ_FAILURE_LOADER, C239.replace('post-write.mjs', 'read-failure.mjs'));
   assert.equal(SL.STOP_CITATIONS_LOADER, C239.replace('post-write.mjs', 'stop-citations.mjs'));
+});
+
+test('ARC-09-C401 — the loader starts the script when Windows gives the project path as Git Bash writes it, and leaves every other path alone', () => {
+  // The loader's own text, with the platform handed in. `import(` is no function, so its one call is given another name.
+  const started = (platform, dir) => {
+    let at = null;
+    const lib = { path: platform === 'win32' ? win32 : posix, url: { pathToFileURL: (f) => ({ href: f }) } };
+    const body = SL.STOP_CITATIONS_LOADER.replace('import(', 'load(');
+    assert.notEqual(body, SL.STOP_CITATIONS_LOADER);
+    // eslint-disable-next-line no-new-func
+    new Function('require', 'process', 'load', body)((name) => lib[name], { platform, env: { CLAUDE_PROJECT_DIR: dir }, argv: [] },
+      (href) => { at = href; return Promise.resolve(); });
+    return at;
+  };
+  const inWindows = (dir) => `${dir}\\tools\\snowarch\\hooks\\stop-citations.mjs`;
+  assert.equal(started('win32', '/c/Users/Ivan Petrov/AI-Arch'), inWindows('c:\\Users\\Ivan Petrov\\AI-Arch'));
+  assert.equal(started('win32', 'C:\\Users\\you\\AI-Arch'), inWindows('C:\\Users\\you\\AI-Arch'));
+  assert.equal(started('win32', '\\\\server\\share\\AI-Arch'), inWindows('\\\\server\\share\\AI-Arch'));
+  assert.equal(started('linux', '/c/work/AI-Arch'), '/c/work/AI-Arch/tools/snowarch/hooks/stop-citations.mjs', 'a folder named c is a folder there');
+});
+
+test('ARC-09-C401 — on a real Windows, exec form, a path of Git Bash runs the script', {
+  skip: process.platform === 'win32' ? false : 'the form /c/… is a drive on Windows only; the case above reads the loader with the platform handed in',
+}, (t) => {
+  const dir = tempDir('snowarch-c401 ', t);
+  mkdirSync(join(dir, 'tools', 'snowarch', 'hooks'), { recursive: true });
+  writeFileSync(join(dir, 'tools', 'snowarch', 'hooks', 'stop-citations.mjs'), "process.stdout.write('C401-RAN');\n");
+  const [entry] = SL.hookEntry().Stop[0].hooks;
+  for (const given of [dir, dir.replace(/^([A-Za-z]):/, '/$1').replace(/\\/g, '/')]) {
+    const r = spawnSync(entry.command, entry.args, { shell: false, input: '{}', encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: given } });
+    assert.equal(r.stdout, 'C401-RAN', `${given}: ${r.stderr}`);
+  }
 });
 
 test('ARC-09-C254 — which hook is ours: the loader or a shell path of our tree, and no other of the three, and no user\'s', () => {

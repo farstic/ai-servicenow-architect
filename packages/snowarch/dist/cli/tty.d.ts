@@ -1,4 +1,4 @@
-export { npmSpelling } from '../utils/shell.js';
+export { npmSpelling, setVarSpelling } from '../utils/shell.js';
 /** The two streams every function takes, so a test never needs a terminal. */
 export interface Io {
     stdin: NodeJS.ReadStream;
@@ -52,6 +52,12 @@ export declare const needCli: (cli: string | undefined, who: string) => string;
  */
 export declare const bootstrapSpelling: (platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv) => string;
 export declare function noTtyMessage(platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv): string;
+/** Git Bash on Windows. Its own window gives Node.js a pipe and not a console, so the visible questions work there and a hidden one cannot (ARC-09-C394). */
+export declare const gitBash: (platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv) => boolean;
+/** What a reader who sits at that window is told; the installer says the same of itself. */
+export declare const gitBashWindow: (command?: string) => string;
+/** Said once at a hidden prompt that gets Ctrl+V as a character: an old Windows console does not paste on it while a program reads the keys itself. */
+export declare const pasteHint: (platform?: NodeJS.Platform) => string;
 /**
  * Windows console combinations where raw mode is known NOT to work.
  *

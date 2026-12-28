@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLogger, sayWhyStopped } from '../lib/log.mjs';
@@ -16,6 +17,18 @@ const isWindows = process.platform === 'win32';
 
 /** A sink that records what a logger wrote, so the assertions are on bytes rather than on intent. */
 const sink = () => { const lines = []; return { write: (s) => lines.push(s), lines }; };
+
+test('ARC-09-C397 — the log, which the guide asks for, has ~ for the home folder; the screen keeps it, its commands are copied', (t) => {
+  const dir = tempDir('snowarch-log-', t);
+  const out = sink();
+  const log = createLogger({ command: 'home', logRoot: dir, out, err: sink(), defer: true });
+  const folder = join(homedir(), 'work', 'AI-Arch');
+  log.step(`ok B00 root: ${folder}`);
+  log.commit();
+  log.step(`Next: cd "${folder}"`);
+  assert.equal(readFileSync(log.logFile, 'utf8').replaceAll('\\', '/'), 'ok B00 root: ~/work/AI-Arch\nNext: cd "~/work/AI-Arch"\n');
+  assert.ok(out.lines.join('').includes(`cd "${folder}"`), 'the screen lost the folder');
+});
 
 test('every line goes through redaction — console and file alike', (t) => {
   const dir = tempDir('snowarch-log-', t);

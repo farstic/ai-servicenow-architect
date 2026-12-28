@@ -241,8 +241,8 @@ This folder is inside Dropbox — the saved password file would sync with it.
   [2] continue — write the store here anyway
 ```
 
-Enterprise "Known Folder Move" — `Documents` redirected into OneDrive with the word OneDrive nowhere in the path — is
-caught by the `%OneDrive%` variables, the only detector that exists for it.
+`Documents` redirected into OneDrive without that word in the path is caught by the `%OneDrive%` variables, a library synced from Teams or
+SharePoint by OneDrive's list in the registry and by the mark Windows puts on it; where only the mark speaks, the wizard warns and does not ask.
 
 **What is never done:** credentials are never written to `~/.claude.json`, never passed in argv (§7), and never echoed into a transcript.
 
@@ -256,9 +256,9 @@ password read from an unexpected stdin is a password in a CI log — and prints 
 Windows console turn out not to support masked input (spike S-04),
 that console gets the same `--password-stdin` line instead of a prompt that cannot work.
 
-**A password manager, if you use one.** Each of these is optional and none of them is required to use the wizard; the
-point is that the secret goes from the manager to the command's stdin without passing through a shell history, a
-transcript or a file:
+**A password manager, if you use one.** Each of these is optional. The secret goes from the manager to the command's stdin without passing through a
+shell history, a transcript or a file. The first part of the PowerShell line is needed in Windows PowerShell 5.1, which writes to a program in ASCII: `é`
+or `ü` arrives as a question mark, the instance refuses a right password, and a few refusals can lock the account:
 
 ```sh
 op read "op://Vault/PDI/password" | ./snowarch instance add pdi --url https://dev12345.service-now.com --env pdi --auth basic --username admin --preset full --password-stdin --yes
@@ -266,7 +266,7 @@ pass show snow/pdi | ./snowarch instance add pdi --url https://dev12345.service-
 ```
 
 ```powershell
-Get-Secret -Name snow-pdi -AsPlainText | .\snowarch.cmd instance add pdi --url https://dev12345.service-now.com --env pdi --auth basic --username admin --preset full --password-stdin --yes
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-Secret -Name snow-pdi -AsPlainText | .\snowarch.cmd instance add pdi --url https://dev12345.service-now.com --env pdi --auth basic --username admin --preset full --password-stdin --yes
 ```
 
 `--password-stdin` reads stdin to its end, so every later question — the review screen and make-default — has

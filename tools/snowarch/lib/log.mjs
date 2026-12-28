@@ -3,6 +3,7 @@
 // ARC-06-S02 — the only way this CLI writes anything, so redaction cannot be forgotten.
 import { appendFileSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { maskHome } from '../../../packages/snowarch/dist/store/paths.js';
 import { redact } from './redact.mjs';
 import { root } from './config.mjs';
 import { logsDir } from './local-paths.mjs';
@@ -67,7 +68,8 @@ export function createLogger({ command, quiet = false, verbose = false, json = f
       } catch { file = false; return; }        // a read-only checkout logs to the console only
     }
     if (file === false) return;
-    try { appendFileSync(file, `${line}\n`); } catch { /* never fail a command over its own log */ }
+    // The home folder is somebody's name, and the guides ask for this file (ARC-09-C397). The screen keeps it: its commands are copied.
+    try { appendFileSync(file, `${maskHome(line)}\n`); } catch { /* never fail a command over its own log */ }
   };
 
   /** Keep the last KEEP logs. Oldest by name, which sorts by time because the stamp does. */
@@ -105,6 +107,8 @@ export function createLogger({ command, quiet = false, verbose = false, json = f
     warn: (m) => write(err, 'warning: ', m),
     fail: (m) => write(err, 'error: ', m, { always: true }),
     note: (m) => write(err, '', m),
+    /** A line that `--quiet` does not hide: something of the user's was replaced (ARC-09-C405). */
+    must: (m) => write(out, '', m, { always: true }),
     debug: (m) => { if (verbose) write(err, 'debug: ', m); },
     /** The object a `--json` command prints. Never redacted-into: it is data, not prose. */
     json: (value) => { toFile('(json output)'); out.write(`${JSON.stringify(value, null, 2)}\n`); },

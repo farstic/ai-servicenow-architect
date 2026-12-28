@@ -19,7 +19,7 @@
 // Nothing imports this file's dependencies because it has none, so `spellings` is initialised before
 // any cycle can be entered, and a module-load call on it is safe from anywhere.
 //
-// WHAT MAY BE ADDED HERE: a command that a Windows shell wants spelled its own way (`npm`, ARC-09-C311), and nothing else. A sentence
+// WHAT MAY BE ADDED HERE: a command that a Windows shell wants spelled its own way (`npm`, ARC-09-C311; how a variable is set, ARC-09-C387), and nothing else. A sentence
 // that needs a spelling takes it as an argument.
 
 /**
@@ -36,17 +36,30 @@
 export const isWindowsShell = ({ platform = process.platform, env = process.env } = {}) =>
   platform === 'win32' && !env.SHELL && !env.MSYSTEM;
 
-/** The command spellings, by shell. */
+/**
+ * The command spellings, by shell; npm by the system alone (ARC-09-C398). `npm.cmd` runs in PowerShell, in cmd and in Git Bash, and Claude Code, which says it runs
+ * in Git Bash, shows its lines to a reader who types them into PowerShell.
+ */
 export function spellings(where = {}) {
+  const npm = (where.platform ?? process.platform) === 'win32' ? 'npm.cmd' : 'npm';
   return isWindowsShell(where)
     // ARC-07-C1, closed by W7. The line above prefixed the bootstrap and NOT the cli, while the POSIX
     // branch below prefixes both — the author knew the rule and applied it to one of the two.
     // PowerShell does not resolve a command from the current directory, and nothing in the bootstrap
     // puts the checkout on PATH, so a bare `snowarch.cmd` is the one spelling PowerShell refuses.
     // `npm.cmd` because PowerShell takes the script `npm.ps1` for the bare name, and the default policy blocks every script.
-    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm: 'npm.cmd' }
-    : { bootstrap: './bootstrap.sh', cli: './snowarch', npm: 'npm' };
+    ? { bootstrap: '.\\bootstrap.cmd', cli: '.\\snowarch.cmd', npm,
+      setVar: '$env:NAME = "VALUE"' }
+    : { bootstrap: './bootstrap.sh', cli: './snowarch', npm,
+      setVar: 'export NAME=VALUE' };
 }
+
+/**
+ * The command that sets `name` for the programs started from this shell (ARC-09-C387), as it stands in a sentence: PowerShell has no `export`. On Windows
+ * it is said whose command it is, because the reader can sit in cmd.exe, and nothing tells the two apart from here.
+ */
+export const setVariable = (name, value, where = {}) =>
+  (isWindowsShell(where) ? 'in PowerShell: ' : '') + spellings(where).setVar.replace('NAME', () => name).replace('VALUE', () => value);
 
 /**
  * The POSIX rendering, named — ARC-07-C31.

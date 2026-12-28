@@ -15,9 +15,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
@@ -198,7 +199,7 @@ test('ARC-09-C285 — the licence: the product\'s words, the product\'s line, th
   assert.doesNotMatch(code, /<=\s*14\b/, 'the page has a rule of its own for when to warn');
 });
 
-test('ARC-09-C285 — the installer\'s check: the keys are B00\'s, and it reads the lines B00 prints, the failing ones too', async () => {
+test('ARC-09-C285 — the installer\'s check: the keys are B00\'s, and it reads the lines B00 prints, the failing ones too', async (t) => {
   const B00 = await import(href('tools/snowarch/lib/steps/B00.mjs'));
   const keys = [...new Set([...read('tools/snowarch/lib/steps/B00.mjs').matchAll(/\b(?:ok|warn|fail)\(\s*'(\w+)'/g)].map((m) => m[1]))];
   assert.deepEqual(data.preflight.keys, keys);
@@ -224,9 +225,50 @@ test('ARC-09-C285 — the installer\'s check: the keys are B00\'s, and it reads 
   assert.deepEqual([proxy.length, proxy[0].k, proxy[0].cls], [1, 'network', 'oci warn']);
   assert.match(proxy[0].t, /There is nothing to do: carry on\.$/);
   assert.doesNotMatch(proxy[0].t, /Node\.js|bootstrap/);
+  // ARC-09-C393, C387 — a folder that git will not work in, and a certificate: their words name git, and the page said "Install or update Git" and "set the
+  // proxy". The product's own sentences go through the tool, so a new wording that the page does not know is found here.
+  const { checkoutTrouble } = await import(href('tools/snowarch/lib/git.mjs'));
+  const cloned = tempDir('snowarch-page-clone-', t);
+  mkdirSync(join(cloned, '.git'));
+  const { classifyNetFailure } = await import(href('tools/snowarch/lib/probe-net.mjs'));
+  const { REVOCATION_UNCHECKED, tlsIntercepted } = await import(href('tools/snowarch/lib/net-sentences.mjs'));
+  for (const said of ["fatal: detected dubious ownership in repository at '/x'", 'fatal: not a git repository (or any of the parent directories): .git', 'error: something new']) {
+    for (const status of ['fail', 'warn']) {
+      // The third is a clone in which git fails for another reason, so the folder is a real one: a made-up one is "not a git clone" whatever git says.
+      const [item] = kind({ id: 'root', status, detail: checkoutTrouble(said, said.startsWith('error') ? cloned : '/x/AI-Arch').detail });
+      assert.equal(item.k, 'root', said);
+      assert.match(item.t, / — Do what the Remedy line under it says\./, said);
+      assert.doesNotMatch(item.t, /Install or update Git|Start the installer from inside/, said);
+      // The next step stops at the same thing, whatever the check called it.
+      assert.doesNotMatch(item.t, /carry on/, said);
+    }
+  }
+  const row = data.trouble.find((r) => r.id === 'tls').see.split(',')[0];
+  for (const detail of [classifyNetFailure({ code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' }, { host: 'github.com', platform: 'win32', env: {} }), tlsIntercepted(), REVOCATION_UNCHECKED]) {
+    const [item] = kind({ id: 'network', status: 'fail', detail });
+    assert.equal(item.k, 'network', detail);
+    assert.ok(item.t.includes(`See "${row}" under If something goes wrong.`), item.t);
+    assert.doesNotMatch(item.t, /set it as in If something/, detail);
+  }
+  const { UNTRUSTED_BY_WINDOWS } = await import(href('tools/snowarch/lib/net-sentences.mjs'));
+  const [own] = kind({ id: 'network', status: 'fail', detail: UNTRUSTED_BY_WINDOWS });
+  assert.match(own.t, / — Do what the line says\. Then run /);
+  assert.doesNotMatch(own.t, /SSL certificate problem/, 'that row says that Windows trusts the certificate already');
   // "login: not verified" is an ok line of the installer's (claude auth status unavailable), not a login to fix; a login the page does not know is one.
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: not verified (claude auth status unavailable)' })[0].cls, 'oci ok');
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: none' })[0].cls, 'oci bad');
+  // ARC-09-C389 — without a Node.js that is new enough the line starts with ok and the plan has no live mode; an older one in Program Files has a row of its own.
+  const node = (detail) => kind({ id: 'node', status: 'ok', detail })[0];
+  assert.equal(node('26.13.0 · npm 11.20.0').cls, 'oci ok');
+  const none = node('note: Node.js not found — design-only only; live mode needs Node 20+ (install it)');
+  assert.deepEqual([none.cls, none.t.includes(data.preflight.tips.node)], ['oci bad', true]);
+  const see = data.trouble.find((r) => r.id === 'node-old').see;
+  const old = node('note: Node.js 18.12.1 found at C:\\Program Files\\nodejs\\node.exe, too old — design-only only; live mode needs Node 20+ (install it)');
+  assert.equal(old.cls, 'oci bad');
+  for (const text of [old.t, P.checkVersions('v18.12.1\n').items.find((i) => i.k === 'Node.js').t]) {
+    const named = /"(node --version [^"]+)"/.exec(text)?.[1];
+    assert.ok(named && see.startsWith(named), `the reader is not sent to the row: ${text}`);
+  }
 });
 
 test('ARC-09-C285 — Reset checkmarks, pressed from Step 3: no tick in Contents, % passed of the first section, no mark, Next at 0 of 25, a label that says so, and what the reader typed kept', () => {
@@ -436,6 +478,9 @@ test('ARC-09-C310 — the list of problems has the row of the blocked script, of
   assert.equal(row.see, 'npm.ps1 cannot be loaded because running scripts is disabled on this system');
   assert.deepEqual([row.href, row.link], ['#step-2', 'Step 2e']);
   assert.ok(data.stepTrouble['step-2'].includes('npm-ps1'), 'the reader of step 2 is not offered the row');
+  // The causes that can only come up from the installer on are offered there, and the certificate wherever something is fetched.
+  for (const id of ['boot-ps1', 'batch-job']) assert.ok(data.stepTrouble['step-6'].includes(id), `step 6 does not offer ${id}`);
+  for (const step of ['step-2', 'step-3', 'step-4', 'step-6']) assert.ok(data.stepTrouble[step].includes('tls'), `${step} does not offer the certificate`);
   // The same fix as the Markdown guide's row: the words of its second cell, without the marks the page does not show.
   const mdLine = md.split('\n').find((l) => l.startsWith(`| ${row.see} | `));
   assert.ok(mdLine, 'the Markdown guide has no row for the message');

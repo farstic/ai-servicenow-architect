@@ -123,6 +123,19 @@ the Import Set API does not say which table it writes, so it needs SCRIPTING and
 skills, AI agents and agentic workflows are off by default since the December 2026 release. The Architect says so now, and says where
 they are switched on; what you already use stays on.
 
+**On Windows the installer says what is wrong, in words that run there.** The wrong folder, no network, an old or missing Node.js, a
+certificate of a company network, a folder that git does not trust and a failed npm step are each named as what they are, with a command
+for the window in which you read it. With Node.js 20 or later the installer starts without PowerShell, so a company policy against
+scripts no longer stops it.
+
+**A folder that OneDrive, Teams or SharePoint manages.** There the product's repair took its own folders for strangers and moved them away. It
+knows them now, and it never moves a folder. The installer warns when the file with your passwords would be synchronised. If `upgrade` of 2.2.5
+to 2.2.7 calls the product's own folders extra ("not in its signed file list"), do not move them: install anew in a folder outside OneDrive,
+as "Reinstall in place" in the user guide describes. It says which files to take along.
+
+**A save that is blocked for a moment is tried again.** A virus scanner or OneDrive can hold a file while it is written. If the save still
+fails, the wizard gives you the command with all your answers but the password.
+
 ### Added
 
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
@@ -168,6 +181,37 @@ they are switched on; what you already use stays on.
 
 - An upgrade ends with the Mode line again, names your instances in its advice, and keeps the report of its whole health check for the
   banner. An upgrade from 2.2.6 or 2.2.7 gains it too (ARC-09-C409).
+- An installer run with `--instance-file` that takes the place of saved instances keeps a copy of them and names the ones that are no
+  longer saved; they went with their passwords, without a word. It also says which permissions and which default instance the file set
+  back, with `--quiet` too. A corrected file is read again (ARC-09-C405, ARC-09-C406).
+- The table of remedies on the install page has no empty slots, and the sections of `docs/TROUBLESHOOTING.md` that messages name are
+  there (ARC-09-C407, ARC-09-C408). For maintainers: `tests/printed-commands.test.mjs` holds every command and every section that the
+  product prints against what exists.
+- `upgrade` shows the right plan on Windows without administrator rights (ARC-09-C390).
+- A temporary folder that cannot be removed at once no longer stops the installer or an upgrade (ARC-09-C391).
+- A proxy address without `http://` works, and the guides say that it holds for one window (ARC-09-C396).
+- Leaving the wizard with Ctrl+C is not reported as a fault, and a window that cannot hide a password says so before the first question
+  (ARC-09-C394).
+- A password piped from Windows PowerShell arrives unchanged with the documented line (ARC-09-C395).
+- A finding or a doctor report shows no account name when it has a space or stands in small letters (ARC-09-C397).
+- The commands that the product prints can be pasted into Windows PowerShell (ARC-09-C398).
+- When the signed files cannot all be put back, your edited copies stay and the message says where (ARC-09-C386).
+- When git does not trust the folder, one message gives the commands for the folder and for the documentation. A damaged repository is
+  not reported as an edited file (ARC-09-C393).
+- A company certificate that Windows itself does not trust, and a firewall that blocks Node.js, are named as what they are
+  (ARC-09-C387, ARC-09-C388).
+- `upgrade` waits up to 20 seconds for git and says why it got no answer (ARC-09-C390).
+- A settings file that Windows PowerShell saved is read correctly by the doctor, and a second disk mounted into a folder is not taken
+  for a cloud folder (ARC-09-C392, ARC-09-C386).
+- When the file with your passwords cannot be saved, the command says why, what was kept and what helps, also with `--json`
+  (ARC-09-C392).
+- The doctor finds Word on Windows again, and the Word and PDF commands run in Git Bash and in PowerShell (ARC-09-C399).
+- An installer file that is put back while it runs no longer starts the installation twice (ARC-09-C389).
+- The banner of a session and `./snowarch mode` name the same instance when the store is the one in your user folder (ARC-09-C309).
+- `instance list` says why an instance does not load, and an instance from variables is told the variable and no command (ARC-09-C376).
+- On Windows a Mermaid block no longer lands as code in a Word file, and the check of a PDF takes the pages that you name
+  (ARC-09-C399).
+- The citation check at the end of an answer works under a user folder with other than English letters (ARC-09-C401).
 - On a Mac and on Linux `./snowarch doctor --fix` closes a file with saved passwords that others can read; it said that there was nothing
   to do (ARC-09-C403).
 - An instance from variables that is refused is told with its reason and the variable to correct. An address with a user name or a

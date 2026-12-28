@@ -184,6 +184,16 @@ export function patternsInText(text) {
  */
 const NOT_A_PATH = /[^A-Za-z0-9_.\-/\\~$@%+:{}[\]*?,!^]/;
 
+/**
+ * Is this word text, and no folder? For an absolute path into the corpus only the part from there on is judged (ARC-09-C401): the way to it goes through the
+ * user's own folder, which Windows names after the account, `C:/Users/Иван/AI-Arch/…`, and its letters made a folder that Claude had searched one that no
+ * call named, so the answer was sent back for a page it had shown. What holds a quote or a sign of the shell is still text.
+ */
+function notAFolder(word) {
+  const way = /^(?:\/|[A-Za-z]:[\\/])[^"'`<>|;&()=\r\n]*?[\\/](?=ServiceNowDocs[\\/]markdown(?:[\\/]|$))/.exec(word)?.[0] ?? '';
+  return NOT_A_PATH.test(word.slice(way.length));
+}
+
 // ---- the shell: words, operators, depth, expansions, and the here-documents that are text and not commands --------------------------------
 
 /** Does a `$` before this character begin an expansion the shell would make (`$F`, `${F}`, `$(…)`, `$1`, `$@`)? */
@@ -844,7 +854,7 @@ export function commandReads(command, { powershell = false, cwd = null, rowCwd =
     const roots = new Set();
     const takesFolders = showing.has(info.key) || searching.has(info.key) || LISTERS.has(info.key) || ['xargs', 'parallel', 'for', 'select'].includes(info.key);       // not `echo x`
     for (const w of takesFolders ? rootWords(info, showing, searching, powershell) : []) {
-      if (w.startsWith('-') || NOT_A_PATH.test(w) || PATTERN_WORD.test(w) || /^\d+$/.test(w)) continue;
+      if (w.startsWith('-') || notAFolder(w) || PATTERN_WORD.test(w) || /^\d+$/.test(w)) continue;
       for (const dir of foldersOf(w, info.folder, info.gone)) roots.add(dir);
     }
     if (searchesCwd(info, named, searching, powershell)) for (const dir of foldersOf('.', info.folder, info.gone)) roots.add(dir);

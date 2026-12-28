@@ -1,5 +1,5 @@
 import { type AclTools } from '../acl.js';
-import { type StoreError } from '../schema.js';
+import { type Store, type StoreError } from '../schema.js';
 import { type StoreAclOutcome } from '../index.js';
 import type { StoreRefusalReason } from '../refusal.js';
 /**
@@ -58,7 +58,9 @@ export declare class StoreMigrationError extends Error {
  * command's to print as it is: it holds the system's code and no more of the system's sentence, which carries the path, unmasked.
  */
 export declare class StoreWriteError extends Error {
-    constructor(message: string);
+    /** What to do, in the words of the save that failed (`StoreNotWritten`); absent when what failed was not the save. */
+    readonly advice?: (platform: NodeJS.Platform) => string;
+    constructor(message: string, cause?: unknown);
 }
 /**
  * The registry's own rules, checked as a function so the test and any future loader ask the same
@@ -161,3 +163,23 @@ export declare function restoreBackup(storePath: string, backupPath: string, { d
     now?: () => Date;
     acl?: AclTools;
 }): RestoreResult;
+export interface SaveOverResult {
+    acl: StoreAclOutcome;
+    /** The labels that the new store does not have. */
+    gone: string[];
+    /** What else of the store the file set back, in words: `the permissions of acme`, `the default instance (it was pdi)`. No copy is kept for it. */
+    setBack: string[];
+    /** Where the store that stood there is kept; absent when nothing in it was lost. */
+    kept?: string;
+    keptOpen?: string;
+}
+/**
+ * Save a store over the one that is there (ARC-09-C405), for a writer that has the whole of the new one: `--instance-file`.
+ *
+ * Every saved instance that the file did not name went with its password, without a word. The new store stays the whole truth; what it takes the place of
+ * is kept beside it, as `store restore` keeps it. A run that loses nothing, the same file a second time, makes no copy: each one holds the passwords.
+ */
+export declare function saveOver(storePath: string, store: Store, { now, acl }?: {
+    now?: () => Date;
+    acl?: AclTools;
+}): SaveOverResult;

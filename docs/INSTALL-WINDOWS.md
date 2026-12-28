@@ -23,7 +23,7 @@ This guide takes you from a Windows computer with nothing installed to a working
 
 > **Never paste several commands at once.** Paste one, press Enter, wait, then the next. In our own test a pasted block of three lines arrived broken, and PowerShell asked a question nobody expected.
 
-> **Something unexpected on the screen?** Do not press Enter. Press **Ctrl+C** to cancel, then look it up in "If something goes wrong" at the end of this guide.
+> **Something unexpected on the screen?** Do not press Enter. Press **Ctrl+C** to cancel. If Windows then asks whether to terminate the batch job, in its own language, type the letter for yes and press Enter. Then look it up in "If something goes wrong" at the end of this guide.
 
 ## Step 1 · Open PowerShell the normal way
 
@@ -407,7 +407,7 @@ Instance wizard — seven steps (six questions and a login check).
 Have ready: the instance URL and a username + password for it. Nothing is saved until the end.
 ```
 
-> **Made a mistake?** Nothing is saved until the very end. Press **Ctrl+C**, then run `.\bootstrap.cmd` again. It skips what is already done and brings you back to this wizard. After the wizard has finished, you change things with one command each; see "Change settings later".
+> **Made a mistake?** Nothing is saved until the very end. Press **Ctrl+C** (if Windows asks about a batch job, answer yes), then run `.\bootstrap.cmd` again. It skips what is already done and brings you back to this wizard. After the wizard has finished, you change things with one command each; see "Change settings later".
 
 #### Question 1 of 7 · Label
 
@@ -489,7 +489,7 @@ Password (nothing is shown while you type):
 ```
 
 - **What to type:** the user name and password you use to log in to this instance in the browser. On a PDI the user name is `admin`.
-- **The password:** nothing appears while you type it, not even dots. That is on purpose. Type it, or paste it with a right-click, and press **Enter**.
+- **The password:** nothing appears while you type it, not even dots. That is on purpose. Type it, or paste it with a right-click, not with Ctrl+V, and press **Enter**.
 - **Where it goes:** it stays on this computer, in your AI Architect folder. It is never sent into the chat with Claude.
 
 #### Question 6 of 7 · Login check
@@ -506,7 +506,7 @@ On screen:
 
 - **What happens:** the installer signs in and reads a few tables to learn what your account may do. It changes nothing on the instance.
 - **What to type:** nothing. The `[INFO]` lines are normal.
-- **If it fails:** the message says why. Most often the address, user name or password has a typo. Nothing has been saved: press **Ctrl+C** and run `.\bootstrap.cmd` again. If they are right (you can log in with them in the browser) and it still fails, see the Basic authentication row in "If something goes wrong".
+- **If it fails:** the message says why. Most often the address, user name or password has a typo. Nothing has been saved: press **Ctrl+C** (if Windows asks about a batch job, answer yes) and run `.\bootstrap.cmd` again. If they are right (you can log in with them in the browser) and it still fails, see the Basic authentication row in "If something goes wrong".
 
 #### Question 7 of 7 · Permissions
 
@@ -710,6 +710,8 @@ Open a new PowerShell window after these, so it sees the new PATH.
 2. Go to your folder (see below).
 3. Start the AI Architect (see below).
 
+Behind a company proxy, set the proxy again first, in this window (see "If something goes wrong").
+
 Run:
 
 ```
@@ -818,17 +820,22 @@ It shows a plan first and changes nothing until you accept it. Your instances an
 |---|---|
 | 'claude' is not recognized | Run the PATH command in Step 2d, close PowerShell and open a new one. |
 | 'git', 'node', 'npm.cmd' or 'now-sdk.cmd' is not recognized | Open a new PowerShell window: programs installed in Step 2 are seen only by new windows. If it persists, repeat that program's part of Step 2, including its PATH command. |
+| node --version still shows an old version (v18, for example) after Step 2b | Another Node.js is installed for all users of this computer, and Windows looks there first. Run the command under "Reloading PATH in the current window" below: it puts your own folders first. Then check with `node --version`. Until your IT team updates or removes the old one, run that command in every new window, before `.\bootstrap.cmd` and before `claude`. |
 | npm.ps1 cannot be loaded because running scripts is disabled on this system | Windows blocks PowerShell scripts by default, and PowerShell took the script `npm.ps1` for `npm`. Type `npm.cmd` in place of `npm` (for example `npm.cmd --version`), and `now-sdk.cmd` in place of `now-sdk`: no setting needs to change. If you want `npm` itself to run, type `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` and open a new window. If your company sets the policy with Group Policy, that command has no effect, and `npm.cmd` is the way. |
+| bootstrap.ps1 cannot be loaded because running scripts is disabled on this system, or because it is not digitally signed | Your company sets the script policy with Group Policy. With Node.js 20 or later the installer does not need PowerShell scripts: do Step 2b, open a new window, check that `node --version` answers v20 or later, and run `.\bootstrap.cmd` again. Without Node.js, open Git Bash in your folder and run `./bootstrap.sh`: it installs Design-only. |
 | A password prompt for an administrator, or The operation was canceled by the user | You started a normal installer, and it needs administrator rights. Use the silent command in 2a for Git and the zip in 2b for Node.js; neither needs administrator rights. |
 | winget answers 0x8a15000f : Data required by the source is missing | winget's package list is broken, and only an administrator can repair it. This guide does not use winget: follow Step 2. |
 | ERROR: draw.io Desktop not found | draw.io is not in `%LOCALAPPDATA%\Programs\drawio`. Repeat 2f and check that the last command answers `True`. |
 | 'irm' is not recognized | You are in Command Prompt, not PowerShell. Open PowerShell as in Step 1. |
 | The line starts with PS C:\WINDOWS\system32> | An administrator window. Close it and open PowerShell as in Step 1. |
 | An unexpected question such as Path[0]: | Press Ctrl+C, never Enter. Then paste one command at a time. |
+| After Ctrl+C: Terminate batch job (Y/N)? (Windows asks it in its own language) | The installer and the settings commands are started by a .cmd file, and Windows asks whether to end it. Type `Y`, or the letter that the question shows for yes, and press Enter. When the PS line is back, go on. |
 | Cannot load PSReadline module | Harmless. Continue. |
 | warning: refs/tags/... is not a commit! | Harmless. Continue. |
 | A line in the installer's check (Step 6a) is not ok | A FAIL line says what to do: do it, then run .\bootstrap.cmd again; it continues where it stopped. A WARN line does not stop the installer; see 6a. |
-| github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window with the proxy command below, and run the installer again. |
+| `upgrade: … files are in folders … manages but not in its signed file list`, and the names are folders of the AI Architect itself, such as .claude/skills | Your folder is inside OneDrive or another sync tool, and your older release takes its own folders for extra files. Do not move them: the AI Architect needs them. Install again in a folder outside OneDrive (Step 4). Before Step 6, move .local (your settings, your saved password and your licence) and clients (your work) from the old folder into the new one. |
+| github.com is unreachable, or you are behind a company proxy | Ask your IT team for the proxy address, set it in the window as shown below, then run the command that failed again. The setting lasts only for that PowerShell window: set it again in each new window, before git clone, .\bootstrap.cmd or claude. |
+| SSL certificate problem, unable to get local issuer certificate, TLS interception detected or TLS_CA_UNTRUSTED | Usually your company inspects internet traffic, and Git or Node.js does not trust the company's certificate yet, although Windows does. Let both trust what Windows trusts. For Git, run git config --global http.sslBackend schannel. For the AI Architect, run [Environment]::SetEnvironmentVariable("NODE_USE_SYSTEM_CA", "1", "User"), then close PowerShell and open a new window; Node.js 22.19, 24.6 and every later version know this setting. Then run the command that failed again. If Git now says that it could not check whether the certificate was revoked, ask your IT team whether you may run git config --global http.schannelCheckRevoke false. If nothing of this helps, ask your IT team for the company's root certificate as a PEM file, and show them the message; the file docs/TROUBLESHOOTING.md in the AI-Arch folder (TLS_CA_UNTRUSTED) shows where the certificate goes. Never switch certificate checks off. |
 | The login check (question 6) fails | Check the address, user name and password. Press Ctrl+C and run .\bootstrap.cmd again. |
 | The login check (question 6) says `AUTHENTICATION_FAILED — The instance rejected the credentials — wrong, expired, or the account is locked`, or `.\snowarch.cmd instance test pdi` says `auth: auth failed`, although you can log in to the instance in the browser with the same user name and password (Basic authentication restriction) | Do not retype the password; it is right. The instance blocks Basic authentication for API calls unless the account is allowed (ServiceNow's Basic authentication restriction). Ask the instance's administrator to allow your account: **All › Basic Auth Restriction › Properties**, table **Identified Users**, decision **Maintain current login — Basic Auth API and UI login allowed**. This gives your account the role `snc_basic_auth_api_access`; the administrator needs the `security_admin` role to change it. Do not ask for **Convert to web service access only account**: it blocks your own login in the browser. Then, in the wizard, press Ctrl+C and run `.\bootstrap.cmd` again; if it was `instance test` that failed, run it again. The other way: the administrator gives you an OAuth client ID and secret, and you choose `2` at question 4. |
 | After the password is saved, the wizard says Its permissions could not be restricted | Your password is saved, but Windows would not let the installer lock the file, so other accounts on this computer might be able to read it. Run .\snowarch.cmd doctor --fix. It shows what it will change and changes it when you press Enter. If it cannot lock the file either, send the output of .\snowarch.cmd doctor (see "Asking for help"). |
@@ -843,6 +850,8 @@ Setting a company proxy for the current window (replace the address with the one
 ```
 $env:HTTPS_PROXY = "http://proxy.example.com:8080"
 ```
+
+Write `http://` in front of the address, also when Windows shows it without. This lasts only as long as this window: in every new PowerShell window, set it again before you run the commands of this guide, the installer and `claude` included. If the address has no user name and password in it, `[Environment]::SetEnvironmentVariable("HTTPS_PROXY", "http://proxy.example.com:8080", "User")` keeps it for every new window; it then holds for every other program too, also outside the company network. Never keep an address with a password in it this way: Windows stores it as readable text.
 
 Reloading PATH in the current window instead of opening a new one:
 

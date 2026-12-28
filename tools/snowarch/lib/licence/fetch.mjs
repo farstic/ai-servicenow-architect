@@ -28,7 +28,7 @@
  */
 import { gitSaid } from '../net-sentences.mjs';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -37,12 +37,14 @@ import { PRODUCT_KEYS } from './keys.mjs';
 import { readManifest, writeManifestCache } from './manifest.mjs';
 import { heldList, readLicenceText, readListCache, writeListCache } from './state.mjs';
 import { NO_PROMPT_ENV } from '../spawn-env.mjs';
+import { takeAway } from '../../../../packages/snowarch/dist/utils/take-away.js';
 import { which } from '../which.mjs';
 
 /** The CLI's whole budget for one fetch, across its three git calls. */
 export const FETCH_BUDGET_MS = 15_000;
 
-const NO_HELPER = Object.freeze(['-c', 'credential.helper=']);
+// A transfer that stalls is ended by git itself (ARC-09-C391): on Windows the time limit stops only the starter, and the real git went on.
+const NO_HELPER = Object.freeze(['-c', 'credential.helper=', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=10']);
 const OWNER_NAME = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 
 /** `owner/name` is GitHub over HTTPS; anything else is a URL or path, used as written. */
@@ -91,7 +93,7 @@ export function fetchList({ url, ref = 'main', path = 'revocations.json', timeou
     if (show.status !== 0) return { status: 'none', detail: `no ${path} on ${ref} yet` };
     return { status: 'fetched', text: String(show.stdout) };
   } finally {
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    takeAway(tmp, { folder: true });
   }
 }
 

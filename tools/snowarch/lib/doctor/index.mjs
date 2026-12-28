@@ -19,6 +19,7 @@ import { spellings } from '../text.mjs';
 import { loadStateOrReason } from '../state.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { statePath, storePath } from '../local-paths.mjs';
+import { parseJson } from '../files.mjs';
 
 import { loadContract } from '../../../../packages/contract/lib/contract.mjs';
 import { EXIT_OK, EXIT_USAGE, EXIT_PREREQ } from '../exit.mjs';
@@ -33,6 +34,7 @@ import { engineBlock, engineRegistry, serverBlock, staleBlock,
   summariseMerged } from './checks/index.mjs';
 import { stillWaiting } from './checks/server.mjs';
 import { deriveMode, modeLine, modeLineDetailed } from './mode.mjs';
+import { storeAsked } from '../store-asked.mjs';
 import { APPLY_QUESTION, applyPlan, buildPlan, fixesBlock, logFix, renderPlan } from './fix.mjs';
 import { cacheStale, writeReportCache } from '../doctor-cache.mjs';
 import { contractSha, root as configRoot, version as engineVersion } from '../config.mjs';
@@ -85,7 +87,8 @@ export const USAGE = (where) => [
  * looking for a doctor run that never happened. Default unchanged, so every existing caller and the
  * line `framework.test.mjs` pins are exactly as they were.
  */
-export const notAtRoot = (root, who = 'DOCTOR') => `${who}: not at the repository root — run: cd ${root}`;
+// The folder in quotes, which PowerShell, cmd and every bash take: an account folder can hold a space (ARC-09-C398).
+export const notAtRoot = (root, who = 'DOCTOR') => `${who}: not at the repository root — run: cd "${root}"`;
 
 /**
  * Walk up for `engine.config.json`, and stop at the git top level.
@@ -124,7 +127,7 @@ function readVersion(root) {
  */
 export function serverEnabled(root, config) {
   try {
-    const settings = JSON.parse(
+    const settings = parseJson(
       readFileSync(join(root, '.claude', 'settings.local.json'), 'utf8'));
     const disabled = Array.isArray(settings.disabledMcpjsonServers)
       ? settings.disabledMcpjsonServers : [];
@@ -137,7 +140,7 @@ export function serverEnabled(root, config) {
 /** The recorded mode, or `null`. An unreadable state file is E-11's finding, not this one's. */
 export function readMode(root) {
   try {
-    return JSON.parse(readFileSync(statePath(root), 'utf8'))?.mode ?? null;
+    return parseJson(readFileSync(statePath(root), 'utf8'))?.mode ?? null;
   } catch {
     return null;
   }
@@ -180,7 +183,7 @@ export function findRoot(from) {
  * from the one asked.
  */
 function storeSummaries(root, config) {
-  const path = process.env.SNOW_STORE || storePath(root);
+  const path = storeAsked({ root });
   try {
     return readStoreSummaries(path).map((i) => ({ ...i, status: 'configured' }));
   } catch {
@@ -190,7 +193,7 @@ function storeSummaries(root, config) {
 
 /** The store's default instance, from the same store `storeSummaries` reads (ARC-09-C309): what the Mode line needs to name the instance a new session starts on. */
 function storeDefault(root) {
-  const path = process.env.SNOW_STORE || storePath(root);
+  const path = storeAsked({ root });
   try {
     return readDefaultLabel(path)?.label ?? null;
   } catch {
@@ -276,6 +279,7 @@ export async function runDoctor({ root, config, registry = engineRegistry(), sec
     toggles: { enabled: serverEnabled(root, config) },
     instances: probed ? instances : fromStore,
     defaultInstance: storeDefault(root),
+    ownStore: storeAsked({ root }) === storePath(root),
     probed,
     bootstrapped: existsSync(statePath(root)),
     // ARC-08-C16 — which entry carries the server. Our own record, read from

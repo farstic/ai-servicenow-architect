@@ -28,6 +28,9 @@ MSG_DNS_FMT='cannot reach %s (DNS) — check your network and re-run'
 MSG_UPSTREAM_LOCAL='corpus upstream is local — no probe'
 MSG_UPSTREAM_SCHEME_FMT='corpus upstream is %s — not probed (this check speaks HTTPS)'
 MSG_TLS='TLS interception detected — set GIT_SSL_CAINFO (or git config http.sslCAInfo) to your corporate CA bundle and re-run; the MCP server needs the same bundle via NODE_EXTRA_CA_CERTS (docs/TROUBLESHOOTING.md)'
+MSG_REVOKED='Windows could not check whether the certificate was withdrawn; some company networks block that check — ask your IT team; the switch for it in git is: git config --global http.schannelCheckRevoke false'
+MSG_WINDOWS_CERT='Windows itself does not trust the certificate that git was shown — ask your IT team to install the company'\''s root certificate in Windows, and re-run'
+MSG_CERT='ask your IT team for the company root certificate as a .pem file, set it as the line above says, and re-run; on Windows git can trust what Windows trusts instead: git config --global http.sslBackend schannel'
 MSG_DOCTOR='DOCTOR: unavailable until Node 20+ is installed (design-only is complete)'
 MSG_MODE='Mode: design-only'
 MSG_NEXT='Next: run `claude` in this folder: {root}
@@ -78,9 +81,11 @@ if [ "$RESET" = 1 ] ; then
 fi
 
 # The hand-over. Everything after this point runs only when Node cannot.
-NODE_MAJOR=''
+NODE_MAJOR='' ; NODE_V='' ; NODE_SEEN='Node.js not found'
 if command -v node >/dev/null 2>&1 ; then
-  NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)"
+  NODE_V="$(node -p 'process.versions.node' 2>/dev/null)" || NODE_V='' ; NODE_MAJOR="${NODE_V%%.*}"
+  # ARC-09-C389: an old Node.js that stands first on PATH is said with its version and its place, and not as one that is not there.
+  [ -z "$NODE_V" ] || NODE_SEEN="Node.js $NODE_V found at $(command -v node), too old"
 fi
 if [ -n "$NODE_MAJOR" ] && ge "$NODE_MAJOR.0.0" "$(floor node)" ; then
   # Our spawn, so the session variable is SET rather than inherited (ARC-06-S08).
@@ -94,8 +99,8 @@ case "$PLAT" in
   win32)  NODE_REMEDY="$MSG_NODE_WIN" ; GIT_REMEDY="$MSG_GIT_WIN" ; CLAUDE_PATH_REMEDY="$MSG_CLAUDE_PATH_WIN" ;;
   *)      NODE_REMEDY="$MSG_NODE_LINUX" ; GIT_REMEDY="$MSG_GIT_LINUX" ; CLAUDE_PATH_REMEDY="$MSG_CLAUDE_PATH_LINUX" ;;
 esac
-[ "$NODE_ONLY" = 1 ] && die B00 "that flag needs Node.js 20+" "$NODE_REMEDY" 3
-[ "$MODE" = live ] && die B00 "live mode needs Node.js 20+" "$NODE_REMEDY" 3
+[ "$NODE_ONLY" = 1 ] && die B00 "that flag needs Node.js 20+ ($NODE_SEEN)" "$NODE_REMEDY" 3
+[ "$MODE" = live ] && die B00 "live mode needs Node.js 20+ ($NODE_SEEN)" "$NODE_REMEDY" 3
 GIT_V="$(git --version 2>/dev/null | sed -n 's/^git version \([0-9][0-9.]*\).*/\1/p')"
 [ -n "$GIT_V" ] || die B00 "git not found" "$GIT_REMEDY" 3
 ge "$GIT_V" "$(floor git)" || die B00 "git $GIT_V found, >= $(floor git) required" "$GIT_REMEDY" 3
@@ -139,7 +144,9 @@ case "$UPSTREAM" in
     if [ -n "${NET_RC:-}" ] ; then
       case "$NET" in
         *"ould not resolve host"*) die B00 "$(printf "$MSG_DNS_FMT" "$UP_HOST")" "$MSG_NET" 3 ;;
-        *"SSL certificate problem"*) die B00 "$MSG_TLS" "$MSG_NET" 3 ;;
+        *CRYPT_E_NO_REVOCATION_CHECK*|*CRYPT_E_REVOCATION_OFFLINE*) die B00 "$MSG_REVOKED" "" 3 ;;
+        *SEC_E_UNTRUSTED_ROOT*|*SEC_E_CERT_*|*SEC_E_WRONG_PRINCIPAL*|*CERT_E_*|*CRYPT_E_*|*TRUST_E_*) die B00 "$MSG_WINDOWS_CERT" "" 3 ;;
+        *"SSL certificate problem"*) die B00 "$MSG_TLS" "$MSG_CERT" 3 ;;
         *) die B00 "cannot reach $UP_HOST" "$MSG_NET" 3 ;;
       esac
     fi
@@ -151,7 +158,8 @@ case "$UPSTREAM" in
   *://*) say "ok B00 network: $(printf "$MSG_UPSTREAM_SCHEME_FMT" "$UP_SCHEME")" ;;
   *) say "ok B00 network: $MSG_UPSTREAM_LOCAL" ;;
 esac
-say "ok B00 node: note: Node.js not found — design-only only; live mode needs Node 20+ ($NODE_REMEDY)"
+NODE_THEN="design-only only; live mode needs Node 20+ ($NODE_REMEDY)"
+if [ -z "$NODE_V" ] ; then say "ok B00 node: note: Node.js not found — $NODE_THEN" ; else say "ok B00 node: note: $NODE_SEEN — $NODE_THEN" ; fi
 step B00 preflight ok
 if [ "$YES" != 1 ] ; then
   DOCS_NOTE=''
@@ -184,7 +192,12 @@ STEPS=''
 record() { STEPS="$STEPS${STEPS:+,}
     \"$1\": { \"status\": \"$2\", \"inputsHash\": null, \"finishedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"durationMs\": ${3:-0} }" ; write_state "$STEPS" ; }
 record B00 ok
-git diff --quiet HEAD -- .mcp.json .claude/settings.json 2>/dev/null || \
+git_refused() { die B01 "git cannot work in this folder; its own words stand above" "when git speaks of ownership, run the git config line it gives, or clone again from this account; when it says not a git repository, this folder is no clone (a ZIP cannot be installed): clone it instead, docs/INSTALL.md has the command" 1 ; }
+git rev-parse --show-toplevel >/dev/null || git_refused
+# ARC-09-C393: only 1 is "it differs"; any other code is git that failed, in a damaged repository for one.
+DIFF_RC=0 ; git diff --quiet HEAD -- .mcp.json .claude/settings.json || DIFF_RC=$?
+[ "$DIFF_RC" -le 1 ] || git_refused
+[ "$DIFF_RC" = 0 ] || \
   die B01 ".mcp.json or .claude/settings.json differs from the committed version" \
     "run: git checkout -- .mcp.json   (never edit this file; per-machine values belong in .claude/settings.local.json)" 1
 step B01 workspace ok ; record B01 ok

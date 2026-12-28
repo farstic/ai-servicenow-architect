@@ -14,7 +14,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { storePath } from '../local-paths.mjs';
+import { localOf, storePath } from '../local-paths.mjs';
 import { codeForStatus, probeAuth } from '../probe-auth.mjs';
 import { TIMED_OUT, proxyFor } from '../probe-net.mjs';
 import { ERROR_CODES } from '../../../../packages/snowarch/dist/errors/codes.js';
@@ -52,7 +52,7 @@ export const needsNode = true;
 const SPELL = spellings();
 
 
-const applies = (ctx) => ctx.mode === 'live' || storeExists(ctx.root);
+const applies = (ctx) => ctx.mode === 'live' || existsSync(join(localOf(ctx), 'instances.json'));
 /**
  * ARC-11-C6 (ruling R1) — and a licence in force. This step starts the package CLI's `store migrate` and its
  * `instance add`, which that CLI refuses without one, by the gate ./snowarch uses. Asked here, so the runner records
@@ -84,6 +84,8 @@ const EXIT_USAGE_CODE = 2;
 const EXIT_FAILED_CODE = 1;
 // ARC-09-C305 — the wizard's "policy" code: the reader chose not to save in this folder, or a rule of the product stopped the save.
 const EXIT_POLICY_CODE = 3;
+// ARC-09-C394 — Ctrl+C at a hidden prompt, or q at the permissions: the way out that the guides name.
+const EXIT_INTERRUPTED_CODE = 130;
 
 /**
  * The argv this step hands the wizard — EXPORTED so a test can drive the real CLI with it.
@@ -260,9 +262,16 @@ export function wizardExitFailure(status) {
       // command, because exit 2 means the wizard refused ARGV and never asked, so there is no line
       // of its own to point at.
       remedy: 'nothing here is broken: the wizard asked, and the answer it got was refused, '
-        + 'abandoned, or could not be verified. It printed the command to resume with, above in '
-        + 'this terminal — run that when you have what it asked for: a valid label, or credentials '
+        + 'abandoned, or could not be verified. If it printed a command to resume with, above in '
+        + `this terminal, run that, else ${SPELL.bootstrap} again, when you have what it asked for: a valid label, or credentials `
         + 'the instance accepts' };
+  }
+  // ARC-09-C394 — THE WAY OUT THAT THE GUIDES NAME. Ctrl+C at the hidden password (the prompt reads the key itself, so no signal reaches the installer) and
+  // q at the permissions end in 130, and the installer asked for a report of the fault.
+  if (status === EXIT_INTERRUPTED_CODE) {
+    return { status: 'fail', klass: WIZARD.STOPPED,
+      detail: `you stopped the wizard (exit ${EXIT_INTERRUPTED_CODE}) — ${nothingSaved}`,
+      remedy: `nothing here is broken: run ${SPELL.bootstrap} again when you are ready, and it goes on at B06` };
   }
   // ARC-09-C305 — EXIT 3 IS A LAWFUL STOP, and the recommended answer to the question about a synced folder. It was reported as an unknown fault, and
   // "re-run to resume" leads back to the same question, so the place to run it is named. The other way here is a production instance that was not saved
@@ -381,7 +390,7 @@ function refusedRemedy({ code, status }, { label, proxied }) {
       + `${again}. ${note}`;
   }
   if (status === 429) return `wait a few minutes, ${again}`;   // the address is right: another try at once is one more sign-in
-  if (proxied && !status) return `save the instance with ${SPELL.cli} instance add ${label}, which uses the proxy, ${again}`;   // this check goes directly
+  if (proxied && !status) return `save the instance with ${SPELL.cli} instance add ${label}, which uses the proxy, ${again} without --instance-file`;   // this check goes directly
   return !code || code === TIMED_OUT
     ? `wait until the instance is up, ${again}`
     : `check the address in the file, and the network, ${again}`;
@@ -425,7 +434,8 @@ export async function fromInstanceFile(ctx) {
     }
   }
 
-  const { saveStore } = await import('../../../../packages/snowarch/dist/store/index.js');
+  const { saveOver } = await import('../../../../packages/snowarch/dist/store/migrations/index.js');
+  const { pathToGiveBack } = await import('../../../../packages/snowarch/dist/store/index.js');
   const { completeFlags } = await import('../../../../packages/snowarch/dist/store/schema.js');
   const { expandPreset } = await import('../../../../packages/contract/lib/contract.mjs');
 
@@ -436,8 +446,22 @@ export async function fromInstanceFile(ctx) {
     { ...e, flags: completeFlags(e.preset === 'custom' ? e.flags : expandPreset(contract, e.preset)) },
   ]));
 
-  saveStore(storePath(ctx.root),
-    { version: file.store.version, defaultInstance: file.defaultInstance, instances });
+  let saved;
+  try {
+    saved = saveOver(storePath(ctx.root), { version: file.store.version, defaultInstance: file.defaultInstance, instances });
+  } catch (e) {
+    const advice = e.advice?.(ctx.plat ?? process.platform) ?? 'See that the folder .local can be written and has room';
+    return { status: 'fail', detail: e.message, remedy: `${advice[0].toLowerCase()}${advice.slice(1)}, then run ${SPELL.bootstrap} again` };
+  }
+  // ARC-09-C405 — the file is the whole truth, and what it takes the place of is not lost without a word.
+  // Not hidden by --quiet: who runs the installer with a file is who runs it with --quiet.
+  const must = ctx.must ?? ctx.line;
+  if (saved.setBack.length > 0) must?.(`WARN the instance file set back what was changed after it was written: ${saved.setBack.join(', ')}`);
+  if (saved.kept) {
+    must?.(`WARN the store that was there is kept as ${pathToGiveBack(saved.kept)}${saved.gone.length > 0 ? `; no longer saved: ${saved.gone.join(', ')}` : ''}. `
+      + `It holds passwords: delete it when you no longer need it, or bring it back with ${SPELL.cli} store restore and its file name`);
+  }
+  if (saved.keptOpen) must?.(`WARN that copy could not be made private: ${saved.keptOpen}`);
 
   ctx.line?.(SENTENCE.stillThere(ctx.instanceFile));
   const labels = Object.keys(instances);
@@ -570,7 +594,12 @@ export const run = async (ctx) => {
   // names the flag that answers it without a terminal, which is the same remedy the no-terminal
   // path gives, because it is the same problem: an answer is needed and nobody can supply one.
   if (ctx.yes === true || !interactive) {
-    return { status: 'fail', detail: NO_TERMINAL, remedy: null };
+    // ARC-09-C394 — "none recorded, please report this" was the remedy for a window that Git for Windows opens itself.
+    const { gitBash, gitBashWindow } = await import('../../../../packages/snowarch/dist/cli/tty.js');
+    const env = ctx.env ?? process.env;
+    return { status: 'fail', detail: NO_TERMINAL, remedy: !ctx.yes && gitBash(ctx.plat ?? process.platform, env)
+      ? gitBashWindow(spellings({ platform: 'win32', env: {} }).bootstrap)
+      : `run ${SPELL.bootstrap} in a terminal window of your own, without --yes: it goes on at B06` };
   }
 
   // The probe is CLASSIFIED (ARC-06-C5). A boolean here reported four different failures with one

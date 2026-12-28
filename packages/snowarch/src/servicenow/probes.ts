@@ -24,6 +24,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { remedyFor } from '../errors/codes.js';
 import { FLAG_NAMES, type FlagName } from '../utils/permissions.js';
 import { npmSpelling } from '../utils/shell.js';
+import { envValue } from '../utils/env-name.js';
 import { classifyNetworkError } from './net-errors.js';
 import { readRelease } from './release.js';
 
@@ -396,9 +397,9 @@ export function npmRoot(timeout = 5_000, {
 
 /** The absolute path of an executable on PATH, or null. Windows decides by PATHEXT. */
 function locate(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
-  const path = env.PATH ?? env.Path ?? '';
+  const path = envValue(env, 'PATH') ?? '';
   const exts = platform === 'win32'
-    ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+    ? (envValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
     : [''];
   for (const dir of path.split(delimiter).filter(Boolean)) {
     for (const ext of exts) {
@@ -423,7 +424,7 @@ export async function probeCapability(client: ProbeClient, flag: FlagName, {
     if (found.notKnown) return { flag, status: 'not known', detail: found.notKnown };
     return found.installed
       ? { flag, status: 'ok', detail: '@servicenow/sdk found' }
-      : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform, env)} i -g @servicenow/sdk` };
+      : { flag, status: 'not installed', detail: `@servicenow/sdk not found — ${npmSpelling(platform)} i -g @servicenow/sdk` };
   }
 
   try {

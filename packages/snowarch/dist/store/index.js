@@ -4,13 +4,15 @@
  * Reading and writing the store. The server only ever reads; the wizard (ARC-07) and the
  * doctor's `--fix` (ARC-08) are the writers, through `saveStore` here.
  */
-import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readFileSync, statSync, writeFileSync, } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isProductFolder, makePrivateDir, realAclTools } from './acl.js';
 import { parseStore, STORE_VERSION } from './schema.js';
 import { errnoName, maskPath, pathToGiveBack, realStorePath, shellRemedy, standsAt } from './paths.js';
 import { cliSpelling } from '../cli/tty.js';
+import { takeAway } from '../utils/take-away.js';
+import { IN_USE, parseJson, renameOver } from '../utils/files.js';
 export * from './paths.js';
 export * from './icloud.js';
 export * from './schema.js';
@@ -111,7 +113,7 @@ export function loadStore(path) {
     }
     let raw;
     try {
-        raw = JSON.parse(text);
+        raw = parseJson(text);
     }
     catch {
         return { error: { code: 'STORE_UNREADABLE', message: `${maskPath(path)} is not valid JSON`, reason: 'not-json' } };
@@ -202,38 +204,51 @@ const SEVERITY = { untouched: 0, 'not-windows': 0, private: 1, created: 2, locke
 const worst = (a, b) => (SEVERITY[b.state] > SEVERITY[a.state] ? b : a);
 const fromEnsure = (e) => (e.state === 'locked' ? { state: 'locked', was: e.was }
     : e.state === 'failed' ? { state: 'failed', reason: e.reason } : { state: 'private' });
-/**
- * Take away a file that may hold the saved passwords, and say whether it is gone (ARC-09-C323). A scanner that looks at a file which was just written
- * refuses it for a moment on Windows, so it is tried again, for a second in all. By hand: `rmSync` has a `retryDelay`, but Node 24 cuts it to whole
- * seconds, and 100 ms is no wait at all (measured).
- */
-export function takeAway(file) {
-    for (let n = 1;; n += 1) {
-        try {
-            rmSync(file, { force: true });
-            return true;
-        }
-        catch {
-            if (n === 5)
-                return false;
-        }
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, n * 100);
-    }
-}
+/** For a file that may hold the saved passwords; its caller says so when it is still there (ARC-09-C323). */
+export { takeAway };
 /** What is said of such a file that is still there. */
 export const stillThere = (file) => `A file that may hold the saved passwords could not be removed: delete ${pathToGiveBack(file)}`;
-/** A save that failed and could not take its own new file away: `left` is the sentence that names it, and `code` is that of what failed first. */
-export class StoreFileLeft extends Error {
+/**
+ * A save that the system refused (ARC-09-C392). The system's own error, with its absolute path, went through every command to the terminal as a stack trace.
+ * `code` is that of what failed first; `sentence` and `advice` are for the commands.
+ */
+export class StoreNotWritten extends Error {
     code;
+    constructor(cause, more = '') {
+        super(`the store could not be written (${errnoName(cause)})${more}`);
+        this.name = 'StoreNotWritten';
+        this.code = errnoName(cause);
+    }
+    /** One sentence for the user. A rename that is refused on Windows for a second and more is another program that has the file open. */
+    sentence(platform) {
+        return platform === 'win32' && IN_USE.has(this.code)
+            ? `${this.message}. Most likely another program has it open: a virus scanner, a backup, a program that syncs the folder, or an editor.` : `${this.message}.`;
+    }
+    /** What to do, for the words "…, then run this again": "that program" only where the sentence above named one. */
+    advice(platform) {
+        return platform === 'win32' && IN_USE.has(this.code) ? 'Close that program or wait a moment' : 'Free some space, or see that you may write in this folder';
+    }
+}
+/** A save that failed and could not take its own new file away: `left` is the sentence that names it. */
+export class StoreFileLeft extends StoreNotWritten {
     left;
     constructor(cause, file) {
-        super(`the store could not be written (${errnoName(cause)}). ${stillThere(file)}`);
+        super(cause, `. ${stillThere(file)}`);
         this.name = 'StoreFileLeft';
-        this.code = errnoName(cause);
         this.left = stillThere(file);
     }
 }
 export function saveStore(at, store, options = {}) {
+    try {
+        return writeStore(at, store, options);
+    }
+    catch (e) {
+        if (e instanceof StoreNotWritten || typeof e?.code !== 'string')
+            throw e;
+        throw new StoreNotWritten(e);
+    }
+}
+function writeStore(at, store, options) {
     const acl = options.acl ?? realAclTools();
     // A store that is a link stays a link: from here on, the path is the file that it leads to (ARC-09-C323).
     const path = realStorePath(at);
@@ -271,7 +286,8 @@ export function saveStore(at, store, options = {}) {
         finally {
             closeSync(fd);
         }
-        renameSync(tmp, path);
+        // The new file is whole and private, and the old one stands until the rename: a try that is repeated writes nothing again (ARC-09-C392).
+        renameOver(tmp, path, acl.platform);
     }
     catch (e) {
         // It holds every password: whatever failed, a full disk above all, it does not stay behind, or it is named (ARC-09-C323).

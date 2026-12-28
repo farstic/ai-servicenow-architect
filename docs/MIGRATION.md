@@ -131,7 +131,7 @@ to a fresh machine.
 | `claude mcp add servicenow-mcp …` with 12 `-e SERVICENOW_*` environment keys | A committed `.mcp.json`, server key `servicenow`. You never register anything |
 | Credentials in `~/.claude.json` and `~/.config/servicenow-mcp/instances.json` | `<checkout>/.local/instances.json`, mode `0600`, never committed, never in argv |
 | Tier 0 / Tier 1 / Tier 2 | Mode `design-only` or `live`, and a preset — `read-only`, `pdi-developer`, `full` or `custom` |
-| `bash scripts/setup.sh`, `bash scripts/doctor.sh` | `./bootstrap.sh` (`bootstrap.cmd` on Windows), `./snowarch doctor` |
+| `bash scripts/setup.sh`, `bash scripts/doctor.sh` | `./bootstrap.sh` (`.\bootstrap.cmd` on Windows), `./snowarch doctor` |
 | `/status` | `/snowarch status` |
 | `/setup-instance` | `/snowarch setup-instance` |
 | A `.env` in the working directory, loaded automatically | Not read. Point `SNOW_ENV_FILE` at one if you want it |

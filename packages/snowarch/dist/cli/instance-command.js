@@ -16,6 +16,7 @@ import { CANCELLED, cliSpelling, promptLine, promptSecret } from './tty.js';
 import { instanceSubCommandLines, SUB_COMMANDS } from './help-tables.js';
 import { stepHeader, addHelp, parseAddArgs, runAdd, runList, runRemove, runSetCredentials, runSetDefault, runSetFlags, runSetPreset, runTest, EXIT_CODES, EXIT_FAILED, EXIT_OK, EXIT_USAGE, LABEL_EXHAUSTED, MAX_ATTEMPTS, } from './instance.js';
 import { runImport } from './import-legacy.js';
+import { StoreNotWritten } from '../store/index.js';
 // ARC-08-C22 — the table moved to `help-tables.js` (which imports nothing, so the generator can
 // read it without dependencies) and is re-exported here, where its consumers already look for it.
 export { SUB_COMMANDS };
@@ -277,6 +278,18 @@ export async function runInstance(argv, io = terminalIo()) {
         return EXIT_USAGE;
     }
     const options = parsed.options;
+    try {
+        return await runManage(sub, options, io);
+    }
+    catch (e) {
+        // ARC-09-C392 — another program held the store: the command says so, where Node printed a stack trace with the way to the folder in it.
+        if (!(e instanceof StoreNotWritten))
+            throw e;
+        io.write(`${e.sentence(process.platform)} Nothing saved. ${e.advice(process.platform)}, then run this again.\n`);
+        return EXIT_FAILED;
+    }
+}
+async function runManage(sub, options, io) {
     switch (sub) {
         case 'list': return runList(options, io);
         case 'test': return runTest(options, io);

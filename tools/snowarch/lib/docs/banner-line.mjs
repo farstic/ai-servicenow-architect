@@ -11,6 +11,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { modeOf, recordedMode, SPARSE } from './shape.mjs';
+import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 const LABEL = 'Docs on disk:';
 /** How many missing areas the line names before it counts the rest. */
@@ -43,8 +44,9 @@ export function bannerDocsLine({ root }) {
     if (typeof family !== 'string' || !FAMILY.test(family)) return null;
     const areas = mapAreas(root);
     if (areas.length === 0) return null;
-    const onDisk = new Set(readdirSync(join(root, 'vendor', 'ServiceNowDocs', 'markdown'), { withFileTypes: true })
-      .filter((e) => e.isDirectory()).map((e) => e.name));
+    const corpus = join(root, 'vendor', 'ServiceNowDocs', 'markdown');
+    const onDisk = new Set(readdirSync(corpus, { withFileTypes: true })
+      .filter((e) => isFolder(e, join(corpus, e.name))).map((e) => e.name));
     const missing = areas.filter((a) => !onDisk.has(a.area))
       .sort((a, b) => b.pages - a.pages || (a.area < b.area ? -1 : a.area > b.area ? 1 : 0));
     const count = `${areas.length - missing.length}/${areas.length}`;

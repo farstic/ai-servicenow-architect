@@ -2,6 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { root, stateRoot } from '../lib/config.mjs';
 import { INPUT_FILES, cachePath, collectInputs, inputsPath } from '../lib/doctor-cache.mjs';
@@ -121,6 +122,9 @@ test('C43 head 1 — a caller that passes its own root keeps it, set or not', (t
 
 test('C43 head 1 — the doctor\'s repository inputs do not move with `.local/`', (t) => {
   const target = tempDir('state-root-inputs-', t);
+  // With a store in it: without one the store that is asked is the one in the user's own folder (ARC-09-C309).
+  mkdirSync(join(target, '.local'));
+  writeFileSync(join(target, '.local', 'instances.json'), '{}');
   const saved = process.env.SNOWARCH_STATE_ROOT;
   process.env.SNOWARCH_STATE_ROOT = target;
   try {

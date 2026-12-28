@@ -179,7 +179,7 @@ export const ERROR_CODES = [
   },
   {
     code: 'PROD_WRITE_NOT_ACKNOWLEDGED',
-    meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`.",
+    meaning: "The instance is tagged `environment: prod` and holds a write preset without `prodWriteAck: true`. An instance from variables is raised by the variable that the message names, and by no command.",
     remedy: "A production instance is capped at read-only. Do not suggest editing the store; the user raises it with <cli> instance set-preset <label> <preset> --ack-prod in their terminal",
     showInRule: true,
   },
@@ -310,7 +310,7 @@ export const ERROR_CODES = [
     code: 'TLS_CA_UNTRUSTED',
     meaning: "The certificate was not signed by a CA this machine trusts — normal on a network that intercepts TLS.",
     remedy: "the certificate presented for `<host>` is not trusted by Node (issuer: `<issuer>`) — typically a TLS-intercepting gateway, or an expired certificate. Export the gateway root CA as PEM, point `NODE_EXTRA_CA_CERTS` at it for the shell that runs <cli> and in `.claude/settings.local.json` → `env` so the server gets it too, and restart — Node reads it once, at process start. Never `NODE_TLS_REJECT_UNAUTHORIZED=0`: it disables verification for the whole process, which on an intercepting network means trusting the interceptor and every other certificate with it",
-    command: "export NODE_EXTRA_CA_CERTS=<path to the PEM>",
+    command: "<set> NODE_EXTRA_CA_CERTS=<path to the PEM>",
     showInRule: true,
   },
   {
@@ -675,16 +675,20 @@ export type ErrorCodeName = (typeof ERROR_CODES)[number]['code'];
  * an import here would make `./snowarch bootstrap --mode design` fail on a fresh clone —
  * `tools/snowarch/tests/b04-deps.test.mjs` asserts `dist/errors/codes.js` has zero imports, and it
  * is what caught my first version importing `cli/tty.js`. So the caller resolves the shell with
- * `cliSpelling`/`bootstrapSpelling`/`npmSpelling` and hands the answers in; this does pure string work.
+ * `cliSpelling`/`bootstrapSpelling`/`npmSpelling`/`setVarSpelling` and hands the answers in; this does pure string work.
  *
  * ABSENT means unfilled rather than guessed: a caller that supplies nothing gets the placeholder
  * back and `tests/contract/launcher-placeholder.test.mjs` fails on it, which is better than this
  * module inventing a shell it has no way to know.
  */
-export interface LauncherSpelling { cli: string; bootstrap: string; npm: string }
+export interface LauncherSpelling { cli: string; bootstrap: string; npm: string; setVar: string }
+
+/** `<set> NAME=value`, to the end of the line: a variable set as the reader's shell sets one (ARC-09-C387). */
+const fillSet = (text: string, setVar: string): string => text.replace(/<set> ([A-Z_]+)=(.*)$/gm,
+  (_line, name: string, value: string) => setVar.replace('NAME', () => name).replace('VALUE', () => value));
 
 const fillLaunchers = (text: string, spell?: LauncherSpelling): string =>
-  (spell ? text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm) : text);
+  (spell ? fillSet(text.replaceAll('<cli>', spell.cli).replaceAll('<bootstrap>', spell.bootstrap).replaceAll('<npm>', spell.npm), spell.setVar) : text);
 
 export function remedyFor(code: ErrorCodeName, spell?: LauncherSpelling): ErrorCode;
 export function remedyFor(code: string, spell?: LauncherSpelling): ErrorCode | undefined;

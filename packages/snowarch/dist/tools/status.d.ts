@@ -17,21 +17,6 @@ import type { ErrorCodeName } from '../errors/codes.js';
  *  remedy. */
 export declare const CORE_TOOLS_UNCONFIGURED: readonly ["snow_core_instances_index", "snow_core_instances_reload", "snow_core_current_instance_read", "snow_core_capabilities_read", "snow_core_status_read"];
 export { NO_INSTANCE_MESSAGE } from '../no-instance.js';
-/**
- * Why an instance tool is refusing, in the words of the ACTUAL reason.
- *
- * ARC-09-S06. "No instance is configured" is true whenever nothing loaded, and for a store whose
- * schema this build does not read it is the least useful true thing that can be said: the user has
- * instances, they are in the file, and the remedy is one command that the generic sentence does not
- * name. A schema `configError` therefore speaks for itself — its own code, its own message — and
- * everything else keeps the sentence it always had.
- *
- * ARC-09-C323 — a store that cannot be read does so too. Its message has no remedy of its own, because there are
- * several, so it names the command that prints the one for the case.
- *
- * ARC-09-C376 — and so does an instance that is configured and was refused: a pipeline that worked must read why it stopped.
- */
-export declare const STORE_ERRORS_THAT_SPEAK: readonly ["STORE_SCHEMA_OUTDATED", "STORE_SCHEMA_NEWER", "STORE_UNREADABLE"];
 export declare function unconfiguredRefusal(report: Pick<LoadReport, 'source' | 'configErrors' | 'notLoaded'>): {
     code: ErrorCodeName;
     message: string;

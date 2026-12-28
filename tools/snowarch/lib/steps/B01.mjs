@@ -12,7 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { localDir } from '../local-paths.mjs';
+import { localDir, localOf } from '../local-paths.mjs';
 import { manifestSays, manifestSource, refreshManifest } from '../licence/fetch.mjs';
 import { PRODUCT_KEYS } from '../licence/keys.mjs';
 import { cachedManifest, releaseTagOf } from '../licence/manifest.mjs';
@@ -21,6 +21,8 @@ import { checkMcpJson, checkSettingsJson } from '../registration.mjs';
 import { FILE, TEXT } from './inputs.mjs';
 import { INPUTS } from '../inputs.mjs';
 import { makePrivateDir } from '../private-dir.mjs';
+import { checkoutTrouble } from '../git.mjs';
+import { ENGLISH_ENV } from '../spawn-env.mjs';
 
 export const id = 'B01';
 export const title = 'workspace';
@@ -43,7 +45,7 @@ export const inputs = INPUTS.B01.resolve;
 export function outputMissing(ctx) {
   const tag = releaseTagOf(ctx.root);
   if (!tag || !manifestSource(ctx.config)) return false;
-  return cachedManifest(ctx.root, tag, { keys: ctx.licenceKeys ?? PRODUCT_KEYS, local: localDir(ctx.root) }).state !== 'held';
+  return cachedManifest(ctx.root, tag, { keys: ctx.licenceKeys ?? PRODUCT_KEYS, local: localOf(ctx) }).state !== 'held';
 }
 
 export const REGISTRATION_REMEDY =
@@ -68,7 +70,12 @@ export function committedFilesUnchanged(root, files, run = defaultRun) {
   try {
     run(['diff', '--quiet', 'HEAD', '--', ...files], root);
     return { clean: true, files: [] };
-  } catch {
+  } catch (e) {
+    // ARC-09-C393 — "it differs" is only one of the answers. A folder that git does not trust, or that is no clone, fails here as well.
+    try { run(['rev-parse', '--show-toplevel'], root); } catch (refused) {
+      return { clean: false, files: [], trouble: checkoutTrouble(refused.stderr, root) };
+    }
+    if (typeof e.status === 'number' && e.status !== 1) return { clean: false, files: [], trouble: checkoutTrouble(e.stderr, root) };
     // `--name-only` for the report: naming the file that differs is the difference between a
     // remedy someone can follow and one they have to guess at.
     try {
@@ -79,7 +86,7 @@ export function committedFilesUnchanged(root, files, run = defaultRun) {
 }
 
 const defaultRun = (args, cwd) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' });
+  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...ENGLISH_ENV } });
 
 export const run = async (ctx) => {
   const plat = ctx.plat ?? process.platform;
@@ -93,11 +100,12 @@ export const run = async (ctx) => {
   // one line a user most needs to see again is the one that scrolled past ten steps ago.
   // ARC-09-C305: the named providers from the path alone, then iCloud's "Desktop & Documents Folders" for a checkout in `~/Documents` or
   // `~/Desktop` (one `defaults` read, and only there). `ctx.home` comes from the entry point; `ctx.icloud` is a test's own seams.
-  const cloud = cloudSyncWarning(ctx.root, { home: ctx.home, platform: plat, icloud: ctx.icloud });
+  const cloud = cloudSyncWarning(ctx.root, { home: ctx.home, platform: plat, icloud: ctx.icloud, windows: ctx.windowsSync });
   if (cloud) data.cloudSync = cloud;
 
   const files = ['.mcp.json', '.claude/settings.json'];
   const diff = committedFilesUnchanged(ctx.root, files, ctx.git ?? defaultRun);
+  if (diff.trouble) return { status: 'fail', data, detail: diff.trouble.detail, remedy: diff.trouble.remedy };
   if (!diff.clean) {
     return { status: 'fail', data,
       detail: `${diff.files.join(' and ')} differs from the committed version`,

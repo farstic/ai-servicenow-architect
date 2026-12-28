@@ -23,8 +23,11 @@ export interface LoadableEntry {
 export declare const holdsSignIn: (url: string) => boolean;
 /** An address for a screen or an answer. */
 export declare const shownUrl: (url: string) => string;
-/** The loader's refusal, asked without building a client: an address that holds no sign-in, and the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). */
-export declare function entryLoads(label: string, entry: LoadableEntry): boolean;
+/** What the loader says of an address in the store that holds a sign-in. */
+export declare const signInRefusal: (label: string) => string;
+/** The loader's refusal, asked without building a client: an address that holds no sign-in, and the same three steps `registerClient` takes (expand the preset, apply the dependency rule, check the production posture). `null` when it loads. */
+export declare function loadRefusal(label: string, entry: LoadableEntry): string | null;
+export declare const entryLoads: (label: string, entry: LoadableEntry) => boolean;
 export interface StartsOn {
     label: string;
     environment: string;

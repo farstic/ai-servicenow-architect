@@ -9,12 +9,13 @@
  * and `revocations.json`, the last list a fetch brought back and when it was checked. Enforcement is on
  * every build (ARC-11-C6, from 2.0.13), and no variable turns it off.
  */
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { makePrivateDir } from '../store/acl.js';
 import { errnoName, standsAt } from '../store/paths.js';
 import { join } from 'node:path';
 import { checkLicence, readList, type LicenceStatus, type ProductKey, type VerifiedList } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
+import { renameOver } from '../utils/files.js';
 
 // The states enforcement refuses, with the commands that run without a licence: one gate for both doors, the
 // engine's and this package's CLI (ARC-11-C6, step 4b).
@@ -79,7 +80,7 @@ export function writeListCache(root: string, { list, checkedAt, source }: { list
   makePrivateDir(join(root, '.local'));
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, `${JSON.stringify({ checkedAt, source, list }, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, path);
+  renameOver(tmp, path);
   if (process.platform !== 'win32') chmodSync(path, 0o600);
 }
 

@@ -463,7 +463,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <li>The screens in this guide are examples. Your version numbers, file counts, times, folders and free disk space differ.</li>
         </ul>
         <div class="call bad"><strong>Never paste several commands at once</strong><p>Paste one command, press Enter, wait, then the next. In our own test a pasted block of three lines arrived broken and PowerShell asked a question nobody expected.</p></div>
-        <div class="call warn"><strong>Something unexpected on the screen?</strong><p>Do not press Enter. Press <span class="key">Ctrl</span>+<span class="key">C</span> to cancel, then look it up in <a href="#trouble">If something goes wrong</a>.</p></div>
+        <div class="call warn"><strong>Something unexpected on the screen?</strong><p>Do not press Enter. Press <span class="key">Ctrl</span>+<span class="key">C</span> to cancel. If Windows then asks whether to terminate the batch job, in its own language, type the letter for yes and press Enter. Then look it up in <a href="#trouble">If something goes wrong</a>.</p></div>
       </section>
 
       <!-- STEP 1 -->
@@ -685,7 +685,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <div class="tool-h"><span>Try it first · wizard practice · <span id="sim-head">question 1 of 7</span></span><span class="dots" id="sim-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
           <div class="tool-b" id="sim-body"></div>
         </div>
-        <div class="call acc"><strong>Made a mistake?</strong><p>Nothing is saved until the very end. Press <span class="key">Ctrl</span>+<span class="key">C</span>, then run <code class="ic">.\bootstrap.cmd</code> again. It skips what is already done and brings you back to this wizard. After the wizard has finished, you change things with one command each; see <a href="#settings">Change settings later</a>.</p></div>
+        <div class="call acc"><strong>Made a mistake?</strong><p>Nothing is saved until the very end. Press <span class="key">Ctrl</span>+<span class="key">C</span> (if Windows asks about a batch job, answer yes), then run <code class="ic">.\bootstrap.cmd</code> again. It skips what is already done and brings you back to this wizard. After the wizard has finished, you change things with one command each; see <a href="#settings">Change settings later</a>.</p></div>
 
         <div class="q">
           <div class="q-head"><span class="n">1/7</span><h3>Label</h3></div>
@@ -757,7 +757,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <div data-term="q5" data-label="On screen"></div>
             <div class="dl">
               <div>What to type</div><div>The user name and password you use to log in to this instance in the browser. On a PDI the user name is <code class="ic">admin</code>.</div>
-              <div>The password</div><div>Nothing appears while you type it, not even dots. That is on purpose. Type it, or paste it with a right-click, and press Enter.</div>
+              <div>The password</div><div>Nothing appears while you type it, not even dots. That is on purpose. Type it, or paste it with a right-click, not with Ctrl+V, and press Enter.</div>
               <div>Where it goes</div><div>It stays on this computer, in your AI Architect folder. It is never sent into the chat with Claude.</div>
             </div>
           </div>
@@ -770,7 +770,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
             <div class="dl">
               <div>What happens</div><div>The installer signs in and reads a few tables to learn what your account may do. It changes nothing on the instance.</div>
               <div>What to type</div><div>Nothing. The <code class="ic">[INFO]</code> lines are normal.</div>
-              <div>If it fails</div><div>The message says why. Most often the address, user name or password has a typo. Nothing has been saved: press Ctrl+C and run <code class="ic">.\bootstrap.cmd</code> again. If they are right (you can log in with them in the browser) and it still fails, see the Basic authentication row in "If something goes wrong".</div>
+              <div>If it fails</div><div>The message says why. Most often the address, user name or password has a typo. Nothing has been saved: press Ctrl+C (if Windows asks about a batch job, answer yes) and run <code class="ic">.\bootstrap.cmd</code> again. If they are right (you can log in with them in the browser) and it still fails, see the Basic authentication row in "If something goes wrong".</div>
             </div>
           </div>
         </div>
@@ -921,7 +921,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="sec-head"><div class="num ink">Day</div><div class="t"><small>After the install</small><h2>Every day</h2></div></div>
         <ol>
           <li>Open PowerShell: <span class="key">Win</span>+<span class="key">R</span>, type <code class="ic">powershell</code>, press <span class="key">Enter</span>.</li>
-          <li>Go to your folder:<div class="stack"><div data-cmd="d-cd"></div></div></li>
+          <li>Go to your folder:<div class="stack"><div data-cmd="d-cd"></div></div>Behind a company proxy, set the proxy again now, in this window (see <a href="#trouble">If something goes wrong</a>).</li>
           <li>Start the AI Architect:<div class="stack"><div data-cmd="d-claude"></div></div></li>
         </ol>
         <div class="call warn"><strong>Only from this folder</strong><p>Started anywhere else, the AI Architect is not loaded and <code class="ic">/mcp</code> shows no servicenow line.</p></div>
@@ -998,6 +998,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         </table></div>
         <p>Setting a company proxy for the current window (replace the address with the one from your IT team):</p>
         <div class="stack"><div data-cmd="t-proxy"></div></div>
+        <p>Write <code class="ic">http://</code> in front of the address, also when Windows shows it without. This lasts only as long as this window: in every new PowerShell window, set it again before you run the commands of this guide, the installer and <code class="ic">claude</code> included. If the address has no user name and password in it, <code class="ic">[Environment]::SetEnvironmentVariable("HTTPS_PROXY", "http://proxy.example.com:8080", "User")</code> keeps it for every new window; it then holds for every other program too, also outside the company network. Never keep an address with a password in it this way: Windows stores it as readable text.</p>
         <p>Reloading PATH in the current window instead of opening a new one:</p>
         <div class="stack"><div data-cmd="t-path"></div></div>
         <h3 id="help"><b>■</b>Asking for help</h3>
@@ -1646,12 +1647,28 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "git node npm now-sdk path command not found"
   },
   {
+   "id": "node-old",
+   "see": "node --version still shows an old version (v18, for example) after Step 2b",
+   "do": "Another Node.js is installed for all users of this computer, and Windows looks there first. Run the command under \"Reloading PATH in the current window\" below: it puts your own folders first. Then check with node --version. Until your IT team updates or removes the old one, run that command in every new window, before .\\bootstrap.cmd and before claude.",
+   "href": "#step-2",
+   "link": "Step 2b",
+   "k": "node old version v18 v16 path order program files"
+  },
+  {
    "id": "npm-ps1",
    "see": "npm.ps1 cannot be loaded because running scripts is disabled on this system",
    "do": "Windows blocks PowerShell scripts by default, and PowerShell took the script npm.ps1 for npm. Type npm.cmd in place of npm (for example npm.cmd --version), and now-sdk.cmd in place of now-sdk: no setting needs to change. If you want npm itself to run, type Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned and open a new window. If your company sets the policy with Group Policy, that command has no effect, and npm.cmd is the way.",
    "href": "#step-2",
    "link": "Step 2e",
    "k": "npm ps1 script scripts disabled blocked execution policy PSSecurityException UnauthorizedAccess cmd now-sdk"
+  },
+  {
+   "id": "boot-ps1",
+   "see": "bootstrap.ps1 cannot be loaded because running scripts is disabled on this system, or because it is not digitally signed",
+   "do": "Your company sets the script policy with Group Policy. With Node.js 20 or later the installer does not need PowerShell scripts: do Step 2b, open a new window, check that node --version answers v20 or later, and run .\\bootstrap.cmd again. Without Node.js, open Git Bash in your folder and run ./bootstrap.sh: it installs Design-only.",
+   "href": "#step-2",
+   "link": "Step 2b",
+   "k": "bootstrap ps1 script scripts disabled signed group policy company AllSigned Restricted"
   },
   {
    "id": "admin-prompt",
@@ -1702,6 +1719,14 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "path[0] question prompt pasted"
   },
   {
+   "id": "batch-job",
+   "see": "After Ctrl+C: Terminate batch job (Y/N)? (Windows asks it in its own language)",
+   "do": "The installer and the settings commands are started by a .cmd file, and Windows asks whether to end it. Type Y, or the letter that the question shows for yes, and press Enter. When the PS line is back, go on.",
+   "href": "#how",
+   "link": "How to use this guide",
+   "k": "terminate batch job y/n ctrl+c cancel question"
+  },
+  {
    "id": "psreadline",
    "see": "Cannot load PSReadline module",
    "do": "Harmless. Continue.",
@@ -1722,10 +1747,24 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
    "k": "b00 preflight bootstrap fail check"
   },
   {
+   "id": "upgrade-extra",
+   "see": "upgrade: … files are in folders … manages but not in its signed file list, and the names are folders of the AI Architect itself, such as .claude/skills",
+   "do": "Your folder is inside OneDrive or another sync tool, and your older release takes its own folders for extra files. Do not move them: the AI Architect needs them. Install again in a folder outside OneDrive (Step 4). Before Step 6, move .local (your settings, your saved password and your licence) and clients (your work) from the old folder into the new one.",
+   "href": "#step-4",
+   "link": "Step 4",
+   "k": "upgrade onedrive teams sharepoint sync extra files folders signed list move skills"
+  },
+  {
    "id": "proxy",
    "see": "github.com is unreachable, or you are behind a company proxy",
-   "do": "Ask your IT team for the proxy address, set it in the window with the proxy command below, and run the installer again.",
+   "do": "Ask your IT team for the proxy address, set it in the window as shown below, then run the command that failed again. The setting lasts only for that PowerShell window: set it again in each new window, before git clone, .\\bootstrap.cmd or claude.",
    "k": "proxy network https_proxy unreachable timeout github"
+  },
+  {
+   "id": "tls",
+   "see": "SSL certificate problem, unable to get local issuer certificate, TLS interception detected or TLS_CA_UNTRUSTED",
+   "do": "Usually your company inspects internet traffic, and Git or Node.js does not trust the company's certificate yet, although Windows does. Let both trust what Windows trusts. For Git, run git config --global http.sslBackend schannel. For the AI Architect, run [Environment]::SetEnvironmentVariable(\"NODE_USE_SYSTEM_CA\", \"1\", \"User\"), then close PowerShell and open a new window; Node.js 22.19, 24.6 and every later version know this setting. Then run the command that failed again. If Git now says that it could not check whether the certificate was revoked, ask your IT team whether you may run git config --global http.schannelCheckRevoke false. If nothing of this helps, ask your IT team for the company's root certificate as a PEM file, and show them the message; the file docs/TROUBLESHOOTING.md in the AI-Arch folder (TLS_CA_UNTRUSTED) shows where the certificate goes. Never switch certificate checks off.",
+   "k": "ssl tls certificate issuer interception ca pem proxy schannel revocation node_use_system_ca tls_ca_untrusted"
   },
   {
    "id": "login-check",
@@ -1802,23 +1841,27 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   "step-2": [
    "claude-nr",
    "tools-nr",
+   "node-old",
    "npm-ps1",
    "admin-prompt",
    "winget",
    "drawio",
    "irm",
    "proxy",
+   "tls",
    "path0"
   ],
   "step-3": [
    "claude-nr",
    "proxy",
+   "tls",
    "path0"
   ],
   "step-4": [
    "tools-nr",
    "not-a-commit",
    "proxy",
+   "tls",
    "path0"
   ],
   "step-5": [
@@ -1831,7 +1874,10 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   ],
   "step-6": [
    "preflight-line",
+   "boot-ps1",
+   "batch-job",
    "proxy",
+   "tls",
    "login-check",
    "basic-auth",
    "acl-restrict",
@@ -1861,7 +1907,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "k": "SCRIPTING",
-   "d": "Write scripts, ACLs and UI Actions. Needs WRITE.",
+   "d": "Write scripts, ACLs, UI Actions, widgets and scheduled imports. Needs WRITE.",
    "dep": "WRITE"
   },
   {
@@ -2167,7 +2213,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
     m = T.match(/(?:^|\s)v(\d+)\.(\d+)\.(\d+)\b/m);
     var nodeMajor = parseInt(F.node, 10);
     if (m) {
-      items.push(+m[1] >= nodeMajor ? ocItem('Node.js', 'ok', 'v' + m[1] + '.' + m[2] + '.' + m[3] + ' — new enough.') : ocItem('Node.js', 'bad', 'v' + m[1] + ' is too old: you need v' + nodeMajor + ' or later. Repeat 2b.'));
+      items.push(+m[1] >= nodeMajor ? ocItem('Node.js', 'ok', 'v' + m[1] + '.' + m[2] + '.' + m[3] + ' — new enough.') : ocItem('Node.js', 'bad', 'v' + m[1] + ' is too old: you need v' + nodeMajor + ' or later. If you did 2b already, an older one comes first: see "node --version still shows an old version" under If something goes wrong. If not, do 2b.'));
     } else if (nr('node')) items.push(ocItem('Node.js', 'bad', 'Not found. Open a new window; if it persists, repeat 2b including its PATH command.'));
     else items.push(ocItem('Node.js', 'warn', 'Not in what you pasted. Run node --version.'));
     var lines = T.split(/\r?\n/).map(function (l) { return l.replace(/^PS [^>]*>\s*/, '').trim(); });
@@ -2191,6 +2237,15 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
     if (/32-bit|platform/i.test(d)) return 'platform';
     return '';
   }
+  // Two kinds of line that name git and whose way on is not "install Git" or "set the proxy". Asked first, whatever key the line has.
+  function ownTip(d) {
+    if (/^Windows itself does not trust/i.test(d)) return { key: 'network', tip: 'Do what the line says.' };
+    if (/certificate|TLS interception/i.test(d)) return { key: 'network', tip: 'See "SSL certificate problem" under If something goes wrong.' };
+    if (/does not trust|could not (?:read|confirm)|cannot work in|is not a git clone/i.test(d)) {
+      return { key: 'root', tip: 'Do what the Remedy line under it says.' + (/could not (?:read|confirm)/i.test(d) ? ' If there is none, send the line with your message (see "Asking for help").' : '') };
+    }
+    return null;
+  }
   function checkPre(T) {
     var tips = D.preflight.tips;
     var items = [];
@@ -2206,11 +2261,15 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
       if (s === 'ok') {
         // The installer's own ok line can say "login: not verified" (claude auth status unavailable): that is not a login problem.
         if (key === 'claudeCode' && /login:\s*(?!ok\b|not verified\b)\S+/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — sign in as in Step 3, then run .\\bootstrap.cmd again.'));
+        // With no Node.js, or one that is too old, the line starts with ok and it is not ok: the plan that follows has no live mode (ARC-09-C389).
+        else if (key === 'node' && /Node\.js not found|, too old\b/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — Type q at the plan screen: nothing has been changed. '
+          + (/, too old\b/.test(rest) ? 'See "node --version still shows an old version" under If something goes wrong.' : tips[key]) + ' Then run .\\bootstrap.cmd again.'));
         else items.push(ocItem(key, 'ok', rest));
       } else {
         if (s.indexOf('warn') === 0 && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }
         var warn = s.indexOf('warn') === 0;
-        items.push(ocItem(key, warn ? 'warn' : 'bad', rest + ' — ' + (tips[key] || 'Do what the line says.') + (warn ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run .\\bootstrap.cmd again.')));
+        var own = ownTip(rest);
+        items.push(ocItem(own ? own.key : key, warn ? 'warn' : 'bad', rest + ' — ' + (own ? own.tip : tips[key] || 'Do what the line says.') + (warn && !(own && own.key === 'root') ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run .\\bootstrap.cmd again.')));
       }
     });
     if (!items.length) items.push(ocItem('Check', 'warn', 'No check lines found. Paste the lines that start with ok B00 (or with FAIL B00 or WARN B00).'));

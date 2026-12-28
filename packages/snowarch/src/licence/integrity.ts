@@ -35,16 +35,19 @@
 import { createHash } from 'node:crypto';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import {
-  closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync,
-  rmSync, statSync, unlinkSync, writeFileSync,
+  closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
+  rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 
 import { appendAudit, type IntegrityRestoreEntry } from '../audit/writer.js';
 import { cliSpelling } from '../cli/tty.js';
 import { makePrivateDir } from '../store/acl.js';
+import { isFolder } from '../store/cloud-files.js';
 import { verifyBody, type KeyRole, type ProductKey } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
+import { renameOver, TRIES, waitAfter } from '../utils/files.js';
+import { takeAway } from '../utils/take-away.js';
 
 export const MANIFEST_FORMAT = 'snowarch-manifest/1';
 
@@ -179,13 +182,16 @@ export function readManifest(input: unknown, { keys = PRODUCT_KEYS }: { keys?: r
 
 // ── The user's side: a tree on disk, against a verified manifest ───────────────────────────────────────────────────
 
-/** Every file and link under `dir` (relative to `root`), as `/` paths; a linked directory is listed, not entered. */
+/**
+ * Every file and link under `dir` (relative to `root`), as `/` paths; a linked directory is listed, not entered. A folder
+ * that OneDrive manages is entered (ARC-09-C386): the listing calls it a link, and it is the product's own folder.
+ */
 function walk(root: string, dir: string): string[] {
   let entries;
   try { entries = readdirSync(join(root, dir), { withFileTypes: true }); } catch { return []; }
   return entries.flatMap((e) => {
     const rel = `${dir}${e.name}`;
-    return e.isDirectory() ? walk(root, `${rel}/`) : [rel];
+    return isFolder(e, join(root, rel)) ? walk(root, `${rel}/`) : [rel];
   });
 }
 
@@ -437,13 +443,13 @@ function writeVerdict(root: string, local: string | undefined, tag: string, mani
   const files: Record<string, string> = {};
   for (const p of coveredOnDisk(root, coverage)) files[p] = stampOf(join(root, ...p.split('/'))) ?? '';
   const path = verdictPath(root, local);
+  const tmp = `${path}.tmp-${process.pid}`;
   try {
     makePrivateDir(dirname(path));
-    const tmp = `${path}.tmp-${process.pid}`;
     writeFileSync(tmp, `${JSON.stringify({ format: VERDICT_FORMAT, tag, manifest: stampOf(manifestCachePath(root, local)) ?? '',
       coverage, files })}\n`, { mode: 0o600 });
-    renameSync(tmp, path);
-  } catch { /* a verdict that cannot be written costs the next run a hash, never a wrong answer */ }
+    renameOver(tmp, path);
+  } catch { takeAway(tmp); /* a verdict that cannot be written costs the next run a hash, never a wrong answer */ }
 }
 
 /**
@@ -514,7 +520,7 @@ const shown = (root: string, p: string): string => {
 /** Move `from` to `to`, across file systems if it must: a state root elsewhere is a test seam, and is still honoured. */
 function moveFile(from: string, to: string): void {
   mkdirSync(dirname(to), { recursive: true });
-  try { renameSync(from, to); } catch (e) {
+  try { renameOver(from, to); } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
     copyFileSync(from, to);
     unlinkSync(from);
@@ -548,6 +554,48 @@ function leavesRoot(root: string, rel: string): boolean {
   const r = relative(top, at);
   return r.startsWith('..') || isAbsolute(r);
 }
+
+/** A file or a link, seen as one: a link in the wrong place is moved as the link it is. What cannot be looked at is not known to be a file. */
+const isFileOrLink = (p: string): boolean => { try { return !lstatSync(p).isDirectory(); } catch { return false; } };
+
+/**
+ * ARC-09-C386 — what stands where the release has a file, and is no file that could be copied: git takes it away without a word. A folder at the path
+ * itself, or a file that cannot be read, both read as "missing" to the check; or a file where the release has a folder. A link is git's to replace:
+ * nothing is behind it that would go.
+ */
+function inTheWay(root: string, rel: string): string | null {
+  const at = (p: string) => { try { return lstatSync(join(root, ...p.split('/'))); } catch { return null; } };
+  const own = at(rel);
+  if (own) return own.isSymbolicLink() ? null : `${rel} is a folder, or cannot be read, where the release has a file`;
+  for (let dir = posix.dirname(rel); dir !== '.'; dir = posix.dirname(dir)) {
+    const s = at(dir);
+    if (s) return s.isFile() ? `${dir} is a file where the release has a folder` : null;
+  }
+  return null;
+}
+
+/**
+ * ARC-09-C386 — a file that could not be read when the tree was checked stands in the list as missing. Another program can have held it for a moment, so it is
+ * read once more before a refusal is given, on Windows for a second. One that can be read now is an edited file: it is copied aside like the others.
+ */
+function lookAgain(root: string, modified: TreeDifference[], platform: NodeJS.Platform = process.platform): TreeDifference[] {
+  return modified.map((d) => {
+    if (d.why !== 'missing') return d;
+    const path = join(root, ...d.path.split('/'));
+    try { if (!lstatSync(path).isFile()) return d; } catch { return d; }
+    for (let n = 1; ; n += 1) {
+      try { readFileSync(path); return { ...d, why: 'changed' }; } catch { if (platform !== 'win32' || n === TRIES) return d; }
+      waitAfter(n);
+    }
+  });
+}
+
+/** Is `rel` still, byte for byte, what was copied to `folder`? What cannot be read is not known to be. */
+const stillAsCopied = (root: string, folder: string, rel: string): boolean => {
+  try {
+    return readFileSync(join(root, ...rel.split('/'))).equals(readFileSync(join(folder, ...rel.split('/'))));
+  } catch { return false; }
+};
 
 const gitReason = (r: SpawnSyncReturns<string>): string =>
   String(r.stderr || r.error?.message || `git exited ${r.status ?? 'abnormally'}`).trim().split('\n')[0];
@@ -598,7 +646,9 @@ export function restoredLine({ restored, moved, tag, folder, staged, first }:
 /**
  * ARC-09-C149 — why the signed files of a modified tree cannot be put back, found before anything is tried, or `null`:
  * git cannot run, this checkout holds no `tag`, the tag names another commit than the manifest (`manifestCommit`, when
- * the caller has it), or a changed path is reached through a link that leaves the checkout. `restoreTree` asks it
+ * the caller has it), a changed path is reached through a link that leaves the checkout, or a path the release does not
+ * ship is a whole folder: a release lists files, so a folder among them was misread, and moving it would take away what
+ * is in it, the product's own files or the user's (ARC-09-C386); or something that git would take away stands where a signed file belongs. `restoreTree` asks it
  * first, and E-32 asks it before it offers `doctor --fix`, so the repair a user is offered is the one that runs.
  */
 export function restoreBlocker(root: string, tag: string, modified: readonly TreeDifference[],
@@ -617,48 +667,64 @@ export function restoreBlocker(root: string, tag: string, modified: readonly Tre
   if (outside) {
     return { reason: `${outside.path} is reached through a link that leaves this checkout, so nothing was restored`, remedy: repair(cli) };
   }
+  const folder = modified.find((d) => d.why === 'extra' && !isFileOrLink(join(root, ...d.path.split('/'))));
+  if (folder) {
+    return { reason: `${folder.path} is a folder, or cannot be looked at, and a restore moves only files, so nothing was restored or moved`, remedy: repair(cli) };
+  }
+  for (const d of modified) {
+    const way = d.why === 'missing' ? inTheWay(root, d.path) : null;
+    if (way) return { reason: `${way}, so nothing was restored or moved`, remedy: repair(cli) };
+  }
   return null;
 }
 
 /**
  * Put the signed files back, all or nothing (R3): copy each replaced file aside, `git checkout <tag>` the changed and
  * missing ones, re-hash them, and only then move the extras. Any failure is a refusal with its reason, and nothing is
- * moved; the folder made for it is removed again.
+ * moved. git does not stop at the first file it cannot replace, and it can be stopped between two of them, so after a
+ * failed checkout the folder is removed only when every edited file still stands as it was copied (ARC-09-C386).
  */
-function restoreTree(root: string, tag: string, manifest: ManifestBody, modified: TreeDifference[],
+function restoreTree(root: string, tag: string, manifest: ManifestBody, found: TreeDifference[],
   { local, now, run, cli, projectDir }: { local?: string; now: () => Date; run: typeof spawnSync; cli: string; projectDir?: string },
   hashed: number): Ensured {
   const git = (args: string[], input?: string): SpawnSyncReturns<string> => run('git', args,
     { cwd: root, encoding: 'utf8', input, timeout: 60_000, windowsHide: true,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   const local0 = localOf(root, local);
+  const modified = lookAgain(root, found);
   const blocked = restoreBlocker(root, tag, modified, { manifestCommit: manifest.commit, run, cli });
   if (blocked) return refused(tag, blocked.reason, blocked.remedy, hashed, null);
-  const stamp = stampFolder(now());
-  const folder = join(local0, 'integrity-removed', stamp);
+  // A folder of its own: a second run in the same second would write over the first one's copies, or take them away with its own.
+  const stamp = join(local0, 'integrity-removed', stampFolder(now()));
+  let folder = stamp;
+  for (let n = 2; existsSync(folder); n += 1) folder = `${stamp}-${n}`;
   const put = modified.filter((d) => d.why !== 'extra').map((d) => d.path);
   const extras = modified.filter((d) => d.why === 'extra').map((d) => d.path);
+  const edited = modified.filter((d) => d.why === 'changed').map((d) => d.path);
+  const kept = `; the files as you had them are in ${shown(root, folder)}/`;
   try {
     makePrivateDir(folder);
-    for (const d of modified.filter((x) => x.why === 'changed')) {
-      const to = join(folder, ...d.path.split('/'));
+    for (const path of edited) {
+      const to = join(folder, ...path.split('/'));
       mkdirSync(dirname(to), { recursive: true });
-      copyFileSync(join(root, ...d.path.split('/')), to);
+      copyFileSync(join(root, ...path.split('/')), to);
     }
   } catch (e) {
-    rmSync(folder, { recursive: true, force: true });
+    takeAway(folder, { folder: true });
     return refused(tag, `the replaced files could not be kept in ${shown(root, folder)}/ (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`,
       repair(cli), hashed, null);
   }
   if (put.length > 0) {
     const out = git(['--literal-pathspecs', 'checkout', tag, '--pathspec-from-file=-', '--pathspec-file-nul'], `${put.join('\0')}\0`);
     if (out.status !== 0) {
-      rmSync(folder, { recursive: true, force: true });
-      return refused(tag, `git could not restore ${put.length} file${put.length === 1 ? '' : 's'}: ${gitReason(out)}`, repair(cli), hashed, null);
+      const untouched = edited.every((path) => stillAsCopied(root, folder, path));
+      if (untouched) takeAway(folder, { folder: true });
+      return refused(tag, `git could not restore ${put.length} file${put.length === 1 ? '' : 's'}: ${gitReason(out)}${untouched ? '' : kept}`,
+        repair(cli), hashed, null);
     }
     const still = checkPaths(root, manifest, put);
     if (still.length > 0) {
-      return refused(tag, `${still[0].path} still differs from the signed manifest after git restored it`, reinstall,
+      return refused(tag, `${still[0].path} still differs from the signed manifest after git restored it${edited.length > 0 ? kept : ''}`, reinstall,
         hashed + put.length, null);
     }
   }

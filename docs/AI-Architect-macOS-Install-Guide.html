@@ -2328,7 +2328,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   },
   {
    "k": "SCRIPTING",
-   "d": "Write scripts, ACLs and UI Actions. Needs WRITE.",
+   "d": "Write scripts, ACLs, UI Actions, widgets and scheduled imports. Needs WRITE.",
    "dep": "WRITE"
   },
   {
@@ -2663,6 +2663,14 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
     if (/32-bit|platform/i.test(d)) return 'platform';
     return '';
   }
+  // Two kinds of line that name git and whose way on is not "install Git" or "set the proxy". Asked first, whatever key the line has.
+  function ownTip(d) {
+    if (/certificate|TLS interception/i.test(d)) return { key: 'network', tip: 'See "SSL certificate problem" under If something goes wrong.' };
+    if (/does not trust|could not (?:read|confirm)|cannot work in|is not a git clone/i.test(d)) {
+      return { key: 'root', tip: 'Do what the Remedy line under it says.' + (/could not (?:read|confirm)/i.test(d) ? ' If there is none, send the line with your message (see "Asking for help").' : '') };
+    }
+    return null;
+  }
   function checkPre(T) {
     var tips = D.preflight.tips;
     var items = [];
@@ -2678,7 +2686,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
       if (s === 'ok') {
         // The shell front of the installer prints "ok B00 node: note: Node.js not found" before it knows the mode: the line starts with ok and it is not ok.
         // The plan that follows has no live mode, and any answer but s or q starts a design-only install.
-        if (key === 'node' && /Node\.js not found/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — Type q at the plan screen: nothing has been changed. ' + (tips[key] || '') + ' Then run ./bootstrap.sh again.'));
+        if (key === 'node' && /Node\.js not found|, too old\b/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — Type q at the plan screen: nothing has been changed. ' + (tips[key] || '') + ' Then run ./bootstrap.sh again.'));
         // The installer's own ok line can say "login: not verified" (claude auth status unavailable): that is not a login problem.
         else if (key === 'claudeCode' && /login:\s*(?!ok\b|not verified\b)\S+/i.test(rest)) items.push(ocItem(key, 'bad', rest + ' — sign in as in Step 3, then run ./bootstrap.sh again.'));
         else items.push(ocItem(key, 'ok', rest));
@@ -2686,7 +2694,8 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         // A FAIL stops the installer. A WARN does not: the guide says to carry on and do what the line says when the install has finished.
         var warn = s.indexOf('warn') === 0;
         if (warn && /asks for a sign-in/.test(rest)) { items.push(ocItem(key, 'warn', rest + ' — There is nothing to do: carry on.')); return; }
-        items.push(ocItem(key, warn ? 'warn' : 'bad', rest + ' — ' + (tips[key] || 'Do what the line says.') + (warn ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run ./bootstrap.sh again.')));
+        var own = ownTip(rest);
+        items.push(ocItem(own ? own.key : key, warn ? 'warn' : 'bad', rest + ' — ' + (own ? own.tip : tips[key] || 'Do what the line says.') + (warn && !(own && own.key === 'root') ? ' A WARN line does not stop the installer: carry on, and do this when the install has finished.' : ' Then run ./bootstrap.sh again.')));
       }
     });
     if (!items.length) items.push(ocItem('Check', 'warn', 'No check lines found. Paste the lines that start with ok B00 (or with FAIL B00 or WARN B00).'));

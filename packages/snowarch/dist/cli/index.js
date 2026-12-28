@@ -20,7 +20,7 @@
 // the unsanitised one. Same ordering rule that bit ARC-04-S02 with dotenv.
 import '../env-sanitise.js';
 import { Command } from 'commander';
-import { argvCarriesSecret, ARGV_SECRET, bootstrapSpelling, cliSpelling, EXIT_USAGE, npmSpelling } from './tty.js';
+import { argvCarriesSecret, ARGV_SECRET, bootstrapSpelling, cliSpelling, EXIT_USAGE, npmSpelling, setVarSpelling } from './tty.js';
 import { remedyFor } from '../errors/codes.js';
 import { REFUSED, refusesCommand } from '../licence/gate.js';
 import { ensureIntegrity } from '../licence/integrity.js';
@@ -78,7 +78,7 @@ program.hook('preAction', (_program, action) => {
     if (!refusesCommand(name, s, [], integrity))
         return;
     if (REFUSED.includes(s.state)) {
-        const { meaning, remedy } = remedyFor('LICENCE_NOT_VALID', { cli: cliSpelling(), bootstrap: bootstrapSpelling(), npm: npmSpelling() });
+        const { meaning, remedy } = remedyFor('LICENCE_NOT_VALID', { cli: cliSpelling(), bootstrap: bootstrapSpelling(), npm: npmSpelling(), setVar: setVarSpelling() });
         writeSync(2, `snowarch ${name}: licence ${stateWords(s)}${s.signatureValid ? ` (${s.id})` : ''} (Code: LICENCE_NOT_VALID) — `
             + `${meaning}\n${remedy}\n`);
     }

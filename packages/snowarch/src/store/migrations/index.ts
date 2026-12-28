@@ -33,9 +33,10 @@ import { closeSync, fsyncSync, openSync, readFileSync, readdirSync, statSync, wr
 import { basename, dirname, join } from 'node:path';
 
 import { realAclTools, type AclTools } from '../acl.js';
-import { STORE_VERSION, type Store, type StoreError } from '../schema.js';
+import { FLAG_NAMES, STORE_VERSION, type Store, type StoreError } from '../schema.js';
 import { errnoName, maskPath, namedByLink, pathToGiveBack, realStorePath, standsAt } from '../paths.js';
-import { saveStore, stillThere, StoreFileLeft, takeAway, type StoreAclOutcome } from '../index.js';
+import { saveStore, stillThere, StoreFileLeft, StoreNotWritten, takeAway, type StoreAclOutcome } from '../index.js';
+import { IN_USE, parseJson } from '../../utils/files.js';
 import type { StoreRefusalReason } from '../refusal.js';
 
 /**
@@ -103,9 +104,12 @@ export class StoreMigrationError extends Error {
  * command's to print as it is: it holds the system's code and no more of the system's sentence, which carries the path, unmasked.
  */
 export class StoreWriteError extends Error {
-  constructor(message: string) {
+  /** What to do, in the words of the save that failed (`StoreNotWritten`); absent when what failed was not the save. */
+  readonly advice?: (platform: NodeJS.Platform) => string;
+  constructor(message: string, cause?: unknown) {
     super(message);
     this.name = 'StoreWriteError';
+    if (cause instanceof StoreNotWritten) this.advice = (platform) => cause.advice(platform);
   }
 }
 
@@ -238,8 +242,6 @@ function keepCopy(storePath: string, bytes: Buffer, now: () => Date, acl: AclToo
   }
 }
 
-/** What Windows answers to a rename over a file that another program has open. */
-const IN_USE: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const holds = (path: string, bytes: Buffer): boolean => { try { return readFileSync(path).equals(bytes); } catch { return false; } };
 
 /**
@@ -255,11 +257,11 @@ function replaceStore(path: string, store: unknown, acl: AclTools, was: Buffer |
     const code = errnoName(e);
     const failed = `the store could not be written (${code})`;
     const left = e instanceof StoreFileLeft ? `. ${e.left}` : '';
+    const held = acl.platform === 'win32' && IN_USE.has(code) ? ': most likely another program has it open. Close that program, then run this again' : '';
     if (was !== null && holds(path, was) && (copy === null || takeAway(copy.path))) {
-      throw new StoreWriteError(`${failed} and is as it was${acl.platform === 'win32' && IN_USE.has(code)
-        ? ': most likely another program has it open. Close that program, then run this again' : ''}${left}`);
+      throw new StoreWriteError(`${failed} and is as it was${held}${left}`, e);
     }
-    throw new StoreWriteError(`${failed}${copy ? `; the store that was there is kept as ${pathToGiveBack(copy.path)}` : ''}${left}`);
+    throw new StoreWriteError(`${failed}${was === null ? held : ''}${copy ? `; the store that was there is kept as ${pathToGiveBack(copy.path)}` : ''}${left}`, e);
   }
 }
 
@@ -322,7 +324,7 @@ export function migrateStore(path: string, {
   const text = bytes.toString('utf8');
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = parseJson(text);
   } catch {
     // The parse error's own message is not repeated: it names an offset, which sends a reader
     // into a credential file with an editor. The remedy is a backup, and `store backups` lists them.
@@ -360,7 +362,7 @@ export function migrateStore(path: string, {
   // (and quietly "fix") the very file kept for rescue.
   const copy = backup ? keepCopy(path, bytes, now, acl) : null;
 
-  const before = deepFreeze(JSON.parse(text) as VersionedStore);
+  const before = deepFreeze(parseJson(text) as VersionedStore);
   let state: VersionedStore = before;
   for (const m of pending) {
     state = { ...m.up(deepFreeze(state)), version: m.to };
@@ -444,7 +446,7 @@ export function restoreBackup(storePath: string, backupPath: string,
   }
   let raw: unknown;
   try {
-    raw = JSON.parse(bytes.toString('utf8'));
+    raw = parseJson(bytes.toString('utf8'));
   } catch {
     throw new StoreMigrationError('STORE_UNREADABLE', `${shown} is not valid JSON — it cannot be restored`);
   }
@@ -460,4 +462,41 @@ export function restoreBackup(storePath: string, backupPath: string,
   const copy = current === null ? null : keepCopy(storePath, current, now, acl);
   const written = replaceStore(storePath, raw, acl, current, copy);
   return { ...result, acl: written, ...(copy ? { kept: copy.path, ...(copy.open === undefined ? {} : { keptOpen: copy.open }) } : {}) };
+}
+
+export interface SaveOverResult {
+  acl: StoreAclOutcome;
+  /** The labels that the new store does not have. */
+  gone: string[];
+  /** What else of the store the file set back, in words: `the permissions of acme`, `the default instance (it was pdi)`. No copy is kept for it. */
+  setBack: string[];
+  /** Where the store that stood there is kept; absent when nothing in it was lost. */
+  kept?: string;
+  keptOpen?: string;
+}
+
+/**
+ * Save a store over the one that is there (ARC-09-C405), for a writer that has the whole of the new one: `--instance-file`.
+ *
+ * Every saved instance that the file did not name went with its password, without a word. The new store stays the whole truth; what it takes the place of
+ * is kept beside it, as `store restore` keeps it. A run that loses nothing, the same file a second time, makes no copy: each one holds the passwords.
+ */
+export function saveOver(storePath: string, store: Store, { now = () => new Date(), acl = realAclTools() }: { now?: () => Date; acl?: AclTools } = {}): SaveOverResult {
+  const current = nothingAt(storePath) ? null : readStore(storePath);
+  // The caller's loader has read this file a moment ago. A slip that came into it since is not said in the parser's words: they quote what stands round it.
+  let was: Partial<Store> = {};
+  try { if (current !== null) was = parseJson(current.toString('utf8')) as Store; } catch {
+    throw new StoreMigrationError('STORE_UNREADABLE', `${maskPath(storePath)} is not valid JSON, so nothing was saved over it`, { ofStore: true, reason: 'not-json' });
+  }
+  const before = was.instances ?? {};
+  const signIn = (entry: Store['instances'][string] | undefined): string => JSON.stringify([entry?.url, entry?.auth]);
+  const gone = Object.keys(before).filter((label) => !Object.hasOwn(store.instances, label));
+  const lost = gone.length > 0 || Object.keys(before).some((label) => signIn(before[label]) !== signIn(store.instances[label]));
+  const rights = (entry: Store['instances'][string]): string => JSON.stringify([entry.preset, entry.prodWriteAck === true, ...FLAG_NAMES.map((f) => entry.flags?.[f] ?? null)]);
+  const other = Object.keys(before).filter((label) => store.instances[label] && rights(before[label]!) !== rights(store.instances[label]!));
+  const setBack = [...(other.length > 0 ? [`the permissions of ${other.join(', ')}`] : []),
+    ...(was.defaultInstance && was.defaultInstance !== store.defaultInstance ? [`the default instance (it was ${was.defaultInstance})`] : [])];
+  const copy = current !== null && lost ? keepCopy(storePath, current, now, acl) : null;
+  const written = replaceStore(storePath, store, acl, current, copy);
+  return { acl: written, gone, setBack, ...(copy ? { kept: copy.path, ...(copy.open === undefined ? {} : { keptOpen: copy.open }) } : {}) };
 }

@@ -273,6 +273,8 @@ test('AC 2 — exactly three modules open a socket, and the list is complete in 
     // run on a clone with no `node_modules`, and naming the two packages that would break that is
     // the point of the paragraph. Re-measured, not appended: the precise scan still finds nothing.
     'packages/snowarch/src/cli/help-tables.ts',
+    // ARC-09-C396 — prose about why undici refuses a proxy address without `http://`.
+    'packages/snowarch/src/env-sanitise.ts',
     'packages/snowarch/src/servicenow/net-errors.ts',
     'packages/snowarch/src/servicenow/reachability.ts',
     'tools/snowarch/lib/docs/sync.mjs',

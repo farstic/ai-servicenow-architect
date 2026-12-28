@@ -15,6 +15,9 @@ import { isUnderCloudSyncFolder } from '../../../packages/snowarch/dist/store/pa
 // ARC-09-C305 — the one rule for iCloud's "Desktop & Documents Folders", read from the same committed build. It imports `node:` modules and one
 // file that imports nothing, so it loads in a checkout that has never seen `npm ci`, as `paths.js` does.
 import { detectIcloudFolders, finderKeyReader } from '../../../packages/snowarch/dist/store/icloud.js';
+// ARC-09-C386 — the same for a folder that a sync program of Windows manages (a library synced from Teams or SharePoint). `node:` modules only as well.
+import { detectWindowsSync, mountPointReader } from '../../../packages/snowarch/dist/store/cloud-files.js';
+import { envValue } from './env-name.mjs';
 
 /**
  * Segment → provider name. Ordered, and `Mobile Documents` sits first because macOS spells iCloud
@@ -79,7 +82,7 @@ export function cloudSyncProvider(p, { env = process.env } = {}) {
   const segments = split(p);
 
   for (const name of ONEDRIVE_ENV_ROOTS) {
-    const root = env?.[name];
+    const root = envValue(env, name);
     if (!root) continue;
     const rootSegments = split(root);
     const under = rootSegments.length > 0
@@ -120,6 +123,17 @@ export function icloudFoldersHit(root, { home = '', platform, icloud = {}, exec 
 }
 
 /**
+ * ARC-09-C386 — is this checkout in a folder that OneDrive, or another sync program of Windows, manages, although its path names no provider? The hit
+ * (`{ provider, root }`) or null: a library synced from Teams or SharePoint is in a folder named after the organisation. The rule is
+ * `detectWindowsSync` of the committed server build. `ask: false` starts no process: the folders are listed and OneDrive's own list is not read.
+ */
+export function windowsSyncHit(root, { platform, windows = {}, exec, ask = true } = {}) {
+  const seams = { ...(platform ? { platform } : {}), ...windows };
+  if (!ask) return detectWindowsSync(root, { ...seams, mountPoints: null });
+  return detectWindowsSync(root, { ...seams, ...(exec && !seams.mountPoints ? { mountPoints: mountPointReader(exec) } : {}) });
+}
+
+/**
  * The sentence, or null.
  *
  * A WARN and never a FAIL: the user may have a reason, and refusing to install because of where
@@ -127,16 +141,22 @@ export function icloudFoldersHit(root, { home = '', platform, icloud = {}, exec 
  * not do is stay quiet — mode 0600 is a LOCAL permission, and the sync client runs as the same user.
  *
  * The named providers are answered from the path alone. iCloud's own folders (ARC-09-C305) are asked after them, and only when the caller
- * gives a `home`: the installer's B01 does, and a caller that does not is as quiet about them as it always was.
+ * gives a `home`: the installer's B01 does, and a caller that does not is as quiet about them as it always was. Last, on Windows, the folders
+ * that a sync program manages without a word in the path (ARC-09-C386); `windows` holds the seams of that rule.
  */
-export function cloudSyncWarning(root, { env = process.env, home = '', platform, icloud } = {}) {
+export function cloudSyncWarning(root, { env = process.env, home = '', platform, icloud, windows } = {}) {
   const named = cloudSyncProvider(root, { env });
   const hit = named ? null : icloudFoldersHit(root, { home, platform, icloud });
-  const provider = named ?? (hit ? icloudProviderLabel(hit.folder) : null);
+  const provider = named ?? (hit ? icloudProviderLabel(hit.folder) : windowsSyncHit(root, { platform, windows })?.provider ?? null);
   if (!provider) return null;
   return `this checkout is inside a cloud-synced folder (${provider}) — `
-    + '.local/instances.json will be synced even at mode 0600; prefer a local path such as '
-    + '~/work/ (D-04)';
+    + `.local/instances.json will be synced even at mode 0600; prefer a local path such as ${localPlace(platform)}`;
 }
+
+/**
+ * A folder to move the checkout to, as its reader can use it (ARC-09-C398): Explorer and cmd know no `~`. `%USERPROFILE%\AI-Arch` is where the Windows guide puts
+ * it, and it stays outside OneDrive when Desktop and Documents have been moved there.
+ */
+export const localPlace = (platform = process.platform) => (platform === 'win32' ? '%USERPROFILE%\\AI-Arch' : '~/work/');
 
 export { isUnderCloudSyncFolder };

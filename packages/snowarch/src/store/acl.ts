@@ -20,9 +20,11 @@
 // path: PATH is the user's, and a lock command that resolved through it would be a command somebody else could provide.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir as osTmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
+import { takeAway } from '../utils/take-away.js';
+import { envValue } from '../utils/env-name.js';
 
 export const SYSTEM_SID = 'S-1-5-18';
 export const ADMINISTRATORS_SID = 'S-1-5-32-544';
@@ -169,7 +171,7 @@ export function createAclTools(options: AclOptions = {}): AclTools {
   const platform = options.platform ?? process.platform;
   const run = options.run ?? defaultRun;
   const env = options.env ?? process.env;
-  const system32 = win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32');
+  const system32 = win32.join(envValue(env, 'SystemRoot') ?? 'C:\\Windows', 'System32');
   const exe = (name: string) => win32.join(system32, name);
   let sid: string | null | undefined;
 
@@ -207,7 +209,7 @@ export function createAclTools(options: AclOptions = {}): AclTools {
       if (aces.length === 0) return { ok: false, reason: `icacls wrote no readable permissions for ${path}` };
       return { ok: true, exposure: exposureOf(aces, me, resolve) };
     } finally {
-      rmSync(file, { force: true });
+      takeAway(file);                                       // litter in the temp folder must not break the save it was made for
     }
   };
 

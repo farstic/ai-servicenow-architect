@@ -13,7 +13,7 @@ import {
   ENV_CHOICES, STEPS, resumeCommand, resumeLines, stepHeader, parseAddArgs, probeSummary, resolveOption, runAdd, savedLine, storeLine,
   type AddIo,
 } from '../../src/cli/instance.js';
-import { cliSpelling, EXIT_USAGE } from '../../src/cli/tty.js';
+import { cliSpelling, EXIT_USAGE, noTtyMessage } from '../../src/cli/tty.js';
 import { runInstance } from '../../src/cli/instance-command.js';
 import { ENVIRONMENTS } from '../../src/cli/url.js';
 import { applyingLine, COLUMNS, probeNote, resolveFlagAnswer, wrapFields, wrapText }
@@ -106,6 +106,28 @@ const baseOptions = {
   label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic' as const,
   username: USERNAME, preset: 'pdi-developer',
 };
+
+describe('ARC-09-C394 — instance add in a window that cannot take a password', () => {
+  it('is told before the first question, with exit 2 and nothing written; --password-stdin and a real terminal go on', async () => {
+    const ws = workspace();
+    const terminal = { ...io([URL_PDI]), isTty: false };
+    const deps = { storePath: ws.store, env: { MSYSTEM: 'MINGW64' }, platform: 'win32' as const };
+    const r = await runAdd({ label: 'pdi' }, terminal, deps);
+    expect([r.saved, r.exitCode]).toEqual([false, EXIT_USAGE]);
+    expect(terminal.asked()).toEqual([]);
+    expect(terminal.written()).toBe(`${noTtyMessage('win32', { MSYSTEM: 'MINGW64' })}\n`);
+    expect(existsSync(ws.store)).toBe(false);
+  });
+
+  it('a password that stays empty ends with the command to resume with: the answers before it are not typed again', async () => {
+    const ws = workspace();
+    const terminal = io([USERNAME], ['']);
+    const r = await runAdd({ label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic' }, terminal,
+      { storePath: ws.store, env: {}, reachability: reachable, makeClient: client([200]).make as never });
+    expect(r.exitCode).toBe(EXIT_FAILED);
+    expect(terminal.written()).toContain(`${NOTHING_SAVED}\n${resumeLines({ label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic' })}\n`);
+  });
+});
 
 describe('parseAddArgs', () => {
   it('takes the label and the flags the story lists', () => {

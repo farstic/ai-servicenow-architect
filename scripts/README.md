@@ -34,7 +34,7 @@ Python 3 (Mac/Linux) or PowerShell (Windows)** — no Pandoc, no Word, no `pytho
 |---|---|---|---|
 | **Markdown → styled `.docx`** | Python 3.x (built-in / `brew install python`) → `md-to-docx.py` | PowerShell 5+ (built-in) → `md-to-docx.ps1` | Python 3.x → `md-to-docx.py` |
 | **`.drawio` → PNG** (client-ready figures) | `brew install --cask drawio` → `render-drawio.sh` | draw.io Desktop zip, no administrator rights: the file ending `-windows.zip` from the [releases page](https://github.com/jgraph/drawio-desktop/releases), unpacked into `%LOCALAPPDATA%\Programs\drawio` → `render-drawio.sh` in Git Bash, which finds `draw.io.exe` there itself (the installer from [drawio.com](https://www.drawio.com/) also works, with administrator rights) | draw.io Desktop (`.deb`, `.rpm` or AppImage from the same releases page) → `render-drawio.sh` |
-| **`.docx` → PDF** (visual QA) | `brew install --cask libreoffice` → `render-pdf.sh` | Microsoft Word → `render-pdf-pages.ps1` | `apt install libreoffice` → `render-pdf.sh` |
+| **`.docx` → PDF** (visual QA) | `brew install --cask libreoffice` → `render-pdf.sh` | Microsoft Word, by hand: open the `.docx`, save it as PDF; then `render-pdf-pages.ps1` makes pictures of its pages | `apt install libreoffice` → `render-pdf.sh` |
 | **`.mmd` → SVG/PNG** (in-repo preview only) | Node.js 18+ (`brew install node`) → `render-diagrams.sh` | Node.js 18+ → `render-diagrams.ps1` | Node.js 18+ → `render-diagrams.sh` |
 
 > **Confidentiality (non-negotiable):** every renderer runs **locally**. draw.io Desktop and the
@@ -93,16 +93,18 @@ python3 scripts/md-to-docx.py \
 scripts/render-pdf.sh clients/<client>/designs/MyDesign.docx
 ```
 
-On **Windows**, swap steps 3–4 for the PowerShell equivalents:
+On **Windows**, swap steps 3–4 for the PowerShell equivalents. `render-pdf-pages.ps1` does not convert a Word file: open the `.docx`
+in Word and save it as PDF in the same folder before the second line.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\md-to-docx.ps1 -Src clients\<client>\designs\MyDesign.md -Out clients\<client>\designs\MyDesign.docx -FooterText "<Client> | Commercial in confidence"
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\render-pdf-pages.ps1 clients\<client>\designs\MyDesign.docx
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/md-to-docx.ps1 -Src clients/<client>/designs/MyDesign.md -Out clients/<client>/designs/MyDesign.docx -FooterText "<Client> | Commercial in confidence"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/render-pdf-pages.ps1 -Pdf clients/<client>/designs/MyDesign.pdf -OutDir clients/<client>/designs
 ```
 
 `powershell` is the Windows PowerShell 5.1 that every Windows 10 and 11 has, so PowerShell 7 (`pwsh`) is not a requirement.
 `md-to-docx.ps1` was checked under 5.1 on 12 November 2026 (a 12 KB document written without error, and the same document under 7.7
-was 12,222 bytes against 12,331 under 5.1). `render-pdf-pages.ps1` needs Word and has not been tested under 5.1 yet.
+was 12,222 bytes against 12,331 under 5.1). `render-pdf-pages.ps1` needs a PDF that was saved in Word, and runs under 5.1 only: PowerShell 7 cannot load
+the Windows classes it uses. It makes a picture of the first page; `-Pages "0,2"`, in quotes and counted from 0, names others.
 
 ---
 
@@ -130,7 +132,7 @@ it lands, `README.md` at the repository root is the install narrative, and `npm 
 | `md-to-docx.ps1` | Windows | Identical output via .NET/PowerShell. `-Src -Out -FooterText`. |
 | `render-drawio.sh` | Mac/Linux/Windows (Git Bash) | Every `*.drawio` under a dir → PNG/SVG/PDF via draw.io Desktop CLI, **locally**. `[DIR] [FORMAT] [SCALE]`. |
 | `render-pdf.sh` | Mac/Linux | `.docx` (or `.md`) → PDF via LibreOffice headless, for visual QA. |
-| `render-pdf-pages.ps1` | Windows | `.docx` → PDF via Word, then rasterise pages. |
+| `render-pdf-pages.ps1` | Windows | PDF → one PNG for each page asked for. The PDF is saved in Word first, by hand. `-Pdf -OutDir -Pages -Width`. |
 | `render-diagrams.sh` / `.ps1` | all | `*.mmd` (Mermaid) → SVG/PNG for **in-repo preview** (uses `mermaid-theme.json`). Not for client `.docx`. |
 | `mermaid-theme.json` | — | House Mermaid palette/fonts (applied automatically by `render-diagrams.*`). |
 | `verify-citations.sh`, `verify-structure.sh` | all | Pre-commit guards (ServiceNowDocs citation paths; agents/skills structural integrity). |

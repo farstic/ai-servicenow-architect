@@ -7,6 +7,7 @@
 // checkout is computed FROM this scan, so anything that needed the corpus would be circular.
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { isFolder, isPlainFile } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 export class CitationSyntaxError extends Error {
   constructor(message, file, line) {
@@ -144,8 +145,8 @@ export const DEFAULT_ROOTS = [
 function* walk(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) yield* walk(p);
-    else if (e.isFile() && e.name.endsWith('.md')) yield p;
+    if (isFolder(e, p)) yield* walk(p);
+    else if (isPlainFile(e, p) && e.name.endsWith('.md')) yield p;
   }
 }
 

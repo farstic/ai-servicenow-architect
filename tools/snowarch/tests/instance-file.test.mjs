@@ -280,6 +280,14 @@ test('AC 9 — no terminal and no file is a named failure, not a hang', async ()
   assert.equal(r.status, 'fail');
   assert.equal(r.detail, NO_TERMINAL);
   assert.match(NO_TERMINAL, /--instance-file <path>/);
+  // ARC-09-C394 — it asked for a report. The window that Git for Windows opens is no terminal to Node.js, and its reader is told where to go.
+  const inShell = async (over) => (await runB06({ root, mode: 'live', instanceFile: null, isTTY: false, contract, line: () => {}, state: { steps: {} },
+    node: { present: true }, ...over })).remedy;
+  assert.match(await inShell({ plat: 'linux', env: {} }), /in a terminal window of your own, without --yes: it goes on at B06$/);
+  const gitBash = await inShell({ plat: 'win32', env: { MSYSTEM: 'MINGW64' } });
+  assert.match(gitBash, /^This Git Bash window does not hand its keyboard to Node\.js\. Open PowerShell in this folder and run /);
+  assert.ok(gitBash.includes(spellings({ platform: 'win32', env: {} }).bootstrap), gitBash);
+  assert.doesNotMatch(await inShell({ plat: 'win32', env: { MSYSTEM: 'MINGW64' }, yes: true }), /Git Bash/, 'a run that was told not to ask');
 });
 
 test('the wizard is probed for before it is spawned, and its absence is named', async () => {
@@ -428,6 +436,37 @@ test('ARC-09-C322 — a 429 from the file waits, and a file with a mistake in it
   assert.ok(wrong.remedy?.startsWith('correct the instance file as the line above says, then run '), String(wrong.remedy));
 });
 
+test('ARC-09-C405 — a file that takes the place of saved instances keeps a private copy of them and names what is no longer there', async (t) => {
+  const root = makeCheckout({}, t);
+  const said = [];
+  const go = (over = {}) => fromInstanceFile({ root, instanceFile: instanceFile(basic(over), {}, t), contract, line: (l) => said.push(l), probeAuth: async () => ({ ok: true }) });
+  const store = join(root, '.local', 'instances.json');
+  const copies = () => readdirSync(join(root, '.local')).filter((f) => f.startsWith('instances.json.bak-'));
+  assert.equal((await go()).status, 'ok');
+  assert.equal((await go()).status, 'ok');
+  assert.deepEqual(copies(), [], 'nothing was lost, and one more file with the passwords was made');
+
+  // Two that the wizard saved later, and a run with the old file: it is the whole truth, as before.
+  const now = JSON.parse(readFileSync(store, 'utf8'));
+  now.instances.acme = { ...now.instances.pdi, url: 'https://dev54321.service-now.com' };
+  now.instances.uat = { ...now.instances.acme };
+  writeFileSync(store, JSON.stringify(now), { mode: 0o600 });
+  said.length = 0;
+  assert.equal((await go()).status, 'ok');
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(store, 'utf8')).instances), ['pdi']);
+  const [copy, ...more] = copies();
+  assert.deepEqual(more, []);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, '.local', copy), 'utf8')), now);
+  if (!isWindows) assert.equal(statSync(join(root, '.local', copy)).mode & 0o777, 0o600);
+  const line = said.find((l) => l.includes(copy));
+  assert.ok(line?.includes('no longer saved: acme, uat'), String(said));
+  assert.ok(!said.join('').includes(PASSWORD), 'a password was said');
+
+  // The same label with another password is a loss as well.
+  assert.equal((await go({ auth: { method: 'basic', username: USER, password: ['Another', '-8821'].join('') } })).status, 'ok');
+  assert.equal(copies().length, 2);
+});
+
 test('ARC-09-C371 — a correct file with a byte order mark is read, and one in UTF-16 is told how to save it', async (t) => {
   const path = instanceFile(basic(), {}, t);
   const text = readFileSync(path, 'utf8');
@@ -442,7 +481,7 @@ test('ARC-09-C371 — a correct file with a byte order mark is read, and one in 
 test('ARC-09-C365 — where only the proxy leads out, the remedy names the way that uses it', async () => {
   for (const answer of [{ code: 'ENOTFOUND', detail: 'x' }, { code: TIMED_OUT, detail: 'x' }]) {
     const go = (env) => fromInstanceFile({ root: makeCheckout(), instanceFile: instanceFile(basic()), contract, line: () => {}, env, probeAuth: async () => ({ ok: false, status: null, ...answer }) });
-    assert.match((await go({ HTTPS_PROXY: 'http://proxy.example:8080' })).remedy, /^save the instance with \S+ instance add pdi, which uses the proxy, then run /);
+    assert.match((await go({ HTTPS_PROXY: 'http://proxy.example:8080' })).remedy, /^save the instance with \S+ instance add pdi, which uses the proxy, then run \S+ again without --instance-file$/);
     assert.doesNotMatch((await go({})).remedy, /proxy/);
   }
 });
@@ -454,4 +493,26 @@ test('ARC-09-C371 — an address with a sign-in in it is refused, and not shown'
   assert.equal(ok, false);
   assert.match(reason, /^URL_HAS_CREDENTIALS — the address of "pdi" in /);
   assert.ok(!/admin|Win|ter2026/.test(reason), 'a part of the sign-in is in the message');
+});
+
+test('ARC-09-C405 — what was replaced or set back is said through the line that --quiet does not hide', async (t) => {
+  const root = makeCheckout({}, t);
+  const said = { line: [], must: [] };
+  const go = (over = {}) => fromInstanceFile({ root, instanceFile: instanceFile(basic(over), {}, t), contract, line: (l) => said.line.push(l), must: (l) => said.must.push(l),
+    probeAuth: async () => ({ ok: true }) });
+  await go();
+  const store = join(root, '.local', 'instances.json');
+  const now = JSON.parse(readFileSync(store, 'utf8'));
+  const [label] = Object.keys(now.instances);
+  now.instances[label].preset = 'read-only';
+  now.instances[label].flags = Object.fromEntries(Object.keys(now.instances[label].flags).map((f) => [f, 'false']));
+  now.instances.acme = { ...now.instances[label] };
+  writeFileSync(store, JSON.stringify(now), { mode: 0o600 });
+  await go();
+  assert.ok(said.must.some((l) => l.includes(`set back what was changed after it was written: the permissions of ${label}`)), String(said.must));
+  assert.ok(said.must.some((l) => l.includes('no longer saved: acme')), String(said.must));
+  assert.ok(!said.line.some((l) => /set back|no longer saved/.test(l)));
+  const shown = [];
+  createLogger({ command: 'bootstrap', quiet: true, noFile: true, out: { write: (x) => shown.push(x) }, err: { write: () => {} } }).must('WARN it');
+  assert.deepEqual(shown, ['WARN it\n']);
 });
