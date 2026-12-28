@@ -413,6 +413,26 @@ test('ARC-09-C300 — the installer\'s check: the keys are B00\'s, it reads the 
   assert.deepEqual([proxy.length, proxy[0].k, proxy[0].cls], [1, 'network', 'oci warn']);
   assert.match(proxy[0].t, /There is nothing to do: carry on\.$/);
   assert.doesNotMatch(proxy[0].t, /Node\.js|bootstrap/);
+  // ARC-09-C393, C387 — a folder that git will not work in, and a certificate: their words name git, and the page said "Install or update Git" and "set the
+  // proxy". The product's own sentences go through the tool, so a new wording that the page does not know is found here.
+  const { checkoutTrouble } = await import(href('tools/snowarch/lib/git.mjs'));
+  const { classifyNetFailure } = await import(href('tools/snowarch/lib/probe-net.mjs'));
+  const { REVOCATION_UNCHECKED, tlsIntercepted } = await import(href('tools/snowarch/lib/net-sentences.mjs'));
+  for (const said of ["fatal: detected dubious ownership in repository at '/x'", 'fatal: not a git repository (or any of the parent directories): .git', 'error: something new']) {
+    for (const status of ['fail', 'warn']) {
+      const [item] = kind({ id: 'root', status, detail: checkoutTrouble(said, '/x/AI-Arch').detail });
+      assert.equal(item.k, 'root', said);
+      assert.match(item.t, / — Do what the Remedy line under it says\./, said);
+      assert.doesNotMatch(item.t, /Install or update Git|Start the installer from inside/, said);
+    }
+  }
+  const row = data.trouble.find((r) => r.id === 'tls').see.split(',')[0];
+  for (const detail of [classifyNetFailure({ code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' }, { host: 'github.com', platform: 'darwin', env: {} }), tlsIntercepted(), REVOCATION_UNCHECKED]) {
+    const [item] = kind({ id: 'network', status: 'fail', detail });
+    assert.equal(item.k, 'network', detail);
+    assert.ok(item.t.includes(`See "${row}" under If something goes wrong.`), item.t);
+    assert.doesNotMatch(item.t, /set it as in If something/, detail);
+  }
   // "login: not verified" is an ok line of the installer's (claude auth status unavailable), not a login to fix; a login the page does not know is one.
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: not verified (claude auth status unavailable)' })[0].cls, 'oci ok');
   assert.equal(kind({ id: 'claudeCode', status: 'ok', detail: '2.1.322 · login: none' })[0].cls, 'oci bad');
