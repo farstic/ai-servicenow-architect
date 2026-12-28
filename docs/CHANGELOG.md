@@ -108,7 +108,9 @@ With a name in the proxy address it now warns and goes on; without one it says t
 
 **A change goes to the instance that you approved it for.** With several instances saved, a restart of the connection could put the
 session back on the default one, and an approved change went there. Now nothing is changed until Claude has read which instance the
-session is on, and the first answer names it. A permission that you take back in the terminal holds for the very next change.
+session is on, and the first answer names it, also when it is an error. The approval has to be given again when the instance that you
+meant did not load, was lost for a moment, or has another address now. A permission that you take back in the terminal holds for the
+very next change.
 
 **Passwords stay where they are saved.** A slip in an instance file showed the beginning of the password on the screen and in the log, and
 a failed sign-in check could show the password of a company proxy. Neither is shown now. The guides and the messages say to correct
@@ -164,6 +166,14 @@ they are switched on; what you already use stays on.
 
 ### Fixed
 
+- On a Mac and on Linux `./snowarch doctor --fix` closes a file with saved passwords that others can read; it said that there was nothing
+  to do (ARC-09-C403).
+- An instance from variables that is refused is told with its reason and the variable to correct. An address with a user name or a
+  password in it is refused and not shown (ARC-09-C376, ARC-09-C371).
+- What git says of a proxy address shows no part of its password, and neither does the log of the server (ARC-09-C371).
+- Every package of tools (`MCP_TOOL_PACKAGE`) has the five core tools (ARC-09-C375).
+- `--quiet` prints why the installer or a change of mode stopped (ARC-09-C366).
+- An instance file that Notepad or PowerShell saved with a byte order mark is read (ARC-09-C371).
 - Switching a permission off never acknowledges a production instance, and with your own set of switches a refusal names only the
   missing one (ARC-09-C374).
 - An instance set by variables must have an https address; an unknown word for its environment counts as production, and a file of
