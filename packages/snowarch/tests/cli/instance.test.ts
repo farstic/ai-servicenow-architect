@@ -297,6 +297,8 @@ describe('ARC-07-W11 — the command that resumes the wizard', () => {
       label: 'x', url: 'https://h', environment: 'dev', auth: 'oauth_ropc', username: 'u',
     });
     expect(full).toBe(`${cliSpelling()} instance add x --url https://h --env dev --auth oauth_ropc --username u`);
+    // ARC-09-C322 — where it would be saved, and that it replaces one, are a part of the command too.
+    expect(resumeCommand({ label: 'x', url: 'https://h', global: true, replace: true })).toBe(`${cliSpelling()} instance add x --url https://h --global --replace`);
     // The shape that would leak: a caller passing a secret-looking key must not be able to.
     expect(Object.keys({ label: '', url: '', environment: '', auth: '', username: '' }))
       .not.toContain('password');
@@ -1177,6 +1179,26 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
     } finally { w.cleanup(); }
   });
 
+  it('ARC-09-C322 — the command to resume with keeps --global and --replace, at every end that prints it', async () => {
+    const w = workspace();
+    const silent = (async () => ({ at: '2026-12-28T08:00:00.000Z', auth: { status: 'unreachable' as const, detail: 'x' }, capabilities: [] })) as unknown as typeof probeAll;
+    const ends: Array<[Partial<Parameters<typeof runAdd>[0]>, string[], string[], object]> = [
+      [{}, [], [PASSWORD], { reachability: reachable, probe: silent }],
+      [{}, ['1', '1'], [PASSWORD, PASSWORD, PASSWORD], { reachability: reachable }],
+      [{ url: undefined }, ['not a url', 'not a url', 'not a url'], [], { reachability: reachable }],
+      [{}, ['2', '2'], [], { reachability: unreachable }],
+    ];
+    try {
+      for (const [more, answers, secrets, deps] of ends) {
+        const terminal = io(answers, secrets);
+        const result = await runAdd({ ...baseOptions, ...more, global: true, replace: true }, terminal,
+          { storePath: w.store, makeClient: client([401, 401, 401]).make, env: {}, ...deps });
+        expect(result.exitCode).toBe(EXIT_FAILED);
+        expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi .*--global --replace\n/);
+      }
+    } finally { w.cleanup(); }
+  });
+
   it('...and the RETRY path probes again without printing the network line twice', async () => {
     // The one path that could break "once per run", and the reason the count is asserted at all:
     // the menu re-probes, and a second `describeNetworkEnv` beside the second probe would look
@@ -1273,6 +1295,8 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
       // ARC-07-W2 gave the bound its own sentence: reaching it is an exhaustion, and it now reads
       // like the label's and the login's rather than ending on a bare `Nothing saved.`
       expect(terminal.written()).toContain(REACH_EXHAUSTED);
+      // ARC-09-C322 — with the command to resume with, which B06 says stands here.
+      expect(terminal.written()).toMatch(/When it works, run: \S+ instance add pdi --url https:\/\/\S+ --env pdi --auth basic --username \S+\n/);
       expect(existsSync(w.store)).toBe(false);
       // THREE ROUNDS, then it stops. Unbounded would mean a stdin that always answers `1` never ends,
       // which in a test is a hang and in CI is a timeout nobody can read.
