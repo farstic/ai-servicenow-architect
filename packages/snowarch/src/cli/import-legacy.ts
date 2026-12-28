@@ -497,7 +497,8 @@ Promise<ImportResult> {
     const client = (deps.makeClient ?? defaultClient)({ url: entry.url, auth: credentials });
     const all = await (deps.probe ?? probeAll)(client, probeOptionsFor(credentials, env));
     if (all.auth.status !== 'ok') {
-      const reason = all.auth.status === 'unreachable' ? 'unreachable' : String(all.auth.status);
+      // ARC-09-C322 — `error` alone names nothing: the status that the instance answered does.
+      const reason = all.auth.status === 'error' && all.auth.detail ? all.auth.detail : String(all.auth.status);
       entry.skip = `skipped: ${skipAdd(entry.label, entry.url, entry.environment as string, reason)}`;
       io.write(`  ${entry.label}: ${entry.skip}\n`);
       continue;
