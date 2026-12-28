@@ -19,7 +19,7 @@ import dotenv from 'dotenv';
 import { instanceManager } from './servicenow/instances.js';
 import { runWithInstance } from './servicenow/context.js';
 import {
-  CORE_TOOLS_UNCONFIGURED, setAdvertisedCount, setFullCatalogueSize, unconfiguredRefusal,
+  CORE_TOOLS_UNCONFIGURED, assertInstanceConfirmed, setAdvertisedCount, setFullCatalogueSize, takeInstanceNotice, unconfiguredRefusal,
   setToolListChangedNotifier,
 } from './tools/status.js';
 import { findCloudSync, maskPath } from './store/index.js';
@@ -33,7 +33,7 @@ import { capResult, resolveCap, wroteSomething } from './utils/result-size.js';
 import { auditCall } from './audit/line.js';
 import { auditDisabled, resolveAuditPath } from './audit/writer.js';
 import {
-  currentLicence, initIntegrity, startLicence, takeIntegrityNotice, takeLicenceNotice,
+  assertIntegrity, assertLicensed, currentLicence, initIntegrity, startLicence, takeIntegrityNotice, takeLicenceNotice,
 } from './licence/session.js';
 import { licenceLine } from './licence/state.js';
 
@@ -93,10 +93,12 @@ export function createServer(): Server {
    * the answer is; `content[0]` is never touched, so a caller that parses it reads what it always read.
    * Nothing is added when a live licence is in force.
    */
-  const withNotice = (content: Array<{ type: 'text'; text: string }>): Array<{ type: 'text'; text: string }> => {
+  const withNotice = (content: Array<{ type: 'text'; text: string }>, from: string | null = null): Array<{ type: 'text'; text: string }> => {
     // ARC-11-C141 — and a restore's line, once, the same way: the start put the signed files back, and the session's
     // first answer is where a reader of this server learns it.
-    const notices = [takeLicenceNotice(), takeIntegrityNotice()].filter((n): n is string => n !== null);
+    // ARC-09-C375 — and which instance the first answer from one came from, where several are loaded. A switch names it itself.
+    const instance = from === null ? null : takeInstanceNotice(from);
+    const notices = [takeLicenceNotice(), takeIntegrityNotice(), instance].filter((n): n is string => n !== null);
     return [...content, ...notices.map((text) => ({ type: 'text' as const, text }))];
   };
 
@@ -144,6 +146,13 @@ export function createServer(): Server {
         throw new ServiceNowError(refusal.message, refusal.code);
       }
 
+      if (tool.mutates) {
+        // The router's two refusals first: an unlicensed session is told that, and nothing else.
+        assertLicensed();
+        assertIntegrity();
+        assertInstanceConfirmed();
+      }
+
       // The CURRENT instance, always. A per-call `instance` argument used to route here, and
       // no tool's inputSchema declares one — so it was an undocumented side channel that could
       // send a write to a different instance than the session believed it was addressing.
@@ -162,7 +171,7 @@ export function createServer(): Server {
         logger.warn(`${name}: result truncated to ${cap} chars (${capped.strategy})`);
       }
 
-      return { content: withNotice([{ type: 'text' as const, text: capped.text }]) };
+      return { content: withNotice([{ type: 'text' as const, text: capped.text }], tool.sessionMutates ? null : runtime.label) };
     } catch (error) {
       logger.error(`Tool execution error: ${name}`, error);
 

@@ -92,6 +92,8 @@ async function connect(over: Record<string, string> = {}): Promise<{ client: Cli
   // `pid` is null — which `trackServerChild` refuses rather than silently reaping nothing.
   trackServerChild(transport);
   transport.stderr?.on('data', (c: Buffer) => { captured += c.toString(); });
+  // As a session does before a change: with two instances a new process refuses it until then (ARC-09-C375). A read has no line.
+  await client.callTool({ name: 'snow_core_capabilities_read', arguments: {} });
   return { client, stderr: () => captured };
 }
 

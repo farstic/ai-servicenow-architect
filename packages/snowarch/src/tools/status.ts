@@ -16,6 +16,7 @@ import { instanceManager, type LoadReport } from '../servicenow/instances.js';
 import { candidateAt, envPath, globalStorePath, maskPath, projectStorePath } from '../store/index.js';
 import { getPackageVersion } from '../utils/version.js';
 import type { ErrorCodeName } from '../errors/codes.js';
+import { ServiceNowError } from '../utils/errors.js';
 
 /** The five tools a session has when nothing is configured. `instance_switch` is NOT among
  *  them: there is nothing to switch to, and offering it would invite an error instead of a
@@ -111,6 +112,33 @@ export function serverStatus(): Record<string, unknown> {
   };
 }
 
+/**
+ * ARC-09-C375 — whether this process has said on which instance it stands, in an answer to `snow_core_capabilities_read`.
+ *
+ * A switch lives in the memory of its process. After a restart or a /mcp reconnect the server stands on the store's default, and the
+ * "write approved" to a question that was still open went there: to the other client, or to production. So with several instances a new
+ * process sends no change until the capabilities have been read once in it. That read comes before every change anyway, and the write
+ * question quotes it. With one instance there is nothing to mix up.
+ */
+let instanceSaid = false;
+
+export function assertInstanceConfirmed(): void {
+  const loaded = instanceManager.loadedCount();
+  if (instanceSaid || loaded < 2) return;
+  throw new ServiceNowError(`This server process is new, or its instance changed, and it stands on "${instanceManager.getCurrentName()}" `
+    + `(${loaded} instances are loaded). Nothing was sent. An approval that was given before does not hold for it: call `
+    + 'snow_core_capabilities_read, and ask the write question again with the instance that it names.', 'INSTANCE_NOT_CONFIRMED');
+}
+
+let noticeTaken = false;
+/** For the first answer that comes from an instance: which one it was, where several are loaded and nothing has said it yet. */
+export function takeInstanceNotice(label: string): string | null {
+  if (noticeTaken) return null;
+  noticeTaken = true;
+  return instanceSaid || instanceManager.loadedCount() < 2 ? null
+    : `This server process is new, and this answer comes from instance "${label}" (${instanceManager.loadedCount()} instances are loaded).`;
+}
+
 /** ARC-09-C245 — the instance a session was on, when a reload could not keep it there, and why. */
 interface InstanceChange { from: string; to: string | null; reason: string }
 
@@ -170,6 +198,7 @@ export function currentCapabilities(): Record<string, unknown> {
     };
   }
   const rt = instanceManager.current();
+  instanceSaid = true;
   // Field by field, deliberately. The runtime holds a constructed client, and a spread here
   // would be one refactor away from carrying the config that built it.
   return {
