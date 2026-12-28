@@ -40,7 +40,7 @@ import { probeAll, toLastProbe, type LastProbe } from '../servicenow/probes.js';
 import { ServiceNowClient } from '../servicenow/client.js';
 import { openStoreForWrite, saveStore } from '../store/index.js';
 import { completeFlags, type Store, type StoreInstance } from '../store/schema.js';
-import { maskPath, projectStorePath } from '../store/paths.js';
+import { errnoName, maskPath, projectStorePath } from '../store/paths.js';
 import { applyDependencyRule, matchPreset, FLAG_NAMES, type Flags } from '../utils/permissions.js';
 import { remedyFor } from '../errors/codes.js';
 import { cliSpelling, isYesOrEnter } from './tty.js';
@@ -158,7 +158,8 @@ export function readLegacyStore(path: string): { ok: true; store: LegacyStore } 
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'));
   } catch (e) {
-    return { ok: false, message: `LEGACY_STORE_UNREADABLE — ${maskPath(path)} is not JSON (${(e as Error).message}).` };
+    // The parser's message quotes the file, and the file holds passwords (ARC-09-C371, as loadStore since ARC-09-C307).
+    return { ok: false, message: `LEGACY_STORE_UNREADABLE — ${maskPath(path)} ${e instanceof SyntaxError ? 'is not JSON' : `cannot be read (${errnoName(e)})`}.` };
   }
   const root = (raw ?? {}) as Record<string, unknown>;
   const container = root.instances;

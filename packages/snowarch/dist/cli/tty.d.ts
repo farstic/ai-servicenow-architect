@@ -91,6 +91,8 @@ export declare function promptSecret(text: string, { io, exit, env, platform, pa
 }>): Promise<string>;
 /** The answer to a `[Y/n]` before something is replaced: Enter, `y` or `yes`. No answer at all, and any other word, is not one (ARC-09-C364). */
 export declare const isYesOrEnter: (answer: string | null | undefined) => boolean;
+/** Whether Claude Code started this process: it puts the variable into the shells of its tools. */
+export declare const startedByClaude: (env?: NodeJS.ProcessEnv) => boolean;
 /** What a prompt says when stdin ran out before it was answered. */
 export declare const INPUT_ENDED = "no more input \u2014 nothing answered:";
 /**

@@ -66,6 +66,12 @@ export const ERROR_CODES = [
         showInRule: true,
     },
     {
+        code: 'INSTANCE_NOT_CONFIRMED',
+        meaning: "Several instances are loaded, and since this server process started, or since its instance changed, nothing has read on which one it stands. A change that was approved before would go to the wrong one, so nothing was sent.",
+        remedy: "read the capabilities (`snow_core_capabilities_read`); their answer names the instance. Then ask the write question again with that name",
+        showInRule: false,
+    },
+    {
         code: 'UNKNOWN_INSTANCE',
         meaning: "No instance in the store carries that label.",
         remedy: "the listing prints the labels that exist",
@@ -120,7 +126,7 @@ export const ERROR_CODES = [
     {
         code: 'STORE_SCHEMA_INVALID',
         meaning: "The store parsed but a field is wrong; the message names its path, for example `instances.pdi.flags.WRITE_ENABLED`.",
-        remedy: "the message names the field path: correct it in the file, or restore a backup if the `store backups` command lists one "
+        remedy: "the message names the field path: correct it in the file yourself, in an editor and not through Claude, or restore a backup if the `store backups` command lists one "
             + "(`store restore` with its file name), or move the file aside and add the instances again",
         showInRule: false,
     },

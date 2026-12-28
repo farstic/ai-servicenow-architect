@@ -15,6 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { storePath as storePathOf } from '../local-paths.mjs';
 
+import { serverDepsInstalled } from '../instance.mjs';
 import { meetsFloor } from '../versions.mjs';
 
 export const SHELLS = Object.freeze(['bash', 'zsh', 'powershell', 'cmd', 'unknown']);
@@ -52,8 +53,7 @@ export function guessShell({ platform = process.platform, env = process.env, ppi
 export function collectPrereqs({ root, config, platform = process.platform, env = process.env,
   shell = undefined, nodeVersion = process.versions.node, storePath = undefined } = {}) {
   const floor = config?.floors?.node;
-  const depsInstalled = existsSync(join(root, 'node_modules', '@modelcontextprotocol', 'sdk', 'package.json'))
-    || existsSync(join(root, 'packages', 'snowarch', 'node_modules', '@modelcontextprotocol', 'sdk', 'package.json'));
+  const depsInstalled = serverDepsInstalled(root);
 
   // `.claude/settings.local.json` decides the toggle; its absence is `absent`, which is a third
   // answer rather than a synonym for `disabled` — a checkout that never ran the bootstrap and one

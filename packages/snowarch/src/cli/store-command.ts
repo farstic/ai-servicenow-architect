@@ -18,7 +18,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { cliSpelling, isYesOrEnter, needCli, promptLine } from './tty.js';
+import { cliSpelling, isYesOrEnter, needCli, promptLine, startedByClaude } from './tty.js';
 import { EXIT_OK, EXIT_FAILED, EXIT_USAGE, aclNote } from './instance.js';
 import type { AclTools } from '../store/acl.js';
 import { loadStore, type StoreAclOutcome } from '../store/index.js';
@@ -110,7 +110,7 @@ function refusalLines(command: StoreSubCommand, e: unknown, path: string, cli: s
   const first = err.ofStore && err.reason === 'cannot-read' ? `${code} — ${err.message}` : `${code}: ${err.message}`;
   if (!err.ofStore) return [first];
   return [first, storeRefusalLine2({ code, reason: err.reason, errno: err.errno },
-    { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: accessClause(path) })];
+    { shown: maskPath(path), nothing: 'Nothing changed', cli, platform, chmod: accessClause(path), inClaude: startedByClaude() })];
 }
 
 /**

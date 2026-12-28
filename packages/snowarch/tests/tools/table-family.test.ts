@@ -8,6 +8,7 @@ import { collectToolCatalog, routeToolInvocation } from '../../src/tools/index.j
 import { runWithInstance, type FlagName, type Flags, type InstanceRuntime } from '../../src/servicenow/context.js';
 import { expandPreset } from '../../src/utils/permissions.js';
 import type { ServiceNowError } from '../../src/utils/errors.js';
+import { switchesFor } from '../../src/utils/table-family.js';
 import { FakeRestClient } from '../helpers/fake-rest.js';
 import { useLicensedSession } from '../helpers/licensed-session.js';
 
@@ -130,7 +131,7 @@ describe('a tool that takes the table from its caller asks for the switch of tha
     const { message } = await call('snow_core_record_add', { table: 'sys_script', fields: { name: 'x' } }, without('scripting'));
     expect(message).toMatch(/^Table "sys_script" needs SCRIPTING_ENABLED, so nothing was sent\. /);
     expect(message).toContain('for instance "pdi" (preset custom)');
-    expect(message).toContain('instance set-preset pdi pdi-developer');
+    expect(message).toContain('instance set-flags pdi SCRIPTING=on');
   });
 });
 
@@ -228,6 +229,11 @@ describe('a table that a page prints as one of the same kind', () => {
     });
 });
 
+// ARC-09-C377: known from the platform, no page prints them. A header or footer of a portal is a widget too.
+it.each(['sp_widget', 'sp_header_footer', 'scheduled_import_set'])('%s holds a server script, so it needs scripting', async (table) => {
+  refused(await call('snow_core_record_add', { table, fields: { name: 'x' } }, without('scripting')), 'scripting');
+});
+
 it.each(['snow_core_record_add', 'snow_core_record_modify', 'snow_fluent_request_batch'])(
   '%s on sys_variable_value needs scripting: the script of a test step is a row of it', async (tool) => {
     const [, args] = BY_TABLE.find(([name]) => name === tool)!;
@@ -288,6 +294,18 @@ describe('snow_fluent_request_batch looks at every operation before the first is
     for (const url of ['/api/now/batch', '/api/now/v1/batch?x=1']) refused(await batch(url, without(family)), family);
   });
 
+  // ARC-09-C377: the body of a GraphQL call names its table, and the map of an import table decides which one a row ends in.
+  const UNSEEN = ['/api/now/graphql', '/api/now/v1/graphql', '/api/now/import/u_server_load', '/api/now/v1/import/u_server_load/insertMultiple'];
+
+  it.each(['scripting', 'cmdb_write'] as const)('GraphQL and an import do not say which table they write, so they are refused without %s', async (family) => {
+    for (const url of UNSEEN) refused(await batch(url, without(family)), family);
+  });
+
+  it.each(['atf', 'now_assist'] as const)('...and they go out without %s, as an import under pdi-developer always did, unless the import table itself is one of its own', async (family) => {
+    for (const url of UNSEEN) expect((await batch(url, without(family))).code, url).toBe('RETURNED');
+    refused(await batch(`/api/now/import/${family === 'atf' ? 'sys_atf_test' : 'sn_aia_agent'}`, without(family)), family);
+  });
+
   it('(control) what is left goes out as it was given, with WRITE alone', async () => {
     const operations = [
       { id: '1', method: 'GET', url: '/api/now/table/sys_script' },
@@ -325,15 +343,23 @@ describe('the tools whose table is known', () => {
     refused(await call('snow_rpt_scheduled_job_add', JOB, without('scripting')), 'scripting');
   });
 
-  it.each(['script', 'Script', 'condition'])('changing the %s of a scheduled job needs SCRIPTING', async (field) => {
+  it('a widget is a script (ARC-09-C377)', async () => {
+    for (const [tool, args] of [['snow_portal_portal_widget_add', { name: 'x', id: 'x', server_script: 'gs.info(1);' }],
+      ['snow_portal_portal_widget_modify', { sys_id: ID, fields: { server_script: 'gs.info(1);' } }]] as const) {
+      expect(gateOf(tool)).toBe('scripting');
+      refused(await call(tool, args, without('scripting')), 'scripting');
+    }
+  });
+
+  it.each(['script', 'Script', 'condition', 'pre_script', 'post_script', 'advanced_condition'])('changing the %s of a scheduled job needs SCRIPTING', async (field) => {
     const args = { sys_id: ID, fields: { active: false, [field]: 'gs.info(1);' } };
     refused(await call('snow_rpt_scheduled_job_modify', args, without('scripting')), 'scripting');
   });
 
   it('(control) changing anything else of a scheduled job needs WRITE alone', async () => {
-    const r = await call('snow_rpt_scheduled_job_modify', { sys_id: ID, fields: { active: false } }, WRITE_ONLY);
+    const r = await call('snow_rpt_scheduled_job_modify', { sys_id: ID, fields: { active: false, description: 'x' } }, WRITE_ONLY);
     expect(r.code).toBe('RETURNED');
-    expect(r.writes).toMatchObject([{ op: 'update', table: 'sysauto', data: { active: false } }]);
+    expect(r.writes).toMatchObject([{ op: 'update', table: 'sysauto', data: { active: false, description: 'x' } }]);
   });
 });
 
@@ -357,6 +383,12 @@ describe('what is written about the switches', () => {
         expect([name, r.code, r.asked]).toEqual([name, flag === 'atf' ? 'ATF_NOT_ENABLED' : 'WRITE_NOT_ENABLED', 0]);
       }
     }
+  });
+});
+
+describe('ARC-09-C377 — the plan of a playbook asks as the tool does', () => {
+  it.each([['pre_script', ['scripting']], ['description', []]])('a scheduled job, field %s', (field, families) => {
+    expect(switchesFor('snow_rpt_scheduled_job_modify', { sys_id: ID, fields: { [field]: 'x' } }).families).toEqual(families);
   });
 });
 

@@ -7,7 +7,7 @@ const leftOut = (conditions) => `. ${conditions.join(', ')}, which this tool add
     + 'account may not filter by it. Inactive records may be among these';
 /** For a figure as well, which has no page. */
 export const wordNotChecked = (conditions) => `${conditions.join(', ')} was sent as it was given and not checked: the instance shows this `
-    + 'account no choices of that field. An empty answer may come from the word';
+    + 'account no choices of that field, or not all of them. An empty answer may come from the word';
 function sentence({ count, total, truncated, next_offset, rows_left_out, read_from, filter_not_checked, condition_left_out, word_not_checked }) {
     const more = total !== null && next_offset !== undefined ? `${total - next_offset} more match`
         : truncated ? 'more match' : 'the instance did not say how many there are; there may be more';

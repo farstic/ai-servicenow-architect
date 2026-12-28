@@ -198,8 +198,8 @@ const HUMAN = {
  * instance already at `pdi-developer` told the reader to set the preset they were already
  * on — a remedy that changes nothing. Those two flags are only in `full`.
  *
- * Ordered least-permissive first, so the suggestion never grants more than the caller
- * actually needs.
+ * Ordered least-permissive first. For a `custom` set even the smallest preset would open switches that
+ * the user closed on purpose, so `gateError` names the missing switch alone there (ARC-09-C374).
  */
 export function remedyPreset(missing = []) {
     const order = ['read-only', 'pdi-developer', 'full'];
@@ -224,10 +224,16 @@ export function gateError(result, cli = cliSpelling()) {
     const rt = currentInstance();
     const code = result.code ?? 'WRITE_NOT_ENABLED';
     const what = HUMAN[code] ?? 'Operation is disabled';
-    const remedy = rt.environment === 'prod'
+    const prod = rt.environment === 'prod';
+    const switches = (result.missing ?? []).map((f) => `${f.replace(/_ENABLED$/, '')}=on`);
+    let remedy = prod
         ? `Instance "${rt.label}" is tagged prod and capped at read-only. `
             + `Raising it requires: ${cli} instance set-preset ${rt.label} <preset> --ack-prod`
         : `Run: ${cli} instance set-preset ${rt.label} ${remedyPreset(result.missing)}`;
+    if (rt.preset === 'custom' && switches.length > 0) {
+        const alone = `${cli} instance set-flags ${rt.label} ${switches.join(' ')}`;
+        remedy = prod ? `Instance "${rt.label}" is tagged prod. Raising it requires: ${alone} --ack-prod` : `Run: ${alone}`;
+    }
     return new ServiceNowError(`${what} for instance "${rt.label}" (preset ${rt.preset}). ${remedy}`, code);
 }
 function gate(name, mutates = false) {

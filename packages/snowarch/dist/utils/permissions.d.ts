@@ -115,8 +115,8 @@ export declare function evaluateGate(gate: GateName, mutates: boolean, flags: Fl
  * instance already at `pdi-developer` told the reader to set the preset they were already
  * on — a remedy that changes nothing. Those two flags are only in `full`.
  *
- * Ordered least-permissive first, so the suggestion never grants more than the caller
- * actually needs.
+ * Ordered least-permissive first. For a `custom` set even the smallest preset would open switches that
+ * the user closed on purpose, so `gateError` names the missing switch alone there (ARC-09-C374).
  */
 export declare function remedyPreset(missing?: FlagName[]): Exclude<PresetName, 'custom'>;
 /**

@@ -21,7 +21,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { bootstrapSpelling, CANCELLED, cliSpelling, EXIT_INTERRUPTED, EXIT_USAGE,
-  readSecretFromStdin, type Io } from './tty.js';
+  readSecretFromStdin, type Io, startedByClaude,
+} from './tty.js';
 
 // Re-exported so the exit-code table has ONE home: `instance-command.ts` and the tests read the
 // same constants the behaviour uses, rather than importing 2 from one file and 0 from another.
@@ -54,7 +55,7 @@ import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js
 import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
 import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
 import { startOfStore, type StartsOn } from '../store/start.js';
-import { FLAG_NAMES, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
+import { FLAG_NAMES, expandPreset, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -122,7 +123,7 @@ export function storeRefusalLines(error: StoreError, path: string, nothing: Stor
   platform: NodeJS.Platform = process.platform): string[] {
   return [
     `${error.code} — ${error.message}`,
-    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path) }),
+    storeRefusalLine2(error, { shown: maskPath(path), nothing, cli, platform, chmod: accessClause(path), inClaude: startedByClaude() }),
   ];
 }
 
@@ -181,12 +182,17 @@ export function resumeCommand(known: {
   environment?: string;
   auth?: string;
   username?: string;
+  global?: boolean;
+  replace?: boolean;
 }, cli = cliSpelling()): string {
   const flags = [
     known.url ? `--url ${known.url}` : null,
     known.environment ? `--env ${known.environment}` : null,
     known.auth ? `--auth ${known.auth}` : null,
     known.username ? `--username ${known.username}` : null,
+    // ARC-09-C322 — without these two the command saves in another store, or ends at the label that is there already.
+    known.global ? '--global' : null,
+    known.replace ? '--replace' : null,
   ].filter((f): f is string => f !== null);
   return `${cli} instance add ${known.label ?? '<label>'}${flags.length > 0 ? ` ${flags.join(' ')}` : ''}`;
 }
@@ -981,7 +987,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
         // may have come from argv, but the URL is the one thing this run failed to obtain, and a flag
         // naming a URL nobody accepted would be worse than no flag at all.
         io.write(`${resumeLines({
-          label: options.label, environment: options.environment, auth: options.auth,
+          label: options.label, global: options.global, replace: options.replace, environment: options.environment, auth: options.auth,
           username: options.username,
         })}\n`);
         return { ok: false, exitCode: EXIT_FAILED, message: URL_EXHAUSTED };
@@ -1088,7 +1094,11 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
       // ARC-07-W2 — WHY it stopped, when it stopped because it ran out of rounds. An explicit
       // `[3] abort` still prints the bare `Nothing saved.`: that is a decision, not an exhaustion.
       const ended = round >= MAX_REACH_ROUNDS ? REACH_EXHAUSTED : NOTHING_SAVED;
-      io.write(`${ended}\n`);
+      // The command to resume with, here too (ARC-09-C322): B06 tells the reader of every exit 1 that it stands above.
+      io.write(`${ended}\n${resumeLines({
+        label: options.label, global: options.global, replace: options.replace, url: instanceUrl,
+        environment: environment.environment, auth: options.auth, username: options.username,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: ended };
     }
     reach = await (deps.reachability ?? probeReachability)(instanceUrl, { env });
@@ -1147,7 +1157,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     if (silent !== undefined) {
       // The command to resume with, as after three refused passwords: B06 tells the reader that it stands here.
       io.write(`${silent}\n${NOTHING_SAVED}\n${resumeLines({
-        label: options.label, url: instanceUrl, environment: environment.environment,
+        label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment,
         auth: method, username: auth.username,
       })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
@@ -1179,7 +1189,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     if (attempt >= MAX_ATTEMPTS) {
       // ARC-07-W11 — every non-secret answer this run collected, so nothing is retyped.
       io.write(`${lastAnswer(all.auth, method, noteOnce)}\n${resumeLines({
-        label: options.label, url: instanceUrl, environment: environment.environment,
+        label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment,
         auth: method, username: auth.username,
       })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: all.auth.status === 'role missing' ? NOTHING_SAVED : authExhausted(method) };
@@ -2031,7 +2041,8 @@ export async function runSetFlags(options: ManageOptions, io: AddIo, deps: Manag
   const gate = await prodGate(label, entry, raising, options, io);
   if (!gate.ok) { io.write(`${gate.message}\n`); return gate.exitCode; }
 
-  let flags = completeFlags(entry.flags);
+  // ARC-09-C374 — from the flags in force, as the server takes them: beside a preset the stored ones can be missing or old.
+  let flags = expandPreset(entry.preset, entry.flags);
   for (const [flag, value] of parsed.changes) {
     if (flags[flag] === value) continue;
     flags = options.yes
@@ -2042,7 +2053,7 @@ export async function runSetFlags(options: ManageOptions, io: AddIo, deps: Manag
   const violation = dependencyViolation(flags);
   if (violation) { io.write(`${violation}\n`); return EXIT_USAGE; }
 
-  // Production without an acknowledgement cannot arrive here with a flag on — `prodGate` refused —
+  // Production without an acknowledgement cannot have a flag RAISED here — `prodGate` refused —
   // but a `--yes` run that turned everything OFF is legitimate and lands as `read-only`.
   const preset = matchPreset(flags);
   // ARC-07-W16 — 90 columns bare and 144 once two probes explain themselves, on the `--yes` path
@@ -2061,7 +2072,10 @@ function applyPermissions(opened: OpenStore, label: string, entry: StoreInstance
   // The acknowledgement follows the FLAGS, not the command: dropping a production instance back to
   // read-only clears it, so the next raise has to be acknowledged again rather than inheriting a
   // "yes" from a decision taken weeks ago.
-  const prodWriteAck = entry.environment === 'prod' && anyOn;
+  //
+  // ARC-09-C374 — and it is written only when it was given now or was there: switching one flag off asks for none, and it
+  // acknowledged an instance that the server had rightly refused to load.
+  const prodWriteAck = entry.environment === 'prod' && anyOn && (confirmedVia !== undefined || entry.prodWriteAck === true);
   const at = (deps.now ?? (() => new Date().toISOString()))();
   writeEntry(opened, label, { ...entry, preset, flags, prodWriteAck });
   audit({ ts: at, instance: label, environment: entry.environment, tool: null, actor: 'cli',

@@ -54,8 +54,8 @@ export const DIST_MISSING = 'prebuilt server missing';
  *
  * Decided BEFORE importing, because an import that fails takes a stack trace and an errno with it
  * and neither says which of the two states a user is in. `serverDepsInstalled` is the forwarder's
- * own predicate — `createRequire` from the package's manifest, which asks the question Node will
- * ask — rather than a second guess at what "installed" means.
+ * own predicate — the two places where npm puts the packages of this checkout — rather than a second
+ * guess at what "installed" means.
  */
 export function availability(root, config, { exists = existsSync, deps = serverDepsInstalled } = {}) {
   const packageDir = config?.mcp?.packageDir ?? join('packages', 'snowarch');

@@ -48,6 +48,19 @@ export function register(value) {
   return value;
 }
 
+/**
+ * Why a file that can hold a password could not be used as JSON, for the words after its name (ARC-09-C371).
+ *
+ * The parser's own message quotes the text round the slip: an unquoted, single-quoted or curly-quoted password stood in it, before anything could
+ * be registered here. So nothing of the message is passed on but the place, which it gives at its very end and only for some slips.
+ */
+export function whyNotJson(e) {
+  if (!(e instanceof SyntaxError)) return `cannot be read (${/^[A-Z][A-Z0-9_]*$/.test(e?.code ?? '') ? e.code : 'unknown error'})`;
+  const at = /at position (\d+)(?: \(line (\d+) column (\d+)\))?$/.exec(e.message);
+  if (!at) return 'is not valid JSON';
+  return `is not valid JSON (${at[2] ? `line ${at[2]}, column ${at[3]}` : `position ${at[1]}`})`;
+}
+
 /** For tests: forget everything registered. Never called by the CLI. */
 export function reset() { registered.clear(); }
 

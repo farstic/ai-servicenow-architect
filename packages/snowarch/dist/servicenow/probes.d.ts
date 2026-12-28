@@ -174,6 +174,9 @@ export interface FluentCheck {
  * In the checkout the FOLDERS are looked in, where Node itself would look, and the package is not resolved (ARC-09-C311): the
  * real one lists what may be imported from it, its package.json is not in the list, and to resolve that file therefore says
  * "not found" about a package that is there.
+ *
+ * Not in the root of the drive (ARC-09-C378): Node looks there too, on Windows every account may make `C:\node_modules`, and what is found is a
+ * program that the tools start as the user.
  */
 export declare function checkFluent({ from, runNpm, exists, }?: Partial<{
     from: string;

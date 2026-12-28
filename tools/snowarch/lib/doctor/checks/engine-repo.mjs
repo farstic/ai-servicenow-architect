@@ -24,6 +24,7 @@ import { hookEntry, isOurPostWriteHook, isOurReadFailureHook, isOurSessionStartH
   from '../../settings-local.mjs';
 import { RUNNING_STEP_ENV } from '../../spawn-env.mjs';
 import { which } from '../../which.mjs';
+import { whyNotJson } from '../../redact.mjs';
 
 import { credentialKeys, credentialLines, CREDENTIAL_EXT } from './credential-shape.mjs';
 import { fail, ok, skip, warn } from './result.mjs';
@@ -364,7 +365,7 @@ export function engineRepoChecks() {
         if (unmodified === false) problems.push('differs from HEAD');
         let mcp = null;
         try { mcp = readJson(ctx.root, MCP_JSON); } catch (e) {
-          return fail(`.mcp.json is unreadable — ${e.message}`, {
+          return fail(`.mcp.json ${whyNotJson(e)}`, {
             remedy: 'git checkout -- .mcp.json',
             command: 'git checkout -- .mcp.json',
             data: { unmodified },
@@ -404,7 +405,7 @@ export function engineRepoChecks() {
         if (unmodified === false) problems.push('differs from HEAD');
         let settings = null;
         try { settings = readJson(ctx.root, SETTINGS); } catch (e) {
-          return fail(`.claude/settings.json is unreadable — ${e.message}`, {
+          return fail(`.claude/settings.json ${whyNotJson(e)}`, {
             remedy: 'git checkout -- .claude/settings.json',
             command: 'git checkout -- .claude/settings.json',
             data: { unmodified },
@@ -533,7 +534,7 @@ export function engineRepoChecks() {
         try { settings = readJson(ctx.root, SETTINGS_LOCAL); } catch (e) {
           // ARC-11-C10 — the fix is planned so that `--fix` SAYS why it touches nothing: F6's writer refuses a file
           // that does not parse, with its own reason, and the file is left as it is.
-          return fail(`.claude/settings.local.json is not valid JSON — ${e.message}`, {
+          return fail(`.claude/settings.local.json ${whyNotJson(e)}`, {
             remedy: `fix the JSON, then ${cliOf(ctx)} mode design or ${cliOf(ctx)} mode live`,
             data: { mode: state?.mode ?? null, fix: { kind: 'toggles-mismatch', mode: state?.mode ?? 'design' } },
           });

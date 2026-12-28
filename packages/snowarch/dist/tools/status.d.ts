@@ -40,6 +40,15 @@ export declare function storeCandidates(): Array<{
     unreachable?: string;
 }>;
 export declare function serverStatus(): Record<string, unknown>;
+export declare function assertInstanceConfirmed(): void;
+/** For the first answer that comes from an instance: which one it was, where nothing has said it yet. */
+export declare function takeInstanceNotice(label: string): string | null;
+/**
+ * ARC-09-C374 — the store, read again before a change: a permission that was taken back in the terminal holds for the next change,
+ * whether or not the capabilities were read in between. The tool then runs on what `current()` gives. When the session's instance is
+ * gone the reload has moved it to the default already, so the change is refused here and does not go there.
+ */
+export declare function readStoreBeforeChange(): void;
 export declare function currentCapabilities(): Record<string, unknown>;
 /**
  * Re-read the store. The path is RE-RESOLVED, not remembered: the common case is a user who

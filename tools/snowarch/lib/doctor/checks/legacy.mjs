@@ -18,6 +18,7 @@ import { bootstrapOf, cliOf } from '../spell.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { whyNotJson } from '../../redact.mjs';
 import { defineCheck } from '../registry.mjs';
 
 import { CREDENTIAL_KEY } from './credential-shape.mjs';
@@ -139,8 +140,8 @@ export function legacyChecks() {
         } catch (e) {
           // A WARN and never a FAIL: the doctor does not own this file, and a user whose Claude
           // Code configuration is broken has a problem the doctor can only describe.
-          return warn(`~/${CLAUDE_JSON} is not valid JSON — Claude Code cannot read its own `
-            + `configuration (${e.message})`, {
+          // The old registrations in it can hold passwords, so the parser's words are not said (ARC-09-C371).
+          return warn(`~/${CLAUDE_JSON} ${whyNotJson(e)} — Claude Code cannot read its own configuration`, {
             remedy: `check it with: node -e 'JSON.parse(require("fs").readFileSync(process.env.HOME`
               + ` + "/${CLAUDE_JSON}", "utf8"))'`,
             data: { present: true, parsed: false, entries: [] },

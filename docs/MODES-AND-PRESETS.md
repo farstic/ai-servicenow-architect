@@ -40,7 +40,9 @@ starts from all six off; later, `instance set-flags <label> FLAG=on|off …`.
 Every preset writes **all six** flags as the byte-exact strings the server compares against (`"true"` / `"false"`),
 plus `toolPackage: "full"` (the only tool package in 2.0.0) and
 `maxRecords: 100` (the default page size for record queries on that instance, 1–1000). No `instance …`
-sub-command changes these two; edit the store entry if you need a different `maxRecords`. Stored `flags` disagreeing with the table are reported as
+sub-command changes these two; if you need a different `maxRecords`, edit the store entry yourself, in an editor and not through
+Claude: the file holds your passwords, and what Claude reads stands in the session's transcript. With the sandbox of Claude
+Code switched on, a `./snowarch` command that Claude runs may not be able to open the file at all: run it in your own terminal. Stored `flags` disagreeing with the table are reported as
 `PRESET_FLAGS_MISMATCH` and **the preset wins**; omitting `flags` is not a disagreement — it takes the preset.
 
 ## 3. The six flags in plain language (in brackets, the key as written in the store and the environment)
@@ -48,11 +50,11 @@ sub-command changes these two; edit the store entry if you need a different `max
 - **WRITE** (`WRITE_ENABLED`) — create, update and delete records (incidents, catalog items, users, agile work, update
   sets), and install a batch of applications and plugins through the CI/CD API (`snow_deploy_app_batch_install`; the
   account needs the `sn_cicd.sys_ci_automation` or `admin` role). An install is captured in **no update set**, so the
-  update-set capture cannot apply to it, and its result says how to roll the batch back. Without WRITE everything is
-  read-only.
+  update-set capture cannot apply to it, and its result says how to roll the batch back. Without WRITE no record is
+  changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on.
 - **CMDB_WRITE** (`CMDB_WRITE_ENABLED`) — additionally, CI and relationship reconciliation writes into the CMDB.
 - **SCRIPTING** (`SCRIPTING_ENABLED`) — unlocks *writing* Script Includes, Business Rules, Client Scripts, ACLs, UI
-  Actions and update-set changes. ***Reading* them is always allowed.**
+  Actions, Service Portal widgets and update-set changes. ***Reading* them is always allowed.**
 - **ATF** (`ATF_ENABLED`) — *execute* ATF tests and suites, and create tests and steps with the two ATF tools (these need
   WRITE as well, and SCRIPTING for a step that runs a server script); listing and reading tests, suites and results is
   always allowed. Changing or deleting an existing test record goes through the generic record tools and needs WRITE and
@@ -67,7 +69,13 @@ sub-command changes these two; edit the store entry if you need a different `max
 
 A flag holds for the table, whichever tool writes it: the generic record tools, the imports, the note tools and a batch
 ask for the flag of the table as well. With SCRIPTING off none of them writes a business rule, and with NOW_ASSIST off,
-as in `pdi-developer`, none of them writes an AI agent.
+as in `pdi-developer`, none of them writes an AI agent. In a batch, an address that does not say which table it writes
+(GraphQL, the Import Set API) asks for SCRIPTING and CMDB_WRITE, and a batch inside a batch for all four.
+
+SCRIPTING covers the kinds of record that are known to hold a script or an access rule: business rules, Script Includes,
+client and UI scripts, UI pages and macros, scripted REST, scheduled jobs and scheduled imports, transform and mail scripts,
+Service Portal widgets, headers and footers, access rules and update sets. A script in a field of any other record, for
+example the condition of a notification or a `javascript:` default value, is written with WRITE alone.
 
 **The dependency rule**, enforced in the wizard and again in the server: `SCRIPTING_ENABLED` and `CMDB_WRITE_ENABLED`
 are writes, so declaring either without `WRITE_ENABLED` is a contradiction, resolved towards *less* access — the

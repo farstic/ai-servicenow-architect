@@ -8,6 +8,7 @@
 import { aggregateAsked, inEveryPart, type ServiceNowClient } from '../servicenow/client.js';
 import { activeUnasked } from '../servicenow/own-columns.js';
 import { ServiceNowError } from '../utils/errors.js';
+import { JOB_SCRIPT } from '../utils/table-family.js';
 import { requireScripting, requireWrite } from '../utils/permissions.js';
 import { oneByName, onlySysId, SYS_ID } from './one-record.js';
 import { columnName, inQuery } from '../utils/query-value.js';
@@ -93,12 +94,11 @@ export function reportingToolManifest(): ToolDefinition[] {
     },
     {
       name: 'snow_rpt_performance_analytics_read',
-      description: 'Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id})',
+      description: 'Get Performance Analytics widget data (requires PA plugin; latest release: /api/now/pa/widget/{sys_id}), for the widget\'s own time range',
       inputSchema: {
         type: 'object',
         properties: {
           widget_sys_id: { type: 'string', description: 'sys_id of the PA widget' },
-          time_range: { type: 'string', description: 'Time range (e.g., "last_30_days", "last_quarter")' },
         },
         required: ['widget_sys_id'],
       },
@@ -437,8 +437,9 @@ export async function dispatchReportingAction(
     case 'snow_rpt_scheduled_job_modify': {
       requireWrite();
       // ARC-09-C341: the condition of a job is a script too
-      // (platform-administration/time-configuration/t_ScheduleAScriptExecution.md).
-      if (Object.keys(args.fields ?? {}).some((field) => /^(script|condition)$/i.test(field))) requireScripting();
+      // (platform-administration/time-configuration/t_ScheduleAScriptExecution.md). ARC-09-C377: and a job of another class has its
+      // script under another name.
+      if (Object.keys(args.fields ?? {}).some((field) => JOB_SCRIPT.test(field))) requireScripting();
       if (!args.sys_id || !args.fields) throw new ServiceNowError('sys_id and fields are required', 'INVALID_REQUEST');
       const result = await client.updateRecord(await ownTable(client, 'sysauto', args.sys_id), args.sys_id, args.fields);
       return { ...result, summary: `Updated scheduled job ${args.sys_id}` };

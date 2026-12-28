@@ -174,13 +174,12 @@ export function flowToolManifest() {
         },
         {
             name: 'snow_flow_subflow_add',
-            description: 'Create a new reusable subflow. **[Write]**',
+            description: 'Create a new reusable subflow, as an empty record: its inputs, outputs and steps are made in Workflow Studio. **[Write]**',
             inputSchema: {
                 type: 'object',
                 properties: {
                     name: { type: 'string', description: 'Subflow name' },
                     description: { type: 'string', description: 'Subflow description' },
-                    inputs: { type: 'array', items: { type: 'object' }, description: 'Input variable definitions [{name, type, mandatory}]' },
                     scope: { type: 'string', description: 'Application scope' },
                 },
                 required: ['name'],
@@ -191,14 +190,12 @@ export function flowToolManifest() {
         },
         {
             name: 'snow_flow_flow_action_add',
-            description: 'Create a custom Flow Designer action. **[Scripting]**',
+            description: 'Create a custom Flow Designer action, as an empty record or with its script: its inputs and outputs are made in Workflow Studio. **[Scripting]**',
             inputSchema: {
                 type: 'object',
                 properties: {
                     name: { type: 'string', description: 'Action name' },
                     description: { type: 'string', description: 'Action description' },
-                    inputs: { type: 'array', items: { type: 'object' }, description: 'Input definitions [{name, type, mandatory}]' },
-                    outputs: { type: 'array', items: { type: 'object' }, description: 'Output definitions [{name, type}]' },
                     script: { type: 'string', description: 'Action script body' },
                 },
                 required: ['name'],

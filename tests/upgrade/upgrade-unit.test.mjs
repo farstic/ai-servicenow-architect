@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
-  classifyGitFetchError, doctorLines, licenceNotice, parseSemver, refusesTarget, renderPlan, returnRef, sortTags,
+  blockedLine, classifyGitFetchError, fetchFailLine, doctorLines, licenceNotice, parseSemver, refusesTarget, renderPlan, returnRef, sortTags,
   targetRefusalLines, upgradeCommand,
 } from '../../tools/snowarch/lib/commands/upgrade.mjs';
 import { LAST_UNENFORCED_RELEASE } from '../../tools/snowarch/lib/doctor/checks/licence.mjs';
@@ -1316,4 +1316,12 @@ test('ARC-09-C366 — `upgrade --quiet` without --yes is refused before anything
     lines.length = 0; await upgradeCommand({ flags, log, run, ask });
     assert.ok(!lines.some((l) => l.includes('--quiet hides')), lines.join('\n'));
   }
+});
+
+test('ARC-09-C366 — under --quiet --yes the reason stands in the error line, not only in a line that nobody sees', () => {
+  assert.equal(blockedLine({ line: 'store: .local/instances.json is not valid JSON' }), 'upgrade: store: .local/instances.json is not valid JSON; nothing was changed');
+  assert.equal(blockedLine({}), 'upgrade: nothing was changed');
+  assert.equal(fetchFailLine('fatal: something new\nand more'), 'upgrade: git could not fetch the release tags (fatal: something new); nothing was changed');
+  assert.match(fetchFailLine('Received HTTP code 407 from proxy after CONNECT'), /\(407\)/);
+  assert.match(fetchFailLine('Received HTTP code 407 from proxy after CONNECT', { env: { HTTPS_PROXY: 'http://u:p@h:1' } }), /refused the name and password/);
 });

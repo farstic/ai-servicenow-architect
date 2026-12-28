@@ -244,10 +244,14 @@ function sdkVersion(packageJson, read = readFileSync) {
  * In the checkout the FOLDERS are looked in, where Node itself would look, and the package is not resolved (ARC-09-C311): the
  * real one lists what may be imported from it, its package.json is not in the list, and to resolve that file therefore says
  * "not found" about a package that is there.
+ *
+ * Not in the root of the drive (ARC-09-C378): Node looks there too, on Windows every account may make `C:\node_modules`, and what is found is a
+ * program that the tools start as the user.
  */
 export function checkFluent({ from = import.meta.url, runNpm = npmRoot, exists = existsSync, } = {}) {
     const inside = (root) => join(root, '@servicenow', 'sdk', 'package.json');
-    let found = (createRequire(from).resolve.paths('@servicenow/sdk') ?? []).map(inside).find((p) => exists(p));
+    const inRoot = (dir) => dirname(dirname(dir)) === dirname(dir);
+    let found = (createRequire(from).resolve.paths('@servicenow/sdk') ?? []).filter((dir) => !inRoot(dir)).map(inside).find((p) => exists(p));
     if (!found) {
         const root = runNpm();
         if (root !== null && typeof root === 'object') {

@@ -154,12 +154,16 @@ describe('ARC-09-C346 — controls, risks, policies and audit results', () => {
 describe('ARC-09-C346 — a figure, and a category', () => {
   it('the forecast of a priority is that of its number, and a word that is no choice gives no figure', async () => {
     extend('incident');
-    choices('incident', 'priority', { '1 - Critical': '1', High: '2' });
+    choices('incident', 'priority', { '1 - Critical': '1', '2 - High': '2' });
     choices('incident', 'category', { Network: 'network' });
     instance.tables.incident = ['2', '2', '1'].map((priority, i) => ({ sys_id: id(`i${i}`), priority, category: 'network', sys_created_on: '2026-12-20 10:00:00' }));
-    expect(await tool('snow_ml_incidents_forecast', { priority: 'High', category: 'Network' })).toMatchObject({ total_incidents: 2 });
+    expect(await tool('snow_ml_incidents_forecast', { priority: '2 - High', category: 'Network' })).toMatchObject({ total_incidents: 2 });
     expect(await tool('snow_ml_incidents_forecast', { priority: '1' })).toMatchObject({ total_incidents: 1 });
-    await expect(tool('snow_ml_incidents_forecast', { priority: 'urgent' })).rejects.toMatchObject(refused(/2 \(High\)/));
+    await expect(tool('snow_ml_incidents_forecast', { priority: 'urgent' })).rejects.toMatchObject(refused(/2 \(2 - High\)/));
+    // The example that the description gives is a label of a standard instance.
+    const { collectToolCatalog } = await import('../../src/tools/index.js');
+    const { properties } = collectToolCatalog().find((t) => t.name === 'snow_ml_incidents_forecast')!.inputSchema as { properties: Record<string, { description: string }> };
+    expect(properties.priority!.description).toContain('for example 2 - High');
     instance.tables.sys_choice = [];
     expect(await tool('snow_ml_incidents_forecast', { priority: 'High' })).toMatchObject({ total_incidents: 0, word_not_checked: ['priority=High'], note: expect.stringMatching(/not checked/) });
   });
@@ -172,6 +176,40 @@ describe('ARC-09-C346 — a figure, and a category', () => {
     expect(await numbers(name, { category: 'phishing' })).toEqual(['N0']);
     expect(await numbers(name, { category: 'mw' })).toEqual(['N1']);
     await expect(tool(name, { category: 'spam' })).rejects.toMatchObject(refused(/ph \(Phishing\), mw \(Malware\)/));
+  });
+});
+
+describe('ARC-09-C346 — a word is refused only when the whole list of choices is known', () => {
+  const total = async (category: string) => tool('snow_ml_incidents_forecast', { category });
+  beforeEach(() => {
+    extend('incident');
+    instance.tables.incident = ['c100', 'old'].map((category, i) => ({ sys_id: id(`i${i}`), category, sys_created_on: '2026-12-20 10:00:00' }));
+  });
+  const many = (n: number) => choices('incident', 'category', Object.fromEntries(Array.from({ length: n }, (_, i) => [`Category ${i}`, `c${i}`])));
+
+  it('one beyond the first 100 goes out as it was given, and the answer says that it was not checked', async () => {
+    many(101);
+    expect(await total('c100')).toMatchObject({ total_incidents: 1, word_not_checked: ['category=c100'], note: expect.stringMatching(/not checked.*or not all of them/) });
+    expect(await total('Category 7')).not.toHaveProperty('word_not_checked');
+  });
+
+  it('the same when the instance counts more than it shows, and when it does not count', async () => {
+    many(3);
+    instance.hidden = { sys_choice: 1 };
+    expect(await total('c0')).toMatchObject({ word_not_checked: ['category=c0'] });
+    Object.assign(instance, { hidden: 0, noTotal: true });
+    expect(await total('gone')).toMatchObject({ word_not_checked: ['category=gone'] });
+  });
+
+  it('one that is no longer offered still finds its records, by its label and by its value', async () => {
+    many(3);
+    instance.tables.sys_choice!.push({ name: 'incident', element: 'category', label: 'Old hardware', value: 'old', language: 'en', inactive: 'true' });
+    for (const asked of ['Old hardware', 'old']) expect(await total(asked)).toMatchObject({ total_incidents: 1 });
+  });
+
+  it('(control) one that is in neither list is refused', async () => {
+    many(3);
+    await expect(total('gone')).rejects.toMatchObject(refused(/no single category "gone" for incident.*Nothing was read/s));
   });
 });
 

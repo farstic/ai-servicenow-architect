@@ -8,8 +8,12 @@ declare const SWITCHES: {
 export type Family = keyof typeof SWITCHES;
 /** For the description of a tool that takes the table from its caller. */
 export declare const TABLE_SWITCHES: string;
+/** A field of a scheduled job that holds a script: `script`, `pre_script`, `advanced_condition`, and not `description`. */
+export declare const JOB_SCRIPT: RegExp;
 /** For a tool that writes a table its caller names: WRITE, and the switch that the table belongs to. */
 export declare function requireForTable(table: unknown): void;
+/** An address as `/api/now/table/x/`: without query, encoding, `..`, version, capital letters and spare slashes. */
+export declare function pathOf(url: unknown): string;
 /** For a batch, after `requireWrite()`: every operation is looked at before the first is sent. */
 export declare function requireForBatch(operations: ReadonlyArray<{
     id?: unknown;

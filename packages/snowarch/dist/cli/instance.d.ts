@@ -116,6 +116,8 @@ export declare function resumeCommand(known: {
     environment?: string;
     auth?: string;
     username?: string;
+    global?: boolean;
+    replace?: boolean;
 }, cli?: string): string;
 /**
  * The two lines an exhausted wizard leaves behind.

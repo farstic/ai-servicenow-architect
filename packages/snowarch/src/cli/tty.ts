@@ -304,6 +304,9 @@ export async function promptSecret(text: string, {
 export const isYesOrEnter = (answer: string | null | undefined): boolean =>
   answer != null && ['', 'y', 'yes'].includes(answer.trim().toLowerCase());
 
+/** Whether Claude Code started this process: it puts the variable into the shells of its tools. */
+export const startedByClaude = (env: NodeJS.ProcessEnv = process.env): boolean => Boolean(env.CLAUDECODE);
+
 /** What a prompt says when stdin ran out before it was answered. */
 export const INPUT_ENDED = 'no more input — nothing answered:';
 

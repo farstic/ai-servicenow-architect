@@ -25,6 +25,9 @@ export declare const CLASSIFIED: readonly string[];
  * put a password in an error string, a log line and — through the classifier's remedy — in the
  * audit trail's neighbourhood. The host and port are what identifies the proxy; the credentials
  * identify the user.
+ *
+ * Masked first and read afterwards (ARC-09-C371): everything up to the LAST `@` goes, with a scheme or without, so a password with a slash in
+ * it goes whole. The engine has the same expression in tools/snowarch/lib/net-sentences.mjs.
  */
 export declare function maskProxyUrl(raw: string | undefined): string;
 /**

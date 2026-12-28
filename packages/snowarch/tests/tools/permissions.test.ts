@@ -327,6 +327,19 @@ describe('the refusal message names the instance and the remedy — criterion 5 
     });
   });
 
+  it('ARC-09-C374 — with preset custom the command turns on the one switch that is missing, and leaves the others as the user set them', () => {
+    const said = (fn: () => void): string => { try { fn(); } catch (e) { return (e as ServiceNowError).message; } return ''; };
+    asInstance({ label: 'pdi', preset: 'custom', effectiveFlags: flags({ WRITE_ENABLED: 'true' }) }, () => {
+      for (const [fn, name] of [[requireCmdbWrite, 'CMDB_WRITE'], [requireScripting, 'SCRIPTING'], [requireAtf, 'ATF'],
+        [requireNowAssist, 'NOW_ASSIST'], [requireFluent, 'FLUENT']] as const) {
+        expect(said(fn)).toMatch(new RegExp(`Run: \\S+ instance set-flags pdi ${name}=on$`));
+      }
+    });
+    asInstance({ label: 'prod', preset: 'custom', environment: 'prod', effectiveFlags: flags({ WRITE_ENABLED: 'true' }) }, () => {
+      expect(said(requireScripting)).toMatch(/Instance "prod" is tagged prod\. Raising it requires: \S+ instance set-flags prod SCRIPTING=on --ack-prod$/);
+    });
+  });
+
   it('each code carries its own sentence', () => {
     const expected: Array<[() => void, string]> = [
       [requireCmdbWrite, 'CMDB write operations are disabled'],

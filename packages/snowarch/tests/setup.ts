@@ -69,3 +69,6 @@ beforeEach(() => {
   // ARC-09-C183's data-policy reads are off for suites that count a write's requests; its own suite turns them on.
   setDataPolicyCheckForTests(false);
 });
+
+// ARC-09-C372 — a run that Claude Code starts must read the same words as CI.
+delete process.env.CLAUDECODE;

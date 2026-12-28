@@ -377,6 +377,20 @@ describe('the reader and the tables', () => {
       entries: [], unknownKeys: ['somethingNew'] })).toContain('Unrecognised legacy keys, ignored: somethingNew');
   });
 
+  it('ARC-09-C371: a legacy store that is not JSON is named, and nothing of what it holds is said', () => {
+    const broken = join(base, 'broken.json');
+    const word = ['Win', 'ter', '-8821'].join('');
+    writeFileSync(broken, `{ "instances": [ { "name": "x", "password": ${word} } ] }`);
+    const read = readLegacyStore(broken);
+    const said = read.ok ? '' : read.message;
+    expect(said).toMatch(/^LEGACY_STORE_UNREADABLE — .*broken\.json is not JSON\.$/);
+    expect(said.includes(word.slice(0, 5))).toBe(false);
+
+    mkdirSync(join(base, 'folder.json'));
+    const folder = readLegacyStore(join(base, 'folder.json'));
+    expect(folder.ok ? '' : folder.message).toMatch(/folder\.json cannot be read \(E[A-Z]+\)\.$/);
+  });
+
   it('a missing legacy store is a sentence with a remedy, not a crash', async () => {
     const { terminal, result } = run({ path: join(base, 'nope.json'), dryRun: true });
     expect((await result).exitCode).toBe(EXIT_USAGE);

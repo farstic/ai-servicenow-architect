@@ -841,7 +841,7 @@ Enter = apply as shown · a number opens that flag · "preset <name>" switches �
 
 | Permission | What it allows |
 |---|---|
-| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, everything is read-only. |
+| WRITE | Create, update and delete records: incidents, catalog items, users, update sets. Without it, no record is changed directly, but ATF still runs tests and NOW_ASSIST still starts agents when they are on. |
 | CMDB_WRITE | Also write configuration items and their relationships in the CMDB. Needs WRITE. |
 | SCRIPTING | Write Script Includes, Business Rules, Client Scripts, ACLs and UI Actions. Reading them is always allowed. Needs WRITE. |
 | ATF | Run Automated Test Framework tests. Reading tests and results is always allowed. |

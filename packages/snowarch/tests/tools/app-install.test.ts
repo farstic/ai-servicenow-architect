@@ -288,6 +288,13 @@ describe('ARC-09-C312 — what the answer says', () => {
   });
 });
 
+it('ARC-09-C340 — the answer says how many packages were asked for, also when the plan lists fewer', async () => {
+  cicd.install = accepted;
+  cicd.progress.push(finished('2', 'Successful'));
+  cicd.batchResults = plan('Installed', [item({})]) as typeof cicd.batchResults;
+  expect((await call(ARGS)).value).toMatchObject({ packages_asked: ARGS.packages.length, packages: [{}] });
+});
+
 describe('ARC-09-C340 — an install that is not done stops a playbook, so its answer carries a warning', () => {
   const warned = (value: unknown) => (value as { warnings?: Array<{ code: string; count: number; message: string }> }).warnings;
 

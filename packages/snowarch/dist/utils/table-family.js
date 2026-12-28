@@ -14,8 +14,8 @@ const SWITCHES = {
     scripting: requireScripting, cmdb_write: requireCmdbWrite, atf: requireAtf, now_assist: requireNowAssist,
 };
 /** For the description of a tool that takes the table from its caller. */
-export const TABLE_SWITCHES = 'A write to a table is refused when its switch is off: SCRIPTING for scripts and access '
-    + 'rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.';
+export const TABLE_SWITCHES = 'A write to a table is refused when its switch is off: SCRIPTING for scripts, widgets '
+    + 'and access rules, CMDB_WRITE for cmdb*, ATF for sys_atf_*, NOW_ASSIST for AI agents and skills.';
 const PREFIXES = [
     // Scripts, and the parts of access control:
     // application-development/servicenow-studio-classic/servicenow-studio-file-navigator-taxonomy.md,
@@ -56,7 +56,12 @@ const SCRIPTING_TABLES = new Set([
     // The parent of every configuration record, and the copies of them in an update set:
     // application-development/c_ApplicationFiles.md, api-reference/rest-apis/cicd-update-set-api.md
     'sys_metadata', 'sys_update_xml', 'sys_remote_update_set',
+    // ARC-09-C377: known from the platform, and in no page that was read. A widget runs its server script each time a page opens, a header
+    // or footer of a portal is a widget, and a scheduled import has a script for before and one for after.
+    'sp_widget', 'sp_header_footer', 'scheduled_import_set',
 ]);
+/** A field of a scheduled job that holds a script: `script`, `pre_script`, `advanced_condition`, and not `description`. */
+export const JOB_SCRIPT = /(^|_)script(_|$)|condition/i;
 /** Addresses of a batch that name no table: the ones a tool of the switch calls, or a page gives for its records. */
 const ADDRESSES = [
     // api-reference/rest-apis/cmdb-instance-api.md, c_IdentifyReconcileAPI.md: `query` and `queryEnhanced` only simulate.
@@ -90,7 +95,7 @@ export function requireForTable(table) {
     requireFamily(familyOf(table), `Table "${String(table)}"`);
 }
 /** An address as `/api/now/table/x/`: without query, encoding, `..`, version, capital letters and spare slashes. */
-function pathOf(url) {
+export function pathOf(url) {
     let path = String(url).split(/[?#]/)[0];
     // Three times: a gateway and the instance may each decode once, and a stray `%` stays as it is.
     for (let pass = 0; pass < 3; pass += 1) {
@@ -106,13 +111,19 @@ function pathOf(url) {
     }
     return `/${parts.join('/')}/`.replace(/(\/api\/\w+)\/v\d+\//, '$1/');
 }
+/**
+ * Addresses whose table is not in them (ARC-09-C377): GraphQL has it in its body, and an import in the transform map of its table. They ask for the two
+ * switches that keep the most: configuration items and scripts. Not for all, because `pdi-developer` has NOW_ASSIST off and imports rows.
+ */
+const TABLE_UNSEEN = /\/api\/now\/(?:graphql|import)\//;
 /** The switches of an address. A batch inside a batch can hold any write, so it needs all of them. */
 function familiesOf(url) {
     const path = pathOf(url);
     if (path.includes('/api/now/batch/'))
         return Object.keys(SWITCHES);
     const table = /\/api\/now\/(?:table|import)\/([a-z0-9_]+)/.exec(path)?.[1];
-    return [table ? familyOf(table) : ADDRESSES.find(([address]) => address.test(path))?.[1]];
+    const own = table ? familyOf(table) : ADDRESSES.find(([address]) => address.test(path))?.[1];
+    return TABLE_UNSEEN.test(path) ? ['scripting', 'cmdb_write', own] : [own];
 }
 /** For a batch, after `requireWrite()`: every operation is looked at before the first is sent. */
 export function requireForBatch(operations) {
@@ -138,7 +149,7 @@ export function switchesFor(tool, args) {
         return { families: known(writes.filter((op) => !isLater(op?.url)).flatMap((op) => familiesOf(op?.url))), later: isLater(args.operations) || writes.some((op) => isLater(op?.url) || isLater(op?.method)) };
     }
     if (tool === 'snow_rpt_scheduled_job_modify') {
-        return { families: Object.keys((args.fields ?? {})).some((field) => /^(script|condition)$/i.test(field)) ? ['scripting'] : [], later: isLater(args.fields) };
+        return { families: Object.keys((args.fields ?? {})).some((field) => JOB_SCRIPT.test(field)) ? ['scripting'] : [], later: isLater(args.fields) };
     }
     if (tool === 'snow_atf_atf_step_add') {
         // The step that runs a server script asks for SCRIPTING; by a sys_id only the instance says which step it is.

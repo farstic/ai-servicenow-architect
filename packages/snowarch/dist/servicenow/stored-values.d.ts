@@ -294,8 +294,11 @@ export declare function attachMandatoryNotes(result: unknown, notes: MandatoryNo
  * Hang the warnings off an error that is about to be thrown, so the layer that renders it can say
  * that an earlier write in the same call stored a cut value. A non-enumerable symbol key: it is not
  * serialised, not logged with the error, and not mistaken for the error's own fields.
+ *
+ * A field that the error itself is about, named by the `table` and `field` of its details, is left out (`notToldBy`): the
+ * sentence would read like a second fault that came before it.
  */
-export declare function carryWarningsOnError(error: unknown, warnings: WriteWarning[]): void;
+export declare function carryWarningsOnError(error: unknown, all: WriteWarning[]): void;
 /** The warnings an error carries out of a tool that wrote before it threw, or `[]`. */
 export declare function carriedWarnings(error: unknown): Array<WriteWarning | CutValueRollup>;
 /**

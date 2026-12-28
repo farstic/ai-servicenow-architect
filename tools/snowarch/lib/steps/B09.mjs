@@ -13,7 +13,7 @@ import { doctorCachePath } from '../local-paths.mjs';
 import { contractSha, version as engineVersion } from '../config.mjs';
 import { writeDoctorCache } from '../doctor-cache.mjs';
 import { RUNNING_STEP_ENV, childEnv } from '../spawn-env.mjs';
-import { EXPECTED_DIALOGS, summaryBlock } from '../text.mjs';
+import { EXPECTED_DIALOGS, MODE_VARIANTS, spellings, summaryBlock } from '../text.mjs';
 import { packageCliRefused } from '../licence/state.mjs';
 // ARC-08-C18 — `nonOkLines`/`failureLines` moved to the doctor's human renderer, which is where
 // their other two readers already live. Same definition, imported rather than copied: B09's
@@ -104,9 +104,12 @@ export const run = async (ctx) => {
     ...(ctx.runDoctor ? { run: ctx.runDoctor } : {}),
     ...(ctx.hasDoctor === undefined ? {} : { hasDoctor: ctx.hasDoctor }) });
 
-  const { instance } = reportedInstance({ root: ctx.root, state, env: ctx.env });
+  const { instance, variant } = reportedInstance({ root: ctx.root, state, env: ctx.env });
+  // Without an instance to start on a live run ends with the banner's own line and its reason. A run without a licence saved none on purpose: C235 has its words.
+  const nothing = ctx.mode === 'live' && variant && !packageCliRefused(ctx) ? MODE_VARIANTS[variant](spellings({ platform: ctx.plat, env: ctx.env })) : null;
   const block = summaryBlock({
-    mode: ctx.mode,
+    mode: nothing ? 'design-only' : ctx.mode,
+    qualifier: nothing,
     instance,
     counts,
     nodeUsable: ctx.node?.present !== false,

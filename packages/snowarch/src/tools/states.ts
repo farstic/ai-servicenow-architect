@@ -157,10 +157,24 @@ function choiceAmong({ has, why }: Awaited<ReturnType<typeof choicesOf>>, tables
     : `The choices of ${field} for ${of} could not be read${why}, so it is not known which value stands for "${label}".`} ${way} ${end}`, 'INVALID_REQUEST');
 }
 
+/** The choices of a field that are switched off, in any of `tables`, and whether these are all. */
+async function noLongerOffered(client: ServiceNowClient, tables: string[], field: string): Promise<{ has: Choice[]; whole: boolean }> {
+  try {
+    const { records, total } = await client.queryRecords({
+      table: 'sys_choice', query: `nameIN${tables.map(inQuery).join(',')}^element=${inQuery(field)}^language=en^inactive=true`, fields: 'value,label', limit: 100,
+    });
+    return { has: records.map((r) => ({ value: plain(r.value) ?? '', label: plain(r.label) ?? '' })), whole: total != null && total <= records.length };
+  } catch (e) {
+    if (!(e instanceof ServiceNowError) || e.code !== 'INSUFFICIENT_PRIVILEGES') throw e;
+    return { has: [], whole: false };
+  }
+}
+
 /**
  * `choiceFilter` for a class whose numbers no page prints: a word is looked up in the choice list of this instance, by
- * its label or as the value that is stored (ARC-09-C346). When the instance shows no choice at all, there is nothing to pass instead and the word may be
- * the stored value: it goes out as it was given, into `unsure` too, which the caller hands to its query or tells with its figure.
+ * its label or as the value that is stored (ARC-09-C346). It is refused only when the whole list is known and holds no such choice, also none that is no
+ * longer offered: old records keep that one. Otherwise the word may be the stored value: it goes out as it was given, into `unsure` too, which the caller
+ * hands to its query or tells with its figure.
  */
 export async function filterByLabel(client: ServiceNowClient, table: string, field: string, asked: unknown, unsure: string[],
   way = 'Pass one of them.'): Promise<string> {
@@ -168,7 +182,15 @@ export async function filterByLabel(client: ServiceNowClient, table: string, fie
   if (/^-?\d+$/.test(value)) return `${field}=${value}`;
   const { tables } = await tableChain(client, table);
   const choices = await choicesOf(client, tables, field);
-  if (choices.has.length === 0) {
+  const isIt = (c: Choice): boolean => word(c.label) === word(value) || c.value === value;
+  let { whole } = choices;
+  if (whole && !choices.has.some(isIt)) {
+    const closed = await noLongerOffered(client, tables, field);
+    const values = new Set(closed.has.filter(isIt).map((c) => c.value));
+    if (values.size === 1) return `${field}=${inQuery([...values][0]!)}`;
+    whole = closed.whole;
+  }
+  if (choices.has.length === 0 || (!whole && !choices.has.some(isIt))) {
     const condition = `${field}=${inQuery(value)}`;
     unsure.push(condition);
     return condition;
