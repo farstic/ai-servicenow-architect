@@ -63,6 +63,24 @@ function asking(pairs) {
 /** The cheapest test that a reply has anything to check: a backtick, a corpus path, an absence or a resting phrase, a page count. */
 const NEEDS_CHECK = /`|markdown\/|not documented|not in the (?:bundled )?corpus|undocumented|citation unavailable|Pages read|un-?verified|not (?:yet )?(?:opened|read|checked|verified)|(?:did|could) not (?:open|read)|budget/i;
 
+/**
+ * ARC-09-C419 — could the reply say that something is not in the documentation? Two coarse looks, a word that denies and a word of the matter, in English and
+ * Bulgarian; the sentences themselves are read in lib/docs/absence.mjs. Asked only while the class `absence` may ask, so without it nothing here changes.
+ */
+const DENIES = /n[\u2019']t\b|\b(?:no|not|never|nothing|none|nowhere|only|just|verify|undocumented)\b|(?<!\p{L})(?:не|няма|липсва|липсват|извън|недокумент|провер)/iu;
+const OF_THE_MATTER = /document|corpus|\bdocs\b|\bpages?\b|lookup|\b(?:find|finds|found|see|saw|confirm|locate|instance|say|state|describe|explain|define)\b|документ|корпус|страниц|прочетен|описан|посочен|дефиниран|потвърден|указан|уточнен|споменат|показ|обяснен|намер|намир|откр|инстанци/iu;
+
+/** The classes that may ask: the test seam's, or the data's; null when it cannot be read. */
+function blockingOf(seams) {
+  try {
+    if (Array.isArray(seams.options?.blocking)) return seams.options.blocking;
+    const text = Object.hasOwn(seams, 'classesText') ? seams.classesText : readFileSync(fileURLToPath(new URL('../lib/docs/grounding-classes.json', import.meta.url)), 'utf8');
+    const blocking = typeof text === 'string' ? JSON.parse(text)?.blocking : [];
+    return Array.isArray(blocking) ? blocking : null;
+  } catch { return null; }
+}
+const mayDeny = (message, seams) => DENIES.test(message) && OF_THE_MATTER.test(message) && Boolean(blockingOf(seams)?.includes('absence'));
+
 /** A transcript over this is not read by the cheap gate below (the same limit as lib/docs/turn-sources.mjs). */
 const MAX_GATE_BYTES = 64 * MB;
 /** The largest page the name support check reads whole (ARC-09-C291); a larger one cannot be judged, and its lines are not asked about. */
@@ -77,12 +95,8 @@ const MAX_SUPPORT_PAGE = 8 * MB;
 function writtenMayCite(input, seams, readOnce, message = '') {
   try {
     if (typeof input?.transcript_path !== 'string') return false;
-    let blocking = seams.options?.blocking;
-    if (!Array.isArray(blocking)) {
-      const text = Object.hasOwn(seams, 'classesText') ? seams.classesText : readFileSync(fileURLToPath(new URL('../lib/docs/grounding-classes.json', import.meta.url)), 'utf8');
-      blocking = typeof text === 'string' ? JSON.parse(text)?.blocking : [];
-    }
-    if (!Array.isArray(blocking)) return false;
+    const blocking = blockingOf(seams);
+    if (!blocking) return false;
     // A bare `.md` name in the reply is a citation for either class: of a page that may be unread, and of a page that may not print a name cited for it (ARC-09-C291).
     if ((blocking.includes('citedUnread') || blocking.includes('unsupportedName')) && /[A-Za-z0-9_-]\.md\b/.test(message)) return true;
     if (!blocking.includes('citedUnread')) return false;
@@ -230,7 +244,7 @@ async function grounding(input, message, { root, dead, started, seams = {}, debu
       return norms.get(page);
     };
     const options = { blocking: classes.blocking, ubiquity: classes.ubiquity, builders: facts.builders, rosterSkills: facts.rosterSkills,
-      isToolName: facts.isToolName, named: facts.named, deadPaths: dead, shouldStop: stop, lead: LEAD, askedOnly: true, incomplete, pagesNamed, allPages,
+      isToolName: facts.isToolName, named: facts.named, deadPaths: dead, hasCorpus: existsSync(join(root, CORPUS_DIR, 'markdown')), shouldStop: stop, lead: LEAD, askedOnly: true, incomplete, pagesNamed, allPages,
       carryFolder: keepsFolder(seams.env ?? process.env),
       sideRows,
       glob: makeGlob({ shouldStop: stop }), pageExists: (page) => existsSync(join(root, CORPUS_DIR, ...page.split('/'))),
@@ -259,6 +273,7 @@ async function grounding(input, message, { root, dead, started, seams = {}, debu
  *   citations the session did not get from what it read (C263): one line of JSON, `decision: "block"`, once per turn. Alone, the C254
  *   reason is byte for byte what it was; with both, C254's ask comes first without its closing words, then the grounding ask, then the
  *   closing words once.
+ *   A third part, last: the statements that something is not documented, to be looked up once more (C419).
  * - On the continuation (`stop_hook_active`): never a block; at most `{ systemMessage }` for the user, naming what stayed open.
  * - Anything else: nothing.
  * `load` reads the corpus tree (lib/docs/resolve.mjs's `loadIndex` when it is not given); `seams` are a test's.
@@ -278,7 +293,7 @@ export async function report(input, { root = ROOT, load, seams = {} } = {}) {
   };
   // The continuation of a turn goes to the check whatever it says: what it reports is what the ask left open, and that is in the session file (a bare file
   // name cited, with no `markdown/` anywhere in it, is such a case), not in the words of "Understood.".
-  if (!input?.stop_hook_active && !NEEDS_CHECK.test(message) && !writtenMayCite(input, seams, readOnce, message)) return none;
+  if (!input?.stop_hook_active && !NEEDS_CHECK.test(message) && !writtenMayCite(input, seams, readOnce, message) && !mayDeny(message, seams)) return none;
   if (input?.stop_hook_active) {
     const g = await grounding(input, message, { root, dead: new Set(), started, seams, debug, load, readOnce });
     return g?.residual?.text ? { code: 0, stderr: '', stdout: `${JSON.stringify({ systemMessage: g.residual.text })}\n` } : none;
@@ -286,10 +301,12 @@ export async function report(input, { root = ROOT, load, seams = {} } = {}) {
   const { pairs, dead } = await deadCitations(message, { root, load });
   const g = await grounding(input, message, { root, dead, started, seams, debug, load, readOnce });
   const body = g?.findings?.reasonBody ?? null;
-  if (pairs.length === 0 && !body) return none;
-  const reason = !body ? asking(pairs)
-    : pairs.length === 0 ? `${body}${KEEP_OUT}`
-      : `${asking(pairs).slice(0, -KEEP_OUT.length)} ${body}${KEEP_OUT}`;
+  // The parts of the ONE ask, each without the closing words, which stand once at the end: dead paths, then names and pages, then what is said to be missing.
+  const parts = [...(pairs.length ? [asking(pairs).slice(0, -KEEP_OUT.length)] : []), ...(body ? [body] : [])];
+  const statements = g?.findings?.statements ?? [];
+  if (statements.length > 0) parts.push((await import('../lib/docs/absence.mjs')).absenceAsk(statements, { alone: parts.length === 0 }));
+  if (parts.length === 0) return none;
+  const reason = `${parts.join(' ')}${KEEP_OUT}`;
   return { code: 0, stderr: '', stdout: `${JSON.stringify({ decision: 'block', reason })}\n` };
 }
 

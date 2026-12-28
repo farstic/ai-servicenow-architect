@@ -138,6 +138,8 @@ fails, the wizard gives you the command with all your answers but the password.
 
 ### Added
 
+- When an answer says that something is not documented, the AI Architect looks once more with other words before the turn ends, and adds a
+  `Correction:` line if a page does tell it. An answer with such a sentence can take a little longer (ARC-09-C419).
 - `scripts/lib/content-changes.mjs`: what a docs bump changed in the corpus, from the corpus's own git (`git diff-tree`, trees only), and the lines the pull request prints for it: the pages that differ, the paths outside `markdown/`, and a flag on a required path. `scripts/docs-bump.mjs` adds them to the body (ARC-09-C317).
 - `snow_deploy_app_batch_install` installs a batch of applications and plugins through the CI/CD API, waits for it within `budget_seconds`, and returns each package's state, the batch plan and the rollback id; it is under the write gate, and its result says that the install is captured in no update set (ARC-09-C312).
 - `doctor --fix` asks "Apply this plan? Enter = yes · n = no" before it changes anything. Where nobody can see the question it

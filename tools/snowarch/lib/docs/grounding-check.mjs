@@ -31,6 +31,7 @@
 // identifier in those words masked, and by its first segment (`sensor_…`), which no tokenizer reads as a name.
 //
 // stdlib only; imports leaves (name-rules, turn-sources, finding-copy) so the Stop hook stays fast.
+import { absenceStatements } from './absence.mjs';
 import { copyLines } from '../finding-copy.mjs';
 import { ABSENCE_ANYWHERE, CUSTOM, DECLARED, MARKER, PLATFORM_PREFIXES, bare, dotted, gluedForms, markedAbsent, nameSpans, qualifiesWhole } from './name-rules.mjs';
 import { MAX_NAMES, constructsOf, isAntiPattern, isHedged, printsConstruct } from './name-support.mjs';
@@ -38,7 +39,7 @@ import { COVERAGE } from './names-index.mjs';
 import { isFolderless, mentionsPage, namesMoreThan, walkThread, wordNamesPage } from './read-routes.mjs';
 import { namesIn, rowText, turnSources } from './turn-sources.mjs';
 
-export const KINDS = Object.freeze(['falseAbsent', 'unsourcedPrinted', 'coined', 'unsourced', 'citedUnread', 'resting', 'overclaim', 'unsupportedName']);
+export const KINDS = Object.freeze(['falseAbsent', 'unsourcedPrinted', 'coined', 'unsourced', 'citedUnread', 'resting', 'overclaim', 'unsupportedName', 'absence']);
 export const LEAD = 'Before this answer stands, check these against the corpus; there is no page limit.';
 export const KEEP_OUT = ' Do not mention this notice.';
 // The notice's closing paragraph is registered text (496 bytes): a change to it is a new registration, pinned in tests/hook/stop-grounding.test.mjs.
@@ -217,6 +218,15 @@ export function makeShown(turn, options = {}) {
   return { shown, shownPage, unsure: () => sideThreads().incomplete.length > 0, incomplete: () => sideThreads().incomplete };
 }
 
+const sameText = (a, b) => a === b || String(a).replace(/\r\n/g, '\n') === String(b).replace(/\r\n/g, '\n');
+/** The lines of the FINAL reply: the text after the turn's last tool result, and the reply as the event gives it. */
+function finalSet(turn, reply, blocks) {
+  const last = turn ? turn.finalBlocks.slice() : [];
+  if (typeof reply === 'string' && reply && !(last.length && sameText(last[last.length - 1], reply))) last.push(reply);
+  return new Set((last.length ? last : blocks.slice(-1)).flatMap((b) => b.split(/\r?\n/)));
+}
+const finalLinesOf = (live, turn, reply, blocks) => { const keep = finalSet(turn, reply, blocks); return live.map(([l]) => l).filter((l) => keep.has(l)); };
+
 /**
  * The findings for one answer. Pure. Returns `{ skipped, findings, blocks, items, reasonBody, reason, pagesRead, coverage, notes, shown, stats }`; `shown(path)`
  * says whether the session showed a page by the rules of the ask (`makeShown`).
@@ -226,7 +236,7 @@ export function groundingFindings({ rows = null, reply = null, index = null, cov
   const stop = options.shouldStop ?? (() => false);
   const notes = [];
   const result = (skipped, extra = {}) => ({
-    skipped, findings: Object.fromEntries(KINDS.map((k) => [k, []])), blocks: [], items: [], reasonBody: null, reason: null,
+    skipped, findings: Object.fromEntries(KINDS.map((k) => [k, []])), blocks: [], items: [], statements: [], reasonBody: null, reason: null,
     pagesRead: 0, coverage: coverage ?? index?.coverage ?? null, notes, shown: () => false, stats: { namesScanned: 0 }, ...extra,
   });
   const late = () => { notes.push('deadline: the check was not finished'); return result('deadline'); };
@@ -241,8 +251,7 @@ export function groundingFindings({ rows = null, reply = null, index = null, cov
 
   // The reply: every main-thread text block of the turn the file holds, then the final text unless the file already ends with it.
   const blocks = turn ? turn.replyBlocks.slice() : [];
-  const same = (a, b) => a === b || String(a).replace(/\r\n/g, '\n') === String(b).replace(/\r\n/g, '\n');
-  if (typeof reply === 'string' && reply && !(blocks.length && same(blocks[blocks.length - 1], reply))) blocks.push(reply);
+  if (typeof reply === 'string' && reply && !(blocks.length && sameText(blocks[blocks.length - 1], reply))) blocks.push(reply);
   if (blocks.length === 0) return result('no-reply');
   const lines = blocks.flatMap((b) => b.split(/\r?\n/));
   const inCopy = copyLines(lines);
@@ -264,7 +273,13 @@ export function groundingFindings({ rows = null, reply = null, index = null, cov
   const bareAt = typeof options.pagesNamed === 'function' && (live.some(([l]) => HAS_MD_NAME.test(posix(l).replace(CITATION, ''))) || docs.some((w) => HAS_MD_NAME.test(posix(w.text).replace(CITATION, ''))));
   // A line that cites a page by a Windows path (`markdown\\area\\x.md`) has no `markdown/` in it: the name support check looks for any `.md` in a line (ARC-09-C291).
   const supportAt = (allowed.has('unsupportedName') || !options.askedOnly) && live.some(([l]) => l.includes('.md'));
-  if (!(names0 || cites || absenceAt || restingAt || countsAt || bareAt || supportAt)) return result('nothing-to-check');
+  // The statements that something is not documented (ARC-09-C419). Asked about only where the class is named, in a turn that looked something up or cites a page, and
+  // where there is documentation to look in. A caller that computes every class gets them too.
+  const wantAbsence = Array.isArray(options.blocking) && allowed.has('absence');
+  const lookedUp = () => cites || Boolean(turn?.live.slice(turn.turnStart + 1).some((r) => r.type === 'assistant' && Array.isArray(r.message?.content) && r.message.content.some((b) => b.type === 'tool_use')));
+  const absent = (wantAbsence || !options.askedOnly) && options.hasCorpus !== false && turn && lookedUp()
+    ? absenceStatements(finalLinesOf(live, turn, reply, blocks), { typed: turn.typed ?? '' }) : [];
+  if (!(names0 || cites || absenceAt || restingAt || countsAt || bareAt || supportAt || absent.length)) return result('nothing-to-check');
 
   const declared = new Set([...fullText.matchAll(DECLARED)].map((m) => m[1].toLowerCase()));
   const isTool = options.isToolName ?? null;
@@ -456,11 +471,7 @@ export function groundingFindings({ rows = null, reply = null, index = null, cov
   }
 
   // Resting: a line of the FINAL reply (the text after the turn's last tool result) that leaves a construct as not read or not verified.
-  const finalLines = new Set();
-  const finalBlocks = turn ? turn.finalBlocks.slice() : [];
-  if (typeof reply === 'string' && reply && !(finalBlocks.length && same(finalBlocks[finalBlocks.length - 1], reply))) finalBlocks.push(reply);
-  const finalText = (finalBlocks.length ? finalBlocks : blocks.slice(-1)).flatMap((b) => b.split(/\r?\n/));
-  for (const l of finalText) finalLines.add(l);
+  const finalLines = finalSet(turn, reply, blocks);
   for (const [l, i] of live) {
     if (!finalLines.has(l) || !RESTING.test(l)) continue;
     if (l.includes(MARKER) || RESTING_EXEMPT.some((re) => re.test(l))) continue;
@@ -477,11 +488,14 @@ export function groundingFindings({ rows = null, reply = null, index = null, cov
     findings.unsupportedName.push(...support.items);
   }
 
-  const blocking = KINDS.filter((k) => findings[k].length > 0 && allowed.has(k));
+  findings.absence.push(...absent.map((sentence) => ({ kind: 'absence', sentence })));
+  // It is a part of its own behind the others and has no entry in their list: whoever reads `items` (the notice after the ask) reads what must be corrected.
+  const blocking = KINDS.filter((k) => k !== 'absence' && findings[k].length > 0 && allowed.has(k));
+  const statements = wantAbsence ? absent : [];
   const all = blocking.flatMap((k) => findings[k]);
   const reasonBody = all.length ? reasonOf(findings, blocking, options.maxItems ?? MAX_ITEMS) : null;
   return {
-    skipped: null, findings, blocks: blocking, items: all, reasonBody, reason: reasonBody ? `${reasonBody}${KEEP_OUT}` : null,
+    skipped: null, findings, blocks: blocking, items: all, statements, reasonBody, reason: reasonBody ? `${reasonBody}${KEEP_OUT}` : null,
     pagesRead: turn?.pagesRead.size ?? 0, coverage: cov, notes, turn: turn ? { startedBy: turn.startedBy, feedback: turn.feedback } : null,
     shown: made ? made.shown : () => false, stats: turn?.stats ?? { namesScanned: 0 },
   };
