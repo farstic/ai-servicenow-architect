@@ -13,6 +13,7 @@ import type { ServiceNowClient } from '../servicenow/client.js';
 import { ServiceNowError } from '../utils/errors.js';
 import { closeTool, refuseUndeclared, typedArguments } from './arguments.js';
 import { assertIntegrity, assertLicensed } from '../licence/session.js';
+import { CORE_TOOLS_UNCONFIGURED } from './status.js';
 
 // Core (existing 15 tools)
 import { coreToolManifest, dispatchCoreAction } from './core.js';
@@ -145,7 +146,7 @@ export const ROLE_BUNDLE_MAP: Record<string, string[]> = {
     'snow_core_records_query', 'snow_core_record_read', 'snow_core_user_read', 'snow_core_group_read',
     'snow_chg_change_request_add', 'snow_chg_change_request_read', 'snow_chg_change_request_modify', 'snow_chg_change_requests_index', 'snow_chg_change_for_approval_submit', 'snow_chg_change_request_close',
     'snow_cat_my_approvals_read', 'snow_cat_request_approve', 'snow_cat_request_reject',
-    'snow_prb_problem_read', 'snow_chg_change_requests_index',
+    'snow_prb_problem_read',
     'snow_core_cmdb_ci_query', 'snow_core_cmdb_ci_read', 'snow_core_relationships_index',
     'snow_chg_cab_meeting_schedule',
   ],
@@ -294,6 +295,8 @@ const ALL_TOOLS: ToolDefinition[] = [
  * environment variable and calling `collectToolCatalog()` again — which is what the suite used
  * to do, and which now proves nothing, because re-reading the environment is exactly the
  * behaviour that was removed.
+ *
+ * Every package has the five core tools (ARC-09-C375): a change waits for the capabilities read, and without an instance the five are all there is.
  */
 export function selectPackage(all: ToolDefinition[], packageName: string): ToolDefinition[] {
   const key = (packageName || 'full').toLowerCase();
@@ -303,7 +306,7 @@ export function selectPackage(all: ToolDefinition[], packageName: string): ToolD
     console.error(`[WARN] Unknown MCP_TOOL_PACKAGE "${packageName}". Using "full".`);
     return all;
   }
-  const allowedSet = new Set(allowed);
+  const allowedSet = new Set([...CORE_TOOLS_UNCONFIGURED, ...allowed]);
   return all.filter((t) => allowedSet.has(t.name));
 }
 

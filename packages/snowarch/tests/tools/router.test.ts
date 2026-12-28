@@ -2,6 +2,7 @@
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 import { describe, it, expect, vi } from 'vitest';
 import { collectToolCatalog, selectPackage, ROLE_BUNDLE_MAP } from '../../src/tools/index.js';
+import { CORE_TOOLS_UNCONFIGURED } from '../../src/tools/status.js';
 
 /**
  * The bundles are asserted through `selectPackage`, not by setting MCP_TOOL_PACKAGE and calling
@@ -46,11 +47,13 @@ describe('selectPackage — the role bundles', () => {
     expect(selectPackage(ALL, '')).toBe(ALL);
   });
 
-  it('every bundle is non-empty and a strict subset', () => {
+  it('every bundle is its own list, each tool once, and the five core tools', () => {
+    // The table in the README counts so (scripts/gen-readme-tables.mjs, CORE_IN_EVERY_BUNDLE).
+    expect(CORE_TOOLS_UNCONFIGURED).toHaveLength(5);
     for (const [name, allowed] of Object.entries(ROLE_BUNDLE_MAP)) {
-      const got = selectPackage(ALL, name);
-      expect(got.length, name).toBeGreaterThan(0);
-      expect(got.length, name).toBeLessThanOrEqual(allowed.length);
+      const got = selectPackage(ALL, name).map((t) => t.name);
+      expect(new Set(allowed).size, name).toBe(allowed.length);
+      expect(got.sort(), name).toEqual([...allowed, ...CORE_TOOLS_UNCONFIGURED].sort());
     }
   });
 });
