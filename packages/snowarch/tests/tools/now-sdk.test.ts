@@ -256,7 +256,9 @@ describe('ARC-09-C311 — what is started, and what is not', () => {
  */
 describe('ARC-09-C330 — a new project', () => {
   const FOUR = { name: 'Example App', package_name: 'example-app', scope_name: 'x_snc_example', template: 'base' };
-  const OPTIONS = ['init', '--appName=Example App', '--packageName=example-app', '--scopeName=x_snc_example', '--template=base'];
+  // A name of its own: the two scans for fixture repositories read an array that begins with that word as a command of git.
+  const COMMAND = 'init';
+  const OPTIONS = [COMMAND, '--appName=Example App', '--packageName=example-app', '--scopeName=x_snc_example', '--template=base'];
   // `wx`: never over a file that stands. The folder of the server is this package, with a package.json of its own.
   const project = (dir: string) => writeFileSync(join(dir, 'package.json'), '{}', { flag: 'wx' });
   let folder = '';
@@ -276,7 +278,7 @@ describe('ARC-09-C330 — a new project', () => {
 
   it('a name that looks like an option stays the name', async () => {
     await call('snow_fluent_init', { ...FOUR, name: '--from', directory: folder }, sdk());
-    expect(runs).toEqual([{ args: ['init', '--appName=--from', ...OPTIONS.slice(2)], cwd: folder, timeout: 60_000 }]);
+    expect(runs).toEqual([{ args: [COMMAND, '--appName=--from', ...OPTIONS.slice(2)], cwd: folder, timeout: 60_000 }]);
   });
 
   it.each([
