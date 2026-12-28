@@ -127,7 +127,7 @@ Measured on Claude Code 2.1.258. The engine's floor is 2.1.214, where a second a
 ### Path B — Claude first
 
 ```sh
-mkdir my-engagement && cd my-engagement && claude
+mkdir my-engagement; cd my-engagement; claude
 ```
 
 Accept the workspace-trust dialog, then paste exactly this:
@@ -136,7 +136,7 @@ Accept the workspace-trust dialog, then paste exactly this:
 > this folder, from release tag v2.2.6.
 
 Claude runs two commands — `git -c advice.detachedHead=false clone --branch v2.2.6 https://github.com/farstic/snowarch.git .` and
-`./bootstrap.sh --mode design --yes --skip-claude-check` — asking your permission for each unless the
+`./bootstrap.sh --mode design --yes --skip-claude-check` (`.\bootstrap.cmd` with the same options in PowerShell) — asking your permission for each unless the
 session already allows them. They are written out here for a reason: if Claude proposes anything else
 — cloning into a *subfolder* is the common variation — paste them yourself and you are back on the
 path.

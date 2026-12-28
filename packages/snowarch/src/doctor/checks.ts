@@ -27,6 +27,7 @@ import { storeEntry } from './store-entry.js';
 import type { Check, CheckContext, CheckResult } from './types.js';
 import { bootstrapSpelling, cliSpelling, npmSpelling, setVarSpelling, startedByClaude } from '../cli/tty.js';
 import { remedyFor } from '../errors/codes.js';
+import { parseJson } from '../utils/files.js';
 
 
 /**
@@ -362,7 +363,7 @@ export const svInstances: Check = {
     if (warnings.length === 0) return ok('SV-03', 'instances', notes.join('; '));
     // ARC-09-C311 — by the kind of the warning, and each kind once: the preset sentence stood under a missing SDK too, where every flag is stated and
     // rewriting them leaves the warning.
-    const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform, ctx.env), setVar: setVarSpelling(ctx.platform, ctx.env) });
+    const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform), setVar: setVarSpelling(ctx.platform, ctx.env) });
     const remedies = warnings.map((n) => {
       if (n.includes('FLUENT_NOT_INSTALLED')) return n.endsWith(DOCTOR_ONCE_MORE) ? `run ${cli} doctor once more` : `${sdk.remedy}: ${sdk.command}`;
       return `set every flag explicitly: ${cli} instance set-preset <label> <preset>`;
@@ -694,9 +695,11 @@ export const svAudit: Check = {
  * the S-13 addendum. Kept as a separate exported function so ARC-08 can re-home this check as
  * an engine check without moving the walk.
  */
-export function pollutingAncestors(dir: string, home: string = homedir()): string[] {
+export function pollutingAncestors(dir: string, home: string = homedir(), platform: NodeJS.Platform = process.platform): string[] {
   const found: string[] = [];
-  const stop = resolve(home);
+  // On Windows two spellings of one folder differ in case alone, and the working folder comes as it was typed (ARC-09-C397).
+  const key = (p: string): string => (platform === 'win32' ? p.toLowerCase() : p);
+  const stop = key(resolve(home));
   let cur = resolve(dir);
   for (;;) {
     // THE HOME DIRECTORY IS NOT AN ANCESTOR PROJECT. `~/.claude/skills` is the USER scope, and
@@ -710,7 +713,7 @@ export function pollutingAncestors(dir: string, home: string = homedir()): strin
     // home. S-13, which this walk was ported from, measured the doubling with a decoy in a real
     // ancestor PROJECT and a scratch directory that was not under the home; the home case was never
     // measured, and the generalisation was wrong.
-    if (cur === stop) break;
+    if (key(cur) === stop) break;
     if (existsSync(join(cur, '.claude', 'skills'))) found.push(cur);
     const up = dirname(cur);
     if (up === cur || cur === parse(cur).root) break;
@@ -771,7 +774,7 @@ export const svStoreSchema: Check = {
     }
     let version: unknown;
     try {
-      version = (JSON.parse(readFileSync(res.path, 'utf8')) as { version?: unknown }).version;
+      version = (parseJson(readFileSync(res.path, 'utf8')) as { version?: unknown }).version;
     } catch {
       // SV-02 owns "the file is broken" and says it with the parse error. Repeating it here as a
       // schema finding would give a reader two failures for one file.

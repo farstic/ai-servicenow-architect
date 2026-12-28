@@ -222,6 +222,10 @@ test('C1 — with the run\'s home set to the fixture root, that root appears now
   // `C:/Users/runneradmin/AppData/Local/Temp`, which the pattern masks on its own — the control
   // would then pass for the wrong reason on two platforms and fail on the third, which is the exact
   // accident this whole chore is about.
+  // ARC-09-C397 — a Windows home in the case in which the folder was typed, by its value and by its shape; and an account name with a space.
+  const typed = maskForJson({ a: 'd:\\profiles\\ivan\\ai-arch', b: 'c:\\users\\ana.petrova\\ai-arch', c: 'C:/Users/Ana Petrova/AI-Arch' }, { home: 'D:\\Profiles\\Ivan' });
+  assert.deepEqual(typed, { a: '~\\ai-arch', b: '~\\ai-arch', c: '~/AI-Arch' });
+  assert.equal(maskForJson({ p: '/OPT/people/ana/x' }, { home: '/opt/people/ana' }).p, '/OPT/people/ana/x', 'another folder on a file system that knows case');
   const odd = '/opt/people/ana';
   assert.deepEqual(homeValues(odd), [odd]);
   assert.equal(JSON.stringify(maskForJson({ p: `${odd}/checkout` }, { home: '' })).includes(odd),

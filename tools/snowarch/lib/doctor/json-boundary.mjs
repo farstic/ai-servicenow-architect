@@ -26,7 +26,7 @@ import { realpathSync } from 'node:fs';
 
 import { INSTANCE_HOST } from '../doctor-cache.mjs';
 import { storePath } from '../local-paths.mjs';
-import { maskStemWords, storeHostValues, usableStems } from '../mask-values.mjs';
+import { HOME_PATH, maskStemWords, storeHostValues, usableStems, windowsPath } from '../mask-values.mjs';
 
 // ARC-09-C227 — every host in a string, not only the first. A replace with the shared constant, which has no g
 // flag, masked one address and left a second instance's in the JSON a user pastes into an issue. This copy is
@@ -76,7 +76,7 @@ export const HOME_MASK = '~';
  * anybody. `~` rather than a bracketed token because the result is still a path and reads
  * as one — `~/work/repo`.
  */
-const HOME_PATH = /(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/\s"'`,;:]*/g;
+// (The pattern itself is `HOME_PATH` in mask-values.mjs, one definition with a finding's.)
 
 /**
  * The home the ENTRY POINT was given, masked BY VALUE — the same argument as the label.
@@ -176,7 +176,8 @@ export function maskForJson(report, { labels = labelsIn(report), home = '', host
   const res = [...labels].sort((a, b) => b.length - a.length).map((l) => [wordRe(l), LABEL_MASK]);
   // This run's own home FIRST — it is the most specific, and it may match no pattern at all — then
   // the generic shapes, which also cover a report quoting a path that is somebody else's home.
-  const homes = homeValues(home).map((h) => new RegExp(escapeRe(h), 'g'));
+  // On Windows in any case: a folder is `c:\users\…` when it was typed so, and the report quotes the folder as it was typed (ARC-09-C397).
+  const homes = homeValues(home).map((h) => new RegExp(escapeRe(h), windowsPath(h) ? 'gi' : 'g'));
   // ARC-09-C221 — the store's hosts whole, with or without a scheme, then their stems (`acmebankdev` included). A host
   // holds no `_` (ARC-09-C242), so a bare host `snow` leaves the doctor's `snow_*` tool names as they are.
   const storeHosts = [...hosts].sort((a, b) => b.length - a.length)

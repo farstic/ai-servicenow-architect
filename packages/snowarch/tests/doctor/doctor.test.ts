@@ -402,6 +402,18 @@ describe('SV-07 and SV-08', () => {
     }
   });
 
+  it('ARC-09-C397 — SV-08 knows the home on Windows when the folder was typed in another case', () => {
+    const fakeHome = trackTempDir(mkdtempSync(join(tmpdir(), 'sv08-home-')));
+    try {
+      mkdirSync(join(fakeHome, '.claude', 'skills'), { recursive: true });
+      const checkout = join(fakeHome, 'checkout');
+      expect(pollutingAncestors(checkout, fakeHome.toUpperCase(), 'win32')).toEqual([]);
+      expect(pollutingAncestors(checkout, fakeHome.toUpperCase(), 'linux'), 'two folders elsewhere').toContain(fakeHome);
+    } finally {
+      rmSync(fakeHome, { recursive: true, force: true });
+    }
+  });
+
   it('SV-08 still reports a REAL ancestor project between the checkout and the home', () => {
     // Both directions: the case S-13 actually measured must keep warning, and must name the
     // ancestor it found — otherwise the exclusion above has silenced the check instead of correcting it.

@@ -21,6 +21,7 @@ import { readDefaultLabel, readStoreSummaries } from '../../../../packages/snowa
 import { globalStorePath } from '../../../../packages/snowarch/dist/store/paths.js';
 import { recordedInstance } from '../state.mjs';
 import { storePath } from '../local-paths.mjs';
+import { parseJson } from '../files.mjs';
 
 /** `2026-09-10 41 ok` / `2026-09-10 2 FAIL` — what the banner shows about the last run. */
 export function doctorStamp({ summary = {}, at = new Date() } = {}) {
@@ -50,7 +51,7 @@ function startedOn(entries, defaultInstance) {
 /** Whether a store can be asked at all: the two readers above answer "nothing" for a file they cannot read and for one that holds no instance. */
 function holdsInstances(path) {
   try {
-    const { instances } = JSON.parse(readFileSync(path, 'utf8')) ?? {};
+    const { instances } = parseJson(readFileSync(path, 'utf8')) ?? {};
     return Boolean(instances) && typeof instances === 'object';
   } catch {
     return false;

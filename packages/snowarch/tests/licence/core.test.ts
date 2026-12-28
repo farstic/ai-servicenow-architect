@@ -55,6 +55,12 @@ describe('ARC-11-C1 — the server\'s licence core', () => {
     expect(check(signed(LICENCE_FORMAT, 'licence', payload(), stranger)).state).toBe('invalid');
   });
 
+  it('ARC-09-C392 — a licence that was saved with a byte order mark is the same licence: the signature is over what it says, not over the bytes', () => {
+    const mark = String.fromCharCode(0xFEFF);
+    expect(check(`${mark}${signed(LICENCE_FORMAT, 'licence', payload())}`).state).toBe('ok');
+    expect(check(`${mark}${signed(LICENCE_FORMAT, 'licence', payload(), stranger)}`).state).toBe('invalid');
+  });
+
   it('refuses a forged field, and reports no id from a licence whose signature fails', () => {
     const doc = JSON.parse(signed(LICENCE_FORMAT, 'licence', payload()));
     doc.licence.scope = 'design-only';

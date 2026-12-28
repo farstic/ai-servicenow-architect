@@ -88,8 +88,11 @@ None of the three is a fault in the product. [INSTALL-WINDOWS.md](INSTALL-WINDOW
 prints when \`npm\` is typed. Windows blocks PowerShell scripts by default, and PowerShell took the script \`npm.ps1\` for \`npm\`. Type \`npm.cmd\`
 in place of \`npm\` (for example \`npm.cmd --version\`), and \`now-sdk.cmd\` in place of \`now-sdk\`: no setting needs to change. If you want \`npm\`
 itself to run, type \`Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned\` and open a new window. If your company sets the policy
-with Group Policy, that command has no effect, and \`npm.cmd\` is the way. The product is not affected: the launchers start PowerShell with
-\`-ExecutionPolicy Bypass\`, and it runs npm as \`npm.cmd\`. [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md) types the \`.cmd\` names.`;
+with Group Policy, that command has no effect, and \`npm.cmd\` is the way. The product runs npm as \`npm.cmd\`, and with Node.js 20
+or later \`.\\bootstrap.cmd\` starts no PowerShell script. Without it the installer starts \`bootstrap.ps1\` with \`-ExecutionPolicy Bypass\`, and Group
+Policy wins over that: \`bootstrap.ps1 cannot be loaded because running scripts is disabled on this system\`, or \`is not digitally signed\`, means
+that Node.js 20 or later has to be there first (INSTALL-WINDOWS.md, step 2b, then a new window), or that a design-only install is started as
+\`./bootstrap.sh\` in Git Bash. [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md) types the \`.cmd\` names.`;
 
 /**
  * Which surface reports a code, by family rather than by a per-code list.

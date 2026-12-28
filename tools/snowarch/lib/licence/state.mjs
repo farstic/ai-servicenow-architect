@@ -18,7 +18,7 @@
  * notice print. It lives in `line.mjs`, a leaf the pure status panel can import, and is re-exported
  * here for every caller that already reads the state.
  */
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { checkLicence, readList } from './core.mjs';
@@ -26,6 +26,7 @@ import { PRODUCT_KEYS } from './keys.mjs';
 import { licencePath, revocationsPath } from '../local-paths.mjs';
 
 import { stateWords } from './line.mjs';
+import { renameOver } from '../files.mjs';
 
 export { bannerLine, daysLeftPhrase, renewalSentence, stateWords } from './line.mjs';
 
@@ -100,7 +101,7 @@ export function writeListCache(root, { list = null, checkedAt, source }) {
   makePrivateDir(dirname(path));
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, `${JSON.stringify({ checkedAt, source, list }, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, path);
+  renameOver(tmp, path);
   if (process.platform !== 'win32') chmodSync(path, 0o600);
 }
 

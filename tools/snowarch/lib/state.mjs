@@ -16,7 +16,7 @@
 // `/snowarch status` skill reads `mode` when the doctor cannot run. That is why `docs.mode` is
 // nested exactly where it is, and why the shape is versioned.
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { EXIT_FAIL } from './exit.mjs';
 import { pathKey } from './path-key.mjs';
@@ -25,6 +25,7 @@ import { statePath as statePathOf, doctorCachePath as doctorCachePathOf }
 import { isSecretKey, redact } from './redact.mjs';
 import { needSpell, spellings } from './launcher-spelling.mjs';
 import { makePrivateDir } from './private-dir.mjs';
+import { parseJson, renameOver } from './files.mjs';
 
 export const STATE_VERSION = 1;
 export const PRODUCT = 'snowarch';
@@ -180,7 +181,7 @@ export function loadState(root, spell, { read = readFileSync } = {}) {
   let parsed;
   // A leading BOM is stripped before parsing: Notepad adds one to anything it saves, and a
   // user who opened this file to look at it should not be told it is corrupt.
-  try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) {
+  try { parsed = parseJson(text); } catch (e) {
     throw new StateError(`.local/bootstrap-state.json is not valid JSON (${e.message}) — `
       + `run ${spell.cli} bootstrap --reset to start over`);
   }
@@ -251,7 +252,7 @@ export function saveState(root, state, { now = new Date() } = {}) {
   try {
     writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
     if (process.platform !== 'win32') chmodSync(tmp, 0o600);
-    renameSync(tmp, p);
+    renameOver(tmp, p);
   } catch (e) {
     rmSync(tmp, { force: true });
     throw new StateError(`could not write .local/bootstrap-state.json: ${e.message}`);

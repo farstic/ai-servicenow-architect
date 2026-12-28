@@ -322,7 +322,7 @@ export function engineRepoChecks() {
         return agrees
           ? ok(ctx.root, { root: ctx.root, toplevel: top.stdout.trim() })
           : fail(`git reports the top level as ${top.stdout.trim()}, not ${ctx.root}`, {
-            remedy: `cd ${top.stdout.trim()}`,
+            remedy: `cd "${top.stdout.trim()}"`,
             data: { root: ctx.root, toplevel: top.stdout.trim() },
           });
       },

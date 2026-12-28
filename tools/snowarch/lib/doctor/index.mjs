@@ -85,7 +85,8 @@ export const USAGE = (where) => [
  * looking for a doctor run that never happened. Default unchanged, so every existing caller and the
  * line `framework.test.mjs` pins are exactly as they were.
  */
-export const notAtRoot = (root, who = 'DOCTOR') => `${who}: not at the repository root — run: cd ${root}`;
+// The folder in quotes, which PowerShell, cmd and every bash take: an account folder can hold a space (ARC-09-C398).
+export const notAtRoot = (root, who = 'DOCTOR') => `${who}: not at the repository root — run: cd "${root}"`;
 
 /**
  * Walk up for `engine.config.json`, and stop at the git top level.

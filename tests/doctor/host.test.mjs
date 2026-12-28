@@ -282,7 +282,7 @@ test('ARC-09-C305 — E-34 answers every row of the shared fixture, and asks the
     } else {
       assert.equal(r.status, 'warn', say);
       assert.equal(r.detail, E34_DETAIL(row.folder), say);
-      assert.equal(r.remedy, 'move the checkout to a local path such as ~/work/ (D-04)', say);
+      assert.equal(r.remedy, 'move the checkout to a local path such as ~/work/', say);
       assert.deepEqual(r.data, { provider: 'iCloud Drive', folder: row.folder }, say);
     }
     assert.deepEqual(asked, row.asked, `the reader was asked for the wrong keys — ${say}`);

@@ -16,6 +16,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { register, whyNotJson } from './redact.mjs';
 import { checkoutRefusal, refusalReason } from './git.mjs';
+import { parseJson } from './files.mjs';
 
 /** The environments the file may name, and the two D-05 proposals. */
 export const ENVIRONMENTS = Object.freeze(['pdi', 'dev', 'test', 'prod']);
@@ -126,7 +127,7 @@ export async function readInstanceFile(path, { root, plat = process.platform, co
   if (!location.ok) return location;
 
   let raw;
-  try { raw = JSON.parse(readFileSync(path, 'utf8')); } catch (e) {
+  try { raw = parseJson(readFileSync(path, 'utf8')); } catch (e) {
     // Before the password is registered below, so nothing of the parser's message is said (ARC-09-C371).
     return { ok: false, reason: `${path} ${whyNotJson(e)}${e instanceof SyntaxError ? SENTENCE.quotes : ''}` };
   }

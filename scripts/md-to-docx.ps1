@@ -157,8 +157,16 @@ $i = 0; $bullet = [char]0x2022
 while ($i -lt $n) {
   $trim = $lines[$i].TrimEnd()
   if ($trim.Trim() -eq '') { $i++; continue }
-  if ($trim -match '^\s*```') {
+  if ($trim -match '^\s*```\s*([A-Za-z0-9_+-]*)') {
+    # The word after the fence, read before the loop below: each -notmatch in it writes $Matches again.
+    $lang = $Matches[1].ToLowerInvariant()
     $i++
+    if ($lang -eq 'mermaid' -or $lang -eq 'mmd') {
+      # The rule and the words of md-to-docx.py: the source of a diagram never stands as code in a client's document (ARC-09-C399).
+      while ($i -lt $n -and ($lines[$i] -notmatch '^\s*```')) { $i++ }
+      [void]$body.Append('<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="120"/></w:pPr><w:r><w:rPr><w:i/><w:color w:val="94A3B8"/></w:rPr><w:t xml:space="preserve">[diagram ' + [char]0x2014 + ' embed the rendered figure image (Diagramming Specialist / draw.io); Mermaid source omitted from Word export]</w:t></w:r></w:p>')
+      $i++; continue
+    }
     while ($i -lt $n -and ($lines[$i] -notmatch '^\s*```')) {
       [void]$body.Append('<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F4F4F4"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">' + (Esc $lines[$i]) + '</w:t></w:r></w:p>'); $i++
     }

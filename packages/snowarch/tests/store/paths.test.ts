@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  envPath, globalStorePath, isUnderCloudSyncFolder, maskHome, maskPath, maskUsername, projectStorePath,
+  envPath, globalStorePath, isUnderCloudSyncFolder, maskHome, maskPath, maskUsername, pathToGiveBack, projectStorePath,
   resolveStorePath,
 } from '../../src/store/paths.js';
 import { trackTempDir } from '../helpers/server-child.js';
@@ -113,6 +113,14 @@ describe('masking — criterion 6 of the architect ruling', () => {
 
   it('leaves an unrelated absolute path alone', () => {
     expect(maskPath('/opt/shared/instances.json')).toBe('/opt/shared/instances.json');
+  });
+
+  it('ARC-09-C398 — pathToGiveBack writes / on Windows too: Git Bash takes a backslash away, and the name of a backup was not found', () => {
+    process.env.CLAUDE_PROJECT_DIR = 'C:\\Users\\Ivan\\AI-Arch';
+    expect(pathToGiveBack('C:\\Users\\Ivan\\AI-Arch\\.local\\instances.json.bak-1', { sepChar: '\\' })).toBe('.local/instances.json.bak-1');
+    expect(pathToGiveBack('D:\\stores\\instances.json.bak-1', { sepChar: '\\' })).toBe('D:/stores/instances.json.bak-1');
+    process.env.CLAUDE_PROJECT_DIR = '/work/arch';
+    expect(pathToGiveBack('/work/arch/.local/a\\b', { sepChar: '/' }), 'a backslash in a name elsewhere').toBe('.local/a\\b');
   });
 
   // ARC-09-C330 — a text of another program. Made-up homes: the machine's own would shorten a temporary folder that lies in it.

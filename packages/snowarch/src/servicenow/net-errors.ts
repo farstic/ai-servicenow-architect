@@ -196,7 +196,7 @@ export function fillRemedy(code: string, values: RemedyValues = {}): string {
   const entry = remedyFor(code, {
     cli: cliSpelling(values.platform, values.env),
     bootstrap: bootstrapSpelling(values.platform, values.env),
-    npm: npmSpelling(values.platform, values.env),
+    npm: npmSpelling(values.platform),
     setVar: setVarSpelling(values.platform, values.env),
   });
   let text = substitute(entry?.remedy ?? '', values);

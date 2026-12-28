@@ -84,6 +84,8 @@ const EXIT_USAGE_CODE = 2;
 const EXIT_FAILED_CODE = 1;
 // ARC-09-C305 — the wizard's "policy" code: the reader chose not to save in this folder, or a rule of the product stopped the save.
 const EXIT_POLICY_CODE = 3;
+// ARC-09-C394 — Ctrl+C at a hidden prompt, or q at the permissions: the way out that the guides name.
+const EXIT_INTERRUPTED_CODE = 130;
 
 /**
  * The argv this step hands the wizard — EXPORTED so a test can drive the real CLI with it.
@@ -260,9 +262,16 @@ export function wizardExitFailure(status) {
       // command, because exit 2 means the wizard refused ARGV and never asked, so there is no line
       // of its own to point at.
       remedy: 'nothing here is broken: the wizard asked, and the answer it got was refused, '
-        + 'abandoned, or could not be verified. It printed the command to resume with, above in '
-        + 'this terminal — run that when you have what it asked for: a valid label, or credentials '
+        + 'abandoned, or could not be verified. If it printed a command to resume with, above in '
+        + `this terminal, run that, else ${SPELL.bootstrap} again, when you have what it asked for: a valid label, or credentials `
         + 'the instance accepts' };
+  }
+  // ARC-09-C394 — THE WAY OUT THAT THE GUIDES NAME. Ctrl+C at the hidden password (the prompt reads the key itself, so no signal reaches the installer) and
+  // q at the permissions end in 130, and the installer asked for a report of the fault.
+  if (status === EXIT_INTERRUPTED_CODE) {
+    return { status: 'fail', klass: WIZARD.STOPPED,
+      detail: `you stopped the wizard (exit ${EXIT_INTERRUPTED_CODE}) — ${nothingSaved}`,
+      remedy: `nothing here is broken: run ${SPELL.bootstrap} again when you are ready, and it goes on at B06` };
   }
   // ARC-09-C305 — EXIT 3 IS A LAWFUL STOP, and the recommended answer to the question about a synced folder. It was reported as an unknown fault, and
   // "re-run to resume" leads back to the same question, so the place to run it is named. The other way here is a production instance that was not saved
@@ -569,7 +578,12 @@ export const run = async (ctx) => {
   // names the flag that answers it without a terminal, which is the same remedy the no-terminal
   // path gives, because it is the same problem: an answer is needed and nobody can supply one.
   if (ctx.yes === true || !interactive) {
-    return { status: 'fail', detail: NO_TERMINAL, remedy: null };
+    // ARC-09-C394 — "none recorded, please report this" was the remedy for a window that Git for Windows opens itself.
+    const { gitBash, gitBashWindow } = await import('../../../../packages/snowarch/dist/cli/tty.js');
+    const env = ctx.env ?? process.env;
+    return { status: 'fail', detail: NO_TERMINAL, remedy: !ctx.yes && gitBash(ctx.plat ?? process.platform, env)
+      ? gitBashWindow(spellings({ platform: 'win32', env: {} }).bootstrap)
+      : `run ${SPELL.bootstrap} in a terminal window of your own, without --yes: it goes on at B06` };
   }
 
   // The probe is CLASSIFIED (ARC-06-C5). A boolean here reported four different failures with one

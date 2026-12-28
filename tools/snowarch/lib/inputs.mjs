@@ -38,6 +38,7 @@ import { gitlink as headGitlink } from './git.mjs';
 import { hookEntry } from './settings-local.mjs';
 import { ABSENT, FILE, TEXT, hashInputs } from './steps/inputs.mjs';
 import { localOf } from './local-paths.mjs';
+import { parseJson } from './files.mjs';
 
 export { ABSENT, FILE, TEXT, hashInputs };
 
@@ -98,7 +99,7 @@ export function storeVersion(root, local = join(root, '.local')) {
   if (!existsSync(p)) return 'none';
   // The VERSION field only. Parsing the file is not reading its credentials, and the parse is
   // wrapped because a store somebody hand-edited into invalid JSON is a state, not a crash.
-  try { return String(JSON.parse(readFileSync(p, 'utf8'))?.version ?? 'unknown'); }
+  try { return String(parseJson(readFileSync(p, 'utf8'))?.version ?? 'unknown'); }
   catch { return 'unreadable'; }
 }
 

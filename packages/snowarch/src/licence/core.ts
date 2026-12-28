@@ -20,6 +20,7 @@
  * The server never signs anything: issuing and revoking are the CLI's.
  */
 import { createHash, createPublicKey, verify } from 'node:crypto';
+import { parseJson } from '../utils/files.js';
 
 export const LICENCE_FORMAT = 'snowarch-licence/1';
 export const LIST_FORMAT = 'snowarch-revocations/1';
@@ -166,7 +167,7 @@ export interface CheckOptions {
 export function checkLicence(text: string | null | undefined, { keys, list = null, now }: CheckOptions): LicenceStatus {
   if (text === null || text === undefined) return verdict('missing', { reason: 'no licence is installed' });
   let doc: { format?: unknown; licence?: unknown; signature?: unknown };
-  try { doc = JSON.parse(text); } catch { return verdict('invalid', { reason: 'the file is not JSON' }); }
+  try { doc = parseJson(text) as typeof doc; } catch { return verdict('invalid', { reason: 'the file is not JSON' }); }
   if (!doc || typeof doc !== 'object' || doc.format !== LICENCE_FORMAT) {
     return verdict('invalid', { reason: `the file is not a ${LICENCE_FORMAT} licence` });
   }

@@ -11,9 +11,10 @@
 // Exported because ARC-08's `--fix` and ARC-06-S12's `mode` both need to write the same file the
 // same way. A second writer would be a second opinion about what "the toggles" are.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkoutRefusal, refusalReason } from './git.mjs';
+import { parseJson, renameOver } from './files.mjs';
 
 export const SETTINGS_LOCAL = join('.claude', 'settings.local.json');
 
@@ -31,8 +32,11 @@ export const NOT_IGNORED =
  * and every other failure of its own: an import that rejects, a script absent, half-written or broken, exits 0 with
  * nothing printed, post-write.mjs's first promise. `process.argv[1]` is set to the script, so its isMain guard holds.
  * ARC-09-C254 — the same text for each hook script of ours, but for its name.
+ * ARC-09-C401 — on Windows the project path may come as Git Bash writes it, `/c/Users/you/AI-Arch`, and Node takes that for a folder `c` on the current
+ * drive: no script would start, and nothing would say so. It is made `c:/Users/…` first; `C:\Users\…` stays as it is.
  */
-const loaderOf = (script) => "try{const f=require('path').join(process.env.CLAUDE_PROJECT_DIR||'',"
+const loaderOf = (script) => "try{let d=process.env.CLAUDE_PROJECT_DIR||'';if(process.platform==='win32')d=d.replace(/^\\/([a-z])(?=\\/)/i,'$1:');"
+  + "const f=require('path').join(d,"
   + `'tools/snowarch/hooks/${script}');process.argv[1]=f;`
   + "import(require('url').pathToFileURL(f).href).catch(()=>{process.exitCode=0})}catch{}";
 
@@ -238,7 +242,7 @@ export function writeJsonAtomic(path, value, { mode = null } = {}) {
   try {
     writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, mode === null ? undefined : { mode });
     if (mode !== null && process.platform !== 'win32') chmodSync(tmp, mode);
-    renameSync(tmp, path);
+    renameOver(tmp, path);
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
@@ -258,7 +262,7 @@ export function applyToggles({ root, mode, nodePresent, registration = 'project'
 
   let current = {};
   if (before !== null) {
-    try { current = JSON.parse(before); } catch {
+    try { current = parseJson(before); } catch {
       // The bytes are not touched. This is the only failure mode, and the file is never
       // overwritten wholesale — someone's permission grants are not collateral for a stray comma.
       return { ok: false, reason: INVALID_JSON, changed: false };

@@ -367,7 +367,12 @@ test('ARC-09-C271 — the Word converter is run under the PowerShell every Windo
     assert.equal(/^\s*pwsh\s+scripts/m.test(text), false, `${rel} still runs a script under pwsh`);
     assert.match(text, /powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\md-to-docx\.ps1 /, `${rel} lacks the Windows PowerShell form`);
   }
-  assert.match(read('scripts/README.md'), /`render-pdf-pages\.ps1` needs Word and has not been tested under 5\.1 yet/);
+  // ARC-09-C399 — the page renderer takes a PDF and a folder, both by name; the line gave it a .docx, and the page said three times that it starts Word.
+  const readme = fold(read('scripts/README.md'));
+  assert.match(readme, /render-pdf-pages\.ps1 -Pdf clients\\<client>\\designs\\MyDesign\.pdf -OutDir clients\\<client>\\designs/);
+  assert.doesNotMatch(readme, /render-pdf-pages\.ps1 clients|PDF via Word/);
+  assert.match(readme, /`render-pdf-pages\.ps1` does not convert a Word file/);
+  assert.match(read('scripts/render-pdf-pages.ps1'), /^\s*powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\render-pdf-pages\.ps1 /m);
 });
 
 // ── ARC-09-C310: Windows PowerShell takes npm.ps1 for the bare name npm, and the default policy blocks every script ───────────────────────────────
@@ -416,7 +421,16 @@ test('ARC-09-C310 — "If something goes wrong" has the row of the blocked scrip
   const troubleshooting = fold(read('docs/TROUBLESHOOTING.md'));
   assert.ok(troubleshooting.includes(BLOCKED), 'the troubleshooting page lacks the message');
   assert.ok(troubleshooting.includes(BLOCKED_FIX), 'the troubleshooting page says another fix');
-  assert.ok(troubleshooting.includes('The product is not affected: the launchers start PowerShell with `-ExecutionPolicy Bypass`, and it runs npm as `npm.cmd`.'));
+  // ARC-09-C389 — the page said "The product is not affected", and Group Policy stops bootstrap.ps1 all the same.
+  assert.doesNotMatch(troubleshooting, /The product is not affected/);
+  assert.ok(troubleshooting.includes('starts no PowerShell script.'));
+  const stopped = rows.find((r) => r[0].startsWith('bootstrap.ps1 cannot be loaded because running scripts is disabled'));
+  assert.ok(stopped, 'no row for the installer that a company policy stops');
+  assert.match(stopped[1], /Node\.js 20 or later .*Step 2b.* Git Bash /);
+  // ... and the Node.js of all users, which Windows looks at before the one from Step 2b.
+  const old = rows.find((r) => r[0].startsWith('node --version still shows an old version'));
+  assert.ok(old, 'no row for an older Node.js that comes first on PATH');
+  assert.match(old[1], /"Reloading PATH in the current window"/);
   assert.ok(troubleshooting.includes("`'git' is not recognized` (or `'node'`, `'npm.cmd'`, `'now-sdk.cmd'`)"), 'the page of messages names the bare commands');
 });
 

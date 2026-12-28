@@ -21,7 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { bootstrapSpelling, CANCELLED, cliSpelling, EXIT_INTERRUPTED, EXIT_USAGE,
-  readSecretFromStdin, type Io, startedByClaude,
+  noTtyMessage, readSecretFromStdin, type Io, startedByClaude,
 } from './tty.js';
 
 // Re-exported so the exit-code table has ONE home: `instance-command.ts` and the tests read the
@@ -52,7 +52,8 @@ import { probeClientFor, probeOptionsFor } from '../servicenow/probe-client.js';
 import { releaseWords } from '../servicenow/release.js';
 import { nameList, type AclTools } from '../store/acl.js';
 import { storeRefusalLine2, type StoreRefusalNothing } from '../store/refusal.js';
-import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, type SaveStoreOptions, type SaveStoreResult, type StoreAclOutcome } from '../store/index.js';
+import { loadStore, openStoreForWrite, projectStorePath, resolveStorePath, saveStore, StoreNotWritten, type SaveStoreOptions, type SaveStoreResult,
+  type StoreAclOutcome } from '../store/index.js';
 import { STORE_VERSION, completeFlags, type Store, type StoreError, type StoreInstance } from '../store/schema.js';
 import { startOfStore, type StartsOn } from '../store/start.js';
 import { FLAG_NAMES, expandPreset, matchPreset, type FlagName, type Flags } from '../utils/permissions.js';
@@ -182,6 +183,8 @@ export function resumeCommand(known: {
   environment?: string;
   auth?: string;
   username?: string;
+  preset?: string;
+  makeDefault?: boolean;
   global?: boolean;
   replace?: boolean;
 }, cli = cliSpelling()): string {
@@ -190,6 +193,8 @@ export function resumeCommand(known: {
     known.environment ? `--env ${known.environment}` : null,
     known.auth ? `--auth ${known.auth}` : null,
     known.username ? `--username ${known.username}` : null,
+    known.preset ? `--preset ${known.preset}` : null,
+    known.makeDefault ? '--default' : null,
     // ARC-09-C322 — without these two the command saves in another store, or ends at the label that is there already.
     known.global ? '--global' : null,
     known.replace ? '--replace' : null,
@@ -377,6 +382,8 @@ export const CLIENT_ID_REQUIRED =
 export const PASSWORD_PROMPT = 'Password (nothing is shown while you type):';
 export const PASSWORD_REQUIRED =
   'Password is required — type it, or press Ctrl-C to abandon the wizard (nothing is saved)';
+/** ARC-09-C394 — `set-credentials` ended with "Nothing saved." alone when the pipe brought no password. */
+export const PASSWORD_PIPED_EMPTY = 'No password came through the pipe (--password-stdin).';
 
 /**
  * ARC-07-W2 — the prompt SAYS THE SHAPE, so the first answer is likelier to be right.
@@ -895,6 +902,14 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     }
   }
 
+  // ARC-09-C394 — the password is the fifth question, and a window that cannot hide it refused there, with four answers lost. A run with `--yes` asks
+  // nothing before it, and keeps its own order of refusals.
+  if (terminal.isTty === false && !options.passwordStdin && !options.yes) {
+    const message = noTtyMessage(platform, env);
+    terminal.write(`${message}\n`);
+    return { saved: false, exitCode: EXIT_USAGE, message };
+  }
+
   // ── the cloud-sync gate, BEFORE anything is typed ────────────────────────────────────────
   //
   // ARC-07-W6. It used to run last among the questions and first among the writes, which is a
@@ -1139,7 +1154,9 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     io.write(`${stepHeader('credentials')}\n`);
     const credentials = await readCredentials(method, options, io, attempt, prior);
     if (!credentials) {
-      io.write(`${NOTHING_SAVED}\n`);
+      io.write(`${NOTHING_SAVED}\n${resumeLines({
+        label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment, auth: method,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
     }
     auth = credentials;
@@ -1268,7 +1285,19 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
   } as Store;
   // ARC-09-C272 — a credential is being stored: the file, and the product's own folder, are made private whatever they were, and what that
   // changed is said below.
-  const written = saveStore(storePath, next, { lock: 'always', ...(deps.acl ? { acl: deps.acl } : {}) });
+  let written: SaveStoreResult;
+  try {
+    written = saveStore(storePath, next, { lock: 'always', ...(deps.acl ? { acl: deps.acl } : {}) });
+  } catch (e) {
+    if (!(e instanceof StoreNotWritten)) throw e;
+    // ARC-09-C392 — every answer but the password is given back in the command, so that a file held for a moment does not cost the seven steps.
+    const message = `${e.sentence(platform)} ${NOTHING_SAVED}`;
+    io.write(`${message}\n${resumeLines({
+      label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment, auth: method, username: auth.username,
+      makeDefault: isDefault && !firstEver, ...(entry.preset === 'custom' ? {} : { preset: entry.preset }),
+    })}\n`);
+    return { saved: false, exitCode: EXIT_FAILED, message };
+  }
 
   const masked = maskEntry(entry);
   const warnings = gate.warning ? [gate.warning] : [];
@@ -1803,7 +1832,14 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
     // doctor needs, and a store that only remembers good news would report an instance as
     // healthy for as long as it stays broken. Nothing else in the entry is touched: the
     // credentials are the user's, and this command has no business rewriting them.
-    writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
+    let unkept: string | undefined;
+    try {
+      writeEntry(opened.opened, label, { ...entry, lastProbe: storedProbe(last) });
+    } catch (e) {
+      // ARC-09-C392 — the instance has answered, and that is what was asked: the answer is told, with the reason why it is not kept.
+      if (!(e instanceof StoreNotWritten)) throw e;
+      unkept = `The result is not kept: ${e.sentence(deps.platform ?? process.platform)}`;
+    }
     if (!quiet) {
       io.write(`${probeSummary(last, completeFlags(entry.flags), false)}\n`);
       if (last.release !== undefined) io.write(`${releaseLine(last.release)}\n`);
@@ -1813,6 +1849,7 @@ export async function runTest(options: ManageOptions, io: AddIo, deps: ManageDep
       // ARC-09-C322 — reached, and yet no answer to the sign-in, as from an instance that is asleep, or an answer that says nothing about it, as a 503: only the
       // probe knows which.
       if (reach.ok && notAnswered(all.auth) !== undefined && all.auth.detail) io.write(`${all.auth.detail}\n`);
+      if (unkept !== undefined) io.write(`${unkept}\n`);
     }
   }
 
@@ -1839,6 +1876,9 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
   if (!found.ok) { io.write(`${found.message}\n`); return EXIT_USAGE; }
   if (options.verbose) io.write(`${verboseStoreLine(opened.opened.path)}\n`);
 
+  // ARC-09-C394 — before the user name is asked, for the reason `add` has.
+  if (io.isTty === false && !options.passwordStdin) { io.write(`${noTtyMessage(deps.platform ?? process.platform, env)}\n`); return EXIT_USAGE; }
+
   const entry = found.entry;
   const method = options.auth ?? entry.auth.method;
   const noteOnce = noteOnceARun();
@@ -1856,8 +1896,8 @@ export async function runSetCredentials(options: ManageOptions, io: AddIo, deps:
     const fromStdin = options.passwordStdin && attempt === 1
       ? await readSecretFromStdin(io.io ? { io: io.io } : {})
       : null;
-    const password = fromStdin ? (fromStdin[0] ?? '') : await io.secret('Password:');
-    if (!password) { io.write(`${NOTHING_SAVED}\n`); return EXIT_FAILED; }
+    const password = fromStdin ? (fromStdin[0] ?? '') : await askRequiredSecret(io, 'Password:', PASSWORD_REQUIRED);
+    if (!password) { io.write(`${fromStdin ? `${PASSWORD_PIPED_EMPTY}\n` : ''}${NOTHING_SAVED}\n`); return EXIT_FAILED; }
 
     let auth: StoreInstance['auth'];
     if (method === 'basic') {

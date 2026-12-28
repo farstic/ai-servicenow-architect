@@ -176,7 +176,6 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '~ doctor --fix tries again', kind: 'PINNED', n: 1, why: 'the case drives a pinned shell in another statement' },
   ]],
   ['packages/snowarch/tests/cli/tty.test.ts', [
-    { at: 'On PowerShell/cmd use: ~ instance add … --password-stdin', kind: 'PINNED', n: 1, why: 'the case drives a pinned shell in another statement' },
     { at: '~ instance add', kind: 'EXPECTED_RENDERING', n: 1, why: 'a pinned and a deriving line both carry it' },
   ]],
   ['packages/snowarch/tests/servicenow/prod-ack.test.ts', [

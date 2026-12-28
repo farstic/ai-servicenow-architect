@@ -260,6 +260,12 @@ test('E-04 looks for the Windows tooling when the platform is Windows', () => {
   const packs = capabilityPacks({ env: { PATH: '' }, platform: 'win32', exists: () => false });
   assert.match(packs.docx.need, /PowerShell/);
   assert.match(packs.pdf.need, /Word/);
+  // ARC-09-C399 — PowerShell is on every Windows, and `pdf yes` was said of a computer without Word.
+  const env = { PATH: '', PROGRAMFILES: 'C:\\Program Files', 'PROGRAMFILES(X86)': 'C:\\Program Files (x86)' };
+  assert.equal(capabilityPacks({ env, platform: 'win32', exists: (p) => !/WINWORD/i.test(p) }).pdf.how, null);
+  for (const place of ['C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE', 'C:\\Program Files (x86)\\Microsoft Office\\Office15\\WINWORD.EXE']) {
+    assert.equal(capabilityPacks({ env, platform: 'win32', exists: (p) => p === place }).pdf.how, place);
+  }
 });
 
 test('E-00, E-03 and E-04 declare that they spawn, so --quick never runs them', () => {

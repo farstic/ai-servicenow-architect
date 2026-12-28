@@ -542,7 +542,7 @@ test('ARC-09-C300 — question 7 is the screen the product draws for a PDI on a 
   const { renderReviewScreen, flagQuestion } = await import(href('packages/snowarch/dist/cli/preset-ui.js'));
   const { PRESETS } = await import(href('packages/snowarch/dist/utils/permissions.js'));
   const probes = { auth: 'ok', write: 'ok', cmdb: 'ok', scripting: 'ok', atf: 'ok', nowAssist: 'ok', fluent: 'not installed' };
-  const npm = npmSpelling('darwin', { SHELL: '/bin/zsh' });
+  const npm = npmSpelling('darwin');
   const screen = renderReviewScreen({ cli, npm, label: 'pdi', environment: 'pdi', preset: 'full', flags: { ...PRESETS.full }, probes });
   assert.ok(onScreens.includes(fold(`[7/7] Permissions ${screen}`)), `the screen of question 7 on the page is not the one the product draws:\n${screen}`);
   // Type 6, and the product asks about FLUENT in the words the page quotes in its list of keys.

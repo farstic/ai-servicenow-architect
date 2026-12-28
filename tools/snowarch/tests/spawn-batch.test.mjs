@@ -48,6 +48,10 @@ test('C67 — the CRT\'s quoting rules, including the cases a Windows path actua
   assert.equal(quoteForCmd('C:\\Users\\Иван\\npm.cmd'), 'C:\\Users\\Иван\\npm.cmd',
     'a non-ASCII path needs no quoting — the colleague\'s profile path is Cyrillic');
   assert.equal(quoteForCmd('C:\\Program Files\\x'), '"C:\\Program Files\\x"');
+  // ARC-09-C398 — each sign of cmd's own brings the quotes; `C:\\Users\\R&D` was cut at the `&`, and the doctor called a healthy npm broken.
+  for (const sign of ['&', '|', '<', '>', '^', '(', ')', ',', ';', '=']) {
+    assert.equal(quoteForCmd(`C:\\R${sign}D\\npm.cmd`), `"C:\\R${sign}D\\npm.cmd"`, sign);
+  }
   // A trailing backslash would otherwise escape the closing quote and swallow it.
   assert.equal(quoteForCmd('C:\\Program Files\\'), '"C:\\Program Files\\\\"');
   assert.equal(quoteForCmd('a"b'), '"a\\"b"');

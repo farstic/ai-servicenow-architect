@@ -424,6 +424,8 @@ test('ARC-09-C300 — the installer\'s check: the keys are B00\'s, it reads the 
   assert.match(found[0].t, /Node\.js not found/);
   assert.match(found[0].t, /\bq\b/, 'the reader is told to type q at the plan screen');
   assert.equal(P.checkPre('ok B00 node: 26.13.1 · npm 11.20.0').items[0].cls, 'oci ok', 'a node line with a version is ok');
+  // ARC-09-C389 — a Node.js that is too old is said with its version and its place, and it is not ok either.
+  assert.equal(P.checkPre('ok B00 node: note: Node.js 18.12.1 found at /usr/local/bin/node, too old — design-only only; live mode needs Node 20+ (install it)').items[0].cls, 'oci bad');
   assert.match(P.checkPre('nothing of the kind').items[0].t, /No check lines found/);
 });
 

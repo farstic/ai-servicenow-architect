@@ -317,6 +317,31 @@ jobs:
           find "Remedy: install Claude Code from https://code.claude.com/docs/en/setup" "%RUNNER_TEMP%\c270-none.txt" >nul || exit /b 1
           exit /b 0
 
+      # ARC-09-C389 — git really cannot reach the network, under the PowerShell every Windows has: the launcher's own sentence and exit 3, not
+      # a raw "git : fatal: ... NativeCommandError" and exit 1. A proxy that is not there gives the general sentence, a host that has no
+      # address gives the DNS one.
+      - name: No network and no Node on PATH, in the launcher's own words (Windows)
+        if: matrix.variant == 'no-node' && matrix.os == 'windows-latest'
+        shell: cmd
+        run: |
+          set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0;C:\Program Files\Git\cmd"
+          where node && exit /b 1
+          set "HTTPS_PROXY=http://127.0.0.1:9"
+          call .\bootstrap.cmd --mode design --yes --skip-claude-check > "%RUNNER_TEMP%\c389-proxy.txt" 2>&1
+          set "CODE=%ERRORLEVEL%"
+          set "HTTPS_PROXY="
+          type "%RUNNER_TEMP%\c389-proxy.txt"
+          if not "%CODE%"=="3" exit /b 1
+          find "FAIL B00: cannot reach github.com" "%RUNNER_TEMP%\c389-proxy.txt" >nul || exit /b 1
+          powershell -NoProfile -Command "(Get-Content engine.config.json -Raw) -replace 'https://github.com/ServiceNow/ServiceNowDocs.git', 'https://no-such-host.invalid/docs.git' | Set-Content engine.config.json"
+          call .\bootstrap.cmd --mode design --yes --skip-claude-check > "%RUNNER_TEMP%\c389-dns.txt" 2>&1
+          set "CODE=%ERRORLEVEL%"
+          git checkout -- engine.config.json
+          type "%RUNNER_TEMP%\c389-dns.txt"
+          if not "%CODE%"=="3" exit /b 1
+          find "FAIL B00: cannot reach no-such-host.invalid (DNS)" "%RUNNER_TEMP%\c389-dns.txt" >nul || exit /b 1
+          exit /b 0
+
       # ── no-gitbash ──────────────────────────────────────────────────────────────────────────
       # Assertion 10. `C:\Windows\System32\bash.exe` is the WSL stub and is on every Windows
       # machine, so "no bash at all" is not a state a Windows user is ever in; what must be gone is
@@ -1499,11 +1524,18 @@ jobs:
           Write-Host ("live+yes without an instance file: " + $LASTEXITCODE)
           if ($LASTEXITCODE -ne 2) { exit 1 }
           Push-Location .\docs
-          ..\bootstrap.cmd --mode design --yes
-          $rc = $LASTEXITCODE
+          # ARC-09-C389: the words too, from both launchers. This step read the code alone, and the .ps1 told the reader to type a line
+          # that PowerShell 5.1 refuses.
+          foreach ($launcher in '..\bootstrap.cmd', 'powershell -NoProfile -ExecutionPolicy Bypass -File ..\bootstrap.ps1') {
+            $said = (cmd /d /c "$launcher --mode design --yes 2>&1") -join "`n"
+            $rc = $LASTEXITCODE
+            Write-Host $said
+            Write-Host ("from a subdirectory: " + $rc)
+            if ($rc -ne 3) { exit 1 }
+            if ($said -notmatch 'pushd ".+"\n\.\\bootstrap\.cmd') { Write-Host 'the two lines to type are missing'; exit 1 }
+            if ($said -match '&&|cd /d') { Write-Host 'a line that PowerShell 5.1 refuses'; exit 1 }
+          }
           Pop-Location
-          Write-Host ("from a subdirectory: " + $rc)
-          if ($rc -ne 3) { exit 1 }
           # The runner appends `exit $LASTEXITCODE`, and the last thing this step ran on purpose
           # exited 3. Saying so explicitly is the difference between "asserted 3" and "failed".
           exit 0
@@ -1531,6 +1563,22 @@ jobs:
           grep -q 'winget install OpenJS.NodeJS.LTS' /tmp/gitbash.txt
           grep -q 'apt install git' /tmp/gitbash.txt && exit 1
           exit 0
+      - name: A company's script policy does not stop the installer when Node is there
+        # ARC-09-C389: Group Policy wins over -ExecutionPolicy Bypass. The policy is set in the registry, where Group Policy writes it, and
+        # the first line proves that it holds: bootstrap.ps1 is refused. It is taken away again before anything is judged.
+        shell: cmd
+        run: |
+          where node || exit /b 1
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell /v EnableScripts /t REG_DWORD /d 0 /f
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\bootstrap.ps1 --help
+          set "PS1=%ERRORLEVEL%"
+          call .\bootstrap.cmd --help
+          set "CODE=%ERRORLEVEL%"
+          reg delete HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell /v EnableScripts /f
+          echo bootstrap.ps1: %PS1%, bootstrap.cmd: %CODE%
+          if "%PS1%"=="0" exit /b 1
+          if not "%CODE%"=="0" exit /b 1
+          exit /b 0
       - name: snowarch.cmd, with Node and without
         shell: cmd
         run: |

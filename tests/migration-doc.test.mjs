@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { legacyChecks, removalCommand, BACKUP_REMINDER,
+import { legacyChecks, removalCommand, BACKUP_REMINDER, BACKUP_REMINDER_WINDOWS,
   STALE } from '../tools/snowarch/lib/doctor/checks/legacy.mjs';
 import { fixtureHome, OTHER_PROJECT } from './doctor/helpers/legacy-home.mjs';
 import { contextFor, greenTree, runById } from './doctor/helpers/tree.mjs';
@@ -62,6 +62,7 @@ async function legacyFindings(t) {
     if (typeof r.remedy === 'string' && r.remedy.includes(BACKUP_REMINDER)) {
       commands.add('ls -la ~/.claude.json.bak-*');
     }
+    if (typeof r.remedy === 'string' && r.remedy.includes(BACKUP_REMINDER_WINDOWS)) commands.add('Get-ChildItem $HOME\\.claude.json.bak-*');
   }
   return { commands: [...commands], ids, projects: [...projects], tree };
 }

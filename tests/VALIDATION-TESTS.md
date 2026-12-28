@@ -413,12 +413,12 @@ launcher is not a missing Node — and says the mode is unverified rather than g
 
 ```
 Mode: <mode> — from bootstrap state (<updatedAt>); doctor unavailable, <cause>
-Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: bootstrap.cmd)
+Mode: unknown — this checkout has not been bootstrapped; run ./bootstrap.sh (Windows: .\bootstrap.cmd)
 Mode: unknown — doctor output unreadable; run ./snowarch doctor
 ```
 
 `<cause>` is one of three, and only the one observed: `until Node 20+ is installed` · `the launcher
-is not installed — run ./bootstrap.sh (Windows: bootstrap.cmd)` · `the doctor exited <code>`.
+is not installed — run ./bootstrap.sh (Windows: .\bootstrap.cmd)` · `the doctor exited <code>`.
 
 ### Pass criteria
 
@@ -1947,7 +1947,7 @@ on Windows), design-only.
 |---|---|---|
 | 1 | Read the end of the install. | The block's Next line is ``Next: run `claude` in this folder:`` followed by the checkout's absolute path (`C:\Users\…\ai-servicenow-architect` on Windows), and the line under it is `You will see one workspace-trust dialog — answer Yes.` Nothing says `here`, and no `{root}` is printed. A machine without Node, through the Node-free launcher, prints the same two lines. |
 | 2 | Go to the folder above the checkout, start `claude`, run `/mcp`, then exit. | No `Mode:` banner, and `/mcp` lists no `servicenow` server: started outside the checkout, Claude Code loads none of this product. |
-| 3 | From that folder, run the launcher by its path: `.\ai-servicenow-architect\snowarch.cmd doctor`, then `status` (`./ai-servicenow-architect/snowarch` elsewhere). | Each exits 3 with one line, `DOCTOR: not at the repository root — run: cd ` (`STATUS:` for status) and the checkout's absolute path. |
+| 3 | From that folder, run the launcher by its path: `.\ai-servicenow-architect\snowarch.cmd doctor`, then `status` (`./ai-servicenow-architect/snowarch` elsewhere). | Each exits 3 with one line, `DOCTOR: not at the repository root — run: cd ` (`STATUS:` for status) and the checkout's absolute path in double quotes. |
 | 4 | Run that `cd`, start `claude`, and run `/mcp`. | The banner's `Mode: design-only` line prints, and `/mcp` shows the `servicenow` server as the install left it. |
 
 ### Pass criteria

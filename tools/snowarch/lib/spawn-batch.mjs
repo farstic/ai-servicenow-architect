@@ -65,7 +65,8 @@ export function quoteForCmd(token) {
   const s = String(token);
   if (s.includes('%')) throw new BatchArgumentError(s);
   if (s === '') return '""';
-  if (!/[\s"]/.test(s)) return s;
+  // ARC-09-C398: cmd's own signs as well. With `/s` only the outer pair of quotes is taken off, so in `C:\Users\R&D\…\npm.cmd` the bare `&` ended the command.
+  if (!/[\s"&|<>^(),;=]/.test(s)) return s;
   // Trailing backslashes double so they do not escape the closing quote; an inner `"` becomes `\"`.
   const body = s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1');
   return `"${body}"`;

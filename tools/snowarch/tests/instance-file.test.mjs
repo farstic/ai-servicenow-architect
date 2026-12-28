@@ -279,6 +279,14 @@ test('AC 9 — no terminal and no file is a named failure, not a hang', async ()
   assert.equal(r.status, 'fail');
   assert.equal(r.detail, NO_TERMINAL);
   assert.match(NO_TERMINAL, /--instance-file <path>/);
+  // ARC-09-C394 — it asked for a report. The window that Git for Windows opens is no terminal to Node.js, and its reader is told where to go.
+  const inShell = async (over) => (await runB06({ root, mode: 'live', instanceFile: null, isTTY: false, contract, line: () => {}, state: { steps: {} },
+    node: { present: true }, ...over })).remedy;
+  assert.match(await inShell({ plat: 'linux', env: {} }), /in a terminal window of your own, without --yes: it goes on at B06$/);
+  const gitBash = await inShell({ plat: 'win32', env: { MSYSTEM: 'MINGW64' } });
+  assert.match(gitBash, /^This Git Bash window does not hand its keyboard to Node\.js\. Open PowerShell in this folder and run /);
+  assert.ok(gitBash.includes(spellings({ platform: 'win32', env: {} }).bootstrap), gitBash);
+  assert.doesNotMatch(await inShell({ plat: 'win32', env: { MSYSTEM: 'MINGW64' }, yes: true }), /Git Bash/, 'a run that was told not to ask');
 });
 
 test('the wizard is probed for before it is spawned, and its absence is named', async () => {
