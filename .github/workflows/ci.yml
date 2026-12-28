@@ -1518,6 +1518,8 @@ jobs:
           findstr /c:"git cannot work in this folder" "%RUNNER_TEMP%\no-node.txt" || exit /b 1
           rem A damaged repository, in a folder git trusts: git diff ends with 128, and nobody edited a file.
           set "GIT_TEST_ASSUME_DIFFERENT_OWNER="
+          set "GIT_CONFIG_GLOBAL="
+          git rev-parse --show-toplevel || exit /b 1
           copy /y .git\index "%RUNNER_TEMP%\index.keep" || exit /b 1
           echo damaged> "%RUNNER_TEMP%\damaged.index"
           copy /y "%RUNNER_TEMP%\damaged.index" .git\index || exit /b 1
