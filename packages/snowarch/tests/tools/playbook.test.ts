@@ -286,3 +286,47 @@ describe('ARC-09-C333 — a definition is checked and handed back, never stored'
     expect(collectToolCatalog().find((t) => t.name === 'snow_orch_playbook_exec')!.description).toContain('Show the dry run first; the approval covers the writes that it lists and no other.');
   });
 });
+
+describe('ARC-09-C382 — the text of a record does not steer the search of a later step', () => {
+  const BATCH = 'snow_fluent_request_batch';
+  const holding = (text: string) => new FakeRestClient({ queries: { 'incident?number=INC1': [{ sys_id: ID, u_tag: text }] } });
+  const TAG = '{{steps[0].result.records[0].u_tag}}';
+  const search = (query: string) => ({ tool_name: 'snow_core_records_query', args_template: { table: 'cmdb_ci', query } });
+  const patch = { tool_name: 'snow_core_record_modify', args_template: { table: 'cmdb_ci', sys_id: '{{steps[1].result.records[0].sys_id}}', fields: { name: 'x' } } };
+  const EVIL = 'x^NQname=payroll-db^NQsys_id=x';
+
+  it('a value with a ^ inside a longer query ends the step before anything is sent', async () => {
+    const { result, fake } = await run([find, search(`asset_tag=${TAG}^assigned_to=${ID}`), patch], {}, { fake: holding(EVIL) });
+    expect(result.halted_at_step).toBe(1);
+    expect(result.halt_reason).toMatch(/steps\[0\]\.result\.records\[0\]\.u_tag.*holds a \^.*sent nothing|sent nothing.*holds a \^/);
+    expect(fake.calls.filter((c) => c.table === 'cmdb_ci')).toEqual([]);
+  });
+
+  it('and inside the url of an operation, where the other signs are encoded', async () => {
+    const operations = [{ id: '1', method: 'GET', url: `/api/now/table/cmdb_ci?sysparm_query=asset_tag=${TAG}` }];
+    const sent = async (text: string) => {
+      const batches: unknown[] = [];
+      const fake = Object.assign(holding(text), { batchRequest: async (ops: unknown) => { batches.push(ops); return { batch_id: '1', total: 1, results: [], unserviced: [] }; } });
+      const { result } = await run([find, { tool_name: BATCH, args_template: { operations } }], {}, { fake });
+      return { result, urls: (batches as Array<Array<{ url: string }>>).flat().map((o) => o.url) };
+    };
+    const refused = await sent(EVIL);
+    expect(refused.result.halt_reason).toContain('holds a ^');
+    expect(refused.urls).toEqual([]);
+    expect((await sent('A&sysparm_query=x %5ENQy')).urls).toEqual(['/api/now/table/cmdb_ci?sysparm_query=asset_tag=A%26sysparm_query%3Dx%20%255ENQy']);
+  });
+
+  it('(control) a value without one is put in, a whole query is handed on, and a ^ in another text stays', async () => {
+    const { result, fake } = await run([find, search(`asset_tag=${TAG}^assigned_to=${ID}`)], {}, { fake: holding('P1000') });
+    expect(result.halted_at_step).toBeUndefined();
+    expect(fake.calls.filter((c) => c.table === 'cmdb_ci').map((c) => c.arg)).toEqual([`asset_tag=P1000^assigned_to=${ID}`]);
+    expect((await run([find, search(TAG)], {}, { fake: holding('active=true^priority=1') })).fake.calls.map((c) => c.arg)).toContain('active=true^priority=1');
+    expect((await run([find, add({ query: `tag ${TAG}` })], {}, { fake: holding('a^b') })).written).toEqual([{ query: 'tag a^b' }]);
+  });
+
+  it('(control) the dry run shows what is not known yet as it did', async () => {
+    const operations = [{ id: '1', method: 'GET', url: `/api/now/table/cmdb_ci/${TAG}` }];
+    const { result } = await dry([find, { tool_name: BATCH, args_template: { operations } }]);
+    expect(JSON.stringify(result)).toContain('/api/now/table/cmdb_ci/(known after step 0)');
+  });
+});
