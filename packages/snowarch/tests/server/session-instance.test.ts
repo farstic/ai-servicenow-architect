@@ -78,11 +78,11 @@ const reachable = (...labels: string[]) => ({
   instances: Object.fromEntries(labels.map((label) => [label, entry(`https://${label === 'pdi' ? '127.0.0.1' : 'localhost'}:${port}`)])),
 });
 
-function writeStore(store: object = STORE): void {
+function writeStore(store: object | string = STORE): void {
   const dir = join(checkout, '.local');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const p = join(dir, 'instances.json');
-  writeFileSync(p, JSON.stringify(store, null, 2), { mode: 0o600 });
+  writeFileSync(p, typeof store === 'string' ? store : JSON.stringify(store, null, 2), { mode: 0o600 });
   chmodSync(p, 0o600);
 }
 
@@ -96,10 +96,10 @@ function env(): Record<string, string> {
     NODE_EXTRA_CA_CERTS: join(caDir, 'ca.pem'), NO_PROXY: '127.0.0.1,localhost', MAX_RETRIES: '0', REQUEST_TIMEOUT_MS: '5000' });
 }
 
-async function connect(): Promise<Client> {
+async function connect(more: Record<string, string> = {}): Promise<Client> {
   const client = new Client({ name: 'session-instance-test', version: '0' }, { capabilities: {} });
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [SERVER], env: env(), stderr: 'ignore',
+    command: process.execPath, args: [SERVER], env: { ...env(), ...more }, stderr: 'ignore',
   });
   await client.connect(transport);
   // After `connect`: the transport spawns the child there, and until it does its `pid` is null.
@@ -225,6 +225,77 @@ describe('ARC-09-C375 — a change does not go to another instance than the appr
       await client.close();
     }
   });
+
+  /** Two instances from variables: `acme` is asked as localhost and `lab` as 127.0.0.1. */
+  const variables = (acme: Record<string, string>): Record<string, string> => {
+    const signIn = { USERNAME: 'fixture.user', PASSWORD: 'Fixture-Secret-1' };
+    const of = (label: string, values: Record<string, string>) =>
+      Object.fromEntries(Object.entries({ ...signIn, ...values }).map(([k, v]) => [`SN_INSTANCE_${label}_${k}`, v]));
+    return { WRITE_ENABLED: 'true', ...of('ACME', { URL: `https://localhost:${port}`, ENVIRONMENT: 'dev', ...acme }),
+      ...of('LAB', { URL: `https://127.0.0.1:${port}`, ENVIRONMENT: 'pdi' }) };
+  };
+
+  it.each([['PROD_WRITE_NOT_ACKNOWLEDGED', { ENVIRONMENT: 'production' }], ['URL_NOT_HTTPS', { URL: 'http://acme.example' }]])(
+    'one of two instances did not load (%s): the other one gets no change before the read, and both are named', async (code, acme) => {
+      const client = await connect(variables(acme as Record<string, string>));
+      try {
+        const refusal = await client.callTool(ADD);
+        expect(refusal.isError).toBe(true);
+        expect(texts(refusal)[0]).toMatch(/stands on "lab".*Nothing was sent.*\(Code: INSTANCE_NOT_CONFIRMED\)/s);
+        expect(texts(refusal)[0]).toContain(`"acme" (${code})`);
+        expect(wrote()).toEqual([]);
+        const notice = texts(await client.callTool(READ)).slice(1).join(' ');
+        expect(notice).toContain('"lab"');
+        expect(notice).toContain(`"acme" (${code})`);
+        expect((await call(client, 'snow_core_capabilities_read')).instance).toBe('lab');
+        expect((await client.callTool(ADD)).isError).toBeFalsy();
+        expect(wrote()).toEqual(['POST pdi']);
+      } finally {
+        await client.close();
+      }
+    });
+
+  it('a package of tools has the read that lifts the refusal', async () => {
+    writeStore(reachable('pdi', 'x'));
+    const client = await connect({ MCP_TOOL_PACKAGE: 'service_desk' });
+    const add = { name: 'snow_inc_incident_add', arguments: { short_description: 'x' } };
+    try {
+      expect(texts(await client.callTool(add))[0]).toMatch(REFUSED);
+      expect((await client.listTools()).tools.map((t) => t.name)).toContain('snow_core_capabilities_read');
+      expect((await call(client, 'snow_core_capabilities_read')).instance).toBe('pdi');
+      expect((await client.callTool(add)).isError).toBeFalsy();
+      expect(wrote()).toEqual(['POST pdi']);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('an answer that is an error names the instance too', async () => {
+    writeStore(reachable('pdi', 'x'));
+    const client = await connect();
+    try {
+      const answer = await client.callTool({ name: 'snow_inc_incident_read', arguments: { number_or_sysid: 'INC0012345' } });
+      expect(answer.isError).toBe(true);
+      expect(texts(answer)[0]).toContain('INC0012345');
+      expect(texts(answer).slice(1).join(' ')).toContain('"pdi"');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('a resource that reads from the instance names it, and one that does not says nothing', async () => {
+    writeStore(reachable('pdi', 'x'));
+    const client = await connect();
+    try {
+      expect((await client.readResource({ uri: 'servicenow://query-syntax' })).contents).toHaveLength(1);
+      const { contents } = await client.readResource({ uri: 'servicenow://open-changes' });
+      expect(contents).toHaveLength(2);
+      expect((contents[1] as { text: string }).text).toContain('"pdi"');
+      expect((await client.readResource({ uri: 'servicenow://open-changes' })).contents).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  });
 });
 
 describe('ARC-09-C374 — a change is judged by the store as it is now', () => {
@@ -270,4 +341,67 @@ describe('ARC-09-C374 — a change is judged by the store as it is now', () => {
         await client.close();
       }
     });
+
+  it('the store cannot be read at the moment of the change: the session comes back to its instance, and the approval is void', async () => {
+    const client = await connected('pdi', 'x');
+    try {
+      await call(client, 'snow_core_instance_switch', { name: 'x' });
+      expect((await call(client, 'snow_core_capabilities_read')).instance).toBe('x');
+      writeStore('{ "version": 1, ');
+      const refusal = await client.callTool(ADD);
+      expect(refusal.isError).toBe(true);
+      expect(texts(refusal)[0]).toMatch(/"x".*STORE_UNREADABLE.*Nothing was sent.*approval.*does not hold.*\(Code: INSTANCE_NOT_LOADED\)/s);
+      expect(texts(refusal)[0]).not.toContain('no longer in the store');
+      expect((await call(client, 'snow_core_capabilities_read')).instanceChanged).toMatchObject({ from: 'x', to: null });
+
+      writeStore(reachable('pdi', 'x'));
+      await call(client, 'snow_core_instances_reload');
+      expect(texts(await client.callTool(ADD))[0]).toMatch(/stands on "x".*\(Code: INSTANCE_NOT_CONFIRMED\)/s);
+      expect(wrote()).toEqual([]);
+      expect((await call(client, 'snow_core_capabilities_read')).instance).toBe('x');
+      expect((await client.callTool(ADD)).isError).toBeFalsy();
+      expect(wrote()).toEqual(['POST x']);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('and where its instance is gone after the repair, the read says that it is another one', async () => {
+    const client = await connected('pdi', 'x');
+    try {
+      await call(client, 'snow_core_instance_switch', { name: 'x' });
+      writeStore('{ "version": 1, ');
+      expect((await client.callTool(ADD)).isError).toBe(true);
+      writeStore(reachable('pdi'));
+      const caps = await call(client, 'snow_core_capabilities_read');
+      expect(caps.instance).toBe('pdi');
+      expect(caps.instanceChanged).toEqual({ from: 'x', to: 'pdi', reason: 'no longer in the store' });
+      expect(wrote()).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('another address under the same label is another instance', async () => {
+    const client = await connected('pdi');
+    const moved = reachable('pdi');
+    moved.instances.pdi = entry(`https://localhost:${port}`);
+    try {
+      writeStore(moved);
+      const refusal = await client.callTool(ADD);
+      expect(refusal.isError).toBe(true);
+      expect(texts(refusal)[0]).toMatch(/"pdi".*its address in the store is another one now.*Nothing was sent.*\(Code: INSTANCE_NOT_LOADED\)/s);
+      expect(texts(await client.callTool(ADD))[0]).toContain('(Code: INSTANCE_NOT_CONFIRMED)');
+      expect(wrote()).toEqual([]);
+      expect((await call(client, 'snow_core_capabilities_read')).url).toBe(`https://localhost:${port}`);
+      expect((await client.callTool(ADD)).isError).toBeFalsy();
+      expect(wrote()).toEqual(['POST x']);
+
+      writeStore(reachable('pdi'));
+      expect((await call(client, 'snow_core_capabilities_read')).instanceChanged)
+        .toEqual({ from: 'pdi', to: 'pdi', reason: 'its address in the store is another one now' });
+    } finally {
+      await client.close();
+    }
+  });
 });
