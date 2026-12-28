@@ -25,6 +25,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 const MARKDOWN = 'markdown';
 const AUSTRALIA = `${MARKDOWN}/australia/`;
@@ -126,7 +127,7 @@ export function diskPages(corpus) {
 /** The `.md` files under `dir`, as `rel/...` with `/` on every platform. */
 function walk(dir, rel, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) walk(join(dir, entry.name), `${rel}/${entry.name}`, out);
+    if (isFolder(entry, join(dir, entry.name))) walk(join(dir, entry.name), `${rel}/${entry.name}`, out);
     else if (entry.name.endsWith('.md')) out.push(`${rel}/${entry.name}`);
   }
   return out;

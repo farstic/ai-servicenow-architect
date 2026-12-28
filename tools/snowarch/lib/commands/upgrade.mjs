@@ -27,7 +27,7 @@
  *   hook reads it. A banner that could fetch would be a banner that could hang a session start.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 
 import { CACHE_FILE } from '../doctor-cache.mjs';
 import { tmpdir } from 'node:os';
@@ -36,8 +36,8 @@ import { fileURLToPath } from 'node:url';
 import { localDir, storePath } from '../local-paths.mjs';
 
 import { EXIT_FAIL, EXIT_OK, EXIT_PREREQ, EXIT_USAGE } from '../exit.mjs';
-import { proxyAuthReason } from '../net-sentences.mjs';
-import { branchState, describe, git, isShallow, versionTag } from '../git.mjs';
+import { gitCertificateTrouble, proxyAuthReason, REVOCATION_UNCHECKED } from '../net-sentences.mjs';
+import { branchState, checkoutRefusal, describe, git, isShallow, refusalReason, versionTag } from '../git.mjs';
 import { askOnce, isYes } from '../ask.mjs';
 import { childEnv, ENGLISH_ENV, NO_PROMPT_ENV } from '../spawn-env.mjs';
 import { loadConfig, root as defaultRoot, version as readVersion } from '../config.mjs';
@@ -54,6 +54,7 @@ import { DISTRIBUTION_FROM, MANIFESTS_FROM, archiveDiffers, checkTree, distribut
   from '../licence/manifest.mjs';
 import { hashFor, INPUTS, STEP_IDS } from '../inputs.mjs';
 import { MODE, effectiveDocsMode } from '../docs/sync.mjs';
+import { takeAway } from '../../../../packages/snowarch/dist/utils/take-away.js';
 
 /**
  * What U7 says about a doctor report — the tally AND the checks it counted, as one list.
@@ -368,7 +369,9 @@ export function gitFetchReason(stderr = '', { remote = 'origin', env = process.e
       + 'behind a corporate proxy, git reads HTTPS_PROXY / http.proxy '
       + '(docs/TROUBLESHOOTING.md#proxy_unreachable)' };
   }
-  if (/SSL certificate problem|unable to get local issuer|self[- ]signed certificate/i.test(text)) {
+  const certificate = gitCertificateTrouble(text);
+  if (certificate === 'revocation') return { kind: 'tls', reason: REVOCATION_UNCHECKED };
+  if (certificate) {
     return { kind: 'tls', reason: 'TLS certificate not trusted — a TLS-intercepting proxy '
       + 'needs its CA in git (http.sslCAInfo) and in Node (NODE_EXTRA_CA_CERTS); see '
       + 'docs/TROUBLESHOOTING.md#tls_ca_untrusted' };
@@ -535,10 +538,12 @@ const OUTPUT_MISSING = Object.freeze({
  * about `state.registration`, and the test reported B07 stale on a tree where nothing had changed.
  * A test that constructs its own version of the thing under test is measuring its own copy.
  */
-export function planContext({ root, config, ctx = {}, state = null }) {
+export function planContext({ root, config, ctx = {}, state = null, checkout = root }) {
   return {
+    // ARC-09-C390 — `checkout` is whose `.local` is meant: the licence, the store, the manifest and the names index are its, and an upgrade does not
+    // move them. A plan made in a worktree used to reach them over a link, which Windows lets a normal account not create; the plan then had no licence.
     ...stepContext({ root, config, env: ctx.env ?? process.env, node: ctx.node ?? nodeInfo(),
-      flags: { yes: true }, state, licence: ctx.licence }),
+      flags: { yes: true }, state, licence: ctx.licence ?? licenceStatus(checkout), local: localDir(checkout) }),
     mode: state?.mode ?? ctx.mode ?? 'design',
     // ARC-09-C244 — the recorded mode as effectiveDocsMode reads it: an unmarked sparse plans B02 for the whole corpus.
     docs: state?.docs?.mode ? effectiveDocsMode(state.docs) : (ctx.docs ?? MODE.full),
@@ -581,23 +586,17 @@ export function rerunAtTag(root, tag, { ctx, state, run = spawnSync, keepWorktre
   if (!added) {
     // The worktree failed, so the directory made for it is rubbish. Removed HERE rather than in
     // the `finally` below, which the early return never reaches.
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    if (scratch) takeAway(scratch, { folder: true });
     return null;
   }
 
   try {
     // The store and the state are the CHECKOUT's, not the tag's: an upgrade does not move them,
     // and B06's inputs are mostly about them. A worktree without them would read `storePresent=no`
-    // and call B06 stale on every upgrade — the opposite of this row's point.
-    // ARC-07-C43 head 2 — TWO ROOTS, and only one is this checkout's state. The SOURCE follows
-    // `SNOWARCH_STATE_ROOT` because it IS the checkout's `.local/`; the link's LOCATION is a path
-    // inside the worktree just created, which is another tree — redirecting that would put the
-    // link somewhere the upgrade is not looking.
-    const local = localDir(root);
-    if (existsSync(local)) {
-      try { symlinkSync(local, join(at, '.local'), 'dir'); } catch { /* already there */ }
-    }
-
+    // and call B06 stale on every upgrade — the opposite of this row's point. So the checkout goes to
+    // the context as a value (ARC-09-C390), and nothing in the worktree leads to it: a link needs a right
+    // that a normal Windows account does not have, and the commands that empty and remove a worktree
+    // could walk through a junction into the saved passwords.
     let config = ctx.config;
     try { config = JSON.parse(readFileSync(join(at, 'engine.config.json'), 'utf8')); } catch { /* the tag's, or ours */ }
 
@@ -609,7 +608,7 @@ export function rerunAtTag(root, tag, { ctx, state, run = spawnSync, keepWorktre
     // `mode` and `docs` come from the RECORDED state, because that is what the upgrade re-runs
     // under: an upgrade does not ask the two questions again, it repeats the answers already on
     // disk. `node` is this machine's, because it is this machine that will run the steps.
-    const tagCtx = planContext({ root: at, config, ctx, state });
+    const tagCtx = planContext({ root: at, config, ctx, state, checkout: root });
 
     // ARC-09-C198 — the runner keeps none of the steps of a record that is not this checkout's, so the plan names
     // every step that record holds, and says which of the two it is; a step with no record keeps "never recorded".
@@ -639,9 +638,9 @@ export function rerunAtTag(root, tag, { ctx, state, run = spawnSync, keepWorktre
       run('git', ['worktree', 'remove', '--force', at], { cwd: root, encoding: 'utf8', stdio: 'pipe' });
       // AND THE DIRECTORY THAT HELD IT. Removing the worktree leaves the `mkdtemp` behind, so
       // every real plan left one empty `snowarch-plan-*` in the OS temp directory — measured at
-      // five after one test file. `rmSync` after `worktree remove`, in the same `finally`, so an
+      // five after one test file. Taken away after `worktree remove`, in the same `finally`, so an
       // exception between them still cleans up.
-      if (scratch) rmSync(scratch, { recursive: true, force: true });
+      if (scratch) takeAway(scratch, { folder: true });
     }
   }
 }
@@ -756,14 +755,14 @@ function addTagWorktree(root, tag, run) {
   const at = join(scratch, 'at-tag');
   if (run('git', ['worktree', 'add', '--detach', '--quiet', at, tag],
     { cwd: root, encoding: 'utf8', stdio: 'pipe' })?.status === 0) return { at, scratch };
-  rmSync(scratch, { recursive: true, force: true });
+  takeAway(scratch, { folder: true });
   return null;
 }
 
 /** ARC-09-C241 — the worktree, and the temp directory that held it, both gone. */
 function removeTagWorktree(root, { at, scratch }, run) {
   run('git', ['worktree', 'remove', '--force', at], { cwd: root, encoding: 'utf8', stdio: 'pipe' });
-  rmSync(scratch, { recursive: true, force: true });
+  takeAway(scratch, { folder: true });
 }
 
 /** The same directory, by its real path: git records a temp directory as macOS's /private/var, node as /var. */
@@ -775,8 +774,8 @@ function samePath(a, b) {
 
 /**
  * ARC-09-C241 — the shared worktree back to what the tag holds, before this release plans in it: the target's code ran
- * there and may have changed it. It is our own scratch checkout, so it is reset in place. `.local`, the link to the
- * checkout's own state that rerunAtTag makes, is left out of both the check and the clean. False when it cannot be
+ * there and may have changed it. It is our own scratch checkout, so it is reset in place. `.local` is left out of both
+ * the check and the clean: a target from before ARC-09-C390 makes a link there to the checkout's own state. False when it cannot be
  * made clean, and the fallback then makes a worktree of its own.
  *
  * reset --hard and clean -fd are destructive, and `git -C ""` runs in the current directory, so nothing runs in `at`
@@ -1073,7 +1072,8 @@ export async function upgradeCommand({ flags = {}, positional = [], log, root = 
   })();
   const dirty = git(root, ['status', '--porcelain', '--untracked-files=no'], { ...opts, allowFail: true });
   if (dirty === null) {
-    log.fail('upgrade: this is not a git checkout — the upgrade moves a tree, and there is none');
+    const refusal = checkoutRefusal(root, opts);
+    log.fail(refusal ? `upgrade: ${refusalReason(refusal)}` : 'upgrade: this is not a git checkout — the upgrade moves a tree, and there is none');
     return EXIT_USAGE;
   }
   if (dirty.trim() !== '') {

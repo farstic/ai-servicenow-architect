@@ -57,6 +57,46 @@ export function git(root, args, { allowFail = false, env = process.env, platform
 }
 
 /**
+ * ARC-09-C393 — why git will not work in `root`, read from what `git rev-parse --show-toplevel` wrote on stderr: `{ kind, detail, remedy }`.
+ *
+ *   owner      the folder belongs to another account (cloned in an administrator window, by the IT team, on a stick or a share), and git refuses it.
+ *              It prints the one command that repairs it; that line is the remedy, in git's own spelling of the path;
+ *   no-clone   there is no repository: the folder came out of a ZIP;
+ *   other      git's first line, and no advice that nobody checked.
+ *
+ * This call is the one to ask. `git diff --quiet` in a folder git does not trust says nothing of trust, and for one file it even ends with 1, which is
+ * its "the file differs": the product then told people that they had edited `.mcp.json`.
+ */
+export function checkoutTrouble(stderr, root) {
+  const text = String(stderr ?? '');
+  const own = /^\s*(git config --global --add safe\.directory .+?)\s*$/m.exec(text)?.[1];
+  if (own || /dubious ownership/i.test(text)) {
+    return { kind: 'owner', detail: `git does not trust ${root}: the folder belongs to another account`,
+      remedy: `run: ${own ?? `git config --global --add safe.directory "${String(root).replace(/\\/g, '/')}"`}   (or clone the repository again from this account)` };
+  }
+  if (/not a git repository/i.test(text)) {
+    return { kind: 'no-clone', detail: `${root} is not a git clone; a downloaded ZIP cannot be installed or upgraded`,
+      remedy: 'clone the repository into a new folder: docs/INSTALL.md has the command' };
+  }
+  const first = text.split('\n').map((l) => l.trim()).find(Boolean) ?? 'it gave no reason';
+  return { kind: 'other', detail: `git could not read ${root}: ${first}`, remedy: null };
+}
+
+/** The same, asked here: `null` when git works in `root`, or is not there to ask (which is the preflight's finding). */
+export function checkoutRefusal(root, { env = process.env, platform = process.platform } = {}) {
+  try {
+    execFileSync(gitBinary({ env, platform }), ['rev-parse', '--show-toplevel'],
+      { cwd: root, encoding: 'utf8', timeout: TIMEOUT_MS, stdio: ['ignore', 'ignore', 'pipe'], env: childEnv(root, {}, env) });
+    return null;
+  } catch (e) {
+    return typeof e.status === 'number' ? checkoutTrouble(e.stderr, root) : null;
+  }
+}
+
+/** A refusal in one line, for a caller that has one reason to give. */
+export const refusalReason = ({ detail, remedy }) => (remedy ? `${detail} — ${remedy}` : detail);
+
+/**
  * The nearest `v*` tag and how far past it HEAD is.
  *
  * `--match 'v*'` matters and is not decoration: this repository carries `import/*` tags from the

@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { register, whyNotJson } from './redact.mjs';
+import { checkoutRefusal, refusalReason } from './git.mjs';
 
 /** The environments the file may name, and the two D-05 proposals. */
 export const ENVIRONMENTS = Object.freeze(['pdi', 'dev', 'test', 'prod']);
@@ -66,7 +67,8 @@ export function checkLocation(path, root, { run = defaultGit } = {}) {
     run(['check-ignore', '-q', '--', rel], root);
     return { ok: true };
   } catch {
-    return { ok: false, reason: SENTENCE.tracked };
+    const refusal = checkoutRefusal(root);                      // ARC-09-C393 — a folder git does not trust is not one it could commit
+    return { ok: false, reason: refusal ? refusalReason(refusal) : SENTENCE.tracked };
   }
 }
 

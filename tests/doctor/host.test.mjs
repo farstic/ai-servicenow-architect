@@ -577,3 +577,32 @@ test('ARC-08 — E-27\'s ok line describes the state in OUR words, not Claude\'s
   // Claude's raw answer is kept where a machine reads it and a person does not.
   assert.match(String(r.data.statusLine), /Rejected/, 'the raw status must survive in --json');
 });
+
+test('ARC-09-C386 — a library synced from Teams or SharePoint: E-25 sees its folders and starts nothing, E-34 asks OneDrive\'s own list', async () => {
+  const root = 'C:\\Users\\maria\\Contoso\\Project X - Documents\\AI-Arch';
+  const library = root.slice(0, root.lastIndexOf('\\'));
+  const machine = (listed) => ({
+    platform: 'win32', realpath: (p) => p,
+    readdir: () => ['Project X - Documents', 'AI-Arch'].map((name) => ({ name, isDirectory: () => !listed, isSymbolicLink: () => listed })),
+    lstat: () => ({ isDirectory: () => true, isSymbolicLink: () => false }),
+  });
+  let started = 0;
+  const exec = () => { started += 1; return `\r\n    MountPoint    REG_SZ    ${library}\r\n`; };
+  const ask = (id, listed) => runById(checks, id, { root, platform: 'win32', env: {}, config: {}, home: '', windowsSync: machine(listed), exec });
+
+  const seen = await ask('E-25', true);
+  assert.deepEqual([seen.status, seen.data.provider], ['warn', 'a synced folder of Windows (unknown provider)']);
+  assert.equal((await ask('E-34', true)).status, 'ok', 'one folder, one warning');
+  assert.equal((await ask('E-25', false)).status, 'ok');
+  assert.equal(started, 0, 'a process was started for what a listing answers');
+  const told = await ask('E-34', false);
+  assert.deepEqual([told.status, told.data.provider, started], ['warn', 'OneDrive', 1]);
+});
+
+test('ARC-09-C396 — E-26 says that a proxy address without http:// is read with it', async () => {
+  const ask = (address) => runById(checks, 'E-26', { root: '/r', platform: 'win32', env: { HTTPS_PROXY: address }, config: {}, home: '' });
+  const short = await ask('proxy.corp.example:8080');
+  assert.equal(short.status, 'ok');
+  assert.match(short.detail, /HTTPS_PROXY=proxy\.corp\.example:8080 \(read as http:\/\/…;/);
+  assert.doesNotMatch((await ask('http://proxy.corp.example:8080')).detail, /read as/);
+});

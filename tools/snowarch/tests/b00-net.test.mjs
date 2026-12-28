@@ -10,9 +10,13 @@ import { join } from 'node:path';
 import { bypassesProxy, classifyNetFailure, probeNetwork, proxyFor } from '../lib/probe-net.mjs';
 import { checkNetwork } from '../lib/steps/B00.mjs';
 import { classifyGitFailure } from '../lib/docs/sync.mjs';
+import { gitFetchReason } from '../lib/commands/upgrade.mjs';
+import { TLS_UNTRUSTED } from '../../../packages/snowarch/dist/servicenow/net-errors.js';
 import * as SENTENCE from '../lib/net-sentences.mjs';
 import { redact } from '../lib/redact.mjs';
+import { childEnv, withProxyScheme } from '../lib/spawn-env.mjs';
 import { spellings } from '../lib/text.mjs';
+import { withProxyScheme as serverWithProxyScheme } from '../../../packages/snowarch/dist/env-sanitise.js';
 import { tempDir } from './helpers/temp.mjs';
 
 /**
@@ -62,7 +66,7 @@ test('the TLS sentence names the failing tool\'s knob first, and the other secon
   // one after fixing the first is a bad afternoon.
   const fromGit = classifyGitFailure('fatal: SSL certificate problem: self signed certificate',
     { upstream: 'https://github.com/', spell: SPELL });
-  const fromNode = classifyNetFailure({ code: 'SELF_SIGNED_CERT_IN_CHAIN' }, { host: 'github.com' });
+  const fromNode = classifyNetFailure({ code: 'SELF_SIGNED_CERT_IN_CHAIN' }, { host: 'github.com', platform: 'darwin', env: {} });
   assert.notEqual(fromGit, fromNode);
   assert.match(fromGit, /^TLS interception detected — set GIT_SSL_CAINFO/);
   assert.match(fromNode, /^TLS interception detected — export NODE_EXTRA_CA_CERTS/);
@@ -74,10 +78,48 @@ test('the TLS sentence names the failing tool\'s knob first, and the other secon
 
 test('every CERT_ code is a TLS diagnosis, not a generic one', () => {
   for (const code of ['CERT_HAS_EXPIRED', 'CERT_UNTRUSTED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
-    'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT']) {
+    'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'ERR_TLS_CERT_ALTNAME_INVALID',
+    // ARC-09-C387: a gateway that sends its certificates without the root. It was told as "are you offline".
+    'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'UNABLE_TO_GET_ISSUER_CERT']) {
     assert.match(classifyNetFailure({ code }, { host: 'github.com' }), /TLS interception detected/,
       `${code} was not classified as TLS`);
   }
+});
+
+test('ARC-09-C387 — one list: what the server calls a certificate, the network check calls one too', () => {
+  assert.ok(TLS_UNTRUSTED.size >= 7);
+  for (const code of TLS_UNTRUSTED) {
+    assert.match(classifyNetFailure({ code }, { host: 'github.com' }), /TLS interception detected/, code);
+  }
+});
+
+test('ARC-09-C387 — the certificate command is the one the shell has, and the Remedy line speaks of the certificate', async () => {
+  const answer = (plat, env) => checkNetwork({ env, plat, upstream: 'https://github.com/x/y', sleep: async () => {},
+    probe: async (o) => ({ ok: false, status: null, code: 'SELF_SIGNED_CERT_IN_CHAIN', tls: true,
+      detail: classifyNetFailure({ code: 'SELF_SIGNED_CERT_IN_CHAIN' }, { host: 'github.com', platform: o.platform, env: o.env }) }) });
+  const windows = await answer('win32', {});
+  assert.ok(windows.detail.includes('$env:NODE_EXTRA_CA_CERTS = "<your corporate CA bundle .pem>"'), windows.detail);
+  assert.doesNotMatch(windows.detail, /\bexport /);
+  assert.match((await answer('win32', { SHELL: '/usr/bin/bash' })).detail, / export NODE_EXTRA_CA_CERTS=</);
+  for (const plat of ['win32', 'darwin', 'linux']) {
+    const r = await answer(plat, {});
+    assert.match(r.remedy, /root certificate/);
+    assert.doesNotMatch(r.remedy, /check your network/);
+  }
+});
+
+test('ARC-09-C387 — git\'s certificate errors in Windows\' own words are certificate errors, for the docs step and for the upgrade', () => {
+  const url = "fatal: unable to access 'https://github.com/x/y/': ";
+  const untrusted = `${url}schannel: next InitializeSecurityContext failed: SEC_E_UNTRUSTED_ROOT (0x80090325) - not trusted.`;
+  const revoked = `${url}schannel: next InitializeSecurityContext failed: CRYPT_E_NO_REVOCATION_CHECK (0x80092012) - The revocation function was unable to check revocation for the certificate.`;
+  // Not about a certificate: a connection that was cut in the handshake.
+  const cut = `${url}schannel: failed to receive handshake, SSL/TLS connection failed`;
+  const docs = (text) => classifyGitFailure(text, { upstream: 'https://github.com/', spell: SPELL, env: {} });
+  assert.match(docs(untrusted), /^TLS interception detected/);
+  assert.equal(gitFetchReason(untrusted, { env: {} }).kind, 'tls');
+  for (const said of [docs(revoked), gitFetchReason(revoked, { env: {} }).reason]) assert.match(said, /http\.schannelCheckRevoke false$/);
+  assert.match(docs(cut), /^git failed: /);
+  assert.equal(gitFetchReason(cut, { env: {} }).kind, 'proxy');
 });
 
 test('a proxy password never reaches a sentence, through either path', () => {
@@ -133,8 +175,9 @@ test('AC 4 — a TLS-intercepting server gets the CA remedy, not a DNS one', { s
     await new Promise((res) => server.listen(0, '127.0.0.1', res));
     const { port } = server.address();
     try {
-      const r = await probeNetwork({ target: `https://127.0.0.1:${port}/`, env: {}, timeoutMs: 4000 });
+      const r = await probeNetwork({ target: `https://127.0.0.1:${port}/`, env: {}, platform: 'linux', timeoutMs: 4000 });
       assert.equal(r.ok, false);
+      assert.equal(r.tls, true, 'the Remedy line is chosen by this');
       assert.match(r.detail, /^TLS interception detected — export NODE_EXTRA_CA_CERTS/);
     } finally {
       await new Promise((res) => server.close(res));
@@ -249,4 +292,25 @@ test('ARC-09-C371 — a slash in the password, or no scheme: the address is read
   }
   assert.equal(SENTENCE.proxyAddress('http://proxy.example:8080'), 'proxy.example:8080');
   assert.equal(SENTENCE.proxyHasName('http://proxy.example:8080'), false);
+});
+
+test('ARC-09-C396 — a proxy address without http:// is given it once, for git, npm and the server, and by the server itself', () => {
+  const secret = ['jo', 'e:', 'pw/', '1'].join('');
+  for (const [set, read] of [
+    ['proxy.corp.example:8080', 'http://proxy.corp.example:8080'],
+    ['10.1.2.3:8080', 'http://10.1.2.3:8080'],
+    [`${secret}@proxy.corp.example:8080`, `http://${secret}@proxy.corp.example:8080`],
+    ['http://proxy.corp.example:8080', 'http://proxy.corp.example:8080'],
+    ['HTTPS://proxy.corp.example', 'HTTPS://proxy.corp.example'],
+    ['socks5://proxy.corp.example', 'socks5://proxy.corp.example'],
+    ['', ''], [' ', ' '],
+  ]) {
+    assert.ok(withProxyScheme(set) === read && serverWithProxyScheme(set) === read, `the address of ${set.length} characters`);
+    // The name in any case: a copy of Windows' environment is an object, and its names are what they were set as.
+    for (const name of ['HTTPS_PROXY', 'https_proxy', 'Http_Proxy']) assert.ok(childEnv('/r', {}, { [name]: set })[name] === read);
+  }
+  assert.equal(childEnv('/r', {}, { NO_PROXY: 'host:80' }).NO_PROXY, 'host:80');
+  // What npm and Node do with the short form, which is why it must not reach them.
+  assert.equal(new URL('proxy.corp.example:8080').host, '');
+  assert.throws(() => new URL('10.1.2.3:8080'));
 });

@@ -26,7 +26,7 @@ import { createInterface } from 'node:readline/promises';
 
 import { windowsShell } from '../utils/shell.js';
 
-export { npmSpelling } from '../utils/shell.js';
+export { npmSpelling, setVarSpelling } from '../utils/shell.js';
 
 /** The two streams every function takes, so a test never needs a terminal. */
 export interface Io {

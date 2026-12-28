@@ -15,6 +15,10 @@ import { connect as netConnect } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import { request as httpsRequest } from 'node:https';
 import * as SENTENCE from './net-sentences.mjs';
+import { setVariable } from './launcher-spelling.mjs';
+import { withProxyScheme } from './spawn-env.mjs';
+// ARC-09-C387 — the one list of certificate codes, from the committed server build (`node:` modules only, as `cloud-sync.mjs` imports `paths.js`).
+import { isTlsCode } from '../../../packages/snowarch/dist/servicenow/net-errors.js';
 
 export const DEFAULT_TARGET = 'https://github.com/';
 export const DEFAULT_TIMEOUT_MS = 10_000;
@@ -80,11 +84,9 @@ const DNS_CODES = new Set([NOTFOUND, 'EAI_AGAIN']);
 const REFUSED_CODES = errnoNames(constants.errno.ECONNREFUSED, constants.errno.ETIMEDOUT,
   constants.errno.EHOSTUNREACH, constants.errno.ENETUNREACH, constants.errno.ECONNRESET,
   constants.errno.EPIPE);
+/** Refused, cut or timed out, in Node's own names; npm names the failure of its socket the same way, and two of its own. */
+export const isConnectionCode = (code) => REFUSED_CODES.has(code) || code === 'ERR_SOCKET_TIMEOUT' || code === 'EIDLETIMEOUT';
 export const TIMED_OUT = ERRNO_NAME.get(constants.errno.ETIMEDOUT);
-const isTlsCode = (code) => typeof code === 'string'
-  && (code.startsWith('CERT_') || code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
-    || code === 'SELF_SIGNED_CERT_IN_CHAIN' || code === 'DEPTH_ZERO_SELF_SIGNED_CERT'
-    || code === 'ERR_TLS_CERT_ALTNAME_INVALID');
 
 /**
  * Does `NO_PROXY` exempt this host?
@@ -120,11 +122,15 @@ export function proxyFor(host, env = process.env) {
  * With a proxy configured, a refusal is about the PROXY and not about github.com: telling someone
  * to check whether they are offline when their proxy address has a typo sends them to the wrong
  * problem. That precedence is ARC-03-S05's rule, applied to a different transport.
+ *
+ * `platform` and `env` say whose shell the certificate command is written for.
  */
-export function classifyNetFailure(err, { host, proxy = null } = {}) {
+export function classifyNetFailure(err, { host, proxy = null, platform = process.platform, env = process.env } = {}) {
   const code = err?.code ?? null;
   if (proxy && code === PROXY_AUTH) return SENTENCE.proxyHasName(proxy) ? SENTENCE.proxyWantsSignIn(proxy) : SENTENCE.PROXY_AUTH_MISSING;
-  if (isTlsCode(code)) return SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.node });
+  if (isTlsCode(code)) {
+    return SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.node, setVar: (name, value) => setVariable(name, value, { platform, env }) });
+  }
   if (DNS_CODES.has(code)) {
     return proxy ? SENTENCE.proxyUnreachable(proxy) : SENTENCE.dnsFailure(host);
   }
@@ -172,7 +178,7 @@ export function probeRetryReason({ code = null, status = null } = {}) {
 /** Open a CONNECT tunnel through the proxy, then hand back a socket TLS can run over. */
 function tunnel({ proxyUrl, host, port, timeoutMs }) {
   return new Promise((resolve, reject) => {
-    const u = new URL(/^[a-z]+:\/\//i.test(proxyUrl) ? proxyUrl : `http://${proxyUrl}`);
+    const u = new URL(withProxyScheme(proxyUrl));
     const socket = netConnect({
       host: u.hostname, port: Number(u.port || (u.protocol === 'https:' ? 443 : 80)),
     });
@@ -212,7 +218,7 @@ function tunnel({ proxyUrl, host, port, timeoutMs }) {
  * not "what does the page say", and a redirect is a successful round trip through every wall.
  */
 export async function probeNetwork({ target = DEFAULT_TARGET, env = process.env,
-  timeoutMs = DEFAULT_TIMEOUT_MS, request = httpsRequest, tlsFactory = tlsConnect } = {}) {
+  timeoutMs = DEFAULT_TIMEOUT_MS, platform = process.platform, request = httpsRequest, tlsFactory = tlsConnect } = {}) {
   const url = new URL(target);
   const host = url.hostname;
   const port = Number(url.port || 443);
@@ -254,7 +260,7 @@ export async function probeNetwork({ target = DEFAULT_TARGET, env = process.env,
       detail: `${host} answered HTTP ${status}` };
   } catch (e) {
     return { ok: false, status: null, proxy: SENTENCE.maskProxy(proxy),
-      code: e?.code ?? null, detail: classifyNetFailure(e, { host, proxy }),
+      code: e?.code ?? null, detail: classifyNetFailure(e, { host, proxy, platform, env }), tls: isTlsCode(e?.code),
       // The proxy was reached and a name is there to sign in with: git and npm will, this check does not (ARC-09-C365).
       ...(e?.code === PROXY_AUTH && proxy && SENTENCE.proxyHasName(proxy) ? { signInLeftToGit: true } : {}) };
   } finally {

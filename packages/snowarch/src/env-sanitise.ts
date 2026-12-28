@@ -1,7 +1,7 @@
 // Copyright 2026 Cvetomir Grigorov. Licensed under the Business Source License 1.1 (see LICENSE).
 // snowarch — AI ServiceNow Architect. Not affiliated with or endorsed by ServiceNow, Inc.
 /**
- * Delete proxy and CA variables that are set to the empty string.
+ * Delete proxy and CA variables that are set to the empty string, and give a proxy address the `http://` it was set without.
  *
  * This module has no exports and does its work as a side effect at import time, and both
  * entry points import it FIRST. That is deliberate and it is the only thing that makes it
@@ -18,6 +18,10 @@
  * meant to help. `NODE_EXTRA_CA_CERTS=""` is ignored by Node itself, but is cleared here too so
  * that a diagnostic reading `process.env` reports "unset" rather than "set to nothing".
  *
+ * Why `http://`: Windows shows a proxy as `proxy.corp.example:8080` (Settings, `netsh winhttp show proxy`), and people set it so. git takes it;
+ * undici and npm read `proxy.corp.example:` as the scheme and refuse every request (ARC-09-C396). The engine does the same for the programs it
+ * starts (`withProxySchemes` in tools/snowarch/lib/spawn-env.mjs).
+ *
  * S-20 is CONFIRMED on macOS (`03` §F): the shell environment reaches the spawned server
  * without any `.mcp.json` entry, so on macOS the forwarding is belt-and-braces. Windows is
  * pending, ARC-06 keeps the `${VAR:-}` hedge, and this sanitisation is what makes the hedge
@@ -27,6 +31,12 @@ const PROXY_AND_CA_VARS = [
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS',
   'http_proxy', 'https_proxy', 'no_proxy',
 ] as const;
+
+const PROXY_ADDRESS = /^https?_proxy$/i;
+
+/** `proxy.corp.example:8080` with `http://` in front. An address that has a scheme, and one with a space in it, stays as it is. */
+export const withProxyScheme = (value: string): string =>
+  (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || value === '' || /\s/.test(value) ? value : `http://${value}`);
 
 /**
  * Exported for the tests, and called once below.
@@ -43,6 +53,8 @@ export function sanitiseProxyEnv(env: NodeJS.ProcessEnv = process.env): string[]
     if (env[name] === '') {
       delete env[name];
       cleared.push(name);
+    } else if (env[name] !== undefined && PROXY_ADDRESS.test(name)) {
+      env[name] = withProxyScheme(env[name]);
     }
   }
   return cleared;

@@ -921,7 +921,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <div class="sec-head"><div class="num ink">Day</div><div class="t"><small>After the install</small><h2>Every day</h2></div></div>
         <ol>
           <li>Open PowerShell: <span class="key">Win</span>+<span class="key">R</span>, type <code class="ic">powershell</code>, press <span class="key">Enter</span>.</li>
-          <li>Go to your folder:<div class="stack"><div data-cmd="d-cd"></div></div></li>
+          <li>Go to your folder:<div class="stack"><div data-cmd="d-cd"></div></div>Behind a company proxy, set the proxy again now, in this window (see <a href="#trouble">If something goes wrong</a>).</li>
           <li>Start the AI Architect:<div class="stack"><div data-cmd="d-claude"></div></div></li>
         </ol>
         <div class="call warn"><strong>Only from this folder</strong><p>Started anywhere else, the AI Architect is not loaded and <code class="ic">/mcp</code> shows no servicenow line.</p></div>
@@ -998,6 +998,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         </table></div>
         <p>Setting a company proxy for the current window (replace the address with the one from your IT team):</p>
         <div class="stack"><div data-cmd="t-proxy"></div></div>
+        <p>Write <code class="ic">http://</code> in front of the address, also when Windows shows it without. This lasts only as long as this window: in every new PowerShell window, set it again before you run the commands of this guide, the installer and <code class="ic">claude</code> included. If the address has no user name and password in it, <code class="ic">[Environment]::SetEnvironmentVariable("HTTPS_PROXY", "http://proxy.example.com:8080", "User")</code> keeps it for every new window; it then holds for every other program too, also outside the company network. Never keep an address with a password in it this way: Windows stores it as readable text.</p>
         <p>Reloading PATH in the current window instead of opening a new one:</p>
         <div class="stack"><div data-cmd="t-path"></div></div>
         <h3 id="help"><b>■</b>Asking for help</h3>
@@ -1724,8 +1725,14 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
   {
    "id": "proxy",
    "see": "github.com is unreachable, or you are behind a company proxy",
-   "do": "Ask your IT team for the proxy address, set it in the window with the proxy command below, and run the installer again.",
+   "do": "Ask your IT team for the proxy address, set it in the window as shown below, then run the command that failed again. The setting lasts only for that PowerShell window: set it again in each new window, before git clone, .\\bootstrap.cmd or claude.",
    "k": "proxy network https_proxy unreachable timeout github"
+  },
+  {
+   "id": "tls",
+   "see": "SSL certificate problem, unable to get local issuer certificate, TLS interception detected or TLS_CA_UNTRUSTED",
+   "do": "Usually your company inspects internet traffic, and Git or Node.js does not trust the company's certificate yet, although Windows does. Let both trust what Windows trusts. For Git, run git config --global http.sslBackend schannel. For the AI Architect, run [Environment]::SetEnvironmentVariable(\"NODE_USE_SYSTEM_CA\", \"1\", \"User\"), then close PowerShell and open a new window; Node.js 22.19, 24.6 and every later version know this setting. Then run the command that failed again. If Git now says that it could not check whether the certificate was revoked, ask your IT team whether you may run git config --global http.schannelCheckRevoke false. If nothing of this helps, ask your IT team for the company's root certificate as a PEM file, and show them the message; the file docs/TROUBLESHOOTING.md in the AI-Arch folder (TLS_CA_UNTRUSTED) shows where the certificate goes. Never switch certificate checks off.",
+   "k": "ssl tls certificate issuer interception ca pem proxy schannel revocation node_use_system_ca tls_ca_untrusted"
   },
   {
    "id": "login-check",

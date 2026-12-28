@@ -64,7 +64,7 @@ test('the launcher is spelled the way Windows can run it, in both packages', asy
   // the server's `dist/` (`cloud-sync.mjs` does) and the server must never import the engine, so the
   // rule is re-stated — and a re-statement with nothing holding it to the original is how two
   // surfaces come to spell one command differently. Four shells, both copies, same answers.
-  const { cliSpelling, npmSpelling } = await import('../packages/snowarch/dist/cli/tty.js');
+  const { cliSpelling, npmSpelling, setVarSpelling } = await import('../packages/snowarch/dist/cli/tty.js');
   for (const [where, expected, npm] of [
     [WIN, '.\\snowarch.cmd', 'npm.cmd'],
     [{ platform: 'win32', env: { SHELL: '/bin/bash' } }, './snowarch', 'npm'],   // Git Bash on Windows
@@ -77,6 +77,9 @@ test('the launcher is spelled the way Windows can run it, in both packages', asy
     // ARC-09-C311 — the one other command that a Windows shell wants spelled its own way.
     assert.equal(spellings(where).npm, npm, `engine, npm: ${JSON.stringify(where.env)}`);
     assert.equal(npmSpelling(where.platform, where.env), npm, `server, npm: ${JSON.stringify(where.env)}`);
+    // ARC-09-C387 — and how a variable is set.
+    assert.equal(spellings(where).setVar, npm === 'npm.cmd' ? '$env:NAME = "VALUE"' : 'export NAME=VALUE');
+    assert.equal(setVarSpelling(where.platform, where.env), spellings(where).setVar);
   }
 });
 

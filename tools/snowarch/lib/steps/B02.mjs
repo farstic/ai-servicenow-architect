@@ -16,7 +16,7 @@ import { CORPUS_DIR, EXIT as DOCS_EXIT, MODE, SyncError, syncCorpus } from '../d
 import { docsStatus } from '../docs/status.mjs';
 import { loadNamesIndex } from '../docs/names-index.mjs';
 import { indexAfterSync } from '../docs/sync-index.mjs';
-import { corpusNamesDir } from '../local-paths.mjs';
+import { corpusNamesDir, localOf } from '../local-paths.mjs';
 import { verifyCitations } from '../docs/verify.mjs';
 import { CORPUS_TEXT } from './format.mjs';
 import { FILE, TEXT, ABSENT } from './inputs.mjs';
@@ -64,7 +64,7 @@ export const inputs = INPUTS.B02.resolve;
 export function outputMissing(ctx) {
   const pin = ctx.config?.docs?.pin;
   if (!pin || ctx.docs === 'skip') return false;
-  return loadNamesIndex(corpusNamesDir(ctx.root, pin), { pin }) === null;
+  return loadNamesIndex(corpusNamesDir(ctx.root, pin, localOf(ctx)), { pin }) === null;
 }
 
 /** The docs family's exit codes → a StepResult, with the remedy each one actually needs. */

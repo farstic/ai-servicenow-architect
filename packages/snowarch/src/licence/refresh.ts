@@ -16,18 +16,20 @@
  * window, or waited on a prompt nobody can see, would be worse than no refresh.
  */
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newerList, readList, type ProductKey } from './core.js';
 import { PRODUCT_KEYS } from './keys.js';
 import { heldList, listSource, readListCache, writeListCache } from './state.js';
+import { takeAwayMeanwhile } from '../utils/take-away.js';
 
 /** A live start's whole budget for the refresh, across its three git calls. */
 export const LIVE_BUDGET_MS = 3_000;
 
 const NO_PROMPT_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GCM_INTERACTIVE: 'never' };
-const NO_HELPER = ['-c', 'credential.helper='];
+// A transfer that stalls is ended by git itself (ARC-09-C391): on Windows the time limit stops only the starter, and the real git went on.
+const NO_HELPER = ['-c', 'credential.helper=', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=10'];
 
 export type FetchResult =
   | { status: 'fetched'; text: string }
@@ -73,7 +75,7 @@ export async function fetchListAsync({ url, ref = 'main', path = 'revocations.js
     if (show.code !== 0) return { status: 'none', detail: `no ${path} on ${ref} yet` };
     return { status: 'fetched', text: show.stdout };
   } finally {
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    takeAwayMeanwhile(tmp, { folder: true });
   }
 }
 

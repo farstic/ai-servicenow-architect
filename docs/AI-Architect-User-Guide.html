@@ -1744,6 +1744,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
           <li>Add the same setting to the <code class="ic">env</code> part of <code class="ic">.claude/settings.local.json</code> in your folder, so that the connection gets it too. If the file has no <code class="ic">env</code> part, add one; keep the file valid JSON<span class="os-win">, and write every backslash of a Windows path twice</span>:
             <div class="stack"><div data-term="ca-json" data-label="In the settings file"></div></div>
           </li>
+          <li>Git reads none of this: it has a setting of its own. When Git shows the message, run <code class="ic">git config --global http.sslCAInfo &lt;path to the PEM&gt;</code>; on Windows, <code class="ic">git config --global http.sslBackend schannel</code> makes Git trust what Windows trusts, without a file.</li>
           <li>Restart Claude: the certificate is read once, when a program starts.</li>
         </ol>
         <div class="call bad"><strong>Never switch certificate checks off</strong><p>Never set <code class="ic">NODE_TLS_REJECT_UNAUTHORIZED=0</code>. It turns verification off for the whole program: on an inspected network that means trusting the inspecting gateway and every other certificate with it.</p></div>

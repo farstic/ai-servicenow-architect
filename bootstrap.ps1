@@ -23,6 +23,8 @@ $MSG_DNS_FMT = 'cannot reach {0} (DNS) — check your network and re-run'
 $MSG_UPSTREAM_LOCAL = 'corpus upstream is local — no probe'
 $MSG_UPSTREAM_SCHEME_FMT = 'corpus upstream is {0} — not probed (this check speaks HTTPS)'
 $MSG_TLS = 'TLS interception detected — set GIT_SSL_CAINFO (or git config http.sslCAInfo) to your corporate CA bundle and re-run; the MCP server needs the same bundle via NODE_EXTRA_CA_CERTS (docs/TROUBLESHOOTING.md)'
+$MSG_REVOKED = 'Windows could not check whether the certificate was withdrawn; some company networks block that check — ask your IT team; the switch for it in git is: git config --global http.schannelCheckRevoke false'
+$MSG_CERT = 'ask your IT team for the company root certificate as a .pem file, set it as the line above says, and re-run; on Windows git can trust what Windows trusts instead: git config --global http.sslBackend schannel'
 $MSG_DOCTOR = 'DOCTOR: unavailable until Node 20+ is installed (design-only is complete)'
 $MSG_MODE = 'Mode: design-only'
 $MSG_NEXT = 'Next: run `claude` in this folder: {root}
@@ -181,7 +183,8 @@ if ($Upstream -match '^https?://') {
   $NetErr = (& git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 ls-remote --exit-code $Upstream HEAD 2>&1 | Out-String)
   if ($LASTEXITCODE -ne 0) {
     if ($NetErr -match 'ould not resolve host') { Die 'B00' ($MSG_DNS_FMT -f $UpHost) $MSG_NET 3 }
-    if ($NetErr -match 'SSL certificate problem') { Die 'B00' $MSG_TLS $MSG_NET 3 }
+    if ($NetErr -match 'CRYPT_E_(NO_REVOCATION_CHECK|REVOCATION_OFFLINE)') { Die 'B00' $MSG_REVOKED '' 3 }
+    if ($NetErr -match 'SSL certificate problem|SEC_E_(UNTRUSTED_ROOT|CERT_|WRONG_PRINCIPAL)|(CERT|CRYPT)_E_') { Die 'B00' $MSG_TLS $MSG_CERT 3 }
     Die 'B00' ("cannot reach {0}" -f $UpHost) $MSG_NET 3
   }
   Say ("ok B00 network: {0} reachable" -f $UpHost)
@@ -244,6 +247,8 @@ function Record([string]$Id, [string]$Status, [int]$Ms = 0) {
 
 Record 'B00' 'ok'
 
+& git rev-parse --show-toplevel | Out-Null
+if ($LASTEXITCODE -ne 0) { Die 'B01' 'git cannot work in this folder; its own words stand above' 'when git speaks of ownership, run the git config line it gives, or clone again from this account; when it says not a git repository, this folder is no clone (a ZIP cannot be installed): clone it instead, docs/INSTALL.md has the command' 1 }
 & git diff --quiet HEAD -- .mcp.json .claude/settings.json
 if ($LASTEXITCODE -ne 0) {
   Die 'B01' '.mcp.json or .claude/settings.json differs from the committed version' 'run: git checkout -- .mcp.json   (never edit this file; per-machine values belong in .claude/settings.local.json)' 1

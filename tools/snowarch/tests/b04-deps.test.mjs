@@ -6,7 +6,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NPM_ARGS, directorySize, npmCommand, resolutionCheck, run as runB04 } from '../lib/steps/B04.mjs';
+import { spellings } from '../lib/launcher-spelling.mjs';
 import { NPM_SENTENCE, classifyNpmFailure } from '../lib/npm-failures.mjs';
+import { TLS_UNTRUSTED } from '../../../packages/snowarch/dist/servicenow/net-errors.js';
 import { makeCheckout } from './helpers/workspace.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -70,22 +72,56 @@ test('every npm failure this project has seen maps to a remedy that fits it', ()
     ['npm ERR! SELF_SIGNED_CERT_IN_CHAIN', NPM_SENTENCE.tls],
     ['npm ERR! UNABLE_TO_GET_ISSUER_CERT_LOCALLY', NPM_SENTENCE.tls],
     ['npm ERR! code EINTEGRITY\nnpm ERR! sha512 mismatch', NPM_SENTENCE.integrity],
-    ['npm ERR! code EACCES\nnpm ERR! syscall mkdir', NPM_SENTENCE.eacces],
+    ['npm ERR! code EACCES\nnpm ERR! syscall mkdir', `${NPM_SENTENCE.denied} (EACCES)`],
     ['npm ERR! code ENOSPC', NPM_SENTENCE.disk],
   ];
   for (const [log, expected] of cases) {
-    assert.equal(classifyNpmFailure(log), expected, log.split('\n')[0]);
+    const r = classifyNpmFailure(log, { platform: 'darwin', env: {} });
+    assert.equal(r.detail, expected, log.split('\n')[0]);
+    assert.ok(r.remedy.includes(spellings({ platform: 'darwin', env: {} }).bootstrap), `${log.split('\n')[0]}: ${r.remedy}`);
   }
   assert.match(NPM_SENTENCE.dns, /registry\.npmjs\.org/, 'npm reaches the registry, not github.com');
-  assert.match(NPM_SENTENCE.tls, /npm honours it/);
-  assert.match(NPM_SENTENCE.eacces, /never use sudo/);
+  assert.match(classifyNpmFailure('npm error code CERT_HAS_EXPIRED').remedy, /npm honours it/);
+  assert.match(classifyNpmFailure('npm error code EACCES', { platform: 'linux' }).remedy, /never use sudo/);
+});
+
+test('ARC-09-C388 — npm\'s own code decides, in both spellings, and not a word of its clean-up warnings', () => {
+  // What npm on Windows adds after a failure of any kind, when a scanner or an editor still holds a file it had unpacked.
+  const cleanup = 'npm warn cleanup Failed to remove some directories [\nnpm warn cleanup   [Error: EPERM: operation not permitted, rmdir \'C:\\a\']\nnpm warn cleanup ]\n';
+  const win = (log, env = {}) => classifyNpmFailure(log, { platform: 'win32', env });
+  for (const own of ['npm error code', 'npm ERR! code']) {
+    assert.match(win(`${cleanup}${own} ECONNRESET\n`).detail, /cut or timed out \(ECONNRESET\)$/);
+    assert.equal(win(`${cleanup}${own} ENOSPC\n`).detail, NPM_SENTENCE.disk);
+    assert.match(win(`${cleanup}${own} E407\n`).detail, /407/);
+    assert.match(win(`${cleanup}${own} EWHATEVER\n`).detail, /^npm ci failed\. Last/);
+  }
+  assert.equal(win(`${cleanup}npm error ENOSPC: no space left on device\n`).detail, NPM_SENTENCE.disk, 'no code line: a full disk goes before EPERM');
+  for (const code of TLS_UNTRUSTED) assert.equal(win(`npm error code ${code}\n`).detail, NPM_SENTENCE.tls, code);
+});
+
+test('ARC-09-C388 — a file in use on Windows is told as one, with its path', () => {
+  for (const code of ['EPERM', 'EBUSY', 'EACCES']) {
+    const r = classifyNpmFailure(`npm error code ${code}\r\nnpm error path C:\\AI-Arch\\node_modules\\zod\r\n`, { platform: 'win32', env: {} });
+    assert.equal(r.detail, `${NPM_SENTENCE.inUse} (${code}): C:\\AI-Arch\\node_modules\\zod`);
+    assert.match(r.remedy, /^close Claude Code, editors and other programs/);
+  }
+});
+
+test('ARC-09-C388 — no remedy of a failed npm step is a command that the reader\'s shell does not have', () => {
+  for (const code of ['ENOTFOUND', 'ECONNRESET', 'SELF_SIGNED_CERT_IN_CHAIN', 'E407', 'EINTEGRITY', 'EPERM', 'EBUSY', 'ENOSPC']) {
+    const { detail, remedy } = classifyNpmFailure(`npm error code ${code}\n`, { platform: 'win32', env: {} });
+    assert.ok(remedy, `${code}: a known failure asks for a report`);
+    assert.doesNotMatch(`${detail} ${remedy}`, /\bexport |rm -rf|&&|sudo|\.sh\b|\bnpm config/, code);
+    assert.ok(remedy.includes(spellings({ platform: 'win32', env: {} }).bootstrap), `${code}: ${remedy}`);
+  }
 });
 
 test('an unmapped failure shows the log rather than shrugging', () => {
   // The fallback matters more than the cases: an unmapped failure that printed nothing useful is
   // how an installer earns "it just says it failed".
   const log = Array.from({ length: 40 }, (_, i) => `npm line ${i}`).join('\n');
-  const out = classifyNpmFailure(log, { logPath: '/tmp/x.log' });
+  const { detail: out, remedy } = classifyNpmFailure(log, { logPath: '/tmp/x.log' });
+  assert.equal(remedy, null, 'nobody knows this one, so the step asks for a report');
   assert.match(out, /^npm ci failed\. Last 20 line\(s\) of its output:/);
   assert.ok(out.includes('npm line 39'), 'the last line must be there');
   assert.ok(!out.includes('npm line 19'), 'and only the last twenty');
@@ -140,7 +176,8 @@ test('a install that leaves a dependency unresolvable fails with a remedy', asyn
   }));
   assert.equal(r.status, 'fail');
   assert.match(r.detail, /npm ci finished but \d+ of \d+ server dependencies do not resolve/);
-  assert.match(r.remedy, /rm -rf node_modules/);
+  assert.match(r.remedy, /^run \S+ again/);
+  assert.doesNotMatch(r.remedy, /rm -rf|&&/, 'npm ci removes the folder itself');
 });
 
 test('directorySize skips symlinks so a .bin entry is not counted twice', () => {

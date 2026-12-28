@@ -25,7 +25,7 @@ import { checkFluent } from '../servicenow/probes.js';
 import { resolveAuditPath } from '../audit/writer.js';
 import { storeEntry } from './store-entry.js';
 import type { Check, CheckContext, CheckResult } from './types.js';
-import { bootstrapSpelling, cliSpelling, npmSpelling, startedByClaude } from '../cli/tty.js';
+import { bootstrapSpelling, cliSpelling, npmSpelling, setVarSpelling, startedByClaude } from '../cli/tty.js';
 import { remedyFor } from '../errors/codes.js';
 
 
@@ -362,7 +362,7 @@ export const svInstances: Check = {
     if (warnings.length === 0) return ok('SV-03', 'instances', notes.join('; '));
     // ARC-09-C311 — by the kind of the warning, and each kind once: the preset sentence stood under a missing SDK too, where every flag is stated and
     // rewriting them leaves the warning.
-    const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform, ctx.env) });
+    const sdk = remedyFor('FLUENT_NOT_INSTALLED', { cli, bootstrap: bootstrapSpelling(ctx.platform, ctx.env), npm: npmSpelling(ctx.platform, ctx.env), setVar: setVarSpelling(ctx.platform, ctx.env) });
     const remedies = warnings.map((n) => {
       if (n.includes('FLUENT_NOT_INSTALLED')) return n.endsWith(DOCTOR_ONCE_MORE) ? `run ${cli} doctor once more` : `${sdk.remedy}: ${sdk.command}`;
       return `set every flag explicitly: ${cli} instance set-preset <label> <preset>`;

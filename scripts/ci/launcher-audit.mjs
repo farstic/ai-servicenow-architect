@@ -365,8 +365,8 @@ export const UNRESOLVED_BASELINE = Object.freeze(new Map([
     { at: '~ instance', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
     { at: '~ instance set-preset pdi', kind: 'EXPECTED_RENDERING', n: 1, why: 'outside the product index' },
     { at: '~ mode live', kind: 'EXPECTED_RENDERING', n: 1, why: 'the assertion claims this sentence is absent' },
-    { at: '~ ~ npm', kind: 'EXPECTED_RENDERING', n: 3, why: 'no product line carries this sentence' },
-    { at: '~ ~ npm.cmd', kind: 'EXPECTED_RENDERING', n: 1, why: 'no product line carries this sentence' },
+    { at: '~ ~ npm export NAME=VALUE', kind: 'EXPECTED_RENDERING', n: 3, why: 'no product line carries this sentence' },
+    { at: '~ ~ npm.cmd $env:NAME = "VALUE"', kind: 'EXPECTED_RENDERING', n: 1, why: 'no product line carries this sentence' },
   ]],
 ]));
 

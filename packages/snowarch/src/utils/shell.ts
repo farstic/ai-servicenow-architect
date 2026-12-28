@@ -19,3 +19,11 @@ export const windowsShell = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv):
 export const npmSpelling = (platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env): string =>
   (windowsShell(platform, env) ? 'npm.cmd' : 'npm');
+
+/**
+ * How this shell sets a variable for the programs started from it (ARC-09-C387), with `NAME` and `VALUE` to fill in. PowerShell has no `export`.
+ * The engine's `spellings()` holds the same answer.
+ */
+export const setVarSpelling = (platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env): string =>
+  (windowsShell(platform, env) ? '$env:NAME = "VALUE"' : 'export NAME=VALUE');

@@ -18,6 +18,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseFrontmatter } from '../../../packages/contract/lib/frontmatter.mjs';
+import { isFolder } from '../../../packages/contract/lib/dir-entry.mjs';
 
 /**
  * Frontmatter that does not parse is a roster problem, not a crash.
@@ -90,7 +91,7 @@ export function collectSkills(root) {
   const dir = join(root, '.claude', 'skills');
   if (!existsSync(dir)) throw new RosterError('.claude/skills is missing');
   const names = readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    .filter((e) => isFolder(e, join(dir, e.name))).map((e) => e.name).sort();
   return names.map((name) => {
     const rel = `.claude/skills/${name}/SKILL.md`;
     const text = lf(read(root, rel));

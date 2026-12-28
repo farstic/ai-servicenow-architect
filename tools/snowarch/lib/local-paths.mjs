@@ -19,17 +19,21 @@
  * it, and `mode.mjs` imports `bootstrap.mjs`. Anything that reads or writes state can import this
  * safely, whatever else it imports.
  *
- * WHAT IS NOT HERE. A path built against a root that is NOT this checkout — `commands/upgrade.mjs`
- * links the checkout's `.local/` into the worktree it just made, and that worktree's own `.local`
- * entry is a location in another tree rather than this checkout's state. Redirecting it would put the
- * link somewhere the upgrade is not looking. The rule is about THIS checkout's state directory, and a
- * caller that means another tree says so with `join(thatRoot, '.local')` and a comment.
+ * WHAT IS NOT HERE. A path built against a root that is NOT this checkout. The rule is about THIS
+ * checkout's state directory, and a caller that means another tree says so with
+ * `join(thatRoot, '.local')` and a comment.
  */
 import { join } from 'node:path';
 import { stateRoot } from './config.mjs';
 
 /** `<state root>/.local` — the directory itself, for a mkdir, a chmod or a mode check. */
 export const localDir = (root) => join(stateRoot(root), '.local');
+
+/**
+ * The `.local` folder a step context means (ARC-09-C390). It is a VALUE of its own beside `ctx.root`, because the upgrade plans in a worktree of the
+ * target: the files are the worktree's and the state is the checkout's. A context that does not say means its own root's.
+ */
+export const localOf = (ctx) => ctx.local ?? localDir(ctx.root);
 
 /**
  * A path under `.local/` given as a RELATIVE spelling, for the one data-driven caller.
@@ -49,7 +53,7 @@ export function localPathFrom(root, relative) {
  * ARC-09-C263 — `.local/corpus-names/<pin, 12 characters>` — the corpus names index for one docs pin (names-index.mjs reads it,
  * names-index-build.mjs writes it). Built at docs sync, upgrade and `doctor --fix`, never inside a hook or a session.
  */
-export const corpusNamesDir = (root, pin) => join(localDir(root), 'corpus-names', String(pin).slice(0, 12));
+export const corpusNamesDir = (root, pin, local = localDir(root)) => join(local, 'corpus-names', String(pin).slice(0, 12));
 
 /** `.local/bootstrap-state.json` — what this checkout knows about its own installation. */
 export const statePath = (root) => join(localDir(root), 'bootstrap-state.json');

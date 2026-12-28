@@ -39,13 +39,25 @@ export const NO_PROMPT_ENV = Object.freeze({ GIT_TERMINAL_PROMPT: '0', GIT_ASKPA
 export const ENGLISH_ENV = Object.freeze({ LC_ALL: 'C', LANGUAGE: undefined });
 
 /**
+ * ARC-09-C396 — `proxy.corp.example:8080` with `http://` in front, as Windows shows a proxy without it. git takes the short form; npm and Node's own
+ * request take `proxy.corp.example:` for the scheme and refuse it. An address that has a scheme, and one with a space in it, stays as it is. The
+ * server has the same expression (packages/snowarch/src/env-sanitise.ts), and a test holds the two to each other.
+ */
+export const withProxyScheme = (value) =>
+  (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || value === '' || /\s/.test(value) ? value : `http://${value}`);
+
+/** An environment with every proxy address so. By the name in any case: a copy of Windows' environment is an object, and no longer blind to case. */
+const withProxySchemes = (env) => Object.fromEntries(Object.entries(env)
+  .map(([name, value]) => [name, /^https?_proxy$/i.test(name) && typeof value === 'string' ? withProxyScheme(value) : value]));
+
+/**
  * `process.env` plus what the caller wants, with the session variables pinned to this checkout.
  *
  * `extra` wins over the inherited environment, and the session variables win over both: a caller
  * that passed `CLAUDE_PROJECT_DIR` explicitly would be making the same mistake one level up.
  */
 export function childEnv(root, extra = {}, base = process.env) {
-  return { ...base, ...extra, CLAUDE_PROJECT_DIR: root };
+  return { ...withProxySchemes({ ...base, ...extra }), CLAUDE_PROJECT_DIR: root };
 }
 
 /**

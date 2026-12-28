@@ -14,7 +14,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { storePath } from '../local-paths.mjs';
+import { localOf, storePath } from '../local-paths.mjs';
 import { codeForStatus, probeAuth } from '../probe-auth.mjs';
 import { TIMED_OUT } from '../probe-net.mjs';
 import { ERROR_CODES } from '../../../../packages/snowarch/dist/errors/codes.js';
@@ -52,7 +52,7 @@ export const needsNode = true;
 const SPELL = spellings();
 
 
-const applies = (ctx) => ctx.mode === 'live' || storeExists(ctx.root);
+const applies = (ctx) => ctx.mode === 'live' || existsSync(join(localOf(ctx), 'instances.json'));
 /**
  * ARC-11-C6 (ruling R1) — and a licence in force. This step starts the package CLI's `store migrate` and its
  * `instance add`, which that CLI refuses without one, by the gate ./snowarch uses. Asked here, so the runner records

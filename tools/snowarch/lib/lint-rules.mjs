@@ -10,13 +10,14 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { parseFrontmatter, asList } from '../../../packages/contract/lib/frontmatter.mjs';
 import { findRootlessCitations } from './docs/citations.mjs';
+import { isFolder } from '../../../packages/contract/lib/dir-entry.mjs';
 
 export const MAX_DESCRIPTION = 500;
 export const ALLOWED_TOP_LEVEL = new Set(['name', 'description', 'allowed-tools', 'argument-hint',
   'disable-model-invocation', 'user-invocable', 'license', 'compatibility', 'metadata', 'version']);
 
 const skillDirs = (skillsRoot) => readdirSync(skillsRoot, { withFileTypes: true })
-  .filter((e) => e.isDirectory() && existsSync(join(skillsRoot, e.name, 'SKILL.md')))
+  .filter((e) => isFolder(e, join(skillsRoot, e.name)) && existsSync(join(skillsRoot, e.name, 'SKILL.md')))
   .map((e) => e.name).sort();
 
 export function lintSkills({ root, skillsRoot = join(root, '.claude/skills'),

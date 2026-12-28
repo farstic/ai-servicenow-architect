@@ -107,6 +107,7 @@ const withLongPaths = (args) => (isWindows() ? ['-c', 'core.longpaths=true', ...
  */
 import * as SENTENCE from '../net-sentences.mjs';
 import { needSpell, spellings } from '../launcher-spelling.mjs';
+import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 export { maskProxy, upstreamHost } from '../net-sentences.mjs';
 
@@ -143,7 +144,9 @@ export function classifyGitFailure(stderr, { upstream, pin, env = process.env, s
   }
   // ARC-09-C365 — the proxy was reached, and refused the sign-in or was given none.
   if (/\b407\b|proxy authentication required/.test(low)) return SENTENCE.proxyAuthReason(proxy);
-  if (low.includes('ssl certificate problem')) {
+  const certificate = SENTENCE.gitCertificateTrouble(text);
+  if (certificate === 'revocation') return SENTENCE.REVOCATION_UNCHECKED;
+  if (certificate) {
     return SENTENCE.tlsIntercepted({ tool: SENTENCE.TOOL.git });
   }
   if (low.includes('not our ref') || low.includes("couldn't find remote ref")
@@ -747,6 +750,7 @@ export function syncCorpus({ root = process.cwd(), config, mode: requestedMode, 
 function areaCountOf(corpus, mode, areas) {
   if (mode !== MODE.full) return areas.length;
   try {
-    return readdirSync(join(corpus, 'markdown'), { withFileTypes: true }).filter((e) => e.isDirectory()).length;
+    const md = join(corpus, 'markdown');
+    return readdirSync(md, { withFileTypes: true }).filter((e) => isFolder(e, join(md, e.name))).length;
   } catch { return areas.length; }
 }

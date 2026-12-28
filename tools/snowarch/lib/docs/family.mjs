@@ -12,6 +12,7 @@ import { join, relative } from 'node:path';
 import { CORPUS_DIR, EXIT, SyncError } from './sync.mjs';
 import { syncUpstream, formatUpstream } from './upstream.mjs';
 import { needSpell, spellings } from '../launcher-spelling.mjs';
+import { isFolder } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 /** `--dry-run`/`--yes` were both omitted: the plan is printed and nothing is applied. */
 export const EXIT_NEEDS_YES = 2;
@@ -46,7 +47,7 @@ function scanFiles(root) {
     const walk = (d) => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
         const p = join(d, e.name);
-        if (e.isDirectory()) walk(p);
+        if (isFolder(e, p)) walk(p);
         else if (/^(SKILL|EXAMPLES)\.md$/.test(e.name) || (r === 'governance' && e.name.endsWith('.md'))
           || (r === '.claude/agents' && e.name.endsWith('.md'))) out.push(p);
       }

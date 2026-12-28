@@ -16,6 +16,7 @@ import { verifyCitations } from './verify.mjs';
 import { needSpell, spellings } from '../text.mjs';
 import { restoreRemedy } from '../licence/manifest.mjs';
 import { megabytes } from '../size.mjs';
+import { isFolder, isPlainFile } from '../../../../packages/contract/lib/dir-entry.mjs';
 
 /**
  * The doctor's E-12 line, owned here and imported by ARC-08 — never retyped.
@@ -111,7 +112,8 @@ function completenessOf(corpus) {
 /** ARC-09-C244 — the area directories under `markdown/`: every area for the whole corpus, the cited ones for a cone. */
 function areaDirs(corpus) {
   try {
-    return readdirSync(join(corpus, 'markdown'), { withFileTypes: true }).filter((e) => e.isDirectory()).length;
+    const md = join(corpus, 'markdown');
+    return readdirSync(md, { withFileTypes: true }).filter((e) => isFolder(e, join(md, e.name))).length;
   } catch { return 0; }
 }
 
@@ -122,8 +124,8 @@ function measure(corpus) {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (e.name === '.git') continue;
       const p = join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.isFile()) { fileCount += 1; sizeBytes += statSync(p).size; }
+      if (isFolder(e, p)) walk(p);
+      else if (isPlainFile(e, p)) { fileCount += 1; sizeBytes += statSync(p).size; }
     }
   };
   walk(corpus);
