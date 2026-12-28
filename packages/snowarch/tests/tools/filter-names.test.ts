@@ -238,7 +238,7 @@ describe('ARC-09-C344 — a column that the rows show empty is no column that is
     ['parent.work_notes', 'with element=work_notes^valueLIKE...'],
   ])('%s: neither counted nor refused, and the answer says where the entries of a journal are', async (name, way) => {
     const answer = await query('incident', `${name}LIKEvpn^priority=1`).catch((e: Error) => ({ refused: e.message }));
-    expect(answer).toMatchObject({ count: 3, filter_not_checked: [`${name} (a journal: its entries are records of sys_journal_field, to be searched there ${way})`],
+    expect(answer).toMatchObject({ count: 3, filter_not_checked: [`${name} (if this column is a journal, its entries are records of sys_journal_field, to be searched there ${way})`],
       summary: expect.stringContaining('sys_journal_field') });
     expect(names()).toEqual(['priority']);
   });
