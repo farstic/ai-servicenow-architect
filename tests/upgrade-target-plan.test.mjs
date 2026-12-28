@@ -14,13 +14,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PLAN_HELPER, PLAN_TIMEOUT_MS, planForMove, planSteps, renderPlan, targetPlan }
+import { PLAN_HELPER, PLAN_TIMEOUT_MS, planContext, planForMove, planSteps, renderPlan, targetPlan }
   from '../tools/snowarch/lib/commands/upgrade.mjs';
 import { loadConfig } from '../tools/snowarch/lib/config.mjs';
+import { INPUTS } from '../tools/snowarch/lib/inputs.mjs';
+import { STEPS } from '../tools/snowarch/lib/steps/index.mjs';
 import { MANIFESTS_FROM } from '../tools/snowarch/lib/licence/manifest.mjs';
 import { initFixtureRepo } from '../tools/snowarch/tests/helpers/fixture-git.mjs';
 import { tempDir } from '../tools/snowarch/tests/helpers/temp.mjs';
@@ -334,3 +336,49 @@ test('ARC-09-C241 — a worktree that is not ours beyond doubt is never reset or
       'the change in the checkout is gone');
     assert.equal(readFileSync(join(foreign, 'package.json'), 'utf8'), '{"name":"not a worktree"}\n');
   });
+
+test('ARC-09-C390 — the plan reads the checkout\'s own `.local` as a value, and nothing in the worktree leads to it', (t) => {
+  const { repo } = fixtureCheckout(t);
+  const local = join(repo, '.local');
+  mkdirSync(local, { recursive: true });
+  const kept = { 'instances.json': '{"version":2,"instances":{}}\n', 'licence.json': 'not a licence\n' };
+  for (const [name, text] of Object.entries(kept)) writeFileSync(join(local, name), text);
+  // Every git call goes through here, so what stands in the worktree is seen at the moment before it is removed.
+  let looked = 0;
+  const run = (cmd, args, options) => {
+    if (args[0] === 'worktree' && args[1] === 'remove') {
+      looked += 1;
+      assert.equal(lstatSync(join(args.at(-1), '.local'), { throwIfNoEntry: false }), undefined,
+        'the worktree that is about to be removed leads to the saved passwords');
+    }
+    return spawnSync(cmd, args, options);
+  };
+  const { steps } = planSteps(repo, 'v9.2.0', { ctx: { root: repo, config: loadConfig(ROOT) }, state: null, run });
+  assert.ok(looked > 0 && steps.length > 0);
+  // A store in the checkout is what makes B06 a step in design-only mode, but this checkout's licence is no licence, and the step then stays out.
+  assert.ok(!steps.some((s) => s.step === 'B06'));
+  assert.deepEqual(readdirSync(local).sort(), Object.keys(kept).sort());
+  for (const [name, text] of Object.entries(kept)) assert.equal(readFileSync(join(local, name), 'utf8'), text);
+});
+
+test('ARC-09-C390 — in a worktree without `.local` the store, the licence, the names index and the manifest are the checkout\'s', (t) => {
+  const { repo } = fixtureCheckout(t);
+  const at = tempDir('snowarch-c390-', t);
+  writeFileSync(join(at, 'package.json'), readFileSync(join(repo, 'package.json')));
+  mkdirSync(join(repo, '.local'), { recursive: true });
+  writeFileSync(join(repo, '.local', 'instances.json'), '{"version":2,"instances":{}}\n');
+  writeFileSync(join(repo, '.local', 'licence.json'), 'not a licence\n');
+  const config = loadConfig(ROOT);
+  const own = planContext({ root: repo, config });
+  const away = planContext({ root: at, config, checkout: repo });
+  assert.equal(away.local, join(repo, '.local'));
+  assert.equal(away.licence.state, own.licence.state);
+  assert.notEqual(planContext({ root: at, config }).licence.state, away.licence.state, 'the control: the folder of the worktree has no licence at all');
+  // B06 and B08 hash the store: the same in both, except for what the release's own files say.
+  const store = (ctx) => INPUTS.B06.resolve(ctx).concat(INPUTS.B08.resolve(ctx)).filter((l) => /store(Version|Present|Mtime)=/.test(l));
+  assert.equal(store(away).length, 3);
+  assert.deepEqual(store(away), store(own));
+  assert.ok(store(away).includes('text:storePresent=yes'));
+  const licensed = { ...away, mode: 'design', licence: { state: 'ok', signatureValid: true, modes: ['design', 'live'] } };
+  assert.equal(STEPS.find((s) => s.id === 'B06').runsWhen(licensed), true, 'B06 does not see the store of the checkout');
+});
