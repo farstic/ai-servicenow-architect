@@ -209,11 +209,25 @@ test('ARC-07-C10 — exit 1 is the operator\'s answer, and it carries a remedy',
     'exit 2 has no wizard output to point at and must still name a command');
 });
 
+test('ARC-09-C305 — exit 3 is a stop, by the reader or by a rule: nothing is broken, and the way on is named', () => {
+  // The default answer to the wizard's question about a synced folder. It read "none recorded — please report this", for doing what the guide says.
+  const stopped = wizardExitFailure(3);
+  assert.equal(stopped.status, 'fail');
+  assert.equal(stopped.klass, WIZARD.STOPPED);
+  assert.match(stopped.detail, /\(exit 3\).*nothing was saved by B06/);
+  assert.match(stopped.detail, /above, in this terminal/);
+  assert.match(stopped.remedy, /^nothing here is broken/);
+  // The install starts again in the NEW place: run here, it only comes back to the same question.
+  assert.ok(stopped.remedy.includes(`move the checkout out of that folder and run ${spellings().bootstrap} there`), stopped.remedy);
+  assert.match(stopped.remedy, /read-only/, 'the other way to exit 3, a production instance, is not named');
+  assert.doesNotMatch(stopped.remedy, /report/);
+});
+
 test('ARC-07-C2 — every other non-zero exit keeps the sentence it had', () => {
   // Both directions: the new classes must not swallow the failures they were not written for. A
   // crash nobody anticipated still reads "none recorded", which is honest for a cause nobody has
-  // named. 1 left this list at ARC-07-C10 and has the case above.
-  for (const status of [3, 130, null]) {
+  // named. 1 left this list at ARC-07-C10 and 3 at ARC-09-C305; both have a case above.
+  for (const status of [4, 130, null]) {
     const r = wizardExitFailure(status);
     assert.equal(r.status, 'fail');
     assert.equal(r.klass, undefined, `exit ${status} was classified as something it is not`);
