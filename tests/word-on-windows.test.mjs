@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,6 +78,33 @@ test('ARC-09-C399 — render-pdf-pages.ps1 takes its pages as a text, by name, a
   assert.match(ps1, /if \(\$written -eq 0\) \{ exit 1 \}/);
 });
 
+test('ARC-09-C399 — a skill, an agent and the page of the scripts give each .ps1 as a line that starts in Git Bash and in PowerShell', () => {
+  // Claude's shell on Windows is Git Bash: it starts no .ps1 by its name, and it takes an unquoted backslash away. PowerShell's default policy refuses the name.
+  const LINE = 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/';
+  const texts = [...readdirSync(join(ROOT, '.claude', 'skills')).map((d) => `.claude/skills/${d}/SKILL.md`),
+    ...readdirSync(join(ROOT, '.claude', 'agents')).filter((f) => f.endsWith('.md')).map((f) => `.claude/agents/${f}`), 'scripts/README.md'];
+  let lines = 0;
+  for (const rel of texts) {
+    const text = readFileSync(join(ROOT, rel), 'utf8');
+    // In a skill or an agent every mention is an instruction; the page of the scripts also has tables that only name a file.
+    for (const [span] of text.matchAll(/`[^`\n]*\.ps1\b[^`\n]*`|^powershell .*$/gm)) {
+      if (rel.startsWith('scripts/') && /^`[\w-]+\.ps1`$/.test(span)) continue;
+      assert.ok(span.replace(/^`/, '').startsWith(LINE), `${rel}: ${span}`);
+      assert.doesNotMatch(span, /\\/, `${rel}: ${span}`);
+      lines += 1;
+    }
+  }
+  assert.ok(lines >= 14, `${lines} lines`);
+});
+
+test('ARC-09-C399 — the pages of the renderer are written in double quotes, which cmd.exe takes off too', () => {
+  for (const rel of ['scripts/render-pdf-pages.ps1', 'scripts/README.md']) {
+    const text = readFileSync(join(ROOT, rel), 'utf8');
+    assert.match(text, /-Pages "0,2/, rel);
+    assert.doesNotMatch(text, /-Pages '/, rel);
+  }
+});
+
 /** A PDF of `n` empty pages, the smallest that a reader opens. */
 function pdf(n) {
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count ${n} /Kids [${Array.from({ length: n }, (_, i) => `${i + 3} 0 R`).join(' ')}] >>`,
@@ -102,6 +129,11 @@ test('ARC-09-C399 — on a real Windows: the pages asked for are written, and a 
   const all = run('-Pdf', file, '-OutDir', dir, '-Pages', '0,2,4');
   assert.deepEqual([all.status, all.written], [0, [1, 3, 5]], all.text);
   assert.deepEqual(run('-Pdf', file, '-OutDir', dir).written, [1]);
+  // As the message and the page write it, in cmd.exe.
+  const cmd = spawnSync('cmd.exe', ['/d', '/s', '/c', `"${POWERSHELL.join(' ')} "${join(ROOT, 'scripts', 'render-pdf-pages.ps1')}" -Pdf "${file}" -OutDir "${dir}" -Pages "0,2""`],
+    { encoding: 'utf8', windowsVerbatimArguments: true });
+  assert.equal(cmd.status, 0, `${cmd.stdout}${cmd.stderr}`);
+  assert.deepEqual([...cmd.stdout.matchAll(/page(\d+)\.png/g)].map((m) => Number(m[1])), [1, 3]);
   const none = run('-Pdf', file, '-OutDir', dir, '-Pages', '9');
   assert.equal(none.status, 1, none.text);
   assert.match(none.text, /no page 9: the last one is 4/);

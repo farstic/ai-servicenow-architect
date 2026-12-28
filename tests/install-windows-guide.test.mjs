@@ -362,14 +362,14 @@ test('ARC-09-C271 — now-sdk needs npm\'s global folder on PATH: the page puts 
 });
 
 test('ARC-09-C271 — the Word converter is run under the PowerShell every Windows has, in every example', () => {
-  for (const rel of ['scripts/README.md', 'scripts/md-to-docx.ps1']) {
+  for (const [rel, script] of [['scripts/README.md', 'md-to-docx'], ['scripts/md-to-docx.ps1', 'md-to-docx'], ['scripts/render-diagrams.ps1', 'render-diagrams']]) {
     const text = read(rel);
     assert.equal(/^\s*pwsh\s+scripts/m.test(text), false, `${rel} still runs a script under pwsh`);
-    assert.match(text, /powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\md-to-docx\.ps1 /, `${rel} lacks the Windows PowerShell form`);
+    assert.match(text, new RegExp(`powershell -NoProfile -ExecutionPolicy Bypass -File scripts[\\\\/]${script}\\.ps1 `), `${rel} lacks the Windows PowerShell form`);
   }
   // ARC-09-C399 — the page renderer takes a PDF and a folder, both by name; the line gave it a .docx, and the page said three times that it starts Word.
   const readme = fold(read('scripts/README.md'));
-  assert.match(readme, /render-pdf-pages\.ps1 -Pdf clients\\<client>\\designs\\MyDesign\.pdf -OutDir clients\\<client>\\designs/);
+  assert.match(readme, /render-pdf-pages\.ps1 -Pdf clients\/<client>\/designs\/MyDesign\.pdf -OutDir clients\/<client>\/designs/);
   assert.doesNotMatch(readme, /render-pdf-pages\.ps1 clients|PDF via Word/);
   assert.match(readme, /`render-pdf-pages\.ps1` does not convert a Word file/);
   assert.match(read('scripts/render-pdf-pages.ps1'), /^\s*powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\render-pdf-pages\.ps1 /m);
