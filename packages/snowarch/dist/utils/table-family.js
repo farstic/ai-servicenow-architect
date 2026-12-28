@@ -111,15 +111,19 @@ export function pathOf(url) {
     }
     return `/${parts.join('/')}/`.replace(/(\/api\/\w+)\/v\d+\//, '$1/');
 }
-/** Addresses that can write any table: a batch in a batch, GraphQL by its body, and an import by the transform map of its table (ARC-09-C377). */
-const ANY_TABLE = /\/api\/now\/(?:batch|graphql|import)\//;
-/** The switches of an address. One that can write any table needs all of them. */
+/**
+ * Addresses whose table is not in them (ARC-09-C377): GraphQL has it in its body, and an import in the transform map of its table. They ask for the two
+ * switches that keep the most: configuration items and scripts. Not for all, because `pdi-developer` has NOW_ASSIST off and imports rows.
+ */
+const TABLE_UNSEEN = /\/api\/now\/(?:graphql|import)\//;
+/** The switches of an address. A batch inside a batch can hold any write, so it needs all of them. */
 function familiesOf(url) {
     const path = pathOf(url);
-    if (ANY_TABLE.test(path))
+    if (path.includes('/api/now/batch/'))
         return Object.keys(SWITCHES);
-    const table = /\/api\/now\/table\/([a-z0-9_]+)/.exec(path)?.[1];
-    return [table ? familyOf(table) : ADDRESSES.find(([address]) => address.test(path))?.[1]];
+    const table = /\/api\/now\/(?:table|import)\/([a-z0-9_]+)/.exec(path)?.[1];
+    const own = table ? familyOf(table) : ADDRESSES.find(([address]) => address.test(path))?.[1];
+    return TABLE_UNSEEN.test(path) ? ['scripting', 'cmdb_write', own] : [own];
 }
 /** For a batch, after `requireWrite()`: every operation is looked at before the first is sent. */
 export function requireForBatch(operations) {
