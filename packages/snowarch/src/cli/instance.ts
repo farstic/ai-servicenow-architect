@@ -181,12 +181,17 @@ export function resumeCommand(known: {
   environment?: string;
   auth?: string;
   username?: string;
+  global?: boolean;
+  replace?: boolean;
 }, cli = cliSpelling()): string {
   const flags = [
     known.url ? `--url ${known.url}` : null,
     known.environment ? `--env ${known.environment}` : null,
     known.auth ? `--auth ${known.auth}` : null,
     known.username ? `--username ${known.username}` : null,
+    // ARC-09-C322 — without these two the command saves in another store, or ends at the label that is there already.
+    known.global ? '--global' : null,
+    known.replace ? '--replace' : null,
   ].filter((f): f is string => f !== null);
   return `${cli} instance add ${known.label ?? '<label>'}${flags.length > 0 ? ` ${flags.join(' ')}` : ''}`;
 }
@@ -981,7 +986,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
         // may have come from argv, but the URL is the one thing this run failed to obtain, and a flag
         // naming a URL nobody accepted would be worse than no flag at all.
         io.write(`${resumeLines({
-          label: options.label, environment: options.environment, auth: options.auth,
+          label: options.label, global: options.global, replace: options.replace, environment: options.environment, auth: options.auth,
           username: options.username,
         })}\n`);
         return { ok: false, exitCode: EXIT_FAILED, message: URL_EXHAUSTED };
@@ -1088,7 +1093,11 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
       // ARC-07-W2 — WHY it stopped, when it stopped because it ran out of rounds. An explicit
       // `[3] abort` still prints the bare `Nothing saved.`: that is a decision, not an exhaustion.
       const ended = round >= MAX_REACH_ROUNDS ? REACH_EXHAUSTED : NOTHING_SAVED;
-      io.write(`${ended}\n`);
+      // The command to resume with, here too (ARC-09-C322): B06 tells the reader of every exit 1 that it stands above.
+      io.write(`${ended}\n${resumeLines({
+        label: options.label, global: options.global, replace: options.replace, url: instanceUrl,
+        environment: environment.environment, auth: options.auth, username: options.username,
+      })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: ended };
     }
     reach = await (deps.reachability ?? probeReachability)(instanceUrl, { env });
@@ -1147,7 +1156,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     if (silent !== undefined) {
       // The command to resume with, as after three refused passwords: B06 tells the reader that it stands here.
       io.write(`${silent}\n${NOTHING_SAVED}\n${resumeLines({
-        label: options.label, url: instanceUrl, environment: environment.environment,
+        label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment,
         auth: method, username: auth.username,
       })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: NOTHING_SAVED };
@@ -1179,7 +1188,7 @@ export async function runAdd(options: AddOptions, terminal: AddIo, deps: AddDeps
     if (attempt >= MAX_ATTEMPTS) {
       // ARC-07-W11 — every non-secret answer this run collected, so nothing is retyped.
       io.write(`${lastAnswer(all.auth, method, noteOnce)}\n${resumeLines({
-        label: options.label, url: instanceUrl, environment: environment.environment,
+        label: options.label, global: options.global, replace: options.replace, url: instanceUrl, environment: environment.environment,
         auth: method, username: auth.username,
       })}\n`);
       return { saved: false, exitCode: EXIT_FAILED, message: all.auth.status === 'role missing' ? NOTHING_SAVED : authExhausted(method) };
