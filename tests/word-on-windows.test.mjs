@@ -130,6 +130,7 @@ test('ARC-09-C399 — on a real Windows: the pages asked for are written, and a 
   assert.deepEqual([all.status, all.written], [0, [1, 3, 5]], all.text);
   assert.deepEqual(run('-Pdf', file, '-OutDir', dir).written, [1]);
   // As the message and the page write it, in cmd.exe.
+  // unlicensed start: the page renderer, which reads no licence and starts no product
   const cmd = spawnSync('cmd.exe', ['/d', '/s', '/c', `"${POWERSHELL.join(' ')} "${join(ROOT, 'scripts', 'render-pdf-pages.ps1')}" -Pdf "${file}" -OutDir "${dir}" -Pages "0,2""`],
     { encoding: 'utf8', windowsVerbatimArguments: true });
   assert.equal(cmd.status, 0, `${cmd.stdout}${cmd.stderr}`);
