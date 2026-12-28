@@ -10,7 +10,7 @@ import {
   AUTH_EXHAUSTED, EXIT_FAILED, EXIT_OK, EXIT_POLICY, MAX_ATTEMPTS, NEXT_LINE, NOTHING_SAVED,
   REACH_EXHAUSTED, URL_EXHAUSTED,
   addInstance, addHelp, authFailedRetry, EXIT_CODES, labelExists, maskEntry, maskUsername,
-  ENV_CHOICES, STEPS, resumeCommand, stepHeader, parseAddArgs, probeSummary, resolveOption, runAdd, savedLine, storeLine,
+  ENV_CHOICES, STEPS, resumeCommand, resumeLines, stepHeader, parseAddArgs, probeSummary, resolveOption, runAdd, savedLine, storeLine,
   type AddIo,
 } from '../../src/cli/instance.js';
 import { cliSpelling, EXIT_USAGE } from '../../src/cli/tty.js';
@@ -22,6 +22,7 @@ import { remedyFor } from '../../src/errors/codes.js';
 import { expandPreset } from '../../src/utils/permissions.js';
 import { loadStore, saveStore } from '../../src/store/index.js';
 import type { Store } from '../../src/store/schema.js';
+import type { probeAll } from '../../src/servicenow/probes.js';
 import { fakeRest } from '../helpers/fake-rest.js';
 import { scriptedTty } from '../helpers/scripted-tty.js';
 import { trackTempDir } from '../helpers/server-child.js';
@@ -1155,6 +1156,23 @@ describe('criterion 6 — unreachable, and a role that cannot read', () => {
         expect(terminal.asked()).toEqual([]);
         expect(c.calls).toEqual([503]);
         expect(existsSync(w.store)).toBe(false);
+      }
+    } finally { w.cleanup(); }
+  });
+
+  it('ARC-09-C322 — the instance falls silent after the password: the run ends with the command to resume with, and no secret in it', async () => {
+    // B06 says of every exit 1 that the wizard printed that command; the end after the sign-in did not.
+    const w = workspace();
+    const silent = { status: 'unreachable' as const, detail: 'wake the instance up' };
+    try {
+      for (const auth of [silent, { status: 'error' as const, detail: 'the instance answered 503' }]) {
+        const terminal = io([], [PASSWORD]);
+        const probe = (async () => ({ at: '2026-12-28T08:00:00.000Z', auth, capabilities: [] })) as unknown as typeof probeAll;
+        const result = await runAdd({ ...baseOptions }, terminal, { storePath: w.store, makeClient: client([200]).make, reachability: reachable, probe, env: {} });
+        expect(result.exitCode).toBe(EXIT_FAILED);
+        expect(terminal.written()).toContain(`${auth.detail}\n${NOTHING_SAVED}\n${resumeLines({
+          label: 'pdi', url: URL_PDI, environment: 'pdi', auth: 'basic', username: USERNAME })}\n`);
+        expect(terminal.written()).not.toContain(PASSWORD);
       }
     } finally { w.cleanup(); }
   });
