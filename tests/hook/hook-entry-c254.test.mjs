@@ -8,17 +8,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import * as SL from '../../tools/snowarch/lib/settings-local.mjs';
 import { KINDS } from '../../tools/snowarch/lib/docs/grounding-check.mjs';
 import { buildNamesIndex, writeNamesIndex } from '../../tools/snowarch/lib/docs/names-index-build.mjs';
 import { corpusNamesDir } from '../../tools/snowarch/lib/local-paths.mjs';
+import { copyEngine } from '../../tools/snowarch/tests/helpers/engine-copy.mjs';
 import { tempDir } from '../../tools/snowarch/tests/helpers/temp.mjs';
 
-const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const READ_SCRIPT = 'tools/snowarch/hooks/read-failure.mjs';
 const STOP_SCRIPT = 'tools/snowarch/hooks/stop-citations.mjs';
 
@@ -30,10 +29,7 @@ const put = (root, path, text) => {
 /** A project with a copy of the engine's hooks and library, so the real scripts run in it, and a corpus of two pages. */
 function project(t) {
   const root = tempDir('snowarch-c254-entry-', t);
-  // The engine takes the masking of a proxy address from the server's build (ARC-09-C371); package.json says that it is a module.
-  for (const dir of ['tools/snowarch/lib', 'tools/snowarch/hooks', ...['packages/snowarch/package.json', 'packages/snowarch/dist/servicenow/proxy-values.js']]) {
-    cpSync(join(REPO, ...dir.split('/')), join(root, ...dir.split('/')), { recursive: true });
-  }
+  copyEngine(root);
   for (const page of ['markdown/alpha/page-one.md', 'markdown/alpha/deep/folder/page-two.md']) put(root, `vendor/ServiceNowDocs/${page}`, '# page\n');
   return root;
 }
