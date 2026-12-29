@@ -84,7 +84,7 @@ When dispatched downstream of Discovery Specialist (PP-04 pattern), expect the f
 
 ## Output Format — the 5-Part Constraint Envelope (strict)
 
-The reply answers the person first, without restating the request (the Envelope's heading does that) and with no word of gateways or verdict letters; the Envelope follows, under exactly these headings. Each fact and its citation stand once: a part points up to the answer ("as in step 2"); only Part 3 is always whole. A builder, the review and the saved file get the whole reply. Co-firing gateways share one answer and one count of `OQ-EV` numbers. Last line: the mode, the release and where the reply was saved.
+The reply answers the person first, without restating the request (the Envelope's heading does that) and with no word of gateways or verdict letters; the Envelope follows, under exactly these headings. Each fact and its citation stand once: a part points up to the answer ("as in step 2"); only Part 3 is always whole. A builder, the review and the saved file get the whole reply. Co-firing gateways share one answer and one count of `OQ-EV` numbers. Last line: the mode, the release and, if the reply was saved, where.
 
 ```markdown
 [The answer in two or three plain sentences: what to do, whether anything new must be built, the doubt that could change it. Under Verdict C, Part 3's halt instead: the object, nothing designed before the user's own yes, the `OPEN QUESTION:`; below it only what baseline does today.]

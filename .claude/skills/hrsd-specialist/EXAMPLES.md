@@ -1,6 +1,6 @@
 # HRSD Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic HRSD dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too. Release family: Australia (HRSD published as Employee Service Management). No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read alongside `SKILL.md`.
+Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic HRSD dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too. Release family: Australia (HRSD published as Employee Service Management). No engagement is named and nobody asked for a file, so no reply is saved. Read alongside `SKILL.md`.
 
 ---
 
@@ -121,7 +121,7 @@ OQ-EV-1. **Existing baseline Internal Transfer LE template** — the corpus name
 OQ-EV-2. **IT-task catalog item** — is Lifecycle Events for Enterprise [`com.sn_hr_lifecycle_ent`] active, and is there an "Internal Transfer — Access Reprovisioning" catalog item in the engagement's IT catalog, or does one need to be created? If yes-needs-creating, ITSM Specialist consult is appropriate.
 OQ-EV-3. **30-day check-in scheduling** — both Date triggers need a date field on an HR case or profile table. Confirm which field holds the transfer date, and where the case holds the new manager before Activity 3 runs.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---
@@ -223,7 +223,7 @@ Consult flags:
 OQ-EV-2. **Engagement field-naming convention** — on `sn_hr_le_case` the platform names a new field by where it is created: in the table's own scope it takes no prefix, so `u_target_role_title` is the engagement's mark for a custom field; created from global, the platform adds `u_`; from a scoped app, that app's namespace, `x_<vendor>_<app>_target_role_title` *(citation: `markdown/platform-administration/table-administration-and-data-management/r_DictionaryEntryForm.md`)*. Confirm the engagement's rule before the design starts.
 OQ-EV-3. **Record producer variable** — does the existing "Initiate Internal Transfer" record producer already collect this attribute (perhaps under a different name)? If yes, the field may need a rename consultation; if no, the variable definition is part of the same configuration change.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---
@@ -381,7 +381,7 @@ OQ-EV-5. **Dependants — PII or special-category?** Family member data may be s
 OQ-EV-6. **Emergency contact — do the baseline records carry all four attributes?** Relationship and phone are covered (Part 2); confirm a full address and the field for the alternative phone, which are not documented in the bundled corpus — verify on the instance.
 OQ-EV-7. **Mobility COE membership model** — How is "Mobility COE" membership represented in `sys_user_group` in the engagement? ACL conditions need to reference the membership pattern correctly.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---

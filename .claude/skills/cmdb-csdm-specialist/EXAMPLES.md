@@ -1,6 +1,6 @@
 # CMDB & CSDM Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic CMDB/CSDM dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read alongside `SKILL.md`. Grounded in the Australia branch (CSDM v5).
+Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic CMDB/CSDM dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. No engagement is named and nobody asked for a file, so no reply is saved. Read alongside `SKILL.md`. Grounded in the Australia branch (CSDM v5).
 
 ---
 
@@ -94,7 +94,7 @@ Consult flags:
 OQ-EV-2. **Current CSDM stage?** Run-stage service modelling assumes Foundation/Crawl/Walk are established.
 OQ-EV-3. **Population method** — are these services created/maintained manually, or via Service Mapping (→ ITOM consult)?
 
-Mode: design-only. Release: Australia (CSDM v5). Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia (CSDM v5).
 ````
 
 ---
@@ -161,7 +161,7 @@ Smallest viable extension: **one Choice field** `u_customer_tier` (values `plati
 **For an administrator:**
 OQ-EV-3. Any data source other than manual entry? If so, IRE reconciliation rule required.
 
-Mode: design-only. Release: Australia (CSDM v5). Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia (CSDM v5).
 ````
 
 ---
@@ -257,7 +257,7 @@ Recommendation: REJECT the custom table; adopt option (a) + (b).
 OQ-EV-1 (blocking). Do you approve `x_acme_service_map`, or does a report or database view over the baseline references take its place, as Part 3 recommends?
 OQ-EV-2. Is the real need a *query surface* (→ report/DB view) or a *stored relationship* (→ already exists in baseline)? Clarifying this usually dissolves the request. Proposed default: a query surface.
 
-Mode: design-only. Release: Australia (CSDM v5). Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia (CSDM v5).
 ````
 
 ---

@@ -867,7 +867,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
         <p>Work done before a client was named goes to <code class="ic">clients/_unfiled/</code> instead.</p>
 
         <h3><b>■</b>No engagement named yet</h3>
-        <p>Design work does not wait for an engagement, in design-only and live mode alike. A request that names no client is answered as usual, Envelope included, and its results are saved under <code class="ic">clients/_unfiled/</code>; the reply says where each file went. When you then name the engagement, say which of the work belongs to it: only what this session produced moves into the client's folder. Nothing loads an Envelope from <code class="ic">_unfiled</code> until an engagement is named.</p>
+        <p>Design work does not wait for an engagement, in design-only and live mode alike. A request that names no client is answered as usual, Envelope included, and the answer itself is saved only when you ask for a file. A document, a story, a figure or code goes under <code class="ic">clients/_unfiled/</code>; the reply says where each file went. When you then name the engagement, say which of the work belongs to it: only what this session produced moves into the client's folder. Nothing loads an Envelope from <code class="ic">_unfiled</code> until an engagement is named.</p>
         <p class="live-only">A change on an instance is never filed under <code class="ic">_unfiled</code>: the first change of a session with no engagement named asks <i>Which engagement is this for?</i> (see <a href="#writing">Writing to an instance safely</a>).</p>
 
         <h3><b>■</b>Another client</h3>
@@ -898,7 +898,7 @@ body[data-mode="design"] .live-only, body[data-mode="live"] .design-only { displ
       <!-- 06 DELIVERABLES -->
       <section class="sec" id="deliverables">
         <div class="sec-head"><div class="num">6</div><div class="t"><small>Your work</small><h2>Deliverables</h2></div></div>
-        <p>Every result is written to a file in the client's folder, <code class="ic">clients/&lt;name&gt;/…</code> (see <a href="#engagements">Engagements and client folders</a>), or to <code class="ic">clients/_unfiled/</code> when no client is named — never to a temporary folder. The reply says where each file went. The Markdown files can name the client: the templates of the decision record, the traceability matrix and the RAID log have a field for the name, and a design often has it in its title. Read a file before you share it outside the engagement. The footer of a Word version can carry the client's name too; it is given when the file is made.</p>
+        <p>Every document, story, figure and piece of code is written to a file in the client's folder, <code class="ic">clients/&lt;name&gt;/…</code> (see <a href="#engagements">Engagements and client folders</a>), or to <code class="ic">clients/_unfiled/</code> when no client is named — never to a temporary folder. The reply says where each file went. The Markdown files can name the client: the templates of the decision record, the traceability matrix and the RAID log have a field for the name, and a design often has it in its title. Read a file before you share it outside the engagement. The footer of a Word version can carry the client's name too; it is given when the file is made.</p>
 
         <h3><b>■</b>The templates</h3>
         <p>The <code class="ic">templates</code> folder holds the house skeletons the specialists follow:</p>

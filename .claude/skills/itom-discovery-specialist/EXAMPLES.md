@@ -1,6 +1,6 @@
 # ITOM/Discovery Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic ITOM dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. Release family: Australia. No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read alongside `SKILL.md`.
+Three examples exercising each §1.1 verdict path. Each shows the whole reply to a realistic ITOM dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. Release family: Australia. No engagement is named and nobody asked for a file, so no reply is saved. Read alongside `SKILL.md`.
 
 ---
 
@@ -124,7 +124,7 @@ OQ-EV-1. **Service account governance** — does the engagement have a Linux ser
 OQ-EV-2. **Schedule timing** — is there a maintenance-window constraint on Linux servers? Discovery is low-impact but engagement may want to align with established windows.
 OQ-EV-3. **CMDB Health baseline** — are the CMDB Health Dashboard jobs enabled (disabled by default *(citation: `markdown/servicenow-platform/configuration-management-database-cmdb/c_CMDBHealthSetupandConfig.md`)*)? Recommend enabling them before the initial scan: orphan / stale / duplicate CIs show after each job run.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---
@@ -241,7 +241,7 @@ Consult flags:
 **For an administrator:**
 OQ-EV-4. **Engagement field-naming convention** — `u_compliance_baseline_tier` (global) vs the scoped-app form `x_<vendor>_<app>_compliance_baseline_tier` *(citation: `markdown/application-development/r_ExampleNamespaceIdentifiers.md`)*. Confirm the engagement's rule before the design starts.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---
@@ -409,7 +409,7 @@ OQ-EV-5. **AceGrid admin API stability** — is the API versioned? Pattern devel
 OQ-EV-6. **Cluster name global uniqueness** — confirm or extend identifier to composite.
 OQ-EV-7. **AceGrid version diversity** — are all 50 clusters on the same AceGrid version? Version differences in admin API affect pattern stability.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---

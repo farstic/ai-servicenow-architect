@@ -90,9 +90,9 @@ step 3 costs nothing to maintain.
 
 Design work does not wait for an engagement, in `design-only` and in `live` mode alike. A request with no
 client named is answered in the reply as usual — the Constraint Envelope included, with no question about
-a folder first — and the design artefacts it produces are saved under `clients/_unfiled/`, never in a
-session scratchpad or a temp directory, which do not survive a restart. The reply says where each file
-went. `clients/` is gitignored as a whole, so `_unfiled` cannot be committed any more than an engagement
+a folder first. The answer itself is saved only when you ask for a file. A document, a story, a figure or
+code goes under `clients/_unfiled/`, never in a session scratchpad or a temp directory, which do not survive
+a restart, and the reply says where each file went. `clients/` is gitignored as a whole, so `_unfiled` cannot be committed any more than an engagement
 can.
 
 `_unfiled` holds design artefacts and nothing else. A change to an instance is recorded in an engagement's

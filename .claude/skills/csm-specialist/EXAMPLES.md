@@ -1,6 +1,6 @@
 # CSM Specialist v2.0 — Worked Examples
 
-Three examples exercising each §1.1 verdict path. Each example shows the whole reply to a realistic dispatch input: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too. Release family: Australia. No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read these alongside `SKILL.md` to understand the gateway's output format and depth.
+Three examples exercising each §1.1 verdict path. Each example shows the whole reply to a realistic dispatch input: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too. Release family: Australia. No engagement is named and nobody asked for a file, so no reply is saved. Read these alongside `SKILL.md` to understand the gateway's output format and depth.
 
 ---
 
@@ -98,7 +98,7 @@ If Technical Designer or Developer is invoked downstream for unrelated work on t
 **For an administrator:**
 OQ-EV-1. **Audit on the case table.** Is Audit already set on the Collection entry of `sn_customerservice_case`?
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---
@@ -214,7 +214,7 @@ Consult flags:
 OQ-EV-2. **Engagement field-naming convention** — is `u_customer_journey_stage` correct? On `sn_customerservice_case` the platform names a new field by where it is created: in the table's own scope it takes no prefix, so `u_` there is the engagement's mark for a custom field; created from global, the platform adds `u_`; from a scoped app, that app's namespace, `x_<vendor>_<app>_customer_journey_stage` *(citation: `markdown/platform-administration/table-administration-and-data-management/r_DictionaryEntryForm.md`)*. Confirm the engagement's rule before the design starts.
 OQ-EV-3. **Choice value localisation** — does the engagement need localised choice labels? Affects sys_choice record design.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---
@@ -326,7 +326,7 @@ OQ-EV-3. **Requester roles.** Every `sn_customerservice_agent` holds both reques
 OQ-EV-4. **Templates and approvals.** Which escalation templates does the engagement need, and does an escalation need approval? A template can add the case assignment group's manager to the approvers *(citation: `markdown/customer-service-management/create-escalation-template.md`)*. **Proposed default:** one template for case escalations, with its approval skipped.
 OQ-EV-5. **Repeat escalations.** "Multiple escalations cannot be created for the same case" *(citation: `markdown/customer-service-management/escalate-csm-case.md`)*: must one case escalate more than once? **Proposed default:** one record per case, its severity and work notes updated as the case goes on.
 
-Mode: design-only. Release: Australia. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia.
 ```
 
 ---

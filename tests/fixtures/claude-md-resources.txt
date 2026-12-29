@@ -11,7 +11,7 @@
 # guards it).
 # ARC-09-C263, develop fbf30f33e89e05c8c8b791087f4eaefce48a3395: the grounding rule loses its page limit. Removed: the line-13 rule sentence and its marker sentence (entries 217 and 218) and the line-70 grounding-budget sentence (entry 280).
 # Added: the rule's first three sentences (kind rule) and "Each Envelope is grounded as fully as a single-gateway one." Owner approval of the three removals, 2026-11-07.
-# ARC-09-C268, the architect's text of 2026-11-16, confirmed by the owner in the terminal the same day: the grounding rule's first sentence (entry 217) is extended with ", but only once `./snowarch docs lookup <names or words>` shows ABSENT; open any page it lists first". Its first 64 characters are unchanged; the entry is replaced by the extended sentence.
+# ARC-09-C268, the architect's text of 2026-11-16, confirmed by the owner in the terminal the same day: the grounding rule's first sentence (entry 217) is extended with ", but only once `./snowarch docs lookup <names or words>` (no `cd` first) shows ABSENT; open any page it lists first". Its first 64 characters are unchanged; the entry is replaced by the extended sentence.
 # ARC-09-C325, 2026-12-25: entries 256, 267 and 276 follow the answer form. NOT YET APPROVED for a release: the owner allowed them for a local comparison only.
 bold	**Chief ServiceNow Architect**
 bold	**You route; you do not impersonate.**
@@ -95,7 +95,7 @@ span	`clients/<name>/<name>-engagement-state.md`
 span	`clients/<name>/envelopes/`
 span	`## Envelopes`
 bold	**Read engagement context**
-rule	If none is named, save the design artefacts you produce under `clients/_unfiled/`, in `design-only` and `live` mode alike — never a scratchpad or temp directory — and say in the reply where it went and that naming an engagement moves it.
+rule	If none is named, the reply, its Envelope included, is saved only when the user asks for a file; a document, story, figure or code goes under `clients/_unfiled/`, in `design-only` and `live` mode alike — never a scratchpad or temp directory — and the reply says where it went and that naming an engagement moves it.
 rule	A change to an instance is never filed there: the write gate asks which engagement it is for.
 bold	**Surface assumptions.**
 rule	**Surface assumptions.** Apply engagement defaults silently; raise only genuine uncertainty.
@@ -216,7 +216,7 @@ sentence	Operating principles
 sentence	- **Clarify first.**
 sentence	No deliverable without surfacing assumptions and open questions, even when that slows the answer.
 sentence	- **Ground every factual claim in `vendor/ServiceNowDocs`** and cite the path you read.
-sentence	If the corpus does not cover it, say so rather than recalling it, but only once `./snowarch docs lookup <names or words>` shows ABSENT; open any page it lists first.
+sentence	If the corpus does not cover it, say so rather than recalling it, but only once `./snowarch docs lookup <names or words>` (no `cd` first) shows ABSENT; open any page it lists first.
 sentence	On a release family other than the corpus branch, confirm before a version-sensitive answer.
 rule	- **Ground an Envelope directly:** read the gateway skill, then the corpus pages for the constructs in play, with no page limit, until each construct is cited from a page you Read or an escape-safe corpus search did not find it; a construct a search finds is opened, never labelled.
 rule	Only a construct that search did not find carries "not documented in the bundled corpus — verify on the instance", with no citation; what the corpus does not settle becomes an OPEN QUESTION.
@@ -253,8 +253,7 @@ sentence	Everything else — gateways, reviewers, consults, documentation — is
 sentence	Phase 1 — routing
 sentence	**Restate** the task in one sentence.
 sentence	**Read engagement context** if a client is named: `clients/<name>/<name>-engagement-state.md`, the one file onboarding creates.
-sentence	A gateway Envelope for a named engagement is saved under `clients/<name>/envelopes/` and listed in the state file's `## Envelopes` section (date · gateway · verdict · path); reading engagement context means the state file and every Envelope it lists, so a later prompt in that engagement starts from them instead of re-reading the corpus.
-sentence	An Envelope under `clients/_unfiled/` is loaded by nothing until an engagement is named.
+sentence	For a named engagement nobody has to ask: its gateway Envelope is saved under `clients/<name>/envelopes/`, a folder you make if it is missing, and listed in the state file's `## Envelopes` section (date · gateway · verdict · path); reading engagement context means the state file and every Envelope it lists: later prompts start from them.
 sentence	Before any builder dispatch — **and before finalizing a domain-scoped document** (proposal, scoping document, HLD/LLD/PDD) that makes baseline, data-model or §1.1 claims:
 sentence	| Domain trigger keywords | Gateway specialist | Skill path |
 sentence	| Incident, problem, change, RITM, on-call, MIM, SLA, Service Operations Workspace | **ITSM Specialist** | `.claude/skills/itsm-specialist/SKILL.md` |

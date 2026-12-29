@@ -195,7 +195,9 @@ const INSTANCE_CHANGE = /\b(?:instance change|change to an instance)\b/i;
 test('C105 — Step 2 files design artefacts in both modes, and files no instance change there', () => {
   const lines = read('CLAUDE.md').split('\n');
   const step2 = lines.find((l) => /^2\. \*\*Read engagement context\*\*/.test(l)) ?? '';
-  assert.match(step2, /design artefacts/, 'Step 2 still says "what you produce"');
+  // Since ARC-09-C355 Step 2 names the kinds instead of "design artefacts", and a reply is not one of them.
+  assert.match(step2, /a document, story, figure or code goes under `clients\/_unfiled\/`/, 'Step 2 does not name the four kinds that go under the unfiled home');
+  assert.match(step2, /If none is named, the reply, its Envelope included, is saved only when the user asks for a file;/, 'Step 2 does not say when a reply is saved');
   assert.match(step2, /`design-only` and `live` mode alike/, 'Step 2 does not say the home applies in live mode');
   assert.match(step2, /A change to an instance is never filed there/);
   // C90's wording must survive: the scratchpad refusal and the reply that says where it went.
