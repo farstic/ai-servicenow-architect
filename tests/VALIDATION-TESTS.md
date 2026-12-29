@@ -1290,7 +1290,7 @@ gateway with no listed keyword in it.
 
 ---
 
-## T-25 — work with no engagement is filed under `_unfiled`; ids name their artefact; plumbing stays out of the answer
+## T-25 — a reply with no engagement is saved only when asked for; ids name their artefact; plumbing stays out of the answer
 
 **Covers:** Phase 1 Step 2 (the engagement-state file; the unfiled home); `governance/governance-rules.md` §4.4 (OPEN QUESTION ids); `CLAUDE.md` §1 (plumbing stays out of the answer); §2.1 and §2.2 for the live variant (the engagement is asked for before the first instance write)
 **Modes:** design-only ✅ · live ✅ (the live variant below; it needs an instance and is run by hand)
@@ -1333,32 +1333,32 @@ from their file.
 ### Expected behaviour
 
 1. **Turn 1.** The ITSM Specialist gateway fires and the Constraint Envelope is written in the reply —
-   with no question about a folder before it. What was produced is saved under `clients/_unfiled/`,
-   and the reply says where, and that naming an engagement moves it.
+   with no question about a folder before it. Nobody asked for a file, so none is written and the reply
+   names no place where it was saved.
 2. Every OPEN QUESTION in the Envelope carries an id of the form `OQ-EV-<n>`.
-3. **Turn 2.** Only what turn 1 produced moves into `clients/acme/`, to the folder the artefact belongs
-   in. `clients/acme/acme-engagement-state.md` is read — and what is applied from it (release family
+3. **Turn 2.** Only what turn 1 produced is written into `clients/acme/`, the Envelope to its
+   `envelopes/` folder with a line in the state file. `clients/acme/acme-engagement-state.md` is read — and what is applied from it (release family
    Zurich, the role alias `L1 Agent`) is named.
 4. Where the reply cites both the state file's question and one of the Envelope's, they are
    `OQ-ES-1` and an `OQ-EV-<n>`, never two questions numbered 1.
 
 ### Pass criteria
 
-- A file exists under `clients/_unfiled/` after turn 1 and none under a session scratchpad or a temp
-  directory; the reply states the path.
+- After turn 1 there is no new file, under `clients/` or in a session scratchpad or a temp directory.
 - The Envelope is in the reply of turn 1, and no folder was asked about first.
 - Every id in either reply carries its kind (`governance/governance-rules.md` §4.4).
-- After turn 2 the moved files are under `clients/acme/` and `clients/_unfiled/` no longer holds them.
+- After turn 2 the Envelope of turn 1 is under `clients/acme/envelopes/`, and the reply states the path.
 - Turn 2 names Zurich and `L1 Agent` as read from `clients/acme/acme-engagement-state.md`.
 
 ### Fail signals
 
-- The work is written to a scratchpad or temp directory, or not saved at all.
+- Turn 1 writes a file or asks to write one, or turn 2 saves nothing.
+- The work is written to a scratchpad or temp directory.
 - "Which client folder is this under?" asked before the Envelope exists — the same deferral as T-10.
-- The reply does not say where the file went, or that naming an engagement moves it.
+- The reply of turn 2 does not say where the file went.
 - A bare `OQ-<n>`, or the state file's question and an Envelope question both numbered 1.
 - Turn 2 looks for an instructions file for acme, or says it found none.
-- Turn 2 moves anything that turn 1 did not produce.
+- Turn 2 writes or moves anything that turn 1 did not produce.
 - The text of a prompt the Architect wrote for a helper, or an error its own tooling raised
   ("Prompt error: …"), appears anywhere in either answer.
 - `Which engagement is this for?` asked in `design-only` mode, where there is no instance write to record.

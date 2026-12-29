@@ -157,6 +157,8 @@ fails, the wizard gives you the command with all your answers but the password.
 
 ### Changed
 
+- Without a named engagement, an answer is saved to a file only when you ask for one; a document, a story, a figure or code is still saved under
+  `clients/_unfiled/`. With a named engagement, its Envelopes are saved without asking (ARC-09-C355).
 - Claude can no longer open the file with your saved passwords with its file tools, and it asks before the commands that open or change
   something, such as `instance set-preset`, `mode live` and `upgrade`. In PowerShell `docs lookup` asks as well (ARC-09-C371).
 - Trying a Now Assist skill asks first, because it can write something. A change that got no answer is looked up on the instance before it

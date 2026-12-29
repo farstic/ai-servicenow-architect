@@ -112,11 +112,10 @@ test('ARC-09-C114 — Step 2: an Envelope for a named engagement is saved, liste
   const step2 = lines.find((l) => l.startsWith('2. **Read engagement context**'));
   assert.ok(step2, 'Phase 1 Step 2 is gone');
   for (const phrase of [
-    'A gateway Envelope for a named engagement is saved under `clients/<name>/envelopes/`',
+    'For a named engagement nobody has to ask: its gateway Envelope is saved under `clients/<name>/envelopes/`, a folder you make if it is missing,',
     'listed in the state file\'s `## Envelopes` section (date · gateway · verdict · path)',
-    'reading engagement context means the state file and every Envelope it lists',
-    'a later prompt in that engagement starts from them instead of re-reading the corpus',
-    'An Envelope under `clients/_unfiled/` is loaded by nothing until an engagement is named.',
+    'reading engagement context means the state file and every Envelope it lists: later prompts start from them.',
+    'If none is named, the reply, its Envelope included, is saved only when the user asks for a file',
   ]) assert.ok(step2.includes(phrase), `Step 2 lacks: ${phrase}`);
   assert.doesNotMatch(step2, /Ultracode|max effort/, 'registering an Envelope is not an Ultracode-only rule');
 });
@@ -255,7 +254,7 @@ test('ARC-09-C250 — a rewritten sentence is named: C217c variant B\'s line 13'
 // the grounding rule's first sentence, in §1, which every session reads: not in the six gateways, which the false absences that were
 // diagnosed mostly did not pass through.
 const ABSENCE_RULE = 'If the corpus does not cover it, say so rather than recalling it, but only once '
-  + '`./snowarch docs lookup <names or words>` shows ABSENT; open any page it lists first.';
+  + '`./snowarch docs lookup <names or words>` (no `cd` first) shows ABSENT; open any page it lists first.';
 
 test('ARC-09-C268 — the grounding rule says "not documented" only once docs lookup shows ABSENT, and a page it lists is opened first', () => {
   const bullet = doc.split('\n').find((l) => l.startsWith('- **Ground every factual claim'));

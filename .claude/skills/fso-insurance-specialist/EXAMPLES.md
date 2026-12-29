@@ -1,6 +1,6 @@
 # FSO Insurance Specialist v1.0 — Worked Examples
 
-Three examples: Examples 1 and 2 take the Verdict A path — Example 2 shows where one new field would make it B — and Example 3 the Verdict C halt, conditional on one ruling. Each shows the whole reply to a realistic dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. Release family: Australia (Store-app versions to be confirmed on instance). No engagement is named, so each reply goes to `clients/_unfiled/`, which never holds an instance change. Read alongside `SKILL.md`. Client names are fictional.
+Three examples: Examples 1 and 2 take the Verdict A path — Example 2 shows where one new field would make it B — and Example 3 the Verdict C halt, conditional on one ruling. Each shows the whole reply to a realistic dispatch: the answer first, here without its block of steps, then the full 5-Part Constraint Envelope. With the steps in place, Parts 1, 2 and 4 point up to them instead of repeating them; the Architect's own `Proposal:` line is left out too, and so is a co-fired gateway's Envelope, which a real reply carries. Release family: Australia (Store-app versions to be confirmed on instance). No engagement is named and nobody asked for a file, so no reply is saved. Read alongside `SKILL.md`. Client names are fictional.
 
 ---
 
@@ -86,7 +86,7 @@ Co-fire: **CSM Specialist** (Consumer Service Portal, `csm_consumer`), its Envel
 - OQ-EV-2: Consumer Service Portal plugin active on the instance? (blocks self-service intake)
 - OQ-EV-3: Exact flow and playbook record names — not documented in the bundled corpus — verify on the instance.
 
-Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance.
 ```
 
 ---
@@ -165,7 +165,7 @@ If the builder proposes an "adjuster authority" table, that is a §1.1 violation
 - OQ-EV-2: How does the instance match the persona-title output to a user (group membership? role?), for an adjuster's own limit and for the managers above — not documented in the bundled corpus — verify on the instance. Documented is who gets the approval task: the adjuster's manager *(citation: `markdown/financial-services-operations/insurance-claims/manage-an-insurance-claims-flow-case.md`)*.
 - OQ-EV-3: Does an open document verification task hold back *Settle claim*? If not, which condition on that action or on the case does it, before any code?
 
-Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance.
 ```
 
 ---
@@ -248,7 +248,7 @@ The docs prescribe both extensions, but under §1.1 a new table is approved by t
 **For an administrator:**
 - OQ-EV-3: policy data source — are `sn_bom_cp_ins_policy` / `sn_bom_gl_ins_policy` loaded locally or looked up remotely?
 
-Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance. Reply saved in `clients/_unfiled/` until you name an engagement.
+Mode: design-only. Release: Australia, Store-app versions to be confirmed on the instance.
 ```
 
 ---
